@@ -1,0 +1,169 @@
+'use strict';
+/* 모드 (SPEC 7): mode = fable | opus — 「자동」 모델 슬롯이 쓸 모델
+ * - 수동 전환: Opus 전환 · Fable 복귀(먼저 probe · 막혀 있으면 그대로 두고 알림 · 「그래도 복귀」면 강제)
+ * - 자동 전환 스위치(autoSwitch): 켜고 끄기 · 다시 켜면 바로 재평가 (Phase 4 에서 감지 · 복귀를 붙인다)
+ * - 모드가 바뀌면 「자동」 슬롯이 적용 대기가 되고, 재시작기가 쉴 때 다시 띄운다 · 이어서 진행 메시지는 설정을 따른다 (SPEC 9 · 사용자 결정) */
+const { computeSpec, sameSpec } = require('../claude/launchspec.js');
+const { blockedUntil, nextWeekly, fmtStamp } = require('../lib/schedule.js');
+const { probeFable } = require('../claude/probe.js');
+const { FAMILY_LABEL } = require('../claude/models.js');
+const { resumeOnRestart } = require('./state.js');
+
+class ModeEngine {
+  constructor({ monitor, probe = (cfg) => probeFable(cfg) }) {
+    this.m = monitor;
+    this.probe = probe;
+    this.probing = null;
+  }
+
+  get state() {
+    return this.m.state;
+  }
+
+  /* ───── 자동 (SPEC 7.2 · 7.3 · 7.6 · Phase 4) ───── */
+
+  /** 관리 중인 세션 기록에 새 Fable 한도 오류가 생겼다 */
+  onFableLimit(slotId, rec) {
+    const st = this.state;
+    if (st.lastFableOkAt && rec.t <= st.lastFableOkAt) return; // 이미 풀린 뒤에 본 옛 오류
+    const until = this.untilOf(rec);
+    if (!st.fableBlockedUntil || until > st.fableBlockedUntil) st.fableBlockedUntil = until;
+    const prev = st.lastLimitEvent;
+    const burst = prev && rec.t - prev.t < 10 * 60_000 && st.mode === 'opus'; // 계정 단위라 몇십 초 사이에 몰린다 — 처음 것을 감지로 남김
+    if (!burst) st.lastLimitEvent = { slot: slotId, t: rec.t, resetsAt: rec.resetsAt, rateLimitType: rec.rateLimitType, rule: rec.rule };
+    st.nextProbeAt = null;
+    if (st.mode === 'fable' && st.autoSwitch) this.setMode('opus', 'auto-limit', { blockedUntilMs: until, note: `${slotId} 한도` });
+    else this.m.save();
+  }
+
+  /** 점검마다: 자동 전환이 켜져 있으면 막힘 → Opus · 복귀 시각이 지나면 probe → Fable (probe 는 따로 돈다) */
+  tick(t = this.m.now()) {
+    const st = this.state;
+    if (!st.autoSwitch) return;
+    if (st.mode === 'fable' && st.fableBlockedUntil && t < st.fableBlockedUntil) {
+      this.setMode('opus', 'auto-limit', { blockedUntilMs: st.fableBlockedUntil, note: st.lastLimitEvent ? `${st.lastLimitEvent.slot} 한도` : null });
+      return;
+    }
+    if (st.mode !== 'opus' || !st.fableBlockedUntil) return;
+    const due = st.fableBlockedUntil + this.m.cfg.fableReset.bufferMinutes * 60_000;
+    if (t < due || (st.nextProbeAt && t < st.nextProbeAt) || this.probing) return;
+    this.runProbe()
+      .then((r) => {
+        if (!st.autoSwitch || st.mode !== 'opus') return;
+        if (r.result === 'available') this.returnToFable('auto-reset', r.at);
+        else {
+          st.nextProbeAt = this.m.now() + this.m.cfg.probe.retryMinutes * 60_000;
+          this.m.save();
+        }
+      })
+      .catch(() => {});
+  }
+
+  /** Fable 로 돌아간다 · 한도로 멈춘 Fable 고정 슬롯은 「Fable 한도 풀림」으로 다시 띄운다 (SPEC 7.6) */
+  returnToFable(reasonCode, okAt = this.m.now()) {
+    const st = this.state;
+    this.setMode('fable', reasonCode);
+    st.fableBlockedUntil = null; // 모드가 이미 fable 이었어도 (자동 전환이 꺼져 있던 경우) 막힘 표시를 지운다
+    st.lastFableOkAt = Math.max(st.lastFableOkAt || 0, okAt);
+    st.nextProbeAt = null;
+    const snap = this.m.snap;
+    for (const s of this.m.slots) {
+      if (s.model !== 'fable') continue;
+      const v = snap && snap.slots.find((x) => x.id === s.id);
+      if (!v || v.status !== 'limit') continue;
+      const sst = st.slots[s.id] || (st.slots[s.id] = {});
+      sst.forceRelaunch = true;
+      sst.pendingReason = 'Fable 한도 풀림';
+      sst.pendingResume = true; // 한도에 걸려 멈춘 세션 — 끊긴 일을 잇게 이어서 진행 메시지를 보낸다
+      sst.applyWhen = 'idle';
+    }
+    this.m.save();
+    if (this.m.kick) this.m.kick();
+  }
+
+  /** 모드를 바꾼다 · 목표가 바뀐 슬롯에 이유를 적어 둔다 (재시작기가 쉴 때 다시 띄움) */
+  setMode(to, reasonCode, { blockedUntilMs = null, note = null } = {}) {
+    const st = this.state;
+    const from = st.mode;
+    const t = this.m.now();
+    if (from === to) return false;
+    const before = new Map(this.m.slots.map((s) => [s.id, computeSpec(s, from, this.m.cfg)]));
+    st.mode = to;
+    st.modeSince = t;
+    st.modeReason = reasonCode;
+    if (to === 'opus') st.fableBlockedUntil = blockedUntilMs || st.fableBlockedUntil || nextWeekly(t, this.m.cfg.fableReset);
+    else st.fableBlockedUntil = null;
+    const why = `모델 전환(${FAMILY_LABEL[from]} → ${FAMILY_LABEL[to]})`;
+    const snap = this.m.snap;
+    for (const s of this.m.slots) {
+      if (sameSpec(before.get(s.id), computeSpec(s, to, this.m.cfg))) continue;
+      const sst = st.slots[s.id] || (st.slots[s.id] = {});
+      sst.pendingReason = why;
+      // 이어서 진행 메시지 (SPEC 9)
+      // · Opus 로 갈 때: 설정(이어서 진행 · 모두 · 끊긴 세션 · 없음)을 따른다 — 여기서는 비워 두고, 재시작기가 끄는 순간의 설정과 세션 상태로 정한다
+      //   (한도는 계정 단위라 다른 세션은 몇십 초 뒤에 걸린다 → 지금 정하면 「끊긴 세션」을 놓친다)
+      // · Fable 로 돌아올 때: 보내지 않는다 — 쉬던 세션이라 끊긴 일이 없고, 보내면 문맥 전체를 바로 읽는다 (사용자 결정 2026-11-14)
+      //   한도로 멈춰 있던 세션만 예외 (설정이 「없음」이면 그것도 보내지 않는다)
+      const v = snap && snap.slots.find((x) => x.id === s.id);
+      if (to === 'fable') sst.pendingResume = resumeOnRestart(st) !== 'none' && !!(v && v.stopped);
+      else delete sst.pendingResume;
+      sst.applyWhen = 'idle';
+    }
+    const tz = this.m.cfg.fableReset.tz;
+    this.m.events.append({
+      kind: 'switch',
+      action: `전환 · ${FAMILY_LABEL[from]} → ${FAMILY_LABEL[to]}`,
+      text: [reasonCode.startsWith('manual') ? '수동' : null, note, to === 'opus' ? `복귀 ${fmtStamp(st.fableBlockedUntil, tz)}` : null].filter(Boolean).join(' · '),
+    });
+    this.m.save();
+    if (this.m.kick) this.m.kick();
+    return true;
+  }
+
+  /** 수동 전환 (SPEC 7.2 · 14.4): Opus 전환 · Fable 복귀 */
+  async manual(target, { force = false } = {}) {
+    if (target === 'opus') {
+      const changed = this.setMode('opus', 'manual-opus');
+      return { ok: true, mode: this.state.mode, changed };
+    }
+    if (target !== 'fable') return { ok: false, error: 'target' };
+    let probe = null;
+    if (!force) {
+      probe = await this.runProbe();
+      if (probe.result !== 'available') return { ok: false, mode: this.state.mode, probe: probe.result };
+    }
+    const was = this.state.mode;
+    this.returnToFable('manual-fable', probe && probe.result === 'available' ? probe.at : this.m.now());
+    return { ok: true, mode: this.state.mode, changed: was !== 'fable', probe: probe ? probe.result : 'skipped' };
+  }
+
+  async runProbe() {
+    if (!this.probing) {
+      this.probing = Promise.resolve(this.probe(this.m.cfg)).finally(() => (this.probing = null));
+    }
+    const r = await this.probing;
+    this.state.lastProbe = { at: r.at, result: r.result, detail: r.detail };
+    this.m.events.append({ kind: 'switch', level: r.result === 'unknown' ? 'warn' : 'info', action: 'Fable 확인', text: r.result === 'available' ? '풀림' : r.result === 'blocked' ? '막힘' : `모름 · ${r.detail}` });
+    this.m.save();
+    return r;
+  }
+
+  /** 자동 전환 켜기/끄기 (SPEC 7.3) — 다시 켜면 바로 재평가 */
+  setAutoSwitch(enabled) {
+    const st = this.state;
+    if (st.autoSwitch === !!enabled) return false;
+    st.autoSwitch = !!enabled;
+    st.nextProbeAt = null;
+    this.m.events.append({ kind: 'switch', action: enabled ? '자동 전환 켬' : '자동 전환 끔' });
+    this.m.save();
+    if (enabled) this.tick();
+    return true;
+  }
+
+  /** 한도 오류를 받았을 때 복귀 예정 시각 */
+  untilOf(limit) {
+    return blockedUntil(limit, this.m.cfg.fableReset);
+  }
+}
+
+module.exports = { ModeEngine };

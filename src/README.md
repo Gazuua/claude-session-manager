@@ -1,0 +1,117 @@
+# src — 코드 지도
+
+데몬(`daemon.js`) 하나와 탭에서 claude 를 띄우는 프로그램(`../bin/tab.js`)이 이 코드를 쓴다. 시험은 `../test/`.
+탭의 첫 프로세스는 보통 PowerShell 7 이고(셸 탭 · `../bin/tab.ps1`), `tab.js`는 그 안에서 claude 가 도는 동안만 산다. PowerShell 7 이 없거나 `tabHost: wrapper`면 `tab.js`가 첫 프로세스다(래퍼 탭 · SPEC 10).
+화면은 `../web/`(정적 파일): 빌드 없이 ES 모듈(`../web/js/` · 모듈 지도는 `../web/js/main.js` 머리). 그리는 모듈(`screens/` · `dialogs` · `fmt` · `state`)은 서버 · 동작 · 이벤트에 기대지 않는다 (`test/structure.test.js`).
+기획은 `../docs/SPEC.md`, 실제 데이터 형식은 `../docs/FINDINGS.md`, 리뷰 기록은 `../docs/REVIEW.md`.
+
+## 층과 의존 방향
+
+아래 층은 위 층을 모른다. `test/structure.test.js`가 지킨다 (고리 없음 · 파일 하나 500줄까지 · 이 문서에 모든 파일).
+
+```
+daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
+  ├─ server/                HTTP · API · 접근 검사      → lib · config · slots   (engine 은 monitor 객체로 받는다)
+  └─ engine/                감시 · 판단 · 동작          → claude · win · lib · config · slots
+       ├─ claude/           Claude Code 파일 · 명령     → win · lib · config · slots
+       └─ win/              Windows 프로세스 · 터미널    → claude · lib · config · slots
+            config.js · slots.js   설정 · 관리 목록      → lib
+              lib/                 일반 도구            → (node 모듈만)
+```
+
+`claude/`와 `win/`은 같은 층(바깥과 닿는 곳)이라 서로 쓸 수 있다. 위 층(engine · server)은 쓰지 않는다.
+
+## 위험한 일을 하는 곳 (여기 말고는 없다)
+
+| 일 | 파일 | 지키는 시험 |
+|---|---|---|
+| 프로세스 끄기 (taskkill · 종료 코드 0) | `win/kill.js` — 끄기 직전 대상 확인(pid · 시작 시각 · cwd · 이름 · 부모)도 여기 | `test/safety.test.js` |
+| 세션 탭 콘솔에 입력 (작업 명령 · 셸 탭 깨우는 키) | `win/console-input.js` — 대상 탭(셸 · 래퍼) 확인도 여기 | `test/safety.test.js` |
+| 외부 노출 | 없음. `server/http.js`는 127.0.0.1 에만 · tailscale serve 는 사람이 설정 | `test/safety.test.js` · `test/security.test.js` |
+
+`process.kill`은 신호 0(살아 있는지)으로만 쓴다. 셸을 거치는 실행(`exec` · `shell: true`)은 쓰지 않는다.
+
+## 파일
+
+### 묶는 곳
+| 파일 | 하는 일 |
+|---|---|
+| `daemon.js` | 진입점: 설정 · 잠금 · HTTP · 점검 루프 · 기동 때 띄우기 · 부모(작업 스케줄러) 감시 |
+| `config.js` | 설정 읽기 · 검사 (틀리면 뜨지 않음 · SPEC 16) |
+| `slots.js` | 관리 슬롯 목록 `data/slots.json` · 폴더 후보 · `slotPath` |
+
+### lib/ — 일반 도구
+| 파일 | 하는 일 |
+|---|---|
+| `lib/store.js` | 파일 저장(임시 파일 → 이름 바꾸기) · 이벤트 로그 · 토큰 |
+| `lib/schedule.js` | 시간대 계산 · 주간 초기화 시각 · 복귀 시각 |
+| `lib/env.js` | claude 에 넘길 환경 변수 정리 (세션 변수 빼기) |
+| `lib/format.js` | 로그 글자: 걸린 시간 · 토큰 수 |
+| `lib/paths.js` | 경로 비교 `normDir` (같은 폴더인지) |
+
+### claude/ — Claude Code 를 아는 곳
+| 파일 | 하는 일 |
+|---|---|
+| `claude/registry.js` | 세션 목록 `~/.claude/sessions/<pid>.json` 읽기 · 생존 확인 · 슬롯 짝짓기 |
+| `claude/projects.js` | 기록 파일 찾기 `~/.claude/projects` (sessionId · 폴더의 최근 대화) |
+| `claude/transcript-lines.js` | 기록 한 줄 → 작은 기록 → 요약 · 한도 판정 (값만 · **기록 형식이 바뀌면 고칠 곳**) |
+| `claude/transcripts.js` | 기록(jsonl) 따라 읽기: 처음엔 끝에서 거꾸로 · 그다음엔 새 줄만 (대화 내용은 안 읽음) |
+| `claude/models.js` | 모델 이름표 (`FAMILY_LABEL` · 화면 이름 · 계열) |
+| `claude/launchspec.js` | 실행 사양(모델 · effort · 자동 압축) → claude 인자 · 로그 글자 |
+| `claude/launchplan.js` | 래퍼가 무엇을 실행할지 (이어서 · 새 대화 · 첫 입력) |
+| `claude/probe.js` | Fable 이 풀렸는지 확인 (`claude -p` · `data/probe/`) |
+| `claude/releases.js` | 최신 버전 확인 · `claude update` |
+| `claude/shell-cmd.js` | 백그라운드 셸 명령줄 읽기 · 비밀 가리기 |
+
+### win/ — Windows 를 아는 곳
+| 파일 | 하는 일 |
+|---|---|
+| `win/proc.js` | 프로세스 조회 (CIM · 시작 시각 · 부모 · 명령줄) |
+| `win/kill.js` | 끌 대상 확인 · 끄기 (위 표) |
+| `win/console-input.js` | 탭 확인(셸 · 래퍼) · 탭 콘솔에 글 · Enter · Esc · 깨우는 키(F24) |
+| `win/launcher.js` | `wt.exe` 로 창 · 탭 띄우기 (셸 탭 · 래퍼 탭 · 셸 찾기) |
+| `win/env-path.js` | 최신 PATH: claude 를 띄울 때마다 레지스트리의 시스템 · 사용자 PATH 를 다시 읽는다 |
+
+### engine/ — 감시 · 판단 · 동작
+`engine/monitor.js`가 점검 한 번을 차례대로 돌리고 기능 모듈을 묶는다. 기능 모듈은 monitor 객체(`m`)의 `cfg · slots · state · events`를 같이 쓴다 (점검은 한 번에 하나 — 겹쳐 돌지 않는다).
+
+| 파일 | 하는 일 |
+|---|---|
+| `engine/monitor.js` | 점검 루프 · 화면용 묶음(snapshot) · 밖에서 부르는 것(API 가 쓰는 메서드)을 한곳에 |
+| `engine/records.js` | 슬롯 세션 기록 따라가기 · Fable 한도 감지 · 처음 뜰 때 모드 판단 |
+| `engine/mode.js` | 자동 전환(한도 → Opus · 초기화 → Fable) · 수동 전환 · probe |
+| `engine/restarter.js` | 재시작 대기열 (쉴 때 · 지금 · 횟수 제한 · 하나씩) · 켜기(꺼진 세션 띄우기 — 새 탭 · 그 탭에서) |
+| `engine/wrappers.js` | `bin/tab.js` 와 주고받기 (plan · report · 래퍼 · 셸 등록 · 손으로 띄운 claude 받아들이기) |
+| `engine/nudge.js` | 셸 탭 깨우기: 평소 프롬프트에 있는 탭에 재시작 · 종료 의도를 키(F24)로 전한다 |
+| `engine/slot-actions.js` | 슬롯 설정 · 재시작 · 압축 · 켜기 · 끄기(꺼 둠) · 전체 켜기 · 끄기 · 빼기 · 추가 · 새 폴더 · 빠진 세션 띄우기 |
+| `engine/cutover.js` | 기존 탭 교체 |
+| `engine/recreate.js` | 탭 다시 만들기 (모두 쉴 때 탭을 닫고 같은 대화로 새로 띄움 — 새 환경 · 고친 래퍼가 쓰이게) |
+| `engine/shells.js` | 백그라운드 셸 로그 · 셸 종료 |
+| `engine/asks.js` | 답 대기 (질문 · 선택 창) |
+| `engine/commands.js` | 작업 명령 (작업 재개 · 마치고 중단 · 즉시 중단) |
+| `engine/updates.js` | Claude Code 업데이트 확인 · 설치 · 옛 버전 세션 재시작 |
+| `engine/views.js` | 화면용 슬롯 상태 · 상태 이름 우선순위 (값만 받아 값만 돌려줌) |
+| `engine/state.js` | 데몬 상태 파일 `data/state.json` |
+
+### server/ — HTTP
+| 파일 | 하는 일 |
+|---|---|
+| `server/http.js` | 서버 · 정적 파일 · 응답 형식 |
+| `server/api.js` | API 경로 · 값 검사 · 확인 창(`confirm`)을 거쳤는지 |
+| `server/security.js` | 접근 검사 (tailnet 신원 · Host · CSRF · 내부 토큰) |
+
+## 어디를 고치나
+
+| 하려는 일 | 고칠 곳 |
+|---|---|
+| 슬롯 카드에 값 하나 더 | `engine/views.js` → `web/js/screens/sessions.js` |
+| 새 상태 이름 | `engine/views.js` `statusOf` → `web/js/state.js` `ST` → `test/views.test.js` |
+| 새 작업 명령 | `engine/commands.js` `CMDS` → `server/api.js` 검사 → `web/js/screens/sessions.js` (메뉴 줄) · `web/js/actions.js` |
+| 새 대시보드 동작 | 기능 모듈 → `engine/monitor.js` 「밖에서 부르는 것」 → `server/api.js` (되돌리기 어려우면 `confirm`) → `web/js/actions.js` (확인 창) · `web/js/events.js` (누름) |
+| 새 창 · 시트 | `web/js/dialogs.js` (내용) · `web/js/actions.js` (여는 곳) |
+| 새 화면 파일 | `web/js/` 에 모듈 → `server/http.js` `STATIC` 에 한 줄 (빠지면 `test/http.test.js` 가 잡는다) |
+| 기록에서 새 줄 종류 | `claude/transcript-lines.js` (분류 · 요약) → `engine/records.js` `onRecord` (반응) |
+| 세션 목록 새 필드 | `claude/registry.js` `FIELDS` · `pick` |
+| 설정 값 하나 더 | `config.js` 기본값 · 검사 → `docs/SPEC.md` 16 |
+| 프로세스를 끄는 새 경우 | `win/kill.js` 에 확인 함수 하나 더 (다른 곳에 두면 시험이 막는다) |
+| 셸 탭에 얹는 것 (claude · 깨우는 키) | `../bin/tab.ps1` (그 탭의 PowerShell 안에서 돈다 · 프로세스를 끄거나 입력을 넣지 않는다) → `../bin/tab.js` `--shell` |

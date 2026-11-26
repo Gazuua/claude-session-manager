@@ -1,0 +1,154 @@
+# Claude Session Manager
+
+Windows Terminal 탭에 띄워 둔 Claude Code 세션 여러 개를 데몬 하나가 지켜보고, 폰에서 확인하고 다루는 도구입니다. 혼자 쓰려고 만든 프로젝트이고, 화면은 한국어입니다. Anthropic의 공식 도구가 아닙니다.
+
+![세션 화면](docs/screenshots/pc-sessions.png)
+
+## 할 수 있는 것
+
+- **모델 자동 전환**: Fable 주간 한도에 걸리면 세션을 Opus(effort max)로 다시 띄우고, 한도가 풀리면 Fable로 되돌립니다. Fable로 돌아갈 때는 지금 모델로 먼저 압축해서, 큰 문맥을 Fable이 처음부터 다시 읽지 않게 합니다.
+- **이어서 진행**: 다시 띄운 세션에 하던 일을 이어 가라는 메시지를 보냅니다. 모든 세션 · 끊긴 세션만 · 보내지 않음 중에서 고릅니다.
+- **세션 상태**: 작업 중 · 대기 · 답 대기(선택 창, 입력 요청) · 백그라운드 셸 · 꺼 둠을 한눈에 봅니다. 지금 모델, effort, 문맥 크기도 나옵니다.
+- **세션 다루기**: 켜고 끄기, 재시작, 지금 압축, 작업 재개 · 마무리 · 멈춤, Remote Control로 열기. 하나씩 하거나 전체를 한꺼번에 합니다.
+- **세션 설정**: 세션마다 모델(자동 · Fable · Opus · Sonnet), effort, 자동 압축을 정합니다. 세션이 쉴 때 적용하거나 지금 적용합니다.
+- **폴더**: 워크스페이스 아래 폴더를 눌러 들어가며 골라 세션으로 넣고 뺍니다(6단계까지). 새 폴더도 만듭니다.
+- **탭 순서 유지**: 끌 때 claude만 끄고 탭은 남겨 두어, 다시 켜도 순서가 그대로입니다. 재부팅 뒤에는 슬롯 순서대로 탭을 엽니다.
+- **Claude Code 업데이트**: 새 버전을 확인해 설치하고, 옛 버전으로 도는 세션을 다시 띄웁니다.
+- **폰 우선**: 폰 화면을 먼저 맞췄습니다. 밖에서는 Tailscale로 tailnet 안에서만 엽니다. 라이트 · 다크.
+
+| 세션 | 세션 설정 | 폴더 | 다크 |
+|---|---|---|---|
+| ![세션](docs/screenshots/phone-sessions.png) | ![세션 설정](docs/screenshots/phone-edit.png) | ![폴더](docs/screenshots/phone-folders.png) | ![다크](docs/screenshots/phone-dark.png) |
+
+사진은 꾸민 데이터로 찍었습니다 (`node tools/ui-compare/server.js demo <포트>`).
+
+## 기술 스택
+
+| 영역 | 사용한 것 |
+|---|---|
+| 런타임 | Node.js 26. 기본 모듈만 쓰고 npm 패키지는 하나도 없습니다 |
+| 화면 | 빌드 없는 ES 모듈, HTML, CSS. 글꼴은 Pretendard |
+| Windows | Windows Terminal(`wt.exe`), PowerShell 7(탭의 셸), CIM(프로세스 조회), `WriteConsoleInputW`(탭에 키 넣기) |
+| 외부 노출 | Tailscale serve. 서버는 127.0.0.1에만 엽니다 |
+| 시험 | `node:test` 311개, Edge headless로 화면 검사(DevTools 프로토콜) |
+
+JavaScript 약 10,000줄(데몬 5,600, 화면 3,800, 탭 · 스크립트 700), 시험 6,800줄.
+
+## 구조
+
+```mermaid
+flowchart LR
+    P["폰 브라우저"] -- "tailnet" --> S["tailscale serve"]
+    S --> H["데몬 HTTP<br/>127.0.0.1"]
+    H --> M["감시 · 판단<br/>15초마다"]
+    M -- "읽기만" --> C["~/.claude<br/>세션 목록 · 대화 기록"]
+    M -- "wt.exe · 키 입력" --> T["Windows Terminal 탭<br/>PowerShell 7 → claude"]
+```
+
+### 감시는 읽기만
+
+- 데몬은 15초마다 Claude Code의 세션 목록(`~/.claude/sessions/<pid>.json`)과 대화 기록(jsonl)을 읽어 세션 상태를 만듭니다. 기록에서는 줄의 종류, 모델, 시각, 오류 종류만 보고 대화 내용은 읽지 않습니다.
+- 기록은 처음에 끝에서부터 거꾸로 읽고, 그다음부터는 새로 붙은 줄만 따라 읽습니다.
+- Fable 한도는 기록의 오류 줄로 알아봅니다(문구, rate limit 종류, API 오류, 압축 실패). Claude Code가 자동 업데이트로 형식을 바꾸면 그 기능만 멈추고 알립니다.
+- 한도가 풀렸는지는 따로 마련한 폴더에서 `claude -p --no-session-persistence`로 확인합니다. 세션 폴더에서 돌리면 나중에 엉뚱한 대화가 이어질 수 있어서입니다.
+
+### 탭은 보통 터미널 그대로
+
+- 탭의 첫 프로세스는 PowerShell 7이고, claude는 그 안에서 도는 명령입니다. 탭에 더하는 것은 `claude` 함수와, 데몬이 보내는 키(F24)를 받아 claude를 띄우는 처리뿐입니다. claude를 끝내면 평소 프롬프트로 돌아옵니다.
+- 다시 띄울 때는 claude만 끄고 같은 탭에서 같은 대화를 `--resume`으로 엽니다. 탭을 닫지 않으므로 탭 순서가 바뀌지 않습니다.
+- 세션이 쉴 때(45초 동안 일이 없을 때)만 다시 띄웁니다. 세션마다 10분 간격, 한 시간에 세 번까지입니다(직접 누른 것은 빼고).
+
+### 위험한 일은 한 곳에서
+
+- 프로세스 끄기와 탭에 키 넣기는 각각 파일 하나에서만 합니다. 끄기 직전에 PID, 시작 시각, 폴더, 이름, 부모 프로세스를 다시 확인하고, 관리 목록에 없는 프로세스는 끄지 않습니다. `test/safety.test.js`가 이 규칙을 지킵니다.
+- 셸을 거치는 실행(`exec`, `shell: true`)은 쓰지 않습니다.
+- 요청마다 Tailscale 로그인, Host, Origin을 확인하고, 상태를 바꾸는 요청은 JSON과 전용 머리글이 있을 때만 받습니다.
+- 폴더는 경로를 입력받지 않고, 서버가 준 목록에서만 고릅니다. 서버는 실제 경로를 다시 확인해서 링크나 정션이 끼었거나 워크스페이스 밖이면 거절합니다.
+- 코드는 층을 나누고 위 층만 아래 층을 씁니다. `test/structure.test.js`가 고리, 파일 크기(500줄까지), 코드 지도(`src/README.md`)를 확인합니다.
+
+### 화면
+
+- 빌드 없이 ES 모듈로 그립니다. 폰(아래 탭, 시트)과 PC(옆 메뉴, 표)를 같은 데이터로 그립니다.
+- 되돌리기 어려운 동작(재시작, 압축, 모델 전환, 끄기, 전체 동작)은 확인 창을 거칩니다.
+- 디자인은 다른 개인 프로젝트(hyper_hq)의 디자인 시스템을 가져와 씁니다. 토큰 색, 글꼴 하나, 강조색 하나를 씁니다.
+
+## 설치
+
+필요한 것: Windows 10/11, Windows Terminal, Node.js 26 이상, Claude Code(`claude`), PowerShell 7(권장), 폰에서 보려면 Tailscale.
+
+```powershell
+git clone https://github.com/Gazuua/claude-session-manager.git $HOME\.workspace\claude-session-manager
+cd $HOME\.workspace\claude-session-manager
+Copy-Item config.example.json config.json   # allowedLogins · allowedHosts · fableReset 을 고친다
+npm test
+npm run check                               # 설정 검사
+node src/daemon.js                          # 예시 설정은 dry-run: 할 일만 로그에 남긴다
+```
+
+- 처음 확인할 때 `config.json`에 `"allowLocalUi": true`를 넣으면 PC 브라우저(`http://127.0.0.1:8765`)로 볼 수 있습니다. dry-run일 때만 켜집니다.
+- 확인했으면 `"dryRun": false`로 바꾸고 다시 띄웁니다.
+- 폰에서 보기: `tailscale serve --bg --https=443 http://127.0.0.1:8765`. `tailscale funnel`은 쓰지 않습니다.
+- 로그인할 때 저절로 띄우기: 관리자 PowerShell에서 `powershell -ExecutionPolicy Bypass -File bin\install-task.ps1` (작업 스케줄러 등록 · `-DryRun`은 보여 주기만).
+
+## 설정
+
+`config.json` 하나입니다. 경로 값에는 `~`(홈 폴더)와 `%환경변수%`를 쓸 수 있어서, 여러 PC에서 같은 파일을 쓸 수 있습니다.
+
+| 항목 | 뜻 |
+|---|---|
+| `workspace` | 세션 폴더들이 있는 곳. 슬롯 폴더는 이 아래의 상대 경로입니다 |
+| `defaultSlots` | 처음 띄울 때 `data/slots.json`을 만드는 데만 씁니다. 그 뒤로는 대시보드에서 넣고 뺍니다 |
+| `allowedLogins` · `allowedHosts` | 들어올 수 있는 Tailscale 로그인(`tailscale status --json`)과 이 PC의 주소 |
+| `fableReset` | Fable 주간 한도가 풀리는 요일과 시각 (계정마다 다릅니다) |
+| `dryRun` | `true`면 끄기, 띄우기, 확인을 실제로 하지 않고 로그만 남깁니다 |
+
+전체 항목은 [`docs/SPEC.md`](docs/SPEC.md) 16절에 있습니다. 바꾼 뒤에는 데몬을 다시 띄웁니다.
+
+## 개발
+
+```
+npm test                 # 시험 (node:test)
+npm run coverage         # 시험 + 파일마다 줄 · 분기 커버리지 (Node 내장)
+npm run check            # 운영 설정 검사 (config.json)
+npm run check:dev        # 개발 설정 검사 (config.dev.json)
+node src/daemon.js --config config.dev.json      # 개발 데몬: 샌드박스 슬롯 · 포트 8766 · 창 csm-dev
+node src/daemon.js --config config.monitor.json  # 읽기 전용 확인: 실제 슬롯을 읽기만 · 포트 8767 · dry-run
+node tools/shot.js <폴더> <주소> phone=#sessions@390x844@2 pc=#sessions@1440x900@1
+node tools/ui-compare/run.js <옛 web 폴더>        # 화면 코드를 크게 고친 뒤: 동작이 그대로인지 (꾸민 데이터 · 실제 세션 무관)
+```
+
+- 개발 · 시험은 샌드박스 슬롯(`~/.workspace/.csm-sandbox`)과 dry-run으로만 합니다. 운영 설정(`config.json`)으로 개발 데몬을 띄우지 않습니다.
+- 구조와 안전 규칙은 시험이 지킵니다: `test/structure.test.js`(층 · 고리 · 500줄 · 코드 지도), `test/safety.test.js`(끄기 · 키 입력은 한 곳에만 · 화면 문구 · 외부 노출).
+- 시험에서 감시(Monitor)는 `test/kit.js`의 `makeMonitor`로만 만듭니다. 끄기, 종료 코드 0, 키 입력, 탭 띄우기, 프로세스 조회가 모두 가짜입니다.
+- 화면 코드를 크게 고칠 때: 고치기 전 화면을 `git archive HEAD web | tar -x -C <임시 폴더>`로 받아 두고 `node tools/ui-compare/run.js <임시 폴더>/web`. 다르면 처음 다른 자리를 보여 줍니다.
+
+## 운영
+
+- 작업 스케줄러 `claude-session-manager`: 로그인 30초 뒤, 창 없이(`conhost --headless`), `--boot`. 등록 · 해제는 `bin/install-task.ps1`.
+- 코드를 바꾼 뒤 반영: `powershell -ExecutionPolicy Bypass -File bin\restart-daemon.ps1` (관리자 · `-CheckOnly`는 확인만 하고 바꾸지 않습니다)
+  1. 상태를 읽어 진행 중인 재시작 · 압축 · 교체 · 다시 만들기 · 업데이트가 없는지 봅니다. 있거나 상태를 못 읽으면 멈춥니다.
+  2. 작업을 멈추고, 옛 데몬이 끝난 것을 확인한 뒤에만 다시 시작합니다. 손으로 할 때도 이 순서를 지킵니다. 옛 데몬이 살아 있을 때 시작하면 새 데몬이 잠금에 막혀 끝나고 데몬이 빕니다 (FINDINGS 10.30).
+  3. 데몬만 다시 뜹니다. 세션 탭은 그대로입니다. 새 데몬이 같은 수의 세션을 보는지까지 확인합니다.
+- 탭은 뜰 때의 방식(셸 탭 · 래퍼 탭 · SPEC 10)과 그때의 `bin/tab.ps1`을 그대로 쥐고 있습니다. 방식을 바꾸거나 `bin/tab.ps1`을 고쳤으면 탭을 다시 만듭니다 (대시보드 세션 → 전체 → `탭 다시 만들기` · 또는 재부팅). `bin/tab.js`만 고친 것은 셸 탭이면 다음에 claude를 띄울 때부터 쓰입니다.
+- 손으로 탭 띄우기: `node bin/open-tabs.js`. 안 떠 있는 슬롯만 슬롯 순서대로 띄웁니다(데몬이 떠 있으면 데몬이, 꺼져 있으면 직접). 떠 있는 세션은 그대로 두고 아무것도 끄지 않습니다. `--dry-run`은 보여 주기만 합니다 (SPEC 17).
+- 화면 파일(`web/`)만 바꿨으면 다시 띄우지 않아도 됩니다. 단 내보내는 파일 목록(`src/server/http.js` `STATIC`)을 바꿨으면 다시 띄웁니다.
+- 로그: `data/daemon.log` · 이벤트: `data/events.jsonl` (화면의 「로그」).
+
+## 문서
+
+| 무엇 | 어디 |
+|---|---|
+| 기획 (무엇을 · 왜) | [`docs/SPEC.md`](docs/SPEC.md) |
+| 작업 순서 · 진행 기록 | [`docs/WORKPLAN.md`](docs/WORKPLAN.md) |
+| 실제 데이터 형식 · 시험 기록 (근거) | [`docs/FINDINGS.md`](docs/FINDINGS.md) |
+| 디자인 | [`docs/DESIGN.md`](docs/DESIGN.md) |
+| 코드 리뷰 기록 | [`docs/REVIEW.md`](docs/REVIEW.md) |
+| 코드 지도: 데몬 | [`src/README.md`](src/README.md) (층 · 의존 방향 · 파일마다 하는 일 · 어디를 고치나) |
+| 코드 지도: 화면 | [`web/js/main.js`](web/js/main.js) 머리 |
+| 개발 규칙 (Claude Code) | [`CLAUDE.md`](CLAUDE.md) |
+
+문서는 만들면서 적은 한국어 메모 그대로입니다. Claude Code와 함께 만들었고, 기획 · 사전 점검 · 단계별 승인 순서로 진행했습니다.
+
+## 라이선스
+
+[MIT](LICENSE). 글꼴 Pretendard는 SIL Open Font License 1.1을 따릅니다 ([`web/fonts/LICENSE-Pretendard.txt`](web/fonts/LICENSE-Pretendard.txt)).

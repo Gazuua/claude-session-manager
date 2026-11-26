@@ -1,0 +1,186 @@
+'use strict';
+/* 기록(transcript) 따라가기 (SPEC 7.4 · 7.5): 슬롯 세션마다 기록 파일 끝을 따라 읽고 새 줄에 반응한다
+ * - Fable 한도 → 모드(mode.js)에 알림 · Fable 응답 → 마지막 Fable 성공 시각
+ * - 압축 · 탭에서 친 /model · /effort → 로그 · 시킨 압축이 5분 안에 안 보이면 경고
+ * - 압축 실패(/compact 오류 줄) → 기한을 기다리지 않고 거둔다 (전환 전 압축이면 그대로 전환) · 이유가 Fable 한도면 Fable 한도로도 알린다 (FINDINGS 10.35)
+ * - 데몬이 처음 뜰 때: 기록만 보고 지금 Fable 이 막혀 있는지 정한다 (initialMode · 관찰만)
+ * 대화 내용은 읽지 않는다 — 줄의 형식 · 모델 · 시각 · 오류 종류만 (claude/transcripts.js · CLAUDE.md) */
+const { findTranscript } = require('../claude/projects.js');
+const { TranscriptTracker } = require('../claude/transcripts.js');
+const { blockedUntil, fmtStamp } = require('../lib/schedule.js');
+const { kTok } = require('../lib/format.js');
+
+const KEEP_TRANSCRIPT_STATE_MS = 14 * 24 * 3600 * 1000; // 끝난 세션의 읽은 자리를 기억해 두는 기간
+
+class Records {
+  /** m: 감시(monitor) — cfg · state · events · mode · warnOnce */
+  constructor(m) {
+    this.m = m;
+    this.trackers = new Map(); // sessionId → TranscriptTracker
+    this.slotOfSid = new Map(); // sessionId → slot id (이번 점검에서 본 것)
+    this.fresh = []; // 이번 점검에서 새로 붙은 줄 [slot, r] — 모든 슬롯 것을 모아 시각 순으로 처리한다 (한꺼번에 몰린 한도)
+  }
+
+  /** 점검 시작 */
+  begin() {
+    this.slotOfSid.clear();
+    this.fresh = [];
+  }
+
+  /** 슬롯 세션 하나: 기록을 끝까지 읽는다 → { cur: 지금 상태, summary } (기록 파일이 아직 없으면 둘 다 null)
+   *  initial = 데몬이 뜬 뒤 첫 점검 (그때의 첫 읽기는 initialMode 가 한꺼번에 본다) */
+  read(slot, ent, t, { initial }) {
+    this.slotOfSid.set(ent.sessionId, slot.id);
+    const tr = this.trackerFor(ent.sessionId);
+    if (!tr) return { cur: null, summary: null };
+    const first = tr.offset === null;
+    let recs = [];
+    try {
+      recs = tr.update();
+    } catch (e) {
+      this.m.warnOnce(`tr:${slot.id}:${e.code || e.message}`, { kind: 'system', action: '기록 읽기 실패', slot: slot.id, text: e.code || '' });
+    }
+    if (!first) for (const r of recs) this.fresh.push([slot, r]);
+    else if (!initial) this.catchInitialLimit(slot, tr, t);
+    if (tr.parseFails > 20 && tr.parseFails > tr.seen) this.m.warnOnce(`fmt:${slot.id}`, { kind: 'system', action: '기록 형식', slot: slot.id });
+    return { cur: tr.current(), summary: tr.summary };
+  }
+
+  trackerFor(sid) {
+    let tr = this.trackers.get(sid);
+    if (tr) return tr;
+    const saved = this.m.state.transcripts[sid];
+    const file = findTranscript(this.m.cfg.claudeHome, sid, saved && saved.file);
+    if (!file) return null; // 새 세션은 첫 메시지 전에는 기록 파일이 없다
+    tr = new TranscriptTracker(file, saved && saved.file === file ? { offset: saved.offset, summary: saved.summary } : {});
+    this.trackers.set(sid, tr);
+    return tr;
+  }
+
+  /** 데몬이 도는 중에 처음 읽은 기록 파일(/clear · 새 대화 · 처음 보는 세션)의 첫 읽기는 요약만 만든다 (새 줄로 넘기지 않음)
+   *  → 그 안의 Fable 한도가 지금도 막고 있고 아직 모르는 것이면 새 줄로 넘긴다 — 첫 메시지가 바로 한도에 걸려도 자동 전환이 놓치지 않게 */
+  catchInitialLimit(slot, tr, t) {
+    const l = tr.summary.lastFableLimit;
+    if (!l) return;
+    const st = this.m.state;
+    const until = blockedUntil(l, this.m.cfg.fableReset);
+    if (until <= t) return; // 이미 풀렸을 시각 (옛 대화의 지난 한도)
+    if (st.lastFableOkAt && l.t <= st.lastFableOkAt) return; // 그 뒤에 Fable 로 응답을 받았다
+    if (st.mode === 'opus' && st.fableBlockedUntil && st.fableBlockedUntil >= until) return; // 이미 알고 있음
+    this.fresh.push([slot, l]);
+  }
+
+  /** 모은 새 줄을 시각 순으로 처리 */
+  apply() {
+    const fresh = this.fresh.sort((x, y) => x[1].t - y[1].t);
+    this.fresh = [];
+    for (const [slot, r] of fresh) this.onRecord(slot, r);
+  }
+
+  /** 새로 붙은 줄 하나 (처음 훑은 것은 여기 오지 않는다) */
+  onRecord(slot, r) {
+    const m = this.m;
+    const tz = m.cfg.fableReset.tz;
+    if (r.k === 'limit' && r.fable) {
+      const until = blockedUntil(r, m.cfg.fableReset);
+      // 어느 규칙으로 잡았는지 남긴다 (형식이 바뀌면 알아채려고 · SPEC 7.4)
+      m.events.append({ kind: 'switch', level: 'warn', action: 'Fable 한도', slot: slot.id, text: `복귀 ${fmtStamp(until, tz)} · ${r.rule}` });
+      m.mode.onFableLimit(slot.id, r); // 자동 전환이 켜져 있으면 Opus 로 (SPEC 7.2)
+    } else if (r.k === 'a' && r.model && /fable/i.test(r.model)) {
+      if (!m.state.lastFableOkAt || r.t > m.state.lastFableOkAt) m.state.lastFableOkAt = r.t; // Fable 로 응답을 받았다
+    } else if (r.k === 'limit') {
+      m.events.append({ kind: 'system', level: 'warn', action: '한도', slot: slot.id, text: r.rateLimitType || r.error || '' });
+    } else if (r.k === 'compact' && r.trigger === 'manual') {
+      const st = m.state.slots[slot.id];
+      if (st) {
+        st.compactWatch = null;
+        if (st.preCompact && st.preCompact.phase === 'running') st.preCompact.phase = 'done'; // 전환 전 압축이 끝났다 → 재시작기가 전환을 잇는다 (SPEC 8.2)
+      }
+      m.events.append({ kind: 'restart', action: '압축', slot: slot.id, text: `${kTok(r.pre)} → ${kTok(r.post)}` });
+    } else if (r.k === 'compactErr') {
+      // 압축이 실패했다 — 기한(지금 압축 5분 · 전환 전 압축 10분)을 기다리지 않는다
+      const st = m.state.slots[slot.id];
+      const pre = !!(st && st.preCompact && st.preCompact.phase === 'running');
+      if (st) {
+        st.compactWatch = null;
+        if (pre) st.preCompact.phase = 'failed'; // 재시작기가 다음 점검에서 그대로 전환한다 (SPEC 8.2)
+      }
+      m.events.append({ kind: 'restart', level: 'warn', action: pre ? '전환 전 압축 실패' : '압축 실패', slot: slot.id, text: `${r.fable ? 'Fable 한도' : '압축 오류'}${pre ? ' · 그대로 전환' : ''}` });
+      if (r.fable) {
+        // Fable 이 막혀 있다 — 한도 오류와 같이 알린다 (자동 전환 · 다음 세션은 Fable 로 먼저 압축하지 않는다 · fableLimited)
+        const lim = { k: 'limit', t: r.t, fable: true, rule: 'compact', resetsAt: null, rateLimitType: null };
+        m.events.append({ kind: 'switch', level: 'warn', action: 'Fable 한도', slot: slot.id, text: `복귀 ${fmtStamp(blockedUntil(lim, m.cfg.fableReset), tz)} · compact` });
+        m.mode.onFableLimit(slot.id, lim);
+      }
+    } else if (r.k === 'model') {
+      m.events.append({ kind: 'settings', action: '탭에서 모델', slot: slot.id, text: r.label });
+    } else if (r.k === 'effort') {
+      m.events.append({ kind: 'settings', action: '탭에서 effort', slot: slot.id, text: r.level });
+    }
+  }
+
+  /** 시킨 압축(첫 입력 /compact · wrappers.js 가 기한을 적는다)이 기한 안에 기록에 안 보이면 경고 */
+  watchCompact(slots, t) {
+    for (const slot of slots) {
+      const st = this.m.state.slots[slot.id];
+      if (st && st.compactWatch && t > st.compactWatch.deadline) {
+        if (st.preCompact && st.preCompact.phase === 'running') continue; // 전환 전 압축의 기한은 재시작기가 본다 (preSwitchCompact.timeoutSec)
+        st.compactWatch = null;
+        this.m.events.append({ kind: 'restart', level: 'warn', action: '압축 흔적 없음', slot: slot.id, text: '5분' });
+      }
+    }
+  }
+
+  /** 처음 뜰 때: 기록에서 Fable 이 지금 막혀 있는지 판단한다 (SPEC 7.5 · 관찰만) */
+  initialMode(t) {
+    const m = this.m;
+    let okAt = null;
+    for (const tr of this.trackers.values()) if (tr.summary.lastFableOk && (!okAt || tr.summary.lastFableOk > okAt)) okAt = tr.summary.lastFableOk;
+    // 마지막 Fable 성공 뒤의 한도 오류들 중 가장 이른 것 = 처음 감지한 슬롯 (계정 단위라 몇십 초 사이에 몰린다)
+    let first = null;
+    let firstSlot = null;
+    let latest = null;
+    for (const [sid, tr] of this.trackers) {
+      const slotId = this.slotOfSid.get(sid);
+      if (!slotId) continue;
+      const l = tr.summary.lastFableLimit;
+      if (!l || (okAt && l.t <= okAt)) continue;
+      if (!first || l.t < first.t) {
+        first = l;
+        firstSlot = slotId;
+      }
+      if (!latest || l.t > latest.t) latest = l;
+    }
+    const st = m.state;
+    st.lastFableOkAt = okAt;
+    if (latest) {
+      const until = blockedUntil(latest, m.cfg.fableReset);
+      st.lastLimitEvent = { slot: firstSlot, t: first.t, resetsAt: latest.resetsAt, rateLimitType: latest.rateLimitType, rule: latest.rule };
+      if (until > t) {
+        st.mode = 'opus';
+        st.modeReason = 'auto-limit';
+        st.modeSince = first.t;
+        st.fableBlockedUntil = until;
+      }
+    }
+    const tz = m.cfg.fableReset.tz;
+    m.events.append({
+      kind: 'system',
+      action: '기록 확인',
+      text: st.mode === 'opus' ? `Fable 한도 · 복귀 ${fmtStamp(st.fableBlockedUntil, tz)}` : 'Fable',
+    });
+  }
+
+  /** 상태 파일에 남길 읽은 자리: 이번에 본 세션 + 최근 14일 안에 본 세션 · 끝난 세션은 따라가지 않는다 */
+  saved(seenSids, t) {
+    const out = {};
+    for (const [sid, tr] of this.trackers) {
+      if (seenSids.has(sid)) out[sid] = { ...tr.save(), seenAt: t };
+      else this.trackers.delete(sid);
+    }
+    for (const [sid, v] of Object.entries(this.m.state.transcripts)) if (!out[sid] && v && t - (v.seenAt || 0) < KEEP_TRANSCRIPT_STATE_MS) out[sid] = v;
+    return out;
+  }
+}
+
+module.exports = { Records };

@@ -1,0 +1,446 @@
+/* 이 프로젝트의 화면 규칙 — hyper_hq 부품(base.css) 위에 얹는 것만 · 색은 토큰만 (DESIGN.md 2 · 5절)
+ * 원본에 없는 요소: 상태 글자 .st-* · 속성 태그 .tg · 모델 카드의 큰 글자 · 로그 줄 · 설정 묶음 머리 */
+
+/* 상태 = 색 글자 (DESIGN 2.2) */
+.st-run {
+  color: var(--green);
+}
+.st-run::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+  margin-right: 5px;
+  vertical-align: 1px;
+}
+.st-idle {
+  color: var(--ink3);
+}
+.st-pend {
+  color: var(--pen);
+}
+.st-bad {
+  color: var(--red);
+  font-weight: 600;
+}
+/* 답 대기 (사용자 답이 필요함): 강조색 점 + 굵은 글자 — 대기 중인 일은 강조색 (DESIGN 2.2) */
+.st-ask {
+  color: var(--pen);
+  font-weight: 600;
+}
+.st-ask::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pen);
+  margin-right: 5px;
+  vertical-align: 1px;
+}
+/* 속성 = 테두리 태그 (DESIGN 2.4 · 5절): 보호 · 기존 탭 · 수동 */
+.tg {
+  display: inline-block;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--rule2);
+  border-radius: var(--r-s);
+  color: var(--ink2);
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+
+/* 카드 사이 · 두 칸 */
+.card + .card {
+  margin-top: var(--gap-card);
+}
+.grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap-card);
+  margin-bottom: var(--gap-card);
+}
+.grid2 .card + .card {
+  margin-top: 0;
+}
+
+/* 모델 카드 */
+.mode-big {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 2px 0 4px;
+}
+.mode-big b {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+.kv {
+  font-size: 13px;
+  color: var(--ink2);
+}
+.kv.muted {
+  color: var(--ink3);
+}
+.card .full {
+  width: 100%;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+/* 줄 앞 번호 (= 탭 순서) */
+.ord {
+  color: var(--ink3);
+  font-weight: 500;
+  margin-right: 8px;
+}
+.row2-m1.st-run,
+.row2-m1.st-idle,
+.row2-m1.st-pend,
+.row2-m1.st-ask,
+.row2-m1.st-bad {
+  font-size: 13px;
+}
+/* 답 대기 카드: 맨 위 · 머리 아이콘을 강조색으로 (있을 때만 뜬다) */
+.ask-card .ch .hqi {
+  color: var(--pen);
+}
+.ask-card .row2-s {
+  color: var(--pen);
+}
+/* 링크로 된 단추 (열기 = Remote Control): 단추 모양 그대로 · 밑줄 없음 */
+a.btn {
+  text-decoration: none;
+}
+.empty {
+  color: var(--ink3);
+  font-size: 13px;
+  padding: 6px 2px 2px;
+}
+
+/* 로그 줄: 동작 · 이름 / 날짜 · 내용 */
+.ev {
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--rule);
+}
+.ev:last-of-type {
+  border-bottom: 0;
+}
+.ev-t {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.ev-s {
+  font-size: 13px;
+  color: var(--ink2);
+  margin-top: 1px;
+}
+.log-card .ch .act {
+  flex-wrap: wrap;
+}
+.phone .log-card .ch .act {
+  margin-left: 0;
+  width: 100%;
+}
+
+/* PC 세션 표: 열 너비 고정 (값이 바뀌어도 흔들리지 않게 · hyper_hq 5장) · 너비는 머리 칸에
+ * 표를 담은 카드가 좁으면(배율 120% · 좁은 창) 폴더 열을 숨기고 고르기 칸을 넓힌다 — 창 폭이 아니라 칸 폭 기준 (hyper_hq 6.2.2) */
+.ses-card {
+  container: ses / inline-size;
+}
+.tbl.ses {
+  table-layout: fixed;
+}
+.tbl.ses .h-n {
+  width: 32px;
+}
+.tbl.ses .h-name {
+  width: 18%;
+}
+.tbl.ses .h-dir {
+  width: 12%;
+}
+.tbl.ses .h-st {
+  width: 14%;
+}
+.tbl.ses .h-model {
+  width: 17%;
+}
+.tbl.ses .h-eff,
+.tbl.ses .h-ac {
+  width: 13%;
+}
+.tbl.ses .h-ctx {
+  width: 56px;
+}
+.tbl.ses .h-ops {
+  width: 40px;
+}
+@container ses (max-width: 1000px) {
+  .tbl.ses .h-dir,
+  .tbl.ses td.dir {
+    display: none;
+  }
+  .tbl.ses .h-name {
+    width: 20%;
+  }
+  .tbl.ses .h-st {
+    width: 15%;
+  }
+  .tbl.ses .h-model {
+    width: 20%;
+  }
+  .tbl.ses .h-eff,
+  .tbl.ses .h-ac {
+    width: 15%;
+  }
+}
+.tbl.ses td {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tbl .dir {
+  color: var(--ink2);
+  font-size: 13px;
+}
+
+/* 설정: 폰은 묶음 머리 + 묶음 상자 (hyper_hq 6.4 폰 「설정 묶음 제목」) · PC 는 카드 */
+.ph-group-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15.5px;
+  font-weight: 650;
+  margin: 2px 2px 8px;
+}
+.phone .ph-list .row .seg,
+.phone .ph-list .row .cb,
+.phone .ph-list .row > span:last-child {
+  margin-left: auto;
+}
+.set-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 2px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 14.5px;
+}
+.set-row:last-child {
+  border-bottom: 0;
+}
+.set-row > :last-child:not(:first-child) {
+  margin-left: auto;
+}
+.set-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap-card);
+  max-width: 1100px;
+}
+.set-grid .card + .card {
+  margin-top: 0;
+}
+@media (max-width: 1100px) {
+  .set-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.pc .content .card {
+  max-width: none;
+}
+.pc .content .narrow {
+  max-width: 860px;
+}
+
+/* 위 줄 연결 상태 (PC) */
+.proto .sync-st {
+  margin-right: 0;
+}
+
+/* 아래 시트 머리 (세션 이름 · 시안) */
+.sheet-h {
+  padding: 6px 14px 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink2);
+}
+/* 메뉴 묶음 머리 (작업 · 세션): 줄과 같은 왼쪽 맞춤 · 작은 흐린 글자 (DESIGN 5) */
+.mm-h {
+  padding: 6px 10px 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink3);
+}
+.sheet .mm-h {
+  padding: 8px 14px 2px;
+}
+/* 편집 창: 세그먼트 아래 떨어진 칸 (자동 압축 켜짐 · 기준) */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+.edm-b .kv {
+  margin-bottom: 4px;
+}
+.edm-b .fr {
+  align-items: start;
+}
+.edm-b .fr > span:first-child {
+  padding-top: 6px;
+}
+/* 셸 목록 창: 줄을 창 폭으로 · 긴 명령은 줄바꿈 */
+.edm-b.shells .row2 {
+  align-self: stretch;
+}
+.edm-b.shells .row2-t {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+/* 확인 창 안의 세그먼트 */
+.modal .seg {
+  margin: 0 0 10px;
+}
+/* 줄을 누르면 설정 창 (폰) */
+.row2.row2-go .row2-ops {
+  cursor: default;
+}
+/* 표 안 고르기 칸 */
+.tbl.ses .sel {
+  height: 32px;
+  font-size: 13.5px;
+  padding: 0 8px;
+  width: 100%;
+  min-width: 0;
+}
+.tbl.ses td.ops {
+  overflow: visible;
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* Claude Code 버전 칸 (설정 → 데몬): 버전 · 최신 · 단추가 오른쪽에 모여 줄바꿈 */
+.ver {
+  margin-left: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 8px;
+}
+.ver .ic {
+  width: 30px;
+  height: 30px;
+}
+.ver .ver-dim {
+  color: var(--ink3);
+}
+
+/* ───── 스위치 자리 (2026-11-26 사용성 정리 · 부품은 base.css .tgl — hyper_hq 6.4.1) ───── */
+/* 카드 머리의 「스위치 + 글자」(모델 카드의 자동 전환): 작은 단추와 같은 글자 크기 */
+.ch .act .sw-l {
+  font-size: 13.5px;
+  color: var(--ink2);
+  margin-right: 4px;
+}
+.phone .ch .act .sw-l {
+  font-size: 14px;
+}
+/* 세션 줄 끝: 전원 스위치 · ⋯ — 스위치 둘레에 숨 쉴 자리 (폰은 누르는 자리가 42px 로 넓다) */
+.row2-ops {
+  align-items: center;
+}
+.row2-ops > .tgl {
+  margin: 0 8px 0 4px;
+}
+/* PC 표 끝 칸: 스위치 · ⋯ 를 한 줄로 오른쪽에 */
+.tbl.ses .h-ops {
+  width: 84px;
+}
+.tbl.ses td.ops {
+  text-align: right;
+}
+.tbl.ses td.ops > .tgl {
+  margin-right: 10px;
+}
+/* 메뉴 줄의 대상 수 (전체 메뉴 · 「켜기 3」) */
+.mm-i .mm-n {
+  margin-left: auto;
+  padding-left: 14px;
+  color: var(--ink3);
+  font-size: 13px;
+}
+/* 설정 칸의 스위치 줄 (편집 창 · 「새 대화」 · 「바로 켜기」): 이름표와 가운데 맞춤 */
+.edm-b .fr:has(> .tgl) {
+  align-items: center;
+}
+.edm-b .fr:has(> .tgl) > span:first-child {
+  padding-top: 0;
+}
+/* 전체 설정 창: 바뀌는 세션 · 다시 시작 · 먼저 압축 */
+.edm-b .edm-sum {
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+  color: var(--ink2);
+  line-height: 1.6;
+}
+/* 폰 설정 목록 줄의 스위치는 줄 끝으로 */
+.phone .ph-list .row > .tgl {
+  margin-left: auto;
+}
+/* 설정 줄이 <label> 이어도 줄 전체 폭 (base.css 의 label:has(> .tgl) inline-flex 보다 뒤에 · 같은 무게 — 코드 리뷰 2026-11-26) */
+label.set-row {
+  display: flex;
+}
+
+/* 폴더 화면: 지금 보는 폴더까지의 경로 (마디를 누르면 그 폴더로 · SPEC 14.2) · 하위 폴더가 있는 줄의 › */
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  margin: -2px 0 8px;
+  font-size: 13.5px;
+  color: var(--ink3);
+}
+.crumbs button {
+  color: var(--ink2);
+  padding: 2px 5px;
+  border-radius: var(--r-s);
+}
+.crumbs button:hover {
+  background: var(--s2);
+}
+.crumbs .cur {
+  color: var(--ink);
+  font-weight: 600;
+  padding: 2px 5px;
+}
+.phone .crumbs button {
+  min-height: 32px;
+}
+.row2-ops .ic.go {
+  color: var(--ink3);
+  pointer-events: none;
+}
+/* 설정 줄의 긴 경로 (워크스페이스): 줄 끝에 붙이고 넘치면 줄바꿈 */
+.set-row .path,
+.ph-list .row .path {
+  margin-left: auto;
+  text-align: right;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}

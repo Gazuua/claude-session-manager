@@ -1,0 +1,359 @@
+'use strict';
+/* 대시보드 슬롯 동작 (SPEC 6.5 · 8 · 11 · 12 · 14.2): 설정 · 재시작 · 지금 압축 · 켜기 · 끄기 · 빼기 · 추가 · 빠진 세션 띄우기
+ * API(server/api.js)가 값을 검사한 뒤 부른다 — 여기서도 한 번 더 본다 (폴더는 후보에서만 · id 는 서버가 만든다)
+ * 폴더와 대화 기록은 어떤 경우에도 지우지 않는다 (CLAUDE.md 절대 규칙)
+ * 꺼 둠 (SPEC 12.4 · slots.json 의 parked): 대시보드에서 끈 세션 · 바로 띄우지 않고 넣은 폴더 — 켜기 전까지 스스로 띄우지 않는다 */
+const path = require('node:path');
+const { readSessionFiles } = require('../claude/registry.js');
+const { normDir } = require('../lib/paths.js');
+const { FAMILY_LABEL } = require('../claude/models.js');
+const { pidExists } = require('../win/proc.js');
+const { hasConversation } = require('../claude/projects.js');
+const { newSessionId } = require('../claude/launchspec.js');
+const { verifyTarget } = require('../win/kill.js');
+const { saveSlots, addableDir, dirParts, normRel, newSlot, withParked, validFolderName, createFolder, MODEL_POLICIES, EFFORT_POLICIES } = require('../slots.js');
+
+/** 탭 이름 기본값: 폴더의 마지막 마디 · 이미 있으면 「위 마디-마지막 마디」 (여러 단계 폴더에서 같은 이름이 흔하다 · 예: app) */
+function defaultTitle(dir, slots) {
+  const parts = dir.split('/');
+  const last = parts[parts.length - 1];
+  const taken = (t) => slots.some((s) => s.title.toLowerCase() === t.toLowerCase());
+  if (!taken(last) || parts.length < 2) return last;
+  return `${parts[parts.length - 2]}-${last}`;
+}
+
+const CLOSE_WAIT_MS = 15_000; // 끄기 · 빼기 뒤 탭이 닫히기를 기다리는 시간 — 그동안의 켜기는 받지 않는다 (닫히는 탭과 새 탭이 엇갈리지 않게)
+const POLICY_LABEL = { auto: '자동', ...FAMILY_LABEL };
+const acText = (ac) => (ac.enabled ? `켜짐 · ${ac.window}` : '꺼짐');
+
+class SlotActions {
+  /** m: 감시(monitor) — cfg · slots(바꾸면 다시 넣는다) · state · events · now · save · kick · tick · snap · viewById · launch · procQuery · restarter */
+  constructor(m) {
+    this.m = m;
+  }
+
+  /** 슬롯 설정 (SPEC 6.5 · 14.2): 바꾸면 적용 대기 → 쉴 때(기본) 또는 지금 다시 띄운다 */
+  updateSettings(id, { model, effort, autocompact, apply = 'idle', log = true }) {
+    const m = this.m;
+    const i = m.slots.findIndex((s) => s.id === id);
+    if (i < 0) return { ok: false, status: 404, error: 'slot' };
+    const old = m.slots[i];
+    const next = { ...old, model: model ?? old.model, effort: effort ?? old.effort, autocompact: autocompact ? { enabled: !!autocompact.enabled, window: autocompact.window || 'auto' } : old.autocompact };
+    const parts = [];
+    if (next.model !== old.model) parts.push(`모델 ${POLICY_LABEL[next.model]}`);
+    if (next.effort !== old.effort) parts.push(`effort ${next.effort === 'auto' ? '자동' : next.effort}`);
+    if (acText(next.autocompact) !== acText(old.autocompact)) parts.push(`자동 압축 ${acText(next.autocompact)}`);
+    if (!parts.length) return { ok: true, changed: false };
+    const list = [...m.slots];
+    list[i] = next;
+    m.slots = saveSlots(m.cfg, list);
+    const st = m.state.slots[id] || (m.state.slots[id] = {});
+    st.pendingReason = `설정 변경(${parts.join(' · ')})`;
+    delete st.pendingResume; // 앞서 모드 전환이 정해 둔 것(복귀 때는 보내지 않음)은 새 이유에 맞지 않는다 → 설정(이어서 진행)을 따른다 (SPEC 9)
+    st.applyWhen = apply === 'now' ? 'now' : 'idle';
+    m.restarter.cancel(id);
+    if (log) m.events.append({ kind: 'settings', action: '설정', slot: id, text: `${parts.join(' · ')} · ${apply === 'now' ? '지금' : '쉴 때'}` });
+    m.save();
+    if (apply === 'now') m.kick();
+    return { ok: true, changed: true };
+  }
+
+  /** 전체 설정 (SPEC 6.5 · 14.4 · 2026-11-23 모델 · 11-26 effort · 자동 압축까지): 모든 슬롯을 한 번에 — 준 칸만 바꾸고 안 준 칸은 그대로
+   *  적용은 슬롯 하나와 같다 (쉴 때 · 지금) · 문맥이 크면 먼저 압축 (8.2 · 재시작기) · 로그는 한 줄 */
+  updateAllSettings({ model, effort, autocompact, apply = 'idle' } = {}) {
+    const m = this.m;
+    if (model !== undefined && !MODEL_POLICIES.includes(model)) return { ok: false, status: 400, error: 'model' };
+    if (effort !== undefined && !EFFORT_POLICIES.includes(effort)) return { ok: false, status: 400, error: 'effort' };
+    if (autocompact !== undefined && !(autocompact && typeof autocompact.enabled === 'boolean' && m.cfg.autocompactWindows.includes(autocompact.window || 'auto'))) return { ok: false, status: 400, error: 'autocompact' };
+    if (model === undefined && effort === undefined && autocompact === undefined) return { ok: false, status: 400, error: 'empty' };
+    const ac = autocompact ? { enabled: autocompact.enabled, window: autocompact.window || 'auto' } : undefined;
+    const differs = (s) => (model !== undefined && s.model !== model) || (effort !== undefined && s.effort !== effort) || (ac && acText(s.autocompact) !== acText(ac));
+    const ids = m.slots.filter(differs).map((s) => s.id);
+    for (const id of ids) this.updateSettings(id, { model, effort, autocompact: ac, apply, log: false });
+    if (ids.length) {
+      const what = [model !== undefined && `모델 ${POLICY_LABEL[model]}`, effort !== undefined && `effort ${effort === 'auto' ? '자동' : effort}`, ac && `자동 압축 ${acText(ac)}`].filter(Boolean).join(' · ');
+      m.events.append({ kind: 'settings', action: '전체 설정', text: `${what} · 세션 ${ids.length}개 · ${apply === 'now' ? '지금' : '쉴 때'}` });
+      m.save();
+    }
+    return { ok: true, changed: ids };
+  }
+
+  /** 예전 이름 (화면이 옛 판으로 남아 있을 때) — 모델만 · 쉴 때 */
+  updateAllModels(model) {
+    return this.updateAllSettings({ model });
+  }
+
+  /** 재시작 · 지금 압축 (SPEC 8 · 8.1): 사용자가 누른 것 — 횟수 제한에서 뺀다 */
+  requestRestart(id, { now = false, compact = false } = {}) {
+    const m = this.m;
+    const v = m.viewById(id);
+    if (!v) return { ok: false, status: 404, error: 'slot' };
+    if (!v.tab || (v.running && !v.wrapper)) return { ok: false, status: 409, error: v.running ? 'legacy' : 'no-tab' };
+    // 이어서 진행 메시지는 설정(이어서 진행 · SPEC 9)을 따른다 — 끄는 순간에 정한다 (restarter.js bySetting)
+    const job = m.restarter.enqueue({ slot: id, reason: compact ? '압축' : '수동 재시작', ...(compact ? { firstInput: 'compact' } : { bySetting: true }), when: now ? 'now' : 'idle', user: true });
+    m.kick();
+    return { ok: true, queued: job.id, when: job.when };
+  }
+
+  /** 빼기 (SPEC 12.3): 목록에서만 · 세션도 종료(쉴 때만) */
+  async remove(id, { stopSession = false } = {}) {
+    const m = this.m;
+    const slot = m.slots.find((s) => s.id === id);
+    if (!slot) return { ok: false, status: 404, error: 'slot' };
+    if (slot.protected) return { ok: false, status: 403, error: 'protected' };
+    const v = m.viewById(id);
+    if (stopSession && v && v.busy) return { ok: false, status: 409, error: 'busy' };
+    const st = m.state.slots[id] || (m.state.slots[id] = {});
+    let stopped = false;
+    if (stopSession && v && v.tab) {
+      if (v.running && !v.wrapper) return { ok: false, status: 409, error: 'legacy' };
+      const r = await this.stopSession(slot, v, st, { kind: 'settings', failAction: '빼기 실패' });
+      if (!r.ok) return r; // 못 껐으면 목록에서도 빼지 않는다
+      stopped = r.stopped;
+    }
+    m.restarter.drop(id);
+    // 셸 탭 (SPEC 10): 종료 의도를 전하려면 그 탭의 셸을 알아야 한다 → 의도와 함께 남긴다
+    const shell = st.stopIntent && Number.isInteger(st.shellPid) && st.shellStart ? { shellPid: st.shellPid, shellStart: st.shellStart, wrapperPid: st.wrapperPid || null } : {};
+    m.state.slots[id] = st.stopIntent ? { stopIntent: st.stopIntent, ...shell } : {};
+    m.slots = saveSlots(m.cfg, m.slots.filter((s) => s.id !== id));
+    m.events.append({ kind: 'settings', action: '빼기', slot: id, text: [stopSession ? '세션도 종료' : '목록에서만', m.cfg.dryRun && stopSession ? 'dry-run' : null].filter(Boolean).join(' · ') });
+    m.save();
+    if (stopped) await m.nudger.poke(id).catch(() => {}); // 평소 프롬프트에 있는 셸 탭이면 바로 전한다 (아니면 아무것도 안 한다)
+    return { ok: true, stopped };
+  }
+
+  /** 세션 끄고 탭 닫기 (빼기 · 세션도 종료 / 끄기): 종료 의도를 남기고 그 claude 만 끈다 (대상 확인 뒤 · win/kill.js) → 래퍼가 의도를 받아 탭이 닫힌다
+   *  claude 가 꺼져 있으면 기다리던 래퍼가 묻다가 받는다 · 평소 프롬프트의 셸 탭은 부른 쪽이 깨운다 (nudger.poke)
+   *  dry-run · 탭이 없으면 아무것도 하지 않는다 · 못 껐으면 종료 의도도 거둔다 (남겨 두면 나중에 그 탭이 엉뚱하게 닫힌다)
+   *  @returns {Promise<{ok: true, stopped: boolean} | {ok: false, status: number, error: string}>} */
+  async stopSession(slot, v, st, { kind, failAction }) {
+    const m = this.m;
+    if (!v || !v.tab || m.cfg.dryRun) return { ok: true, stopped: false };
+    st.stopIntent = { requestedAt: m.now() };
+    if (v.running) {
+      const target = await verifyTarget({ cfg: m.cfg, slot, st, query: m.procQuery, readSession: m.restarter.readSession });
+      if (!target.ok) {
+        delete st.stopIntent;
+        return { ok: false, status: 409, error: target.why };
+      }
+      try {
+        await m.restarter.kill(target.pid);
+      } catch (e) {
+        delete st.stopIntent;
+        m.events.append({ kind, level: 'warn', action: failAction, slot: slot.id, text: String(e.code || 'error').slice(0, 40) });
+        return { ok: false, status: 500, error: 'kill' };
+      }
+    }
+    return { ok: true, stopped: true };
+  }
+
+  /** 끄기 (SPEC 12.4 · 2026-11-26 탭 순서): claude 만 끈다 · 탭은 그 자리에 평소 프롬프트로 남는다 (닫으면 다시 켤 때 창 맨 끝에 붙는다)
+   *  목록에는 남는다 (꺼 둠) — 켜기 전까지 재부팅 · 배치 · 빠진 세션 띄우기로도 claude 는 뜨지 않는다 (탭 자리는 연다)
+   *  작업 중이어도 끈다 (확인 창이 알린다 · 재시작과 같다) · 기존 탭은 끄지 않는다
+   *  보호 슬롯도 하나씩은 끌 수 있다 (2026-11-25 — 보호는 「뺄 수 없다」뿐이다 · 켜기로 되돌린다) · 전체 끄기는 보호 슬롯을 뺀다 (offAll) */
+  async off(id, { log = true } = {}) {
+    const m = this.m;
+    const slot = m.slots.find((s) => s.id === id);
+    if (!slot) return { ok: false, status: 404, error: 'slot' };
+    const v = m.viewById(id);
+    if (v && v.running && !v.wrapper) return { ok: false, status: 409, error: 'legacy' };
+    const st = m.state.slots[id] || (m.state.slots[id] = {});
+    let target = null;
+    if (v && v.running && !m.cfg.dryRun) {
+      target = await verifyTarget({ cfg: m.cfg, slot, st, query: m.procQuery, readSession: m.restarter.readSession });
+      if (!target.ok) return { ok: false, status: 409, error: target.why };
+    }
+    // 예약해 둔 것은 끄기 전에 거둔다 (재시작 · 켜기 · 전환 전 압축 · 다시 뜨기 확인) — 끈 claude 를 래퍼가 다시 띄우지 않게 · 다음에 켤 때 그때의 목표로 뜬다
+    m.restarter.drop(id);
+    delete st.restartIntent;
+    delete st.preCompact;
+    st.compactWatch = null;
+    st.needsCheck = false;
+    // 꺼 둠을 먼저 적는다 — 끄는 사이에 오는 탭(재부팅 · 배치 직후)도 claude 를 띄우지 않고 기다린다 (실행 계획 · launchplan.js)
+    const wasParked = !!slot.parked;
+    if (!wasParked) m.slots = saveSlots(m.cfg, m.slots.map((s) => (s.id === id ? withParked(s, true) : s)));
+    let stopped = false;
+    if (target) {
+      st.offIntent = { requestedAt: m.now() }; // 끄기로 끈 것 — 「바로 끝남」이 아니다 (wrappers.js) · 의도는 남기지 않는다 → 래퍼는 평소 프롬프트(래퍼 탭은 「세션 종료됨」)
+      try {
+        await m.restarter.kill(target.pid);
+        stopped = true;
+      } catch (e) {
+        delete st.offIntent;
+        if (!wasParked) m.slots = saveSlots(m.cfg, m.slots.map((s) => (s.id === id ? withParked(s, false) : s)));
+        m.events.append({ kind: 'restart', level: 'warn', action: '끄기 실패', slot: id, text: String(e.code || 'error').slice(0, 40) });
+        m.save();
+        return { ok: false, status: 500, error: 'kill' };
+      }
+    }
+    if (log) m.events.append({ kind: 'restart', action: '끄기', slot: id, text: m.cfg.dryRun && v && v.running ? 'dry-run' : '' });
+    m.save();
+    m.kick();
+    return { ok: true, stopped };
+  }
+
+  /** 전체 끄기 (SPEC 12.4): 끌 수 있는 세션을 모두 끈다 — 보호 슬롯 · 기존 탭 · 이미 꺼 둔 것(닫을 탭도 없음)은 빼고 · 작업 중이어도 끈다 (확인 창이 알린다)
+   *  한꺼번에 한다 (대상 확인 · 끄기가 세션마다 1초쯤이라 하나씩 하면 오래 걸린다) · 로그는 한 줄 · 안 된 것은 슬롯마다 경고 */
+  async offAll() {
+    const m = this.m;
+    const targets = m.slots.filter((s) => {
+      const v = m.viewById(s.id);
+      return v && !s.protected && !(v.running && !v.wrapper) && (v.running || !s.parked); // 떠 있는 것 · 꺼졌는데 꺼 둔 것은 아닌 것 (오는 중인 탭 포함)
+    });
+    const results = await Promise.all(targets.map((s) => this.off(s.id, { log: false }).catch((e) => ({ ok: false, error: String((e && e.code) || 'error') }))));
+    const done = targets.filter((_, i) => results[i].ok);
+    const failed = targets.map((s, i) => ({ id: s.id, error: results[i].error })).filter((_, i) => !results[i].ok);
+    if (done.length) m.events.append({ kind: 'restart', action: '전체 끄기', text: `${done.map((s) => s.title).join(' ')}${m.cfg.dryRun ? ' · dry-run' : ''}` });
+    for (const f of failed) m.events.append({ kind: 'restart', level: 'warn', action: '끄기 안 됨', slot: f.id, text: String(f.error || '').slice(0, 40) });
+    return { ok: true, done: done.map((s) => s.id), failed };
+  }
+
+  /** 전체 켜기 (SPEC 12.4): 꺼진 세션을 모두 켠다 (꺼 둔 것도 푼다) · 같은 대화로 — 탭이 없는 것들은 재시작기가 슬롯 순서대로 한 번에 띄운다 · 로그는 한 줄 */
+  onAll() {
+    const m = this.m;
+    const done = [];
+    const failed = [];
+    for (const s of m.slots) {
+      const v = m.viewById(s.id);
+      if (!v || v.running || m.restarter.startingOf(s.id)) continue;
+      const r = this.on(s.id, { log: false });
+      if (r.ok) done.push(s);
+      else failed.push({ id: s.id, error: r.error });
+    }
+    if (done.length) m.events.append({ kind: 'restart', action: '전체 켜기', text: done.map((s) => s.title).join(' ') });
+    for (const f of failed) m.events.append({ kind: 'restart', level: 'warn', action: '켜기 안 됨', slot: f.id, text: String(f.error || '').slice(0, 40) });
+    return { ok: true, done: done.map((s) => s.id), failed };
+  }
+
+  /** 켜기 (SPEC 12.4): 꺼진 세션을 띄운다 · 꺼 둔 것이면 푼다
+   *  띄우는 일은 재시작기가 다음 점검에서 한다 — 그때의 탭 유무로 정한다 (탭이 없으면 작업 창에 새 탭 · 있으면 그 탭에서 · restarter.js)
+   *  newConversation: 지난 대화를 잇지 않고 새 대화로 (아는 ID · 기록 없음 → --session-id · SPEC 6.4) */
+  on(id, { newConversation = false, log = true } = {}) {
+    const m = this.m;
+    const slot = m.slots.find((s) => s.id === id);
+    if (!slot) return { ok: false, status: 404, error: 'slot' };
+    const v = m.viewById(id);
+    if (!v) return { ok: false, status: 409, error: 'starting' }; // 첫 점검 전
+    if (v.running) return { ok: false, status: 409, error: 'running' };
+    // 띄우는 중 (켜기를 눌렀거나 다른 길로 탭을 띄웠다): 또 띄우면 탭이 둘이 된다 · 새 대화로 켜기는 이미 옛 대화로 뜨는 중이라 받지 않는다 (코드 리뷰 2026-11-26)
+    const st = m.state.slots[id] || (m.state.slots[id] = {});
+    if (m.restarter.startingOf(id)) {
+      if (newConversation) return { ok: false, status: 409, error: 'starting' };
+      // 오는 중인 탭이 꺼 둔 슬롯의 것이면 (재부팅 · 배치 직후) 꺼 둠만 푼다 → 그 탭이 닿으면 그대로 뜬다 (탭을 하나 더 띄우지 않는다)
+      if (!slot.parked) return { ok: true, already: true };
+      m.slots = saveSlots(m.cfg, m.slots.map((s) => (s.id === id ? withParked(s, false) : s)));
+      if (log) m.events.append({ kind: 'restart', action: '켜기', slot: id, text: '' });
+      m.save();
+      return { ok: true };
+    }
+    delete st.offIntent;
+    if (st.stopIntent) {
+      // 닫는 중인 탭 (탭 다시 만들기 등): 조금 기다리게 한다 · 오래 남은 종료 의도는 닫히지 않은 탭이다 (그 탭에서 다른 프로그램이 도는 중) → 거두고 그 탭에서 띄운다
+      if (v.tab && m.now() - st.stopIntent.requestedAt < CLOSE_WAIT_MS) return { ok: false, status: 409, error: 'closing' };
+      delete st.stopIntent;
+    }
+    if (slot.parked) m.slots = saveSlots(m.cfg, m.slots.map((s) => (s.id === id ? withParked(s, false) : s)));
+    if (newConversation) st.sessionId = newSessionId();
+    st.needsCheck = false;
+    m.restarter.start(id);
+    if (log) m.events.append({ kind: 'restart', action: '켜기', slot: id, text: newConversation ? '새 대화' : '' });
+    m.save();
+    m.kick();
+    return { ok: true };
+  }
+
+  /** 폴더 추가 (SPEC 12.2): 후보에 있는 폴더만 (서버에서 다시 검사) · slot id 는 서버가 만든다 */
+  /** 그 폴더에서 한 대화가 있는지 (폴더 추가 창의 「새 대화」 · SPEC 6.4 · 12.2) */
+  hasConversation(dir) {
+    return hasConversation(this.m.cfg.claudeHome, path.join(this.m.cfg.workspace, dir));
+  }
+
+  /** newConversation: 그 폴더의 지난 대화를 잇지 않고 새 대화로 (다시 만든 작업 폴더 · SPEC 6.4) — 이미 떠 있는 claude 가 있으면 그것을 그대로 본다
+   *  create: 새 폴더 (SPEC 12.5 · 사용자 승인 2026-11-25) — dir 은 이름만 · 워크스페이스 바로 아래에 빈 폴더를 만들고 넣는다 · 언제나 새 대화
+   *    (같은 이름의 옛 폴더에서 한 대화가 남아 있어도 잇지 않는다) · 다른 값이 틀리면 폴더를 만들기 전에 거절한다 */
+  async add({ dir, title, position, model = 'auto', effort = 'auto', autocompact = { enabled: true, window: 'auto' }, launchNow = true, newConversation = false, create = false }) {
+    const m = this.m;
+    const cfg = m.cfg;
+    if (m.slots.length >= cfg.maxSlots) return { ok: false, status: 409, error: 'max' };
+    // 폴더 = 워크스페이스 기준 상대 경로 (`a` · `a/b` · SPEC 12.1) — 새 폴더면 마지막 마디만 새로 (그 이름 규칙 · 12.5)
+    if (create) {
+      const parts = dirParts(dir);
+      if (!parts || !validFolderName(parts[parts.length - 1])) return { ok: false, status: 400, error: 'name' };
+      dir = parts.join('/');
+    } else {
+      const ok = addableDir(cfg, m.slots, dir);
+      if (!ok) return { ok: false, status: 400, error: 'dir' };
+      dir = ok;
+    }
+    const t = typeof title === 'string' && title ? title : defaultTitle(dir, m.slots);
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(t)) return { ok: false, status: 400, error: 'title' };
+    if (m.slots.some((s) => s.title.toLowerCase() === t.toLowerCase())) return { ok: false, status: 409, error: 'title-taken' };
+    if (!MODEL_POLICIES.includes(model) || !EFFORT_POLICIES.includes(effort) || !cfg.autocompactWindows.includes(autocompact.window)) return { ok: false, status: 400, error: 'value' };
+    if (create) {
+      if (cfg.dryRun) return { ok: false, status: 409, error: 'dry-run' }; // dry-run 은 바깥을 바꾸지 않는다
+      // 관리 중인 슬롯의 폴더 이름이면 만들지 않는다 (그 폴더가 지워져 있어도 — 만든 뒤 후보 검사에서 거절되면 폴더만 남는다 · 코드 리뷰 2026-11-26)
+      if (m.slots.some((s) => (normRel(s.dir) || s.dir).toLowerCase() === dir.toLowerCase())) return { ok: false, status: 409, error: 'exists' };
+      const made = createFolder(cfg, dir);
+      if (!made.ok) {
+        if (made.error === 'mkdir') m.events.append({ kind: 'settings', level: 'warn', action: '새 폴더 실패', text: `${dir} · ${made.code}` });
+        return { ok: false, status: made.error === 'exists' ? 409 : made.error === 'name' || made.error === 'parent' ? 400 : 500, error: made.error };
+      }
+      // 만든 폴더도 같은 검사를 거친다 (진짜 폴더 · 워크스페이스 안 · SPEC 12.1) — 아니면 넣지 않는다 (폴더는 그대로 둔다)
+      if (!addableDir(cfg, m.slots, dir)) return { ok: false, status: 400, error: 'dir' };
+    }
+    const base = dir.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 36) || 'slot';
+    let id = base;
+    for (let n = 2; m.slots.some((s) => s.id.toLowerCase() === id.toLowerCase()); n++) id = `${base}-${n}`;
+    const pos = Number.isInteger(position) ? Math.min(Math.max(position, 1), m.slots.length + 1) : m.slots.length + 1;
+    const list = [...m.slots];
+    // 바로 띄우지 않고 넣으면 꺼 둔 세션이다 — 켜기를 누를 때까지 재부팅 · 배치로도 뜨지 않는다 (SPEC 12.2 · 12.4)
+    list.splice(pos - 1, 0, newSlot({ id, title: t, dir, order: pos, model, effort, autocompact, parked: !launchNow }, m.now()));
+    m.slots = saveSlots(cfg, list.map((s, i) => ({ ...s, order: i + 1 })));
+    const dirAbs = normDir(path.join(cfg.workspace, dir));
+    const already = readSessionFiles(cfg.claudeHome).entries.some((e) => e.entrypoint === 'cli' && normDir(e.cwd) === dirAbs && pidExists(e.pid));
+    const fresh = (!!newConversation || create) && !already;
+    // 아는 ID 인데 기록이 없으면 그 ID 로 --session-id (SPEC 6.4) — 폴더의 지난 대화를 찾지 않는다
+    if (fresh) (m.state.slots[id] || (m.state.slots[id] = {})).sessionId = newSessionId();
+    m.events.append({ kind: 'settings', action: '추가', slot: id, text: `${dir} · ${pos}번째${create ? ' · 새 폴더' : fresh ? ' · 새 대화' : ''}${launchNow ? '' : ' · 꺼 둠'}` });
+    m.save();
+    let launched = false;
+    if (launchNow && already) m.events.append({ kind: 'restart', action: '띄우기 안 함', slot: id, text: '이미 떠 있음' });
+    if (launchNow && !already) {
+      const slot = m.slots.find((s) => s.id === id);
+      const r = await m.launch(cfg, [slot]);
+      if (!r.dryRun) {
+        (m.state.slots[id] || (m.state.slots[id] = {})).launchReason = 'add';
+        launched = true;
+      }
+      m.events.append({ kind: 'restart', action: '띄우기', slot: id, text: r.dryRun ? 'dry-run' : '' });
+    }
+    return { ok: true, id, launched };
+  }
+
+  /** 탭이 없는 슬롯을 띄운다 (SPEC 11 「빠진 세션 띄우기」 · 기동 때) — 이미 떠 있는 것(세션 · 래퍼)은 다시 띄우지 않는다 */
+  async launchMissing(reason = 'missing') {
+    const m = this.m;
+    const snap = m.snap || (await m.tick());
+    const missing = m.slots.filter((s) => {
+      const v = snap.slots.find((x) => x.id === s.id);
+      // 탭이 없는 슬롯 — 꺼 둔 것도 탭 자리는 연다 (claude 는 안 뜬다 · 실행 계획이 기다림 · SPEC 12.4) · 켜는 중(방금 띄운 탭이 아직 안 닿음)은 또 띄우지 않는다 (같은 대화에 탭이 둘 · 코드 리뷰 2026-11-26)
+      return v && !v.tab && !m.restarter.startingOf(s.id);
+    });
+    if (!missing.length) return { launched: [] };
+    const names = missing.map((s) => s.title).join(' ');
+    if (!m.cfg.dryRun) {
+      // 래퍼가 묻기 전에 적어 둔다 (기동 때 띄운 것이면 「재부팅 후 이어서 진행」을 볼 수 있게)
+      for (const s of missing) (m.state.slots[s.id] || (m.state.slots[s.id] = {})).launchReason = reason;
+      m.save();
+    }
+    const r = await m.launch(m.cfg, missing);
+    if (r.dryRun) {
+      m.events.append({ kind: 'restart', action: '띄우기', text: `dry-run · ${names}` });
+      return { launched: [], dryRun: true, would: missing.map((s) => s.id) };
+    }
+    m.events.append({ kind: 'restart', action: '띄우기', text: names });
+    return { launched: missing.map((s) => s.id) };
+  }
+}
+
+module.exports = { SlotActions };

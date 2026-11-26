@@ -1,0 +1,139 @@
+'use strict';
+/* 화면 비교용 꾸민 데이터 (실제 세션 · 링크 아님) — 상태 이름 · 창 · 메뉴가 모두 한 번씩 나오게
+ * 시각은 고정 (옛 화면 · 새 화면이 같은 「지금」을 본다) */
+const NOW = Date.parse('2026-11-12T01:07:14Z'); // 2026-11-12 (목) 10:07 KST
+const MIN = 60e3;
+
+const AC = { enabled: true, window: 'auto' };
+const OPUS = { model: 'opus', effort: 'max', autocompact: AC };
+const FABLE = { model: 'fable', effort: null, autocompact: AC };
+
+/** 슬롯 화면 상태 하나 (src/engine/views.js slotView 와 같은 필드) */
+function slot(order, id, title, over = {}) {
+  return {
+    id,
+    title,
+    dir: `proj-${id}`,
+    order,
+    protected: false,
+    model: 'auto',
+    effort: 'auto',
+    autocompact: AC,
+    running: true,
+    wrapper: true,
+    tab: true,
+    legacy: false,
+    status: 'idle',
+    busy: false,
+    version: '2.1.322',
+    shell: null,
+    shells: null,
+    ask: null,
+    rc: `https://claude.ai/code/session_00000000MOCK${id}`,
+    since: NOW - 90e3,
+    startedAt: NOW - 3 * 3600e3,
+    verified: true,
+    actual: { model: 'Opus 5.5', family: 'opus', effort: 'max', ctx: 433000 + order * 1000, lastAt: NOW - 2 * MIN },
+    stopped: null,
+    target: OPUS,
+    launched: OPUS,
+    pending: false,
+    queued: false,
+    manual: false,
+    ...over,
+  };
+}
+
+function status() {
+  const slots = [
+    slot(1, 'sm', 'manager', { protected: true, status: 'busy', busy: true, since: NOW - 12 * MIN }),
+    slot(2, 'ask1', 'proj-ask', { status: 'ask', busy: true, since: NOW - 4 * MIN, ask: { reason: '선택 창' } }),
+    slot(3, 'lim', 'proj-limit', { status: 'limit', model: 'fable', target: FABLE, launched: FABLE, stopped: { fable: true, t: NOW - 30 * MIN }, actual: { model: 'Fable 5.2', family: 'fable', effort: null, ctx: 229000, lastAt: NOW - 31 * MIN } }),
+    slot(4, 'pend', 'proj-pending', { status: 'pending', busy: true, pending: true, launched: FABLE, since: NOW - 2 * MIN }),
+    slot(5, 'sh', 'proj-shell', {
+      status: 'shell',
+      busy: true,
+      since: NOW - 3 * MIN,
+      shell: 'bash · npm run dev -- --port 5173 / powershell · node …/watch.js',
+      shells: [
+        { pid: 23456, start: '134389200000000001', shell: 'bash', what: 'npm run dev -- --port 5173', since: NOW - 47 * MIN },
+        { pid: 23999, start: '134389200000000002', shell: 'powershell', what: 'node …/watch.js --interval 10 --out "…/report.json"', since: NOW - 30e3 },
+      ],
+    }),
+    slot(6, 'off', 'proj-off', { status: 'off', running: false, wrapper: false, tab: false, since: null, actual: null, rc: null, version: null, effort: 'high', autocompact: { enabled: false, window: 'auto' } }),
+    slot(7, 'leg', 'proj-legacy', { wrapper: false, legacy: true, manual: true, model: 'sonnet', target: { model: 'sonnet', effort: null, autocompact: AC }, launched: null }),
+    slot(8, 'ask2', 'proj-input', { status: 'ask', busy: true, since: NOW - 40e3, ask: { reason: '입력 요청' }, rc: null }),
+  ];
+  const cmdsOf = (x) => (!x.running || !x.wrapper || ['limit', 'glimit', 'check', 'off'].includes(x.status) ? [] : x.status === 'ask' ? ['stop'] : x.busy && x.status !== 'shell' ? ['finish', 'stop'] : ['resume']);
+  for (const x of slots) x.cmds = cmdsOf(x);
+  const count = (s) => slots.filter((v) => v.status === s).length;
+  return {
+    now: NOW,
+    tz: 'Asia/Seoul',
+    daemon: { version: '0.0.1', startedAt: NOW - 3 * 3600e3 - 5 * MIN, pid: 1234, dryRun: false, config: 'config.json', claudeVersion: '2.1.322', procCheck: 'ok' },
+    updates: { channel: 'latest', installed: '2.1.322', latest: '2.1.330', checkedAt: NOW - MIN, error: null, checking: false, updating: false, outdated: 3 },
+    mode: {
+      mode: 'opus',
+      autoSwitch: true,
+      since: NOW - 23 * 3600e3,
+      reason: 'auto-limit',
+      fableBlockedUntil: Date.parse('2026-11-14T04:00:00Z'),
+      blocked: true,
+      returnDue: false,
+      lastLimit: { slot: 'lim', t: NOW - 23 * 3600e3, resetsAt: Date.parse('2026-11-14T04:00:00Z'), rateLimitType: 'seven_day', rule: 'text' },
+      lastProbe: null,
+      nextProbeAt: null,
+      probing: false,
+    },
+    settings: { resumePromptOnBoot: true, resumeOnRestart: 'cut', fableReset: { weekday: 6, time: '13:00' }, probeRetryMinutes: 15, idleDebounceSec: 45 },
+    slots,
+    counts: { ask: count('ask'), busy: count('busy'), shell: count('shell'), idle: count('idle'), pending: slots.filter((v) => v.pending).length, off: count('off'), limit: count('limit') + count('glimit') },
+    legacy: slots.filter((v) => v.legacy).length,
+    cutover: { pending: false, requestedAt: null, running: false },
+    missing: slots.filter((v) => !v.tab).length,
+    caps: { actions: true, compact: true, cutover: true },
+    access: 'tailscale',
+  };
+}
+
+function events() {
+  const rows = [
+    ['system', 'info', '시작', null, 'v0.0.1 · 실제 · 슬롯 8'],
+    ['restart', 'info', '띄우기 안 함', null, '같은 로그인'],
+    ['system', 'warn', '프로세스 확인 실패', null, 'powershell busy'],
+    ['switch', 'warn', 'Fable 한도', 'lim', '복귀 2026-11-14 (토) 13:00 · text'],
+    ['switch', 'info', '전환 · Fable → Opus', null, '자동 · 세션 5개'],
+    ['restart', 'info', '재시작', 'pend', 'Opus · max · 이어서 진행'],
+    ['settings', 'info', '설정', 'leg', '모델 Sonnet · 쉴 때'],
+    ['system', 'info', '백그라운드 셸', 'sh', 'bash · npm run dev -- --port 5173'],
+    ['system', 'info', '답 대기', 'ask1', '선택 창'],
+    ['restart', 'info', '작업 재개', 'sh', ''],
+  ];
+  const out = [];
+  for (let i = 0; i < 30; i++) {
+    const [kind, level, action, slotId, text] = rows[i % rows.length];
+    out.push({ t: NOW - i * 7 * MIN, id: (0xa00000000 + i).toString(16).padStart(10, '0'), level, kind, action, ...(slotId ? { slot: slotId } : {}), ...(text ? { text } : {}) });
+  }
+  return { events: out };
+}
+
+function folders() {
+  const s = status().slots;
+  return {
+    managed: s.map((v) => ({ id: v.id, title: v.title, dir: v.dir, order: v.order, protected: v.protected })),
+    candidates: [
+      { dir: 'new-proj', name: 'new-proj' },
+      { dir: 'tools', name: 'tools' },
+    ],
+    max: 12,
+  };
+}
+
+/** POST 응답: 셸 종료 = 409 · Fable 복귀(강제 아님) = probe 막힘 · 나머지 = ok */
+function postReply(p, body) {
+  if (p.endsWith('/shell-kill')) return [409, { error: '이미 끝남' }];
+  if (p === '/api/mode' && body && body.target === 'fable' && !body.force) return [409, { error: 'probe', probe: 'blocked' }];
+  return [200, { ok: true }];
+}
+
+module.exports = { status, events, folders, postReply, NOW, slot };

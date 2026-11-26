@@ -1,0 +1,360 @@
+'use strict';
+/* 재시작 (SPEC 8): 적용 대기 · 사용자 요청을 큐에 넣고, 한 번에 하나씩 같은 탭에서 다시 띄운다
+ * - 쉴 때: idle 이 idleDebounceSec 이상 이어졌을 때 (한도로 멈춘 세션은 기다리지 않음) · 지금: 바로
+ * - 한 번에 하나 · restartGapSec 간격 · 횟수 제한(같은 슬롯 minIntervalMin · 한 시간 maxPerHour — 사용자가 누른 것은 빼고)
+ * - 전환 전 압축 (SPEC 8.2): 모델이 바뀔 때(모드 전환 · 슬롯 설정 · 전체 모델) 문맥이 크면 두 번에 나눠 띄운다 —
+ *   ① 바뀌기 전 모델 그대로 /compact (state.slots[id].preCompact = running) → 기록에 압축 흔적(done) 또는 기한 · 한도(failed) → ② 새 모델로
+ * - 이어서 진행 메시지 (SPEC 9): 슬롯에 정해 둔 것(Fable 복귀 · Fable 한도 풀림)이 없으면 설정(이어서 진행 · 모두 · 끊긴 세션 · 없음)을 따른다
+ *   — 일에 bySetting 을 달아 두면 끄는 순간에 정한다 (적용 대기 · 수동 재시작 · 옛 버전 세션 재시작 모두 같다)
+ * - 켜기 (SPEC 12.4): 꺼진 세션을 띄우는 일(start)도 여기서 한다 — 실행하는 점검의 탭 유무로 정한다 (탭이 없으면 작업 창에 새 탭 · 있으면 그 탭에서)
+ * - 끄기 전 확인과 끄기는 win/kill.js (verifyTarget · killTree) — 여기는 언제 · 무엇을 다시 띄울지만
+ * - dry-run 이면 의도도 쓰지 않고 끄지도 않는다. 할 일만 로그에 남긴다 */
+const crypto = require('node:crypto');
+const { queryProcesses } = require('../win/proc.js');
+const { readSessionFile } = require('../claude/registry.js');
+const { verifyTarget, killTree, exitZero } = require('../win/kill.js');
+const { kTok } = require('../lib/format.js');
+const { resumeOnRestart, fableLimited } = require('./state.js');
+
+const RELAUNCH_WAIT_MS = 120_000; // 다시 뜨기를 기다리는 시간 (SPEC 8 절차 5)
+const START_WAIT_MS = 60_000; // 켜기를 누른 뒤 「켜는 중」으로 보는 시간 — 그동안 또 누른 것은 받지 않는다 (탭이 둘이 되지 않게)
+
+class Restarter {
+  /** monitor: { cfg, state, slots, snap, events, save(), now() } */
+  constructor({ monitor, kill = killTree, endZero = exitZero, query = queryProcesses, readSession = readSessionFile, now = () => monitor.now() }) {
+    this.m = monitor;
+    if (!monitor.launchedAt) monitor.launchedAt = new Map(); // 띄운 때 (감시가 띄우기마다 적는다 · 시험의 가짜 감시에는 없다)
+    this.kill = kill;
+    this.endZero = endZero;
+    this.query = query;
+    this.readSession = readSession;
+    this.now = now;
+    this.queue = []; // { id, slot, reason, firstInput, bySetting, when, user, requestedAt }
+    this.inflight = new Map(); // slot → { jobId, prevPid, sessionId, at, deadline, retried, job }
+    this.starts = new Map(); // slot → 켜기를 누른 때 (뜨면 지운다)
+    this.lastRunAt = 0;
+    this.busy = false;
+  }
+
+  get cfg() {
+    return this.m.cfg;
+  }
+
+  /** 기존 탭 하나 끝내기 (교체 · SPEC 11 · 대상은 verifyLegacyTarget 이 확인한 것만)
+   *  claude 와 그 하위는 taskkill /T /F · 「cmd /k claude」 탭이면 cmd 는 종료 코드 0 으로 (WT 가 탭을 닫는다)
+   *  코드 0 으로 못 끝내면 cmd 도 taskkill (끝난 탭이 남는다) → { tabClosed: true | false | null(PowerShell 탭 · 탭은 사용자 것) } */
+  async endLegacy(x) {
+    if (x.kind !== 'cmd') {
+      await this.kill(x.claudePid);
+      return { tabClosed: null };
+    }
+    await this.kill(x.claudePid).catch(() => {}); // 이미 꺼졌어도 cmd 는 끝낸다 · 남은 claude 는 탭이 닫힐 때 같이 꺼진다
+    try {
+      await this.endZero(x.killPid, x.killStart);
+      return { tabClosed: true };
+    } catch (e) {
+      await this.kill(x.killPid);
+      return { tabClosed: false, why: e.code ? String(e.code) : 'error' };
+    }
+  }
+
+  stOf(id) {
+    return this.m.state.slots[id] || (this.m.state.slots[id] = {});
+  }
+
+  /** 큐에 넣는다 (같은 슬롯의 대기 중인 것은 새 것으로 바꾼다 · 사용자 요청이 자동 요청을 이긴다) */
+  enqueue(job) {
+    const j = { id: crypto.randomBytes(4).toString('hex'), requestedAt: this.now(), when: 'idle', user: false, firstInput: 'resume', ...job };
+    const i = this.queue.findIndex((q) => q.slot === j.slot);
+    if (i >= 0) {
+      if (this.queue[i].user && !j.user) return this.queue[i];
+      this.queue.splice(i, 1);
+    }
+    this.queue.push(j);
+    return j;
+  }
+
+  /** 그 슬롯의 대기 중인 재시작을 거둔다 — 켜기(start)는 남긴다 (설정을 바꿔도 누른 켜기가 사라지지 않게 · 코드 리뷰 2026-11-26) */
+  cancel(slotId) {
+    this.queue = this.queue.filter((q) => q.slot !== slotId || q.start);
+  }
+
+  /** 그 슬롯의 일을 모두 거둔다 (끄기 · 빼기): 대기 중인 것(켜기도) · 다시 뜨기를 기다리던 것(안 뜨면 「다시 시도」로 또 띄운다) · 켜기를 누른 기록
+   *  띄운 기록(launchedAt)은 남긴다 — 그 탭은 실제로 오는 중이다 (꺼 둔 슬롯이면 와서 기다린다 · 지우면 켜기가 탭을 하나 더 띄운다) */
+  drop(slotId) {
+    this.queue = this.queue.filter((q) => q.slot !== slotId);
+    this.inflight.delete(slotId);
+    this.starts.delete(slotId);
+  }
+
+  /** 켜기 (SPEC 12.4): 꺼진 세션을 띄우는 일을 넣는다 — 이어서 진행 메시지는 보내지 않는다 (사용자가 꺼 둔 것 · 끊긴 일이 없다) */
+  start(slotId) {
+    this.starts.set(slotId, this.now());
+    return this.enqueue({ slot: slotId, start: true, reason: null, firstInput: null, when: 'now', user: true });
+  }
+
+  /** 탭을 띄웠는데 아직 안 떴는가 (어느 길로 띄웠든 · monitor.launchedAt) */
+  launchingOf(slotId, t = this.now()) {
+    const at = this.m.launchedAt.get(slotId);
+    return at !== undefined && t - at < START_WAIT_MS;
+  }
+
+  /** 켜는 중인가: 켜기를 누른 지 얼마 안 됐거나 · 다른 길로 탭을 띄웠고 아직 안 떴다 (또 띄우면 같은 대화에 탭이 둘이 된다) */
+  startingOf(slotId, t = this.now()) {
+    const at = this.starts.get(slotId);
+    return (at !== undefined && t - at < START_WAIT_MS) || this.launchingOf(slotId, t);
+  }
+
+  /** 점검마다: 적용 대기 슬롯을 큐에 넣고 · 다시 뜨기를 확인하고 · 하나를 실행한다 */
+  async tick(snap) {
+    this.checkInflight(snap);
+    const t = this.now();
+    for (const [id, at] of this.starts) {
+      const v = snap.slots.find((x) => x.id === id);
+      if (!v || v.running || t - at >= START_WAIT_MS) this.starts.delete(id); // 떴다 · 목록에서 빠졌다 · 오래됐다
+    }
+    for (const [id, at] of this.m.launchedAt) {
+      const v = snap.slots.find((x) => x.id === id);
+      if (!v || v.tab || v.running || t - at >= START_WAIT_MS) this.m.launchedAt.delete(id); // 닿았다(탭이 보인다) · 떴다 · 빠졌다 · 오래됐다
+    }
+    for (const v of snap.slots) {
+      // 전환 전 압축 기록은 그 전환이 끝났거나(목표 모델로 뜸) 거둬졌을 때(목표가 떠 있는 모델로 돌아감) 지운다 — 띄운 사양으로 본다 (적용 대기 표시는 한 점검쯤 흔들릴 수 있다)
+      const known = this.m.state.slots[v.id]; // 여기서는 만들지 않는다 (상태가 괜히 바뀌어 저장되지 않게)
+      if (known && known.preCompact && v.launched && v.launched.model === v.target.model) delete known.preCompact;
+      if (!v.pending || this.inflight.has(v.id) || this.queue.some((q) => q.slot === v.id)) continue;
+      const st = this.stOf(v.id);
+      const pc = st.preCompact;
+      if (pc && pc.phase === 'running') {
+        if (t <= pc.deadline && !v.stopped) continue; // 압축이 끝나기를 기다린다 (기록에 압축 흔적이 생기면 records.js 가 done 으로 바꾼다)
+        pc.phase = 'failed'; // 기한이 지났거나 압축하다 한도에 걸렸다 → 기다리지 않고 그대로 전환
+        st.compactWatch = null;
+        this.m.events.append({ kind: 'restart', level: 'warn', action: '전환 전 압축 실패', slot: v.id, text: `${v.stopped ? '한도로 멈춤' : `압축 흔적 없음 · ${Math.round(this.cfg.preSwitchCompact.timeoutSec / 60)}분`} · 그대로 전환` });
+        this.m.save();
+      }
+      if (!pc && this.wantsPreCompact(v, t)) {
+        const when = st.applyWhen === 'now' ? 'now' : 'idle';
+        this.enqueue({ slot: v.id, reason: '전환 전 압축', firstInput: 'compact', keepSpec: true, pre: true, when, user: when === 'now' });
+        continue;
+      }
+      // 압축을 마쳤거나(done) 못 했으면(failed) 그 전환을 잇는다 — 이유 · 언제 · 이어서 진행 메시지 여부는 압축 전에 적어 둔 것
+      const when = (pc ? pc.when : st.applyWhen) === 'now' ? 'now' : 'idle';
+      // 이어서 진행 메시지 (SPEC 9): 슬롯에 정해 둔 것이 있으면 그것 (true · false — Fable 복귀 · Fable 한도 풀림 · mode.js)
+      // · 없으면 설정(이어서 진행)을 따른다 (bySetting — 끄는 순간에 정한다 · runJob)
+      const fixed = pc ? pc.resume : st.pendingResume;
+      const resume = typeof fixed === 'boolean' ? { firstInput: fixed ? 'resume' : null } : { bySetting: true };
+      this.enqueue({ slot: v.id, reason: (pc && pc.reason) || st.pendingReason || '설정 변경', ...resume, when, user: when === 'now', afterPre: !!pc });
+    }
+    await this.pumpStarts(snap);
+    await this.pump(snap);
+  }
+
+  /** 켜기 (SPEC 12.4): 대기 중인 켜기를 한 번에 한다 — 끄는 일이 없어 쉴 때 · 간격 · 횟수 제한을 기다리지 않는다
+   *  탭이 없는 슬롯들은 슬롯 순서대로 창 하나에 (전체 켜기 · 재부팅 때 띄우는 것과 같다) · 탭이 있는 슬롯은 의도를 남겨 그 탭이 띄운다 */
+  async pumpStarts(snap) {
+    if (this.busy) return;
+    const jobs = this.queue.filter((j) => j.start && !this.inflight.has(j.slot));
+    if (!jobs.length) return;
+    this.queue = this.queue.filter((j) => !jobs.includes(j));
+    this.busy = true;
+    try {
+      const open = [];
+      const wake = [];
+      for (const job of jobs) {
+        const slot = this.m.slots.find((s) => s.id === job.slot);
+        const v = snap.slots.find((x) => x.id === job.slot);
+        if (!slot || !v || v.running) continue; // 그 사이에 떴다 · 목록에서 빠졌다
+        if (v.tab) wake.push(job);
+        else if (!this.launchingOf(slot.id)) open.push(slot); // 그 사이에 다른 길(빠진 세션 띄우기 등)로 띄웠으면 그 탭을 기다린다
+      }
+      if (open.length) await this.openTabs(open);
+      for (const job of wake) await this.runJob(job, snap);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** 전환 전 압축을 할 것인가 (SPEC 8.2 · 2026-11-23 어떤 모델로 바뀌든): 띄울 모델이 지금 떠 있는 모델과 다르고 · 문맥이 크다
+   *  새 모델이 큰 문맥을 처음부터 다시 읽지 않게, 바꾸기 전 모델로 먼저 줄인다
+   *  · 지금 모델로 압축할 수 없으면 하지 않는다 — 한도로 멈춘 세션 · 막혀 있는 Fable (한도 때 Opus 로) */
+  wantsPreCompact(v, t = this.now()) {
+    const pc = this.cfg.preSwitchCompact;
+    if (!pc || !pc.enabled || !this.cfg.compactEnabled) return false;
+    if (!v.launched || !v.launched.model || v.launched.model === v.target.model) return false;
+    if (!v.running || !v.wrapper || v.stopped) return false;
+    if (v.launched.model === 'fable' && fableLimited(this.m.state, t)) return false;
+    return !!(v.actual && v.actual.ctx >= pc.minTokens);
+  }
+
+  idleEnough(v, t) {
+    if (v.stopped) return true; // 한도로 멈춘 세션은 기다리지 않는다
+    if (v.status !== 'idle' && v.status !== 'pending') return false;
+    if (v.busy) return false;
+    return !!v.since && t - v.since >= this.cfg.idleDebounceSec * 1000;
+  }
+
+  /** 횟수 제한: 같은 슬롯 minIntervalMin 안에 다시 안 함 · 한 시간 maxPerHour 넘으면 멈추고 경고 */
+  withinLimits(st, t) {
+    const lim = this.cfg.restartLimits;
+    const hist = (st.restartHistory || []).filter((x) => t - x < 3600e3);
+    if (hist.length && t - hist[hist.length - 1] < lim.minIntervalMin * 60e3) return { ok: false, why: 'interval' };
+    if (hist.length >= lim.maxPerHour) return { ok: false, why: 'hour' };
+    return { ok: true };
+  }
+
+  async pump(snap) {
+    if (this.busy || !this.queue.length) return;
+    const t = this.now();
+    if (t - this.lastRunAt < this.cfg.restartGapSec * 1000) return;
+    // 실행할 수 있는 첫 일 (쉴 때 기다리는 것은 건너뛰고 뒤의 것을 본다)
+    // 켜기(start)는 pumpStarts 만 한다 — 여기서 집으면 탭이 없는 슬롯은 「재시작 보류 · 탭 없음」으로 사라진다 (코드 리뷰 2026-11-26)
+    const idx = this.queue.findIndex((j) => {
+      if (j.start) return false;
+      const v = snap.slots.find((x) => x.id === j.slot);
+      return v && !this.inflight.has(j.slot) && (j.when === 'now' || this.idleEnough(v, t) || !v.running);
+    });
+    if (idx < 0) return;
+    const job = this.queue.splice(idx, 1)[0];
+    this.busy = true;
+    try {
+      await this.runJob(job, snap);
+    } finally {
+      this.busy = false;
+      this.lastRunAt = this.now();
+    }
+  }
+
+  async runJob(job, snap) {
+    const { cfg } = this;
+    const ev = this.m.events;
+    const slot = this.m.slots.find((s) => s.id === job.slot);
+    const v = snap.slots.find((x) => x.id === job.slot);
+    if (!slot || !v) return;
+    const st = this.stOf(slot.id);
+    const t = this.now();
+    // 켜기(start)는 pumpStarts 가 탭이 있는 꺼진 슬롯만 넘긴다 (셸 탭의 평소 프롬프트 · 「세션 종료됨」) → 아래에서 의도를 남기면 그 탭이 띄운다
+    if (!v.tab || (v.running && !v.wrapper)) {
+      ev.append({ kind: 'restart', level: 'warn', action: '재시작 보류', slot: slot.id, text: v.running ? '기존 탭' : '탭 없음' });
+      return;
+    }
+    // 횟수 제한: 사용자가 누른 것은 빼고 · 전환 전 압축 뒤의 전환은 압축 때 이미 한 번으로 셌다
+    const counted = !job.user && !job.afterPre;
+    if (counted) {
+      const lim = this.withinLimits(st, t);
+      if (!lim.ok) {
+        if (lim.why === 'hour' && (!st.limitWarnedAt || t - st.limitWarnedAt >= 3600e3)) {
+          st.limitWarnedAt = t;
+          ev.append({ kind: 'restart', level: 'warn', action: '재시작 멈춤', slot: slot.id, text: `한 시간 ${cfg.restartLimits.maxPerHour}번` });
+        }
+        this.queue.push(job); // 제한이 풀리면 다시
+        return;
+      }
+    }
+    const label = job.pre ? '전환 전 압축' : job.start ? '켜기' : job.firstInput === 'compact' ? '압축' : '재시작';
+    const ctxText = `문맥 ${kTok(v.actual && v.actual.ctx)}`;
+    let target = null;
+    if (v.running) {
+      target = await verifyTarget({ cfg, slot, st, query: this.query, readSession: this.readSession });
+      if (!target.ok) {
+        ev.append({ kind: 'restart', level: 'warn', action: `${label} 보류`, slot: slot.id, text: target.why });
+        return;
+      }
+    }
+    if (cfg.dryRun) {
+      ev.append({ kind: 'restart', action: `${label} (dry-run)`, slot: slot.id, text: job.pre ? ctxText : job.reason || '' });
+      return;
+    }
+    // 이어서 진행 메시지를 설정대로 (bySetting · 이어서 진행 · SPEC 9): 끄는 순간의 설정과 세션 상태로 정한다
+    //    모두 → 보낸다 · 끊긴 세션 → 한도 오류로 멈춰 있거나 작업 중에 끄는 것만 · 없음 → 보내지 않는다
+    //    한 번 정하면 그대로다 (다시 시도할 때는 세션이 이미 꺼져 있어 알 수 없다)
+    if (job.bySetting) {
+      const send = resumeOnRestart(this.m.state);
+      job.firstInput = send === 'all' || (send === 'cut' && (v.stopped || v.busy)) ? 'resume' : null;
+      job.bySetting = false;
+    }
+    // 1. 재시작 의도를 남긴다 (래퍼가 claude 종료를 보고 이것을 받아 같은 탭에서 다시 띄운다)
+    //    keepSpec = 띄울 때 쓴 실행 사양 그대로 (전환 전 압축: 바뀌기 전 모델로 /compact)
+    st.restartIntent = { reason: job.reason, firstInput: job.firstInput, sessionId: (target && target.sessionId) || st.sessionId || null, requestedAt: t, jobId: job.id, ...(job.keepSpec ? { keepSpec: true } : {}) };
+    if (job.pre) {
+      // 원래 전환의 이유 · 언제 · 이어서 진행 메시지(정해 둔 것이 있을 때만 — 없으면 전환할 때의 설정)를 적어 둔다 (다시 띄우면 슬롯의 적용 대기 이유는 지워진다)
+      // · 기한 안에 압축 흔적이 없으면 그대로 전환한다
+      st.preCompact = { phase: 'running', at: t, deadline: t + cfg.preSwitchCompact.timeoutSec * 1000, reason: st.pendingReason || '설정 변경', when: st.applyWhen === 'now' ? 'now' : 'idle', ...(typeof st.pendingResume === 'boolean' ? { resume: st.pendingResume } : {}) };
+      ev.append({ kind: 'restart', action: '전환 전 압축', slot: slot.id, text: ctxText });
+    }
+    st.applyWhen = null;
+    if (counted) st.restartHistory = [...(st.restartHistory || []).filter((x) => t - x < 3600e3), t];
+    st.lastRestartAt = t;
+    this.m.save();
+    // 2. 끈다 (claude 가 꺼져 있으면 래퍼가 기다리며 묻다가 의도를 받는다)
+    if (target) {
+      try {
+        await this.kill(target.pid);
+      } catch (e) {
+        delete st.restartIntent;
+        if (job.pre) delete st.preCompact;
+        this.m.save();
+        ev.append({ kind: 'restart', level: 'warn', action: `${label} 실패`, slot: slot.id, text: e.code || 'error' });
+        return;
+      }
+    }
+    this.inflight.set(slot.id, { jobId: job.id, prevPid: target ? target.pid : null, sessionId: st.restartIntent.sessionId, at: t, deadline: t + RELAUNCH_WAIT_MS, retried: !!job.retry, job });
+  }
+
+  /** 켜기 · 탭이 없는 슬롯들: 작업 창에 새 탭 — 한 번에 · 슬롯 순서대로 (이미 떠 있는 창이면 끝에 붙는다 · SPEC 11)
+   *  남은 의도는 지운다 — 새 탭이 종료 의도를 받아 바로 닫히거나 · 옛 재시작 의도로 메시지를 보내지 않게 · 띄우는 이유도 다시 적는다 (옛 「재부팅」이 남아 있으면 이어서 진행이 간다) */
+  async openTabs(slots) {
+    const ev = this.m.events;
+    const list = [...slots].sort((a, b) => a.order - b.order);
+    if (!this.cfg.dryRun) {
+      // dry-run 은 의도를 쓰지도 지우지도 않는다 (이 파일 머리)
+      for (const s of list) {
+        const st = this.stOf(s.id);
+        delete st.stopIntent;
+        delete st.restartIntent;
+        st.launchReason = 'start';
+      }
+      this.m.save();
+    }
+    try {
+      const r = await this.m.launch(this.cfg, list);
+      if (r.dryRun) for (const s of list) ev.append({ kind: 'restart', action: '켜기 (dry-run)', slot: s.id, text: '새 탭' });
+    } catch (e) {
+      for (const s of list) {
+        this.starts.delete(s.id);
+        ev.append({ kind: 'restart', level: 'warn', action: '켜기 실패', slot: s.id, text: String(e.code || 'error').slice(0, 40) });
+      }
+    }
+  }
+
+  /** 다시 떴는지 (같은 sessionId 로 새 PID) · 2분 넘으면 경고하고 한 번 더 · 그래도 안 되면 확인 필요
+   *  다시 뜬 뒤 사용자가 곧바로 끝낸 것도 다시 뜬 것이다 (래퍼가 그 뒤에 띄웠다고 알렸고 · 의도는 쓰였고 · 지금은 꺼져 있다)
+   *  — 놓치면 2분 뒤 「다시 시도」로 사용자가 끝낸 세션을 또 띄운다 (점검 사이 15초 안에 끝내면 떠 있는 것을 못 본다 · FINDINGS 10.33) */
+  checkInflight(snap) {
+    const t = this.now();
+    for (const [id, f] of this.inflight) {
+      const st = this.stOf(id);
+      const v = snap.slots.find((x) => x.id === id);
+      const up = v && v.running && v.wrapper && st.claudePid && st.claudePid !== f.prevPid && !st.restartIntent;
+      const cameAndWent = !st.restartIntent && !(v && v.running) && !!st.lastLaunch && st.lastLaunch.at >= f.at;
+      if (up || cameAndWent) {
+        this.inflight.delete(id);
+        st.needsCheck = false;
+        continue;
+      }
+      if (t < f.deadline) continue;
+      this.inflight.delete(id);
+      if (!f.retried) {
+        this.m.events.append({ kind: 'restart', level: 'warn', action: '다시 시도', slot: id, text: '응답 없음 2분' });
+        this.enqueue({ ...f.job, when: 'now', user: true, retry: true });
+      } else {
+        st.needsCheck = true;
+        this.m.events.append({ kind: 'restart', level: 'warn', action: '확인 필요', slot: id, text: '다시 뜨지 않음' });
+      }
+    }
+  }
+
+  pendingOf(slotId) {
+    return this.queue.find((q) => q.slot === slotId) || null;
+  }
+}
+
+module.exports = { Restarter, START_WAIT_MS };

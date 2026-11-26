@@ -1,0 +1,189 @@
+'use strict';
+/* 탭에서 claude 를 띄우는 프로그램(bin/tab.js)과 주고받기 (SPEC 10 · 내부 API)
+ * - 래퍼 탭: bin/tab.js 가 탭의 첫 프로세스 (래퍼) — claude 가 꺼져 있는 동안에도 살아서 3초마다 묻는다
+ * - 셸 탭:   탭의 첫 프로세스는 보통 PowerShell — bin/tab.js 는 그 안에서 claude 가 도는 동안만 산다
+ *            claude 가 끝나고 의도가 없으면 스스로 끝난다 (평소 프롬프트) → 그 뒤의 의도는 데몬이 키로 전한다 (nudge.js)
+ * - plan:   무엇을 실행할까 (기동 · claude 끝남 · 「세션 종료됨」에서 기다리는 동안) → claude/launchplan.js
+ * - report: claude 뜸 · claude 끝남 · 래퍼 끝남
+ * - 등록: 래퍼 pid · 셸 pid 와 실제 시작 시각 — 나중에 탭이 살아 있는지 · claude 의 부모인지 이것으로 알아본다
+ * - 셸 탭에서 손으로 띄운 claude (부모 = 그 탭의 셸)는 그 슬롯의 세션으로 받아들인다 — 데몬이 다시 띄울 수 있다 */
+const { pidExists } = require('../win/proc.js');
+const { planFor } = require('../claude/launchplan.js');
+const { launchText, computeSpec } = require('../claude/launchspec.js');
+const { saveSlots, withParked } = require('../slots.js');
+
+const COMPACT_WATCH_MS = 5 * 60_000; // 압축은 실제 세션에서 80 ~ 170초 걸렸다 (FINDINGS 10.9) → 5분 안에 흔적이 없으면 경고 (records.js)
+const QUICK_EXIT_MS = 10_000; // 이보다 빨리 오류로 끝나면 「바로 끝남」 (지원하지 않는 옵션 조합 등 · SPEC 18)
+const SHELL_NAME_RE = /^(pwsh|powershell)$/i;
+const isPid = (v) => Number.isInteger(v) && v > 0;
+
+class Wrappers {
+  /** m: 감시(monitor) — cfg · slots · state · events · now · save · procQuery */
+  constructor(m) {
+    this.m = m;
+  }
+
+  async plan({ slot: slotId, phase, wrapperPid, shellPid }) {
+    const m = this.m;
+    if (!['start', 'exit', 'manual', 'poll'].includes(phase)) return { action: 'prompt' };
+    const slot = m.slots.find((s) => s.id === slotId);
+    m.launchedAt.delete(slotId); // 띄운 탭이 닿았다 — 더는 「오는 중」이 아니다 (켜기가 이 탭을 깨워 쓴다 · monitor.js)
+    if (slot && isPid(wrapperPid)) await this.adopt(slot.id, wrapperPid);
+    if (slot && isPid(shellPid)) await this.adoptShell(slot.id, shellPid);
+    const p = planFor({ cfg: m.cfg, slots: m.slots, state: m.state, slotId, phase, consume: true });
+    if (p.action === 'run' && slot && slot.parked) {
+      // 꺼 둔 세션을 그 탭에서 띄웠다 (사람이 claude 를 침) → 켠 것으로 본다 (SPEC 12.4)
+      m.slots = saveSlots(m.cfg, m.slots.map((s) => (s.id === slotId ? withParked(s, false) : s)));
+      m.events.append({ kind: 'restart', action: '켜기', slot: slotId, text: '탭에서' });
+    }
+    if (p.action === 'run') {
+      const st = m.state.slots[slotId];
+      st.pendingLaunch = { launchId: p.launchId, spec: p.spec, sessionId: p.sessionId, firstInput: p.firstInput, reason: p.reason, at: m.now() };
+      st.forceRelaunch = false;
+      st.pendingReason = null;
+      delete st.pendingResume;
+      if (p.firstInput === 'compact') st.compactWatch = { since: m.now(), deadline: m.now() + COMPACT_WATCH_MS };
+    }
+    if (phase !== 'poll' || p.action !== 'prompt') m.save();
+    return p;
+  }
+
+  /** 래퍼 pid 를 받아 두고 실제 시작 시각을 묻는다 */
+  async adopt(slotId, pid) {
+    const m = this.m;
+    const st = m.state.slots[slotId] || (m.state.slots[slotId] = {});
+    if (st.wrapperPid === pid && st.wrapperStart) return;
+    let start = null;
+    try {
+      const r = (await m.procQuery([pid])).get(pid);
+      if (r && /^node/i.test(r.name)) start = r.start;
+    } catch {
+      // 못 물으면 시작 시각 없이 (점검마다 다시 묻는다 · retryAdopt)
+    }
+    st.wrapperPid = pid;
+    st.wrapperStart = start;
+  }
+
+  /** 셸 탭: 그 탭의 셸(띄우는 프로그램의 부모) pid 를 받아 두고 실제 시작 시각을 묻는다 — PowerShell 이 아니면 받지 않는다 */
+  async adoptShell(slotId, pid) {
+    const m = this.m;
+    const st = m.state.slots[slotId] || (m.state.slots[slotId] = {});
+    if (st.shellPid === pid && st.shellStart) return;
+    let r = null;
+    try {
+      r = (await m.procQuery([pid])).get(pid) || null;
+    } catch {
+      // 못 물으면 시작 시각 없이 (점검마다 다시 묻는다 · retryAdopt)
+      st.shellPid = pid;
+      st.shellStart = null;
+      return;
+    }
+    if (!r || !SHELL_NAME_RE.test(r.name)) return; // 셸이 아님 (시험 · 다른 곳에서 띄움) → 셸 탭으로 보지 않는다
+    st.shellPid = pid;
+    st.shellStart = r.start;
+  }
+
+  /** 점검마다: 등록 때 시작 시각을 못 읽었으면(PowerShell 이 그 순간 실패) 다시 읽는다 — 안 그러면 다음 재시작 때까지 래퍼 탭이 「기존 탭」으로 보인다 */
+  async retryAdopt() {
+    const m = this.m;
+    for (const s of m.slots) {
+      const st = m.state.slots[s.id];
+      if (!st) continue;
+      if (isPid(st.wrapperPid) && !st.wrapperStart && pidExists(st.wrapperPid)) await this.adopt(s.id, st.wrapperPid);
+      if (isPid(st.shellPid) && !st.shellStart) {
+        if (pidExists(st.shellPid)) await this.adoptShell(s.id, st.shellPid);
+        else st.shellPid = null;
+      }
+    }
+  }
+
+  /** 점검마다 생존을 같이 확인할 래퍼 · 셸 (등록하면서 시작 시각을 받아 둔 것만) */
+  liveTargets() {
+    const m = this.m;
+    const out = [];
+    for (const s of m.slots) {
+      const st = m.state.slots[s.id];
+      if (!st) continue;
+      if (st.wrapperPid && st.wrapperStart) out.push({ pid: st.wrapperPid, procStart: st.wrapperStart });
+      if (st.shellPid && st.shellStart) out.push({ pid: st.shellPid, procStart: st.shellStart });
+    }
+    return out;
+  }
+
+  /** 점검마다 슬롯 하나: 래퍼 · 셸이 살아 있나 · 탭이 닫혔으면 지운다 · 띄운 claude 의 sessionId 를 배운다 · 손으로 띄운 claude 를 받아들인다
+   *  @returns {{ wrapperAlive: boolean, shellAlive: boolean }} */
+  observe(slot, ent, live) {
+    const m = this.m;
+    const st = m.state.slots[slot.id];
+    const aliveOf = (pid, start) => !!(st && pid && start && live.get(pid) && live.get(pid).alive);
+    const wrapperAlive = aliveOf(st && st.wrapperPid, st && st.wrapperStart);
+    if (st && st.wrapperPid && !wrapperAlive && st.wrapperStart) {
+      st.wrapperPid = null; // 래퍼 탭이 닫혔다 · 셸 탭이면 띄우는 프로그램이 끝났다
+      st.wrapperStart = null;
+    }
+    const shellAlive = aliveOf(st && st.shellPid, st && st.shellStart);
+    if (st && st.shellPid && !shellAlive && st.shellStart) {
+      st.shellPid = null; // 셸 탭이 닫혔다
+      st.shellStart = null;
+    }
+    if (st && st.byHand && (!ent || ent.pid !== st.claudePid)) {
+      st.byHand = false; // 손으로 띄운 claude 가 끝났다 (알려 줄 래퍼가 없다)
+      st.claudePid = null;
+    }
+    // 셸 탭에서 손으로 띄운 claude: 세션 목록의 그 폴더 세션 · 부모가 그 탭의 셸 → 이 슬롯의 세션으로 받아들인다
+    // 띄운 사양은 모른다 → 지금 목표와 같다고 본다 (바로 다시 띄우지 않는다 · 다음 전환 · 설정 변경 때 정한 대로 다시 띄운다)
+    if (ent && shellAlive && st.claudePid !== ent.pid) {
+      const l = live.get(ent.pid);
+      if (l && l.alive && l.verified && l.ppid === st.shellPid) {
+        st.claudePid = ent.pid;
+        st.claudeStartedAt = ent.startedAt || m.now();
+        st.byHand = true;
+        st.launchedSpec = computeSpec(slot, m.state.mode, m.cfg);
+        delete st.pendingLaunch;
+        m.events.append({ kind: 'restart', action: '손으로 띄움', slot: slot.id });
+      }
+    }
+    // --continue · 새 대화 뒤 → 다음부터 --resume
+    if (ent && st && st.claudePid === ent.pid && st.sessionId !== ent.sessionId) st.sessionId = ent.sessionId;
+    return { wrapperAlive, shellAlive };
+  }
+
+  /** 래퍼가 알린다: claude-start · claude-exit · wrapper-exit */
+  report({ slot: slotId, event, wrapperPid, claudePid, launchId, code, ms }) {
+    const m = this.m;
+    const slot = m.slots.find((s) => s.id === slotId);
+    if (!slot) return { ok: false };
+    const st = m.state.slots[slotId] || (m.state.slots[slotId] = {});
+    if (Number.isInteger(wrapperPid) && st.wrapperPid && st.wrapperPid !== wrapperPid) return { ok: false }; // 다른 탭의 래퍼
+    const t = m.now();
+    if (event === 'claude-start' && Number.isInteger(claudePid)) {
+      const p = st.pendingLaunch && st.pendingLaunch.launchId === launchId ? st.pendingLaunch : null;
+      st.claudePid = claudePid;
+      st.claudeStartedAt = t;
+      st.byHand = false;
+      delete st.offIntent;
+      if (p) {
+        st.launchedSpec = p.spec;
+        if (p.sessionId) st.sessionId = p.sessionId;
+        st.lastLaunch = { at: t, reason: p.reason, firstInput: p.firstInput };
+      }
+      delete st.pendingLaunch;
+      m.events.append({ kind: 'restart', action: p && p.reason ? '재시작' : '띄움', slot: slotId, text: p ? launchText(p.spec, p.firstInput) : '' });
+    } else if (event === 'claude-exit') {
+      // 데몬이 끈 것(재시작 · 종료 의도가 있음)은 「바로 끝남」이 아니다
+      const quick = Number.isFinite(ms) && ms < QUICK_EXIT_MS && code !== 0 && !st.restartIntent && !st.stopIntent && !st.offIntent;
+      st.claudePid = null;
+      st.lastExit = { at: t, code: Number.isInteger(code) ? code : null, ms: Number.isFinite(ms) ? ms : null };
+      if (quick) m.events.append({ kind: 'restart', level: 'warn', action: '바로 끝남', slot: slotId, text: `코드 ${code}` });
+    } else if (event === 'wrapper-exit') {
+      // 래퍼 탭: 탭이 닫힌다 · 셸 탭: 띄우는 프로그램만 끝난다 (셸은 남는다 — 닫히면 생존 확인에서 지운다)
+      st.wrapperPid = null;
+      st.wrapperStart = null;
+      st.claudePid = null;
+    } else return { ok: false };
+    m.save();
+    return { ok: true };
+  }
+}
+
+module.exports = { Wrappers };

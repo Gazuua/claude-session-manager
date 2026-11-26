@@ -1,0 +1,61 @@
+/* 화면 상태 · 상수 — 모든 모듈이 같이 쓴다
+ * ui = 화면에서 고른 것(탭 · 로그 종류 · 열린 창 · 메뉴) · data = 서버에서 읽은 것 · net = 연결 상태
+ * 상태 이름(ST)은 서버 src/engine/views.js 의 status 와 같은 이름이다 */
+
+export const POLL_MS = 5000;
+export const TABS = [
+  ['sessions', 'list', '세션'],
+  ['folders', 'folder', '폴더'],
+  ['log', 'clock', '로그'],
+  ['settings', 'settings', '설정'],
+];
+export const LOG_KINDS = [
+  ['all', '전체'],
+  ['switch', '전환'],
+  ['restart', '재시작'],
+  ['settings', '설정'],
+  ['warn', '경고'],
+];
+export const ST = {
+  ask: ['답 대기', 'st-ask'],
+  busy: ['작업 중', 'st-run'],
+  shell: ['셸', 'st-run'],
+  idle: ['대기', 'st-idle'],
+  pending: ['적용 대기', 'st-pend'],
+  limit: ['Fable 한도', 'st-bad'],
+  glimit: ['한도', 'st-bad'],
+  off: ['꺼짐', 'st-idle'],
+  check: ['확인 필요', 'st-bad'],
+};
+export const POLICY = { auto: '자동', fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet' };
+export const FAMILY = { fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
+export const MODELS = ['auto', 'fable', 'opus', 'sonnet'];
+export const EFFORTS = ['auto', 'low', 'medium', 'high', 'xhigh', 'max'];
+export const WINDOWS = ['auto', '200k', '500k', '1m'];
+export const WIN = { auto: 'auto', '200k': '200k', '500k': '500k', '1m': '1M' };
+/** 이어서 진행 (SPEC 9 · 서버 src/engine/state.js 의 RESUME_ON_RESTART 와 같은 값) */
+export const RESUME_RS = [
+  ['all', '모두'],
+  ['cut', '끊긴 세션'],
+  ['none', '없음'],
+];
+export const WD = ['일', '월', '화', '수', '목', '금', '토'];
+export const WD_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+export function tabFromHash() {
+  const h = location.hash.replace('#', '');
+  return TABS.some((t) => t[0] === h) ? h : 'sessions';
+}
+
+export const ui = { tab: tabFromHash(), logKind: 'all', layer: null, menu: null, lastFocus: null, folderDir: '' }; // folderDir = 폴더 화면에서 보고 있는 폴더 (워크스페이스 기준 · '' = 워크스페이스)
+export const data = { status: null, events: null, eventsMore: [], eventsEnd: false, recent: null, folders: null };
+export const net = { ok: 0, fail: 0, inflight: false };
+
+export const isPhone = () => window.matchMedia('(max-width: 700px)').matches;
+export const slotOf = (id) => (data.status ? data.status.slots.find((v) => v.id === id) : null);
+export const slotTitle = (id) => {
+  const s = slotOf(id);
+  return s ? s.title : id || '';
+};
+/** 동작 단추를 보일지 (서버가 정한다 · SPEC 14 · DESIGN 2.1) */
+export const can = () => !!(data.status && data.status.caps && data.status.caps.actions);

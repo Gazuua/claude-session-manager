@@ -1,0 +1,146 @@
+/* 겹치는 것의 내용 (SPEC 14.4): 확인 창 · 아래 시트(폰 ⋯ · 전체) · 설정 창 · 셸 목록 · 쉴 때/지금 팝업
+ * 설정 창은 셋이 같은 칸 · 같은 차례다 (2026-11-26 사용성 정리): 세션 하나(slot) · 전체(all — 칸마다 「그대로」가 맨 앞) · 폴더 추가(add)
+ *   모델 · effort · 자동 압축(한 줄 고르기 — PC 표의 고르기 칸과 같은 목록) · 적용(쉴 때 · 지금 — 하나 · 전체)
+ * 켜고 끄는 것은 스위치 (hyper_hq 6.4.1 · fmt.js sw) — 폴더 추가의 「새 대화」 · 「바로 켜기」
+ * ui.layer = { kind, …, busy } — busy 동안은 단추를 막는다 · 여닫기는 frame.js · 누름은 events.js
+ * 창이 보여 줄 계산(전체 설정의 바뀌는 세션 수 등)은 여는 쪽(actions.js)이 함수로 넘긴다 — 여기는 그리기만 */
+import { data, POLICY, MODELS, EFFORTS, WINDOWS, WIN, slotOf } from './state.js';
+import { I, esc, runFor, sw } from './fmt.js';
+import { menuBody, bulkMenuBody, statusTime, subLine, stOf, ALL } from './screens/sessions.js';
+
+/** 전체 설정 창의 「그대로」 (칸마다 맨 앞 · 고르면 그 칸은 보내지 않는다) */
+export const KEEP = 'keep';
+/** 자동 압축 고르기의 값: 기준(auto · 200k · 500k · 1m) 또는 꺼짐 */
+export const AC_KEYS = [...WINDOWS, 'off'];
+
+export function layerHtml(L) {
+  const dis = L.busy ? ' disabled' : '';
+  if (L.kind === 'confirm') {
+    const seg = L.seg ? `<span class="seg">${L.seg.options.map(([k, n]) => `<button type="button" data-act="seg" data-v="${k}" class="${L.seg.value === k ? 'on' : ''}">${n}</button>`).join('')}</span>` : '';
+    const detail = typeof L.detail === 'function' ? L.detail(L) : L.detail;
+    // off: 고른 것으로는 할 일이 없음 → 확인 단추를 숨긴다 (할 수 없는 동작은 숨김 · DESIGN 2.1)
+    const okBtn = L.off && L.off(L) ? '' : `<button type="button" class="btn${L.danger ? ' danger' : ''}" data-act="ok" data-autofocus${dis}>${esc(L.ok)}</button>`;
+    return `<div class="modal-bg" data-bg="1"><div class="modal" role="alertdialog" aria-modal="true" tabindex="-1"><h4>${esc(L.title)}</h4>${seg}${detail ? `<p>${detail}</p>` : ''}<div class="mbtn"><button type="button" class="btn ghost" data-act="close"${dis}>취소</button>${okBtn}</div></div></div>`;
+  }
+  if (L.kind === 'sheet') {
+    if (L.id === ALL) return sheet('전체 세션', bulkMenuBody());
+    const v = slotOf(L.id);
+    return v ? sheet(v.title, menuBody(v, true)) : '';
+  }
+  if (L.kind === 'slot') return slotDialog(L, dis);
+  if (L.kind === 'all') return allDialog(L, dis);
+  if (L.kind === 'shells') return shellsDialog(L, dis);
+  if (L.kind === 'add') return addDialog(L, dis);
+  if (L.kind === 'pop') {
+    return `<div class="pop-bg" data-bg="1"><div class="pop" role="dialog" aria-modal="true" tabindex="-1"><div class="pop-h">${esc(L.title)}</div>${applySeg('seg', L.apply)}<div class="pop-f"><button type="button" class="btn ghost" data-act="close"${dis}>취소</button><button type="button" class="btn" data-act="ok" data-autofocus${dis}>적용</button></div></div></div>`;
+  }
+  return '';
+}
+
+const sheet = (title, body) => `<div class="sheet-bg" data-bg="1"><div class="sheet" role="menu"><div class="sheet-h">${esc(title)}</div>${body}</div></div>`;
+
+function choices(name, list, cur, label = (x) => x) {
+  return `<div class="choices">${list.map((x) => `<button type="button" class="choice${cur === x ? ' on' : ''}" data-act="pick" data-name="${name}" data-v="${x}">${esc(label(x))}</button>`).join('')}</div>`;
+}
+
+/** 쉴 때 · 지금 (세션 하나 · 전체 설정 창 · PC 표의 팝업 — 같은 세그먼트) */
+function applySeg(act, cur) {
+  return `<span class="seg">${[
+    ['idle', '쉴 때'],
+    ['now', '지금'],
+  ]
+    .map(([k, n]) => `<button type="button" data-act="${act}"${act === 'pick' ? ' data-name="apply"' : ''} data-v="${k}" class="${cur === k ? 'on' : ''}">${n}</button>`)
+    .join('')}</span>`;
+}
+
+const keepLabel = (f) => (x) => (x === KEEP ? '그대로' : f(x));
+const modelName = (m) => POLICY[m];
+const effortName = (e) => (e === 'auto' ? '자동' : e);
+const acName = (k) => (k === 'off' ? '꺼짐' : WIN[k]);
+
+/** 설정 칸: 모델 · effort · 자동 압축 (세 창이 같은 것) — keep = 전체 설정 (칸마다 「그대로」가 맨 앞) */
+function settingRows(f, keep = false) {
+  const list = (xs) => (keep ? [KEEP, ...xs] : xs);
+  const label = (fn) => (keep ? keepLabel(fn) : fn);
+  return `<div class="fr"><span>모델</span>${choices('model', list(MODELS), f.model, label(modelName))}</div>
+<div class="fr"><span>effort</span>${choices('effort', list(EFFORTS), f.effort, label(effortName))}</div>
+<div class="fr"><span>자동 압축</span>${choices('ac', list(AC_KEYS), f.ac, label(acName))}</div>`;
+}
+
+/** 창 틀 (편집 창 .edm): 머리 · 몸 · 바닥 (취소 · 확인 단추 — saveText 가 없으면 확인 단추를 숨긴다) */
+function editor({ icon, title, body, saveText, dis }) {
+  return `<div class="edm-bg" data-bg="1"><div class="edm" role="dialog" aria-modal="true" tabindex="-1">
+<div class="edm-h">${I(icon)}<div class="edm-t"><h3>${title}</h3></div><button type="button" class="ic edm-x" data-act="close" aria-label="닫기" tabindex="-1">${I('x')}</button></div>
+<div class="edm-b">${body}</div>
+<div class="edm-f"><span class="edm-sp"></span><button type="button" class="btn ghost" data-act="close"${dis}>취소</button>${saveText ? `<button type="button" class="btn" data-act="save"${dis}>${I('check')}${saveText}</button>` : ''}</div>
+</div></div>`;
+}
+
+function slotDialog(L, dis) {
+  const v = slotOf(L.id);
+  if (!v) return '';
+  const f = L.form;
+  const [label, cls] = stOf(v);
+  const now = [`<span class="${cls}">${label}</span>`];
+  const t = statusTime(v);
+  if (t) now.push(t);
+  now.push(subLine(v));
+  const body = `<div class="kv">${now.join(' · ')}</div>
+${settingRows(f)}
+<div class="fr"><span>적용</span>${applySeg('pick', f.apply)}</div>`;
+  return editor({ icon: 'list', title: esc(v.title), body, saveText: '저장', dis });
+}
+
+/** 전체 설정: 세션 하나의 창과 같은 칸 + 「그대로」 · 바뀌는 세션 · 다시 시작 · 먼저 압축 수 (L.summary) · 바뀌는 것이 없으면 저장 단추를 숨긴다 (L.off) */
+function allDialog(L, dis) {
+  const f = L.form;
+  const sum = L.summary ? L.summary(L) : '';
+  const body = `${settingRows(f, true)}
+<div class="fr"><span>적용</span>${applySeg('pick', f.apply)}</div>
+${sum ? `<div class="kv edm-sum">${sum}</div>` : ''}`;
+  return editor({ icon: 'settings', title: '전체 설정', body, saveText: L.off && L.off(L) ? '' : '저장', dis });
+}
+
+/** 백그라운드 셸 목록 (SPEC 18): 무엇 · 얼마나 · 종료 — 실행 시간을 보고 사용자가 직접 끈다 */
+function shellsDialog(L, dis) {
+  const v = slotOf(L.id);
+  if (!v) return '';
+  const list = v.shells || [];
+  const rows = list.length
+    ? list
+        .map(
+          (x) =>
+            `<div class="row2"><div class="row2-a"><div class="row2-t">${esc(x.shell)} · ${esc(x.what)}</div><div class="row2-s">${runFor(x.since)}</div></div><div class="row2-ops"><button type="button" class="btn ghost sm danger" data-act="shell-kill" data-pid="${x.pid}" data-start="${esc(x.start || '')}"${dis || (x.start ? '' : ' disabled')}>${I('power')}종료</button></div></div>`,
+        )
+        .join('')
+    : '<div class="muted">셸 없음</div>';
+  return `<div class="edm-bg" data-bg="1"><div class="edm" role="dialog" aria-modal="true" tabindex="-1">
+<div class="edm-h">${I('power')}<div class="edm-t"><h3>${esc(v.title)} 셸</h3></div><button type="button" class="ic edm-x" data-act="close" aria-label="닫기" tabindex="-1">${I('x')}</button></div>
+<div class="edm-b shells">${rows}</div>
+<div class="edm-f"><span class="edm-sp"></span><button type="button" class="btn ghost" data-act="close"${dis}>닫기</button></div>
+</div></div>`;
+}
+
+/** 스위치 칸 (이름표 · 스위치) — 누르면 그 값의 반대 (data-v) */
+const switchRow = (name, label, on) => `<div class="fr"><span>${label}</span>${sw(on, `data-act="pick" data-name="${name}" data-v="${on ? 'off' : 'on'}" aria-label="${label}"`)}</div>`;
+
+/** 폴더 추가 · 새 폴더: 이름 · 위치 + 설정 칸(세 창이 같은 것) + 새 대화(지난 대화가 있을 때) · 바로 켜기 */
+function addDialog(L, dis) {
+  const f = L.form;
+  const slots = data.status ? data.status.slots : [];
+  const n = slots.length;
+  const pos = [[n + 1, `맨 끝 · ${n + 1}`], ...[...slots].reverse().map((s) => [s.order + 1, `${s.title} 다음 · ${s.order + 1}`]).filter((x) => x[0] !== n + 1), [1, `맨 앞 · 1`]];
+  const seen = new Set();
+  const posOpts = pos.filter(([k]) => (seen.has(k) ? false : seen.add(k)));
+  const name = L.create
+    ? `<div class="fr"><span>폴더 이름</span><input class="inp" data-name="dir" value="${esc(f.dir)}" placeholder="영문 숫자 _ -" maxlength="40" autocapitalize="off" autocomplete="off" spellcheck="false" data-autofocus></div>`
+    : `<div class="fr"><span>탭 이름</span><input class="inp" data-name="title" value="${esc(f.title)}" placeholder="탭 이름" maxlength="40" data-autofocus></div>`;
+  const where = L.create && L.parent ? `<div class="fr"><span>상위 폴더</span><span class="muted">.workspace\\${esc(L.parent.replace(/\//g, '\\'))}</span></div>` : '';
+  const body = `${where}${name}
+<div class="fr"><span>위치</span><select class="sel" data-name="position">${posOpts.map(([k, nm]) => `<option value="${k}"${f.position === k ? ' selected' : ''}>${esc(nm)}</option>`).join('')}</select></div>
+${settingRows(f)}
+${L.conv ? switchRow('newConv', '새 대화', f.newConv) : ''}
+${switchRow('launchNow', '바로 켜기', f.launchNow)}`;
+  return editor({ icon: L.create ? 'folder' : 'plus', title: L.create ? '새 폴더' : `${esc(L.dir)} 추가`, body, saveText: L.create ? '만들기' : '추가', dis });
+}
+

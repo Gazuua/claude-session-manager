@@ -1,0 +1,68 @@
+'use strict';
+/* 작업 명령: 작업 재개 · 마치고 중단 · 즉시 중단 (사용자 요청 2026-11-12 · SPEC 18.1)
+ * 그 탭에 정해진 글 + Enter, 또는 Esc — 콘솔에 넣는 것은 win/console-input.js (대상 탭 확인 뒤 · 셸 탭이면 셸 · 래퍼 탭이면 래퍼)
+ * 재개 = 쉬는 중(셸만 도는 것 포함) · 마치고 중단 = 응답 중 · 즉시 중단 = 응답 중 또는 답 대기(질문 창을 닫고 멈춤) */
+const { verifyTab } = require('../win/console-input.js');
+
+const CMDS = {
+  resume: { label: '작업 재개', ok: (v) => !v.busy || v.shell != null, input: (cfg) => ({ text: cfg.commandPrompts.resume, enter: true }) },
+  finish: { label: '작업 마치고 중단', ok: (v) => v.busy && v.shell == null && !v.ask, input: (cfg) => ({ text: cfg.commandPrompts.finish, enter: true }) },
+  stop: { label: '작업 즉시 중단', ok: (v) => v.busy && v.shell == null, input: () => ({ esc: true }) },
+};
+const commandable = (v) => v.running && v.wrapper && !['limit', 'glimit', 'check', 'off'].includes(v.status);
+/** 화면용: 지금 보낼 수 있는 명령 */
+const cmdsFor = (v) => (commandable(v) ? Object.keys(CMDS).filter((k) => CMDS[k].ok(v)) : []);
+
+class Commands {
+  /** m: 감시(monitor) — slots · state · cfg · events · procQuery · sendInputFn · tick · viewById · snap · kick */
+  constructor(m) {
+    this.m = m;
+  }
+
+  /** 세션 하나 — 지금 상태에서 보낼 수 있을 때만 · 대상 탭을 확인한 뒤 그 탭 콘솔에 입력 */
+  async send(id, cmd, { fresh = true } = {}) {
+    const m = this.m;
+    const c = CMDS[cmd];
+    if (!c) return { ok: false, status: 400, error: 'cmd' };
+    const slot = m.slots.find((s) => s.id === id);
+    if (!slot) return { ok: false, status: 404, error: 'slot' };
+    // 마지막 점검은 최대 tickSec 전이다 → 그 자리에서 다시 보고 정한다 (응답 중 · 쉼이 그새 바뀜 · FINDINGS 10.25)
+    if (fresh) await m.tick();
+    const v = m.viewById(id);
+    if (!v) return { ok: false, status: 404, error: 'slot' };
+    if (!commandable(v) || !c.ok(v)) return { ok: false, status: 409, error: '상태 바뀜' };
+    const r = await verifyTab({ slot, st: m.state.slots[id], query: m.procQuery });
+    if (!r.ok) {
+      m.events.append({ kind: 'restart', level: 'warn', action: `${c.label} 안 함`, slot: id, text: r.why });
+      return { ok: false, status: 409, error: r.why };
+    }
+    if (m.cfg.dryRun) {
+      m.events.append({ kind: 'restart', action: `${c.label} (dry-run)`, slot: id });
+      return { ok: true, dryRun: true };
+    }
+    try {
+      await m.sendInputFn(r.pid, c.input(m.cfg));
+    } catch (e) {
+      m.events.append({ kind: 'restart', level: 'warn', action: `${c.label} 실패`, slot: id, text: String(e.code || 'error').slice(0, 40) });
+      return { ok: false, status: 500, error: 'input' };
+    }
+    m.events.append({ kind: 'restart', action: c.label, slot: id });
+    m.kick();
+    return { ok: true };
+  }
+
+  /** 전체 — 한 번 다시 보고, 지금 보낼 수 있는 세션에만 차례로 */
+  async sendAll(cmd) {
+    const m = this.m;
+    if (!CMDS[cmd]) return { ok: false, status: 400, error: 'cmd' };
+    await m.tick();
+    const targets = (m.snap ? m.snap.slots : []).filter((v) => cmdsFor(v).includes(cmd));
+    if (!targets.length) return { ok: false, status: 409, error: '보낼 세션 없음' };
+    const done = [];
+    const failed = [];
+    for (const v of targets) ((await this.send(v.id, cmd, { fresh: false })).ok ? done : failed).push(v.id);
+    return { ok: true, done, failed };
+  }
+}
+
+module.exports = { Commands, cmdsFor };

@@ -1,0 +1,64 @@
+'use strict';
+/* 요청 확인 (SPEC 15) — 웹 화면이 뚫리면 PC 전체가 위험하다는 전제
+ * - Host: allowedHosts 에 있을 때만 (DNS 리바인딩)
+ * - 신원: tailscale serve 가 붙이는 Tailscale-User-Login 이 allowedLogins 에 있을 때만
+ *         (개발 설정 allowLocalUi 만 헤더 없는 127.0.0.1 요청을 받는다)
+ * - CSRF: 상태를 바꾸는 요청은 POST · JSON · X-CSM-Request: 1 · Origin 이 이 주소 · CORS 없음
+ * - 내부 API(/internal/*): 127.0.0.1 · Tailscale 헤더 없음 · 내부 토큰 */
+const crypto = require('node:crypto');
+
+const isLoopback = (a) => a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+const lc = (v) => String(v || '').toLowerCase();
+const hasTailscaleHeaders = (req) => Object.keys(req.headers).some((k) => k.startsWith('tailscale-'));
+
+function hostOk(req, cfg) {
+  const h = lc(req.headers.host);
+  return !!h && cfg.allowedHosts.some((a) => lc(a) === h);
+}
+
+/** @returns {{ok: true, via: 'tailscale'|'local', login: string|null} | {ok: false, why: string}} */
+function identify(req, cfg) {
+  if (!isLoopback(req.socket && req.socket.remoteAddress)) return { ok: false, why: 'remote' };
+  const login = req.headers['tailscale-user-login'];
+  if (typeof login === 'string' && login) return cfg.allowedLogins.includes(login) ? { ok: true, via: 'tailscale', login } : { ok: false, why: 'login' };
+  if (hasTailscaleHeaders(req)) return { ok: false, why: 'partial' };
+  if (cfg.allowLocalUi) return { ok: true, via: 'local', login: null };
+  return { ok: false, why: 'no-identity' };
+}
+
+function csrfOk(req, cfg) {
+  if (req.method !== 'POST') return false;
+  if (!lc(req.headers['content-type']).startsWith('application/json')) return false;
+  if (req.headers['x-csm-request'] !== '1') return false;
+  const origin = req.headers.origin;
+  if (typeof origin !== 'string' || !origin) return false;
+  let u;
+  try {
+    u = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+  const oh = lc(u.host);
+  return oh === lc(req.headers.host) && cfg.allowedHosts.some((a) => lc(a) === oh);
+}
+
+function internalOk(req, token) {
+  if (!isLoopback(req.socket && req.socket.remoteAddress)) return false;
+  if (hasTailscaleHeaders(req)) return false;
+  if (typeof token !== 'string' || !token) return false;
+  const got = Buffer.from(String(req.headers['x-csm-token'] || ''));
+  const want = Buffer.from(token);
+  return got.length === want.length && crypto.timingSafeEqual(got, want);
+}
+
+const SEC_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'X-Frame-Options': 'DENY',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+  'Content-Security-Policy':
+    "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+};
+
+module.exports = { hostOk, identify, csrfOk, internalOk, SEC_HEADERS };

@@ -1,0 +1,25 @@
+{
+  "port": 8765,
+  "claudePath": "~/.local/bin/claude.exe",
+  "workspace": "~/.workspace",
+  "dataDir": "data",
+  "windowName": "csm-workers",
+  "tabHost": "shell",
+  "defaultSlots": [
+    { "id": "session_manager", "title": "session_manager", "dir": "claude-session-manager", "protected": true }
+  ],
+  "maxSlots": 12,
+  "models": { "fable": "fable", "opus": "opus", "sonnet": "sonnet" },
+  "effortDefaults": { "opus": "max", "fable": null, "sonnet": null },
+  "autocompactWindows": ["auto", "200k", "500k", "1m"],
+  "fableReset": { "weekday": 6, "time": "13:00", "tz": "Asia/Seoul", "bufferMinutes": 2 },
+  "probe": { "retryMinutes": 15, "timeoutSec": 60 },
+  "idleDebounceSec": 45,
+  "restartGapSec": 5,
+  "restartLimits": { "minIntervalMin": 10, "maxPerHour": 3 },
+  "tickSec": 15,
+  "allowedLogins": ["your-login@github"],
+  "allowedHosts": ["127.0.0.1:8765", "my-pc.example.ts.net"],
+  "compactEnabled": true,
+  "dryRun": true
+}

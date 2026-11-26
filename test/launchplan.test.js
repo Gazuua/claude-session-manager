@@ -1,0 +1,125 @@
+'use strict';
+/* 띄울 계획 (SPEC 6.4 · 10 · FINDINGS 10.11): 세션 지정 규칙 · 의도 · 재부팅 후 이어서 진행 */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { buildConfig } = require('../src/config.js');
+const { planFor, sessionFor } = require('../src/claude/launchplan.js');
+const { latestSession } = require('../src/claude/projects.js');
+const { initialState } = require('../src/engine/state.js');
+const { tmp, fakeHome, writeJsonl, uuid, L } = require('./helpers.js');
+
+function setup(t) {
+  const home = fakeHome(t);
+  const ws = tmp(t, 'csm-ws-');
+  fs.mkdirSync(path.join(ws, 'a'));
+  const cfg = buildConfig({ workspace: ws, claudeHome: home, defaultSlots: [{ id: 'a', title: 'a', dir: 'a' }] });
+  const slots = [{ id: 'a', title: 'a', dir: 'a', order: 1, protected: false, model: 'auto', effort: 'auto', autocompact: { enabled: true, window: 'auto' } }];
+  const cwd = path.join(ws, 'a');
+  const transcript = (sid, entry = 'cli', mtime = Date.now()) => {
+    const f = path.join(home, 'projects', 'p-a', `${sid}.jsonl`);
+    writeJsonl(f, [L.owner(), { ...L.user(mtime, cwd, sid), entrypoint: entry }]);
+    fs.utimesSync(f, mtime / 1000, mtime / 1000);
+  };
+  return { cfg, slots, home, cwd, transcript };
+}
+
+test('세션 지정: 아는 ID + 기록 있음 → --resume · 기록 없음 → 같은 ID 로 --session-id', (t) => {
+  const { cfg, slots, transcript } = setup(t);
+  const sid = uuid();
+  assert.deepEqual(sessionFor(cfg, slots[0], { sessionId: sid }), { newId: sid }, '메시지가 없던 대화를 --resume 하면 claude 가 바로 끝난다');
+  transcript(sid);
+  assert.deepEqual(sessionFor(cfg, slots[0], { sessionId: sid }), { resumeId: sid });
+});
+
+test('세션 지정: 모르면 가장 최근 대화 (대화형 먼저) · 없으면 새 ID — --continue 는 쓰지 않는다', (t) => {
+  const { cfg, slots, transcript, home, cwd } = setup(t);
+  const fresh = sessionFor(cfg, slots[0], {});
+  assert.ok(fresh.newId && !fresh.resumeId && !fresh.continueLast);
+  const old = uuid();
+  const sdk = uuid();
+  transcript(old, 'cli', Date.now() - 3600e3);
+  transcript(sdk, 'sdk-cli', Date.now()); // 더 최근이지만 print 모드
+  assert.deepEqual(sessionFor(cfg, slots[0], {}), { resumeId: old });
+  assert.equal(latestSession(home, cwd).entrypoint, 'cli');
+  const newer = uuid();
+  transcript(newer, 'cli', Date.now() + 1000);
+  assert.deepEqual(sessionFor(cfg, slots[0], {}), { resumeId: newer });
+});
+
+test('세션 지정: print 모드 대화뿐이면 그것 (대화형이 없을 때만)', (t) => {
+  const { cfg, slots, transcript } = setup(t);
+  const sdk = uuid();
+  transcript(sdk, 'sdk-cli');
+  assert.deepEqual(sessionFor(cfg, slots[0], {}), { resumeId: sdk });
+});
+
+test('계획: 종료 의도 > 재시작 의도 > (끝남 → 기다림) > 실행', (t) => {
+  const { cfg, slots, transcript } = setup(t);
+  const st = initialState();
+  const sid = uuid();
+  transcript(sid);
+  st.slots.a = { sessionId: sid, stopIntent: { requestedAt: 1 }, restartIntent: { reason: '수동 재시작', firstInput: 'resume', sessionId: sid, requestedAt: 2 } };
+  assert.equal(planFor({ cfg, slots, state: st, slotId: 'a', phase: 'exit' }).action, 'stop');
+  const p = planFor({ cfg, slots, state: st, slotId: 'a', phase: 'exit' });
+  assert.equal(p.action, 'run');
+  assert.deepEqual(p.args.slice(0, 2), ['--resume', sid]);
+  assert.match(p.args.at(-1), /수동 재시작/);
+  assert.equal(planFor({ cfg, slots, state: st, slotId: 'a', phase: 'exit' }).action, 'prompt', '의도가 없으면 사용자가 끝낸 것');
+  assert.equal(planFor({ cfg, slots, state: st, slotId: 'zzz', phase: 'start' }).action, 'detach');
+});
+
+test('재부팅 후 이어서 진행: 기동 때 띄운 것 · 설정이 켜져 있을 때만 · 새 대화에는 안 보냄 (SPEC 9)', (t) => {
+  const { cfg, slots, transcript } = setup(t);
+  const sid = uuid();
+  transcript(sid);
+  const st = initialState();
+  st.slots.a = { sessionId: sid, launchReason: 'boot' };
+  assert.equal(planFor({ cfg, slots, state: st, slotId: 'a', phase: 'start' }).firstInput, null, '꺼져 있으면 보내지 않음');
+  st.resumePromptOnBoot = true;
+  st.slots.a.launchReason = 'boot';
+  const p = planFor({ cfg, slots, state: st, slotId: 'a', phase: 'start' });
+  assert.equal(p.firstInput, 'resume');
+  assert.match(p.args.at(-1), /PC 재부팅/);
+  assert.equal(st.slots.a.launchReason, undefined, '한 번 쓰면 지운다');
+  st.slots.a = { launchReason: 'boot' }; // 대화가 없는 새 슬롯 — sessionId 모름 → 그래도 기록은 있음(위에서 만든 것)
+  const st2 = initialState();
+  st2.resumePromptOnBoot = true;
+  st2.slots.a = { sessionId: uuid(), launchReason: 'boot' }; // 기록 없는 ID → 새로 시작
+  assert.equal(planFor({ cfg, slots, state: st2, slotId: 'a', phase: 'start' }).firstInput, null, '새 대화에는 보내지 않는다');
+});
+
+test('effort: 정했으면 그 claude 에게 CLAUDE_CODE_EFFORT_LEVEL 로도 넘긴다 (환경 변수가 옵션보다 앞섬 · FINDINGS 10.12)', (t) => {
+  const { cfg, slots } = setup(t);
+  const st = initialState();
+  st.mode = 'opus';
+  const p = planFor({ cfg, slots, state: st, slotId: 'a', phase: 'start' });
+  assert.deepEqual(p.env, { CLAUDE_CODE_EFFORT_LEVEL: 'max' }, '자동 + Opus = max');
+  assert.ok(p.args.includes('--effort'));
+  st.mode = 'fable';
+  assert.deepEqual(planFor({ cfg, slots, state: st, slotId: 'a', phase: 'start' }).env, {}, '자동 + Fable = 넘기지 않음 (사용자 환경 변수를 따름)');
+  const low = [{ ...slots[0], effort: 'low' }];
+  assert.deepEqual(planFor({ cfg, slots: low, state: st, slotId: 'a', phase: 'start' }).env, { CLAUDE_CODE_EFFORT_LEVEL: 'low' });
+});
+
+test('전환 전 압축: 의도에 keepSpec 이 있으면 띄울 때 쓴 실행 사양 그대로 (목표가 바뀌었어도) · 없거나 모르면 지금 목표 (SPEC 8.2)', (t) => {
+  const { cfg, slots, transcript } = setup(t);
+  const sid = uuid();
+  transcript(sid);
+  const state = initialState();
+  state.mode = 'fable'; // 목표는 Fable — 띄운 것은 Opus
+  const opus = { modelKey: 'opus', model: 'opus', effort: 'max', autocompact: { enabled: true, window: 'auto' } };
+  state.slots.a = { sessionId: sid, launchedSpec: opus, restartIntent: { reason: '전환 전 압축', firstInput: 'compact', keepSpec: true, sessionId: sid, requestedAt: 1 } };
+  const p = planFor({ cfg, slots, state, slotId: 'a', phase: 'exit' });
+  assert.equal(p.spec.modelKey, 'opus');
+  assert.deepEqual(p.args.slice(-7), ['--resume', sid, '--model', 'opus', '--effort', 'max', '/compact']);
+  assert.deepEqual(p.env, { CLAUDE_CODE_EFFORT_LEVEL: 'max' });
+  assert.equal(state.slots.a.restartIntent, undefined, '의도는 한 번 쓰면 지운다');
+
+  state.slots.a.restartIntent = { reason: '모델 전환(Opus → Fable)', firstInput: 'resume', sessionId: sid, requestedAt: 2 };
+  assert.equal(planFor({ cfg, slots, state, slotId: 'a', phase: 'exit' }).spec.modelKey, 'fable', 'keepSpec 이 없으면 지금 목표');
+
+  state.slots.a = { sessionId: sid, restartIntent: { reason: '전환 전 압축', firstInput: 'compact', keepSpec: true, sessionId: sid, requestedAt: 3 } };
+  assert.equal(planFor({ cfg, slots, state, slotId: 'a', phase: 'exit' }).spec.modelKey, 'fable', '띄운 사양을 모르면 지금 목표');
+});

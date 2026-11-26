@@ -1,0 +1,95 @@
+/* 원본: hyper_hq apps/web/app/src/shared/base/tokens.css · main 0478f5cf (2026-11-12) · 복사본 — 고칠 때는 hyper_hq 원본과 맞춘다 (DESIGN.md 1절) */
+:root {
+  color-scheme: light;
+  --bg: #faf9f6;
+  --paper: #ffffff;
+  --float: #ffffff; /* 떠 있는 것(창 · 팝업 · ⋯ 메뉴 · 시트) 바탕 — 다크에서 한 단계 밝게 */
+  --side: #f3f2ed;
+  --s2: #f5f4ef;
+  --s3: #ebe9e3;
+  --rule: #e7e4dc;
+  --rule2: #d5d1c6;
+  --ink: #1f1e1c;
+  --ink2: #55534d;
+  --ink3: #6a6861;
+  --ink4: #918e86;
+  --pen: #a9532e;
+  --pen-soft: #f7ebe4;
+  --neg: #2f62a3;
+  --neg-soft: #e9f0f9;
+  --red: #c4302b;
+  --red-soft: #fbe9e7;
+  --green: #2f7a4f;
+  --green-soft: #e5f1e9;
+  --marker: #f3e3a0;
+  --pri: #1f1e1c;
+  --pri-fg: #ffffff;
+  --on-accent: #ffffff;
+  --tip-bg: #1f1e1c;
+  --tip-fg: #ffffff;
+  --toast-act: #f2c4a8;
+  --ch-bal: #2f6cb0;
+  --ch-inc: #1a9a72;
+  --ch-exp: #d0702a;
+  --ch-est: #fbf6dd;
+  --dim: rgba(31, 30, 28, 0.32);
+  --scrim: rgba(31, 30, 28, 0.18);
+  --sh-pop: 0 12px 32px rgba(31, 30, 28, 0.12), 0 2px 6px rgba(31, 30, 28, 0.06);
+  --sh-knob: 0 1px 2px rgba(31, 30, 28, 0.14);
+  --map-ink: #3a3935; /* 지도 위 글자 · 덮개: 지도 타일이 늘 밝아 테마와 상관없음 */
+  --map-veil: rgba(252, 252, 249, 0.85);
+  --r-s: 6px;
+  --r: 8px;
+  --r-l: 12px;
+  --r-xl: 16px;
+  --gap-card: 12px; /* 카드 사이 (위아래 · 옆 · 화면 CSS 도 이 값으로) */
+  --content-max: 1440px; /* PC 본문 최대 폭 (안쪽) · 칸 수가 많은 화면은 --content-max-wide (.content 규칙 참고) */
+  --content-max-wide: 1800px;
+  --top-h: 43px; /* PC 위 줄(가림 · 배율 · 저장 상태)의 높이 — 배율 밖 · 아래 테두리 포함. 붙는 것(위 줄 · 사이드바 · 화면 안의 붙는 칸)이 이 값으로 자리를 잡는다 */
+  --num: Pretendard, -apple-system, "Malgun Gothic", sans-serif;
+  /* 폰 앱은 화면 끝까지 그린다 — 상태 표시줄 · 아래 막대 · 노치가 차지하는 폭 (디자인 6.9 · PC 는 0).
+   * --safe-area-inset-* = Capacitor 가 넣어 주는 값 · 없으면 env() */
+  --sa-t: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --sa-r: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  --sa-b: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --sa-l: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+}
+/* 다크 (디자인 2장 · 작업 #19): 같은 토큰 이름에 다크 값 — 화면 CSS 는 토큰만 쓰면 따라옴 */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #232220;
+  --paper: #2b2a27;
+  --float: #34322f;
+  --side: #1c1b19;
+  --s2: #302f2c;
+  --s3: #3a3935;
+  --rule: #3b3a36;
+  --rule2: #4c4a45;
+  --ink: #ecebe6;
+  --ink2: #c4c2ba;
+  --ink3: #a5a39b;
+  --ink4: #77756e;
+  --pen: #e2895c;
+  --pen-soft: #3e2c22;
+  --neg: #82aae3;
+  --neg-soft: #23303f;
+  --red: #f07466;
+  --red-soft: #3f2422;
+  --green: #6cc28b;
+  --green-soft: #1f3327;
+  --marker: #6b5a22;
+  --pri: #ecebe6;
+  --pri-fg: #1f1e1c;
+  --on-accent: #1f1e1c;
+  --tip-bg: #45433f;
+  --tip-fg: #f4f3ee;
+  --toast-act: #f2b28f;
+  --ch-bal: #6fa0e0;
+  --ch-inc: #4cc49b;
+  --ch-exp: #f0954e;
+  --ch-est: #3d3826;
+  --dim: rgba(0, 0, 0, 0.5);
+  --scrim: rgba(0, 0, 0, 0.35);
+  --sh-pop: 0 12px 32px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --sh-knob: 0 1px 2px rgba(0, 0, 0, 0.5);
+}

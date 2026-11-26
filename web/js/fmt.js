@@ -1,0 +1,64 @@
+/* 글자 · HTML 조각 (화면 공용): 이스케이프 · 아이콘 · 시각 · 걸린 시간 · 토큰 수 · 쪽 머리 · 카드 머리
+ * 시각은 서버가 준 시간대(status.tz)로 · 「~전」은 서버 시각(status.now) 기준 */
+import { data, WD, WD_EN, WIN } from './state.js';
+
+export const I = (name, cls = '') => window.hqIcon(name, cls);
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+let fmt = null;
+let fmtTz = null;
+function tzParts(ms) {
+  const tz = (data.status && data.status.tz) || 'Asia/Seoul';
+  if (fmtTz !== tz) {
+    fmt = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short' });
+    fmtTz = tz;
+  }
+  const o = {};
+  for (const p of fmt.formatToParts(new Date(ms))) o[p.type] = p.value;
+  return { y: o.year, mo: o.month, d: o.day, h: o.hour, mi: o.minute, wd: WD_EN.indexOf(o.weekday) };
+}
+export const day = (ms) => {
+  const p = tzParts(ms);
+  return `${p.y}-${p.mo}-${p.d} (${WD[p.wd]})`;
+};
+export const stamp = (ms) => {
+  const p = tzParts(ms);
+  return `${p.y}-${p.mo}-${p.d} (${WD[p.wd]}) ${p.h}:${p.mi}`;
+};
+export function ago(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return '방금';
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}분`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}시간`;
+  return `${Math.floor(h / 24)}일`;
+}
+export function span(ms) {
+  const m = Math.max(0, Math.floor(ms / 60000));
+  const d = Math.floor(m / 1440);
+  const h = Math.floor((m % 1440) / 60);
+  const mi = m % 60;
+  if (d) return `${d}일 ${h}시간`;
+  if (h) return `${h}시간 ${mi}분`;
+  return `${mi}분`;
+}
+export const left = (ms) => (ms > 0 ? `${span(ms + 59999)} 남음` : '지남');
+export function tokens(n) {
+  if (!Number.isFinite(n) || n <= 0) return '';
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
+  if (n >= 1000) return `${Math.round(n / 1000)}k`;
+  return String(n);
+}
+export const acLabel = (ac) => (ac && ac.enabled === false ? '꺼짐' : `켜짐 · ${WIN[(ac && ac.window) || 'auto']}`);
+/** 백그라운드 셸이 얼마나 돌았나 (SPEC 18) */
+export const runFor = (since) => (!since ? '' : data.status.now - since < 60_000 ? '방금 시작' : `<span class="num">${ago(data.status.now - since)}</span>째`);
+
+export const pageHead = (icon, name, sub) => `<div class="ph"><h1>${I(icon)}${esc(name)}</h1>${sub !== undefined ? `<span class="sub num">${esc(sub)}</span>` : ''}</div>`;
+export const cardHead = (icon, title, meta, act) =>
+  `<div class="ch">${I(icon)}<h3>${esc(title)}</h3>${meta !== undefined && meta !== '' ? `<span class="meta">${meta}</span>` : ''}${act ? `<span class="act">${act}</span>` : ''}</div>`;
+
+/** 스위치 (hyper_hq parts/Switch.tsx · DESIGN 6.4.1 · 2026-11-25): 켜고 끄는 것만 — 단추 role="switch" · aria-checked · Space · Enter
+ *  글자를 붙이려면 <label>${sw(…)} 글자</label> (글자를 눌러도 바뀐다) · 글자가 없으면 attrs 에 aria-label
+ *  attrs: data-act · data-id · data-name · data-v · aria-label · disabled (속성 글자 그대로) */
+export const sw = (on, attrs = '') => `<button type="button" role="switch" aria-checked="${on ? 'true' : 'false'}" class="tgl"${attrs ? ` ${attrs}` : ''}></button>`;

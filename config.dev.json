@@ -1,0 +1,15 @@
+{
+  "port": 8766,
+  "workspace": "~/.workspace/.csm-sandbox",
+  "dataDir": "data-dev",
+  "windowName": "csm-dev",
+  "defaultSlots": [
+    { "id": "slot-a", "title": "slot-a", "dir": "slot-a" },
+    { "id": "slot-b", "title": "slot-b", "dir": "slot-b", "protected": true }
+  ],
+  "allowedHosts": ["127.0.0.1:8766"],
+  "extraClaudeArgs": ["--permission-mode", "plan"],
+  "allowLocalUi": true,
+  "compactEnabled": true,
+  "dryRun": false
+}

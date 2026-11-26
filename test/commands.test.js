@@ -1,0 +1,195 @@
+'use strict';
+/* 세션 명령: 작업 재개 · 마치고 중단 · 즉시 중단 (사용자 요청 2026-11-12 · SPEC 18.1)
+ * - 입력은 그 슬롯 래퍼의 콘솔에 · 대상 확인 · 정해진 글만
+ * - 실제 입력 시험은 창 없는 콘솔(conhost --headless)에 띄운 이 테스트의 node 로 (WT · 세션은 건드리지 않음) */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { verifyWrapper, verifyShellTab, verifyTab, inputScript, sendInput } = require('../src/win/console-input.js');
+const { processTable } = require('../src/win/proc.js');
+const { sessionFile, tmp, uuid } = require('./helpers.js');
+const { makeMonitor } = require('./kit.js');
+
+const WIN = process.platform === 'win32';
+const WSTART = '134389000000000200';
+const wrapperRow = (over = {}) => ({ start: WSTART, name: 'node', ppid: 1, cmdline: '"C:\\Program Files\\nodejs\\node.exe" C:\\x\\bin\\tab.js --slot a --config C:\\x\\config.json', ...over });
+
+test('입력 스크립트: pid · 한 줄 · 길이를 검사하고 글은 base64 로만 넣는다', () => {
+  assert.throws(() => inputScript(4, { text: 'x' }));
+  assert.throws(() => inputScript(1234, { text: 'a\nb' }));
+  assert.throws(() => inputScript(1234, { text: 'x'.repeat(1001) }));
+  const s = inputScript(1234, { text: "'); Remove-Item C:\\ #", enter: true });
+  assert.ok(!s.includes('Remove-Item'), '글이 스크립트에 그대로 들어가지 않는다');
+  assert.ok(s.trimEnd().endsWith('[CsmInput]::Send(1234, $t, $true, $false, 0)'));
+  assert.ok(inputScript(1234, { esc: true }).trimEnd().endsWith('[CsmInput]::Send(1234, $t, $false, $true, 0)'));
+  // 깨우는 키 (SPEC 10): 정해 둔 이름만 · 글자 없는 키 하나 (F24 = 0x87)
+  assert.ok(inputScript(1234, { key: 'f24' }).trimEnd().endsWith('[CsmInput]::Send(1234, $t, $false, $false, 135)'));
+  assert.throws(() => inputScript(1234, { key: 'enter' }), '모르는 키');
+  assert.throws(() => inputScript(1234, { key: 'constructor' }));
+});
+
+test('래퍼 확인: pid · 시작 시각 · 이름 node · 명령줄의 tab.js 와 그 슬롯', async () => {
+  const slot = { id: 'a' };
+  const st = { wrapperPid: 200, wrapperStart: WSTART };
+  const q = (row) => async () => new Map(row ? [[200, row]] : []);
+  assert.deepEqual(await verifyWrapper({ slot, st, query: q(wrapperRow()) }), { ok: true, pid: 200 });
+  assert.equal((await verifyWrapper({ slot, st, query: q(wrapperRow({ start: '134389000000000999' })) })).why, '시작 시각 다름');
+  assert.equal((await verifyWrapper({ slot, st, query: q(wrapperRow({ name: 'claude' })) })).why, '이름 다름');
+  assert.equal((await verifyWrapper({ slot, st, query: q(wrapperRow({ cmdline: 'node C:\\x\\bin\\tab.js --slot ab --config c' })) })).why, '명령줄 다름', '다른 슬롯의 래퍼');
+  assert.equal((await verifyWrapper({ slot, st, query: q(wrapperRow({ cmdline: 'node evil.js --slot a' })) })).why, '명령줄 다름');
+  assert.equal((await verifyWrapper({ slot, st, query: q(null) })).why, '래퍼 없음');
+  assert.equal((await verifyWrapper({ slot, st: {}, query: q(wrapperRow()) })).why, '래퍼 없음');
+});
+
+test('셸 탭 확인 (SPEC 10): pid · 시작 시각 · 이름 pwsh · 명령줄의 tab.ps1 과 그 슬롯 — 셸 탭이면 셸 · 아니면 래퍼', async () => {
+  const slot = { id: 'a' };
+  const st = { shellPid: 300, shellStart: WSTART };
+  const shellRow = (over = {}) => ({ start: WSTART, name: 'pwsh', ppid: 1, cmdline: '"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -NoLogo -NoExit -File C:\\x\\bin\\tab.ps1 -Slot a -Config C:\\x\\config.json -Node C:\\n\\node.exe', ...over });
+  const q = (row) => async () => new Map(row ? [[300, row]] : []);
+  assert.deepEqual(await verifyShellTab({ slot, st, query: q(shellRow()) }), { ok: true, pid: 300 });
+  assert.equal((await verifyShellTab({ slot, st, query: q(shellRow({ start: '134389000000000999' })) })).why, '시작 시각 다름');
+  assert.equal((await verifyShellTab({ slot, st, query: q(shellRow({ name: 'cmd' })) })).why, '이름 다름');
+  assert.equal((await verifyShellTab({ slot, st, query: q(shellRow({ cmdline: 'pwsh -NoExit -File C:\\x\\bin\\tab.ps1 -Slot ab -Config c' })) })).why, '명령줄 다름', '다른 슬롯의 탭');
+  assert.equal((await verifyShellTab({ slot, st, query: q(shellRow({ cmdline: 'pwsh -NoExit' })) })).why, '명령줄 다름', '사용자가 연 보통 PowerShell');
+  assert.equal((await verifyShellTab({ slot, st, query: q(null) })).why, '셸 없음');
+  assert.equal((await verifyShellTab({ slot, st: { shellPid: 300 }, query: q(shellRow()) })).why, '셸 없음', '시작 시각을 모르는 셸');
+  assert.equal((await verifyShellTab({ slot, st, query: async () => Promise.reject(new Error('x')) })).why, '프로세스 확인 실패');
+  // 고르기: 셸이 등록돼 있으면 셸 · 아니면 래퍼
+  const both = { ...st, wrapperPid: 200, wrapperStart: WSTART };
+  const all = async () => new Map([[300, shellRow()], [200, wrapperRow()]]);
+  assert.deepEqual(await verifyTab({ slot, st: both, query: all }), { ok: true, pid: 300 });
+  assert.deepEqual(await verifyTab({ slot, st: { wrapperPid: 200, wrapperStart: WSTART }, query: all }), { ok: true, pid: 200 });
+});
+
+/** 창 없는 콘솔에서 날것 입력을 받아 파일에 쓰는 node (Enter 또는 Esc 를 받으면 끝) */
+async function rawReader(t) {
+  const dir = tmp(t, 'csm-in-');
+  const out = path.join(dir, 'got.txt');
+  const script = path.join(dir, 'reader.js');
+  fs.writeFileSync(
+    script,
+    [
+      "const fs = require('fs');",
+      'process.stdin.setRawMode(true);',
+      "process.stdin.setEncoding('utf8');",
+      "let got = '';",
+      "process.stdin.on('data', (d) => { got += d; if (/[\\r\\u001b]/.test(d)) { fs.writeFileSync(process.argv[2], got); process.exit(0); } });",
+      'setTimeout(() => process.exit(2), 20000);',
+    ].join('\n'),
+  );
+  // --headless 의 conhost 는 자기 표준 입력을 터미널 연결로 쓴다 → 열린 파이프를 줘야 바로 끝나지 않는다
+  const host = spawn('conhost.exe', ['--headless', process.execPath, script, out], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+  host.stdout.resume();
+  t.after(() => {
+    if (host.exitCode === null) host.kill();
+  });
+  // conhost 아래의 node pid
+  let pid = null;
+  for (let i = 0; i < 40 && !pid; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    const tab = await processTable();
+    for (const [p, row] of tab) if (row.ppid === host.pid && /^node(\.exe)?$/i.test(row.name)) pid = p;
+  }
+  assert.ok(pid, 'reader 가 떴다');
+  await new Promise((r) => setTimeout(r, 700)); // 날것 입력 준비
+  const done = new Promise((r) => host.on('exit', r));
+  return { pid, out, done };
+}
+
+test('실제: 한글 글 + Enter 가 그 콘솔에 그대로 들어간다', { skip: !WIN, timeout: 60000 }, async (t) => {
+  const r = await rawReader(t);
+  await sendInput(r.pid, { text: '하던 작업을 이어서 진행해줘. abc', enter: true });
+  await r.done;
+  assert.equal(fs.readFileSync(r.out, 'utf8'), '하던 작업을 이어서 진행해줘. abc\r');
+});
+
+test('실제: Esc 하나', { skip: !WIN, timeout: 60000 }, async (t) => {
+  const r = await rawReader(t);
+  await sendInput(r.pid, { esc: true });
+  await r.done;
+  assert.equal(fs.readFileSync(r.out, 'utf8'), '\u001b');
+});
+
+/* ───── 모니터 ───── */
+function world(t, { status = 'idle', extra = {}, dryRun = false, wrapper = wrapperRow(), input } = {}) {
+  const w = makeMonitor(t, {
+    config: { dryRun },
+    state: { slots: { a: { wrapperPid: 200, wrapperStart: WSTART, claudePid: 100 } } }, // 래퍼가 등록한 claude
+    ppid: (pid) => (pid === 100 ? 200 : 1),
+    procQuery: async (pids) => new Map(pids.filter((p) => p === 200 && wrapper).map((p) => [p, wrapper])),
+    ...(input ? { input } : {}),
+  });
+  sessionFile(w.home, { pid: 100, sessionId: uuid(), cwd: 'C:\\w\\a', status, extra });
+  return { mon: w.mon, events: w.events, sent: w.calls.inputs, cfg: w.cfg };
+}
+const acts = (ev) =>
+  ev
+    .read({ limit: 50 })
+    .reverse()
+    .map((e) => [e.action, e.slot, e.text]);
+
+test('모니터: 쉬는 세션 = 재개만 · 글 + Enter 를 그 래퍼 콘솔로', async (t) => {
+  const w = world(t);
+  await w.mon.tick();
+  assert.deepEqual(w.mon.snap.slots.find((v) => v.id === 'a').cmds, ['resume']);
+  assert.deepEqual(w.mon.snap.slots.find((v) => v.id === 'b').cmds, [], '안 떠 있는 슬롯');
+  assert.deepEqual(await w.mon.sendCommand('a', 'finish'), { ok: false, status: 409, error: '상태 바뀜' });
+  assert.deepEqual(await w.mon.sendCommand('a', 'resume'), { ok: true });
+  assert.deepEqual(w.sent, [[200, { text: w.cfg.commandPrompts.resume, enter: true }]]);
+  assert.deepEqual(acts(w.events).at(-1), ['작업 재개', 'a', undefined]);
+});
+
+test('모니터: 응답 중 = 마치고 중단 · 즉시 중단(Esc) / 답 대기 = 즉시 중단만 / 셸 = 재개만', async (t) => {
+  const busy = world(t, { status: 'busy' });
+  await busy.mon.tick();
+  assert.deepEqual(busy.mon.snap.slots[0].cmds, ['finish', 'stop']);
+  await busy.mon.sendCommand('a', 'stop');
+  assert.deepEqual(busy.sent, [[200, { esc: true }]]);
+  const ask = world(t, { status: 'waiting', extra: { waitingFor: 'dialog open' } });
+  await ask.mon.tick();
+  assert.deepEqual(ask.mon.snap.slots[0].cmds, ['stop']);
+  const shell = world(t, { status: 'shell' });
+  await shell.mon.tick();
+  assert.deepEqual(shell.mon.snap.slots[0].cmds, ['resume']);
+});
+
+test('모니터: 래퍼 확인이 안 되면 보내지 않고 로그 · dry-run 은 로그만 · 입력 실패도 로그', async (t) => {
+  const bad = world(t, { wrapper: wrapperRow({ cmdline: 'node other.js' }) });
+  await bad.mon.tick();
+  assert.deepEqual(await bad.mon.sendCommand('a', 'resume'), { ok: false, status: 409, error: '명령줄 다름' });
+  assert.deepEqual(bad.sent, []);
+  assert.deepEqual(acts(bad.events).at(-1), ['작업 재개 안 함', 'a', '명령줄 다름']);
+  const dry = world(t, { dryRun: true });
+  await dry.mon.tick();
+  assert.deepEqual(await dry.mon.sendCommand('a', 'resume'), { ok: true, dryRun: true });
+  assert.deepEqual(dry.sent, []);
+  const fail = world(t, { input: async () => Promise.reject(Object.assign(new Error('x'), { code: 'attach' })) });
+  await fail.mon.tick();
+  assert.equal((await fail.mon.sendCommand('a', 'resume')).error, 'input');
+  assert.deepEqual(acts(fail.events).at(-1), ['작업 재개 실패', 'a', 'attach']);
+});
+
+test('모니터 전체: 지금 보낼 수 있는 세션에만', async (t) => {
+  const w = world(t, { status: 'busy' });
+  await w.mon.tick();
+  assert.deepEqual(await w.mon.sendCommandAll('resume'), { ok: false, status: 409, error: '보낼 세션 없음' });
+  assert.deepEqual(await w.mon.sendCommandAll('finish'), { ok: true, done: ['a'], failed: [] });
+  assert.deepEqual(w.sent, [[200, { text: w.cfg.commandPrompts.finish, enter: true }]]);
+  assert.equal((await w.mon.sendCommandAll('rm')).status, 400);
+});
+
+test('자동 전환 · 재부팅 후 이어서 진행: 바꾸면 화면이 읽는 묶음에 바로 (다음 점검을 기다리지 않음)', async (t) => {
+  const w = world(t);
+  await w.mon.tick();
+  assert.equal(w.mon.snap.mode.autoSwitch, true);
+  let kicked = 0;
+  w.mon.kick = () => kicked++;
+  w.mon.mode.setAutoSwitch(false);
+  w.mon.syncSnapFlags();
+  assert.equal(w.mon.snap.mode.autoSwitch, false, '바로 보인다');
+  w.mon.setResumeOnBoot(true);
+  assert.equal(w.mon.snap.settings.resumePromptOnBoot, true);
+  assert.ok(kicked >= 2, '한 번 더 점검도 한다');
+});

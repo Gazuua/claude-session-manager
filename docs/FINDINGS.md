@@ -1,0 +1,566 @@
+# 사전 점검 결과 (FINDINGS)
+
+- 점검: 2026-11-11 ~ 11-12, workspace 총괄 세션
+- 점검은 모두 읽기 전용이었다. 예외는 Fable probe 실험 2회(`claude -p`)이고, 한도에 막혀서 사용량은 0이었다.
+- Claude Code 버전이 바뀌면 다시 확인한다.
+- 공개 저장소라 tailnet 주소와 이 PC의 다른 프로젝트 이름은 바꿔 적었다 (2026-11-26 · `my-pc.example.ts.net` · `100.x.y.z` · `app_b` 등).
+
+## 1. 환경
+| 항목 | 값 |
+|---|---|
+| OS | Windows 11 Pro 10.0.26200 |
+| Claude Code | 2.1.322, `C:\Users\user\.local\bin\claude.exe`, 자동 업데이트 채널 `latest` |
+| Node | v26.13.0 (`C:\Program Files\nodejs\node.exe`) |
+| git | 2.56.0 |
+| Windows Terminal | 1.24.12741.0. settings.json에 `closeOnExit`, `windowingBehavior` 지정 없음 (기본값 사용) |
+| Tailscale | 1.104.5, Running, MagicDNS 켜짐, **HTTPS 인증서 꺼짐**(CertDomains 0개), serve 설정 없음, peer 1대 |
+| 권한 | 작업 세션들이 도는 WT가 관리자 권한이다. 데몬도 관리자 권한이어야 이 프로세스들을 종료할 수 있다 |
+| 포트 | 8765는 비어 있다. 사용 중인 포트: 3000, 5037, 5040, 5181, 5354, 7680, 7900, 8000, 13508, 17452, 17777, 29999 등 |
+
+## 2. 현재 세션 구성 (2026-11-11 기준)
+WT 프로세스 하나(관리자 권한) 안에 탭으로 떠 있다.
+
+| 슬롯 | 실행 방식 |
+|---|---|
+| main, wt1~wt4, app_b | 2026-11-11 08:29에 `claude-all.bat`으로 실행됐다 (wt5를 추가하기 전 버전). 탭 = `cmd /k claude --continue` |
+| wt5 | 08:42에 PowerShell 탭에서 수동으로 `claude` 실행 |
+| (총괄) `.workspace` | 21:40에 PowerShell 탭에서 수동으로 `claude` 실행. 관리 대상 아님 |
+| session_manager | 아직 세션 없음. 2026-11-12에 `claude-all.bat`에 탭을 추가했다 |
+
+- 작업 스케줄러 `hyper_hq-claude`: 로그인 30초 뒤 `cmd.exe /c "C:\Users\user\.workspace\claude-all.bat"`, Highest, Interactive. 설명 문구는 아직 예전 그대로 "6개"다. 등록 스크립트는 `claude-autostart.ps1`.
+- `claude-all.bat`: 관리자 권한인지 확인한 뒤 `wt.exe -w new new-tab ...`로 탭을 띄운다. 이 파일에는 ASCII만 쓰고 `( )` 블록을 쓰지 않는다는 규칙이 있다.
+
+## 3. 세션 목록 파일 `~/.claude/sessions/`
+- 실행 중인 세션마다 `<pid>.json`과 `<pid>.<hash>.key` 파일이 있다.
+- `<pid>.json` 예시 (일부 값은 가림):
+```json
+{"pid":30076,"sessionId":"9df2a487-...","cwd":"C:\\Users\\user\\.workspace\\hyper_hq-wt1","startedAt":1794353361917,"procStart":"134388269599407281","version":"2.1.322","peerProtocol":1,"peerFeatures":["notify_idle","artifact_yield"],"kind":"interactive","entrypoint":"cli","pidDomain":"win32:...","messagingSocketPath":"\\\\.\\pipe\\LOCAL\\cc-msg-...","name":"hyper-hq-wt1-4b","nameSource":"derived","nameSince":1794353361917,"updatedAt":1794401637071,"status":"busy","statusUpdatedAt":1794401637071,"bridgeSessionId":"session_..."}
+```
+- `status` 값은 `busy` 또는 `idle`이다. `startedAt`과 `updatedAt`은 ms 단위 epoch이고, `procStart`는 프로세스 시작 FILETIME(문자열)이다.
+- **model 필드가 없다.** 그래서 현재 모델은 세션 기록이나 데몬이 남긴 기록으로 판단해야 한다.
+- `.key` 파일에는 peerToken이 들어 있다. **읽지도 노출하지도 않는다.**
+- 종료된 세션의 파일이 남는지는 아직 모른다. PID가 살아 있는지와 시작 시각으로 검증한다.
+
+## 4. 세션 기록 (transcript)
+- 위치: `~/.claude/projects/<인코딩된 폴더>/<sessionId>.jsonl`
+  - 예: `C:\Users\user\.workspace\hyper_hq-wt1` → `C--Users-user--workspace-hyper-hq-wt1` (`:` `\` `.` `_`가 `-`로 바뀌는 것으로 보인다)
+  - 이 규칙을 코드에 박아 두지 말고, `projects/*/<sessionId>.jsonl`로 찾는다
+- 크기: 슬롯당 58~166MB. 끝부분만 읽어야 한다.
+- 한 줄에 JSON 하나다. 모델은 assistant 줄의 `message.model`에 있다 (예: `claude-opus-5-5`, `claude-fable-5-2`. 오류 줄은 `<synthetic>`).
+- **Fable 한도 오류 줄** (2026-11-11, wt1, 핵심 필드만):
+```json
+{"type":"assistant","timestamp":"2026-11-11T02:14:25.810Z",
+ "message":{"model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"You've reached your Fable limit. Run /usage-credits to continue or switch models with /model."}]},
+ "apiError":"model_requires_usage_credits",
+ "apiErrorParams":{"rate_limit_info":{"status":"rejected","resetsAt":1794628800,"rateLimitType":"seven_day_overage_included","overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false}},
+ "error":"rate_limit",
+ "errorDetails":"429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\", ...}}",
+ "isApiErrorMessage":true}
+```
+- `resetsAt: 1794628800`은 2026-11-14 04:00 UTC, 즉 **2026-11-14(토) 13:00 KST**다. 사용자가 알려 준 초기화 시각과 같다.
+- 2026-11-11 02:14:25~02:14:58 UTC(33초 사이)에 main, wt1~wt5가 같은 오류를 받았다. 계정 단위 한도라서다. app_b는 그때 idle이라 받지 않았다.
+- 사용자가 친 슬래시 명령도 기록에 남는다: `commandRun: {"command":"model","args":"opus"}`와 `<local-command-stdout>` 출력.
+
+## 5. 모델과 effort 동작
+- `/model X`의 출력은 "Set model to `Opus 5.5` and saved as your default for new sessions"다. 즉 전역 `~/.claude/settings.json`의 `model`을 바꾼다.
+  - 실제로 2026-11-11 11:20:27에 `fable`에서 `opus`로 바뀌었다 (11/8 백업에는 `fable`).
+- `/effort max`의 출력은 "Set effort level to max **(this session only)**"다. 설정에 저장되지 않는다.
+- **settings.json의 `effortLevel` 허용값은 `low`, `medium`, `high`, `xhigh`뿐이다** (claude.exe 안의 설정 스키마로 확인). `max`는 저장할 수 없고, 넣으면 설정 검사에 실패할 수 있다. 그래서 Opus max는 실행 옵션 `--effort max`로만 준다.
+- 현재 전역 설정 요약: `model: "opus"`, `modelSettings.claude-opus-5-5.effortLevel: "xhigh"`, `permissions.defaultMode: "bypassPermissions"`, `remoteControlAtStartup: true`, `language: "한국어"`, `tui: "fullscreen"`, `autoUpdatesChannel: "latest"`.
+- CLI 옵션 (2.1.322 `--help`): `--model <별칭|이름>`(fable/opus/sonnet), `--effort <low|medium|high|xhigh|max>`, `-c/--continue`, `-r/--resume <id|이름>`, 위치 인자 `prompt`, `-n/--name`, `-p/--print`, `--no-session-persistence`(print 모드 전용), `--output-format json`, `--fallback-model`, `--strict-mcp-config`, `--disable-slash-commands`, `--tools`.
+
+## 6. Fable probe 실험 (2026-11-11, 임시 폴더에서 실행)
+명령:
+```
+claude -p --model fable --no-session-persistence --strict-mcp-config --disable-slash-commands --tools '' --output-format json "Reply with exactly: OK"
+```
+결과 (핵심 필드):
+```json
+{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"api_error":"model_requires_usage_credits",
+ "result":"You've reached your Fable limit. Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.",
+ "total_cost_usd":0,"duration_ms":438,"modelUsage":{},"terminal_reason":"api_error"}
+```
+- 막혀 있을 때 0.4~0.7초 걸렸고 비용은 0이었다.
+- 같은 명령에 `--fallback-model opus`를 붙여도 결과가 똑같았다. **`--fallback-model`은 Fable 한도에는 작동하지 않는다.** 그래서 자동 전환은 세션을 다시 띄우는 방식으로 해야 한다.
+- print 모드의 오류 문구는 대화형 기록의 문구와 조금 다르다. 그래서 문구보다 `api_error` 값으로 판별한다.
+
+## 7. Tailscale serve
+- 문법: `tailscale serve [--bg] [--https <port>|--http <port>] <target>` (target 예: `8765`, `localhost:8765`)
+- `--https`(기본 모드)를 쓰려면 tailnet에서 HTTPS 인증서를 켜야 하는데, 지금은 꺼져 있다. 관리 콘솔에서 사용자가 켜야 한다. 켜지 않을 거면 `--http`를 쓴다.
+- serve는 tailnet 사용자의 요청에 신원 헤더(`Tailscale-User-Login` 등)를 붙인다. 공식 문서 기준이고, 구현할 때 실제 헤더를 확인한다.
+
+## 8. 미확인 (구현하면서 확인할 것)
+1. 대화형으로 `claude --resume <id> "<prompt>"`를 실행하면 첫 메시지가 바로 전송되는지
+2. 대화형 세션이 한도에 걸린 뒤 세션 목록의 `status`가 `idle`로 바뀌는지
+3. 레거시 탭의 cmd와 claude를 강제 종료하면 WT 탭이 자동으로 닫히는지 (`closeOnExit` 기본값)
+4. 강제 종료 후 같은 탭에서 다시 실행할 때 전체화면 TUI 화면이 깨지지 않는지
+5. Node 래퍼가 SIGINT를 무시하고, Ctrl+C는 claude만 받는지
+6. 재시작한 뒤에도 Remote Control 연결이 이어지는지 (`bridgeSessionId`가 바뀌는지)
+7. 종료된 세션의 `~/.claude/sessions` 파일이 지워지는지
+8. 대화가 하나도 없는 폴더에서 `--continue`를 실행하면 어떻게 되는지 (새 슬롯의 첫 실행)
+9. 클라이언트가 보낸 `Tailscale-User-*` 헤더를 serve가 지우는지
+10. 창 없이 실행하는 방법(`conhost.exe --headless` 등)이 작업 스케줄러에서 동작하는지
+11. `--autocompact`가 받는 값 형식 (`200k`인지 `200000`인지)
+12. `--settings '{"autoCompactEnabled":false}'`가 그 세션에서만 자동 압축을 끄는지
+13. 모델별로 지원하는 effort 단계 (Sonnet이나 Fable에 `max`, `xhigh`를 넘기면 어떻게 되는지)
+14. `--model haiku` 별칭이 있는지
+15. Claude Code가 처음 여는 폴더를 대화형으로 띄우면 폴더 신뢰 확인 화면이 뜨는지, 뜬다면 원격으로 넘길 방법이 있는지
+16. WT 명령줄로 탭을 원하는 위치에 넣거나 옮길 수 있는지
+17. 대화형 `claude --resume <id> "/compact"`에서 첫 입력이 슬래시 명령으로 실행되는지 (안 되면 지금 압축은 다른 방법이 필요하다)
+18. 압축하면 세션 기록에 어떤 형식의 흔적이 남는지 (압축 확인용)
+19. 문맥 크기 계산식(마지막 응답 usage의 `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`)이 세션 안 `/context` 표시와 맞는지
+
+### 8.1 Phase 0에서 확인한 것
+- 7번 (일부): print 모드 세션의 목록 파일은 끝나면 지워진다. 대화형은 Phase 2에서 본다
+- 14번: `--model haiku` 별칭이 있다 → `claude-haiku-5-5` (10.4절)
+
+## 9. hyper_hq 디자인 시스템 (2026-11-12 확인)
+- 원본: `hyper_hq/docs/specs/design-system.md` (디자인 시스템 v2 · v1.0 · 2026-11-09 사용자 확정), 기준 커밋 `main` `0478f5cf`
+- 자산
+  - 토큰: `apps/web/app/src/shared/base/tokens.css` (`:root` 라이트, `:root[data-theme="dark"]` 다크)
+  - 글꼴: `apps/web/app/src/shared/fonts/PretendardVariable.woff2` (v1.3.9 · SIL OFL · 약 2MB) + `LICENSE-Pretendard.txt`
+  - 아이콘: `apps/web/app/src/shared/icons.js` (16×16 · 선 1.4 · `window.HQI`). 폴더 아이콘은 없다
+  - 부품 CSS: `apps/web/app/src/shared/base/` (elements · controls · choice · fields · page · row2 · menu · dialogFrame · frame · phoneFrame 등)
+  - 테마: `apps/web/app/src/theme.ts` (`localStorage` `hq.theme` · 시스템/라이트/다크)
+- hyper_hq `CLAUDE.md` 규칙 중 이 프로젝트와 관계있는 것
+  - 화면 문구 단순화가 최우선이다 (설명 괄호 · 내부 구조 배지 · 다시 말하는 안내 금지)
+  - 디자인 시스템 v2가 필수다 (토큰만 · Pretendard · 강조색 하나 · 아이콘 + 글자 · 다크 모드)
+  - "화면·데이터는 로컬 파일로만 만든다. 외부 업로드, 공유 링크(Artifact 등) 생성 금지" → 그래서 hyper_hq 디자인을 입힌 시안은 로컬 파일(`docs/mockup/hq/`)로만 만들었다
+- 복사해 둔 것: `docs/mockup/hq/tokens.css` (머리에 기준 커밋), `docs/mockup/hq/fonts/`
+
+## 10. Phase 0 재확인 (2026-11-12 01:20 ~ 01:40 KST, 구현 세션)
+모두 읽기 전용이다. 예외는 샌드박스 대화를 만든 `claude -p` 1회 (haiku · $0.0013)다.
+
+### 10.1 버전 · 환경
+- Claude Code 2.1.322, Node v26.13.0, git 2.56.0 — 0~1절과 같다
+- Tailscale 1.104.5 Running · serve 설정 없음 · CertDomains 0개(HTTPS 꺼짐) — 7절과 같다
+  - 이 PC: `my-pc.example.ts.net` · tailnet 사용자 로그인 `Gazuua@github` · peer 1대
+  - `allowedHosts` · `allowedLogins` 후보다. 사용자 확인을 받은 뒤 넣는다 (SPEC 20 · Phase 5)
+- WT `settings.json`: `closeOnExit` · `windowingBehavior` 지정 없음 (1절과 같다). 기본 프로필은 Windows PowerShell
+- 작업 스케줄러 `hyper_hq-claude`: Ready. `claude-session-manager` 작업은 없다
+- `claude-all.bat`은 이제 탭 8개(session_manager 포함)를 띄운다. `claude-autostart.ps1`의 작업 설명은 아직 "6개"다
+
+### 10.2 세션 목록 (01:21 기준)
+| PID | 폴더 | status | 띄운 방식 |
+|---|---|---|---|
+| 10960 | hyper_hq | idle | cmd ← WT |
+| 30076 | hyper_hq-wt1 | idle | cmd ← WT |
+| 30292 | hyper_hq-wt2 | idle | cmd ← WT |
+| 30660 | hyper_hq-wt3 | busy | cmd ← WT |
+| 30772 | hyper_hq-wt4 | idle | cmd ← WT |
+| 3216 | hyper_hq-wt5 | idle | powershell ← WT |
+| 31112 | app_b | idle | cmd ← WT |
+| 42388 | claude_session_manager (이 세션) | busy | powershell ← WT |
+
+- 8개 모두 **같은 WT 프로세스(PID 28860, 관리자 권한)** 안의 탭이다. WT 프로세스가 하나 더 있다(12240, 08:56 시작, 권한은 확인하지 않음)
+- 관리자 권한 프로세스에서 `wt.exe -w <새 이름>`을 실행하면 같은 관리자 WT 프로세스 안에 새 창이 생긴다. 그 프로세스가 죽으면 작업 탭이 모두 같이 죽는다. 그래서 샌드박스 WT 시험(Phase 2)은 hyper_hq 쪽 작업이 끝난 것을 확인한 뒤에 한다
+- 총괄 세션(`.workspace`)은 지금 떠 있지 않다
+- 세션 목록 json에 `asksForConvertedSkills` 필드가 새로 있다 (3절 예시에는 없음). 나머지 필드는 3절과 같다
+- 세션 목록에 없는 claude.exe가 하나 있다: PID 20932 (chrome.exe → cmd.exe → claude.exe). Claude in Chrome 연결용으로 보인다. **관리 대상이 아니고, 기존 탭 교체 때도 건드리면 안 된다**
+- **`procStart`는 `Get-Process -Id <pid>`의 `StartTime.ToFileTime()`과 정확히 같다** (8개 모두 일치). 종료 전 시작 시각 확인은 이 값으로 한다. `Win32_Process.CreationDate`는 마이크로초까지라 마지막 자리가 다를 수 있다
+
+### 10.3 폴더 신뢰
+- `~/.claude.json`의 `projects`: `.workspace` · `hyper_hq` · `app_b` 등은 `hasTrustDialogAccepted: true`, `claude_session_manager`는 `false`, `hyper_hq-wt1~wt5`는 기록이 없다
+- 그런데도 wt1~wt5와 이 세션은 신뢰 확인 화면 없이 떠 있다. **상위 폴더(`.workspace`)의 신뢰가 아래 폴더로 상속되는 것으로 보인다** (8절 15번의 답일 수 있음. 샌드박스 대화형 실행에서 확인한다)
+
+### 10.4 print 모드 세션 (샌드박스 대화 만들기로 관찰)
+명령 (`.workspace\.csm-sandbox\slot-a`에서):
+```
+claude -p --model haiku --session-id <uuid> --strict-mcp-config --tools "" --output-format json "<짧은 질문>"
+```
+- `--model haiku` → `claude-haiku-5-5` (별칭이 있다 · 8절 14번)
+- `--session-id <uuid>`로 정한 ID 그대로 대화가 저장된다 → 새 폴더 첫 실행에 데몬이 ID를 미리 정해 줄 수 있다 (`--continue` 추측이 필요 없음)
+- 실행하는 동안 `~/.claude/sessions/<pid>.json`이 생긴다: **`kind: "interactive"` · `entrypoint: "sdk-cli"`** · `status: "busy"` · 이름은 폴더 이름에서 만든 것(`slot-a-3c`). 끝나면 파일이 지워진다
+  - `kind`로는 print 모드를 가를 수 없다. **`entrypoint`(`cli` = 대화형 탭, `sdk-cli` = print)로 가른다.** probe(`data/probe/`)도 이렇게 잠깐 보인다
+- 기록 폴더 이름: `C:\Users\user\.workspace\.csm-sandbox\slot-a` → `C--Users-user--workspace--csm-sandbox-slot-a`
+- 기록 줄 종류가 4절보다 많다: `session-owner` · `queue-operation` · `user` · `attachment` · `atis-latch` · `api-request-shape` · `api-request-blob` · `api-request` · `assistant` · `last-prompt` · `cost-state`
+  - assistant 줄: `message.model` 외에 **`requestedModel` · `effort` · `perTurnEffort`** · `advisorModel` · `message.usage`가 있다 → **실제 effort도 기록에서 읽을 수 있다**
+  - effort를 넘기지 않았는데 haiku의 `effort`는 `max`였다 (모델 기본값으로 보임)
+  - 응답 하나가 content 블록마다 줄 하나다(thinking 줄 + text 줄, 같은 usage). 문맥 크기는 마지막 assistant 줄로 계산하면 된다
+  - **민감한 줄이 있다**: `session-owner`(계정 · 조직 ID), `last-prompt`(마지막 입력 원문), `api-request` · `api-request-blob`(요청 본문), `attachment`(환경 · 지침). 기록 파서는 허용한 필드만 꺼내고, 이 줄들의 값은 읽지도 남기지도 않는다
+  - user 줄에 `permissionMode`가 있다 (전역 기본값 `bypassPermissions`)
+
+### 10.5 CLI 2.1.322 `--help`에서 새로 본 것 (5절 보충)
+- `--session-id <uuid>`: 대화 ID를 정해서 시작
+- `--permission-mode <acceptEdits|auto|bypassPermissions|manual|dontAsk|plan>`
+- `--safe-mode`: CLAUDE.md · 훅 · 플러그인 · MCP 등을 끄고 시작 (인증 · 모델 · 권한은 그대로)
+- `--bare`: CLAUDE.md 자동 탐색까지 끄지만 OAuth를 읽지 않는다 (구독 계정으로는 쓸 수 없음)
+- `--autocompact <auto|tokens>`: help 문구 "auto, or 100k–1M tokens" (값 형식은 Phase 3에서 확인)
+- `--bg` · `claude agents` · `attach` · `logs` · `stop` · `respawn`: Claude Code 자체의 백그라운드 세션 기능. `respawn`은 백그라운드 세션을 다시 띄운다. 이 프로젝트는 SPEC대로 WT 탭 + 래퍼로 가고, 이 기능은 참고로만 적어 둔다
+- `~/.claude.json`에 `autoCompactOffer`가 있다: 계정별로 `claude-opus-5-5` → 400000, `claude-fable-5-1` → 500000 (`choice: accept`). 전역 `autoCompactEnabled: true`. 자동 압축 기준이 모델별로 이미 정해져 있을 수 있다 (6.3절 확인 때 같이 본다)
+
+### 10.6 샌드박스 위치를 바꿈 (WORKPLAN 2절 · Phase 0)
+- WORKPLAN은 프로젝트 안 `sandbox/`였다. 그런데 Claude Code는 실행 폴더에서 위로 올라가며 CLAUDE.md를 모두 읽는다. 프로젝트 안에 두면 샌드박스 세션이 **이 프로젝트의 CLAUDE.md**("이 폴더의 세션도 관리 대상" 등)를 읽고, 권한 확인 없이 돌면서 "이어서 진행" 메시지를 받으면 이 프로젝트 일을 할 수 있다
+- 그래서 **`C:\Users\user\.workspace\.csm-sandbox\`**에 둔다
+  - 위쪽 CLAUDE.md: `.csm-sandbox\CLAUDE.md`(샌드박스 안내 · 아무것도 하지 말 것)뿐. `.workspace` · `C:\Users\user` · `C:\Users` · `C:\`에는 CLAUDE.md가 없다
+  - 이름이 `.`으로 시작해서 운영 화면의 폴더 후보에서 빠진다 (SPEC 12.1)
+  - `.workspace` 아래라 신뢰가 상속된다 (10.3 · 실제 슬롯과 같은 조건)
+- 개발 설정(`config.dev.json`)은 이 폴더를 워크스페이스로 쓰고, 샌드박스 세션은 `--permission-mode plan`으로 띄운다 (`extraClaudeArgs`)
+- 샌드박스 대화: `slot-a` · `a803f9e2-93e7-4add-b72c-9d68f10a2ced` (haiku)
+- 다 쓰면 지우는 방법: 폴더를 지우고 `claude purge <폴더>`로 기록을 지운다 (사용자 확인 후)
+
+### 10.7 디자인 자산 복사 (web/)
+- `web/tokens.css` · `web/fonts/` · `web/icons.js`(쓰는 16개 + folder · compact) · `web/base.css`(부품 규칙 · base.ts → phone.ts 차례)를 hyper_hq `main` `0478f5cf` 판에서 옮겼다. 커밋 판과 같은지 `git show`로 대조했다
+- 복사하는 동안 hyper_hq 작업 트리의 `icons.js`가 바뀌었다(그쪽 진행 중 작업). 복사본은 커밋 판 기준이다
+- 그 뒤 커밋 `5de5fcc9`(PC 트레이)는 아이콘 `play` · `power`와 디자인 문서의 트레이 절만 더했다. 이 프로젝트가 쓰는 규칙 · 아이콘은 그대로라 기준은 `0478f5cf`로 둔다
+- 원본 구조를 따른다: 카드 머리는 `.ch > svg + h3 + .meta + .act`(시안의 `h3` 안 아이콘이 아님), 확인 창은 `.modal-bg > .modal > h4 + p + .mbtn`, 시트는 `.sheet-bg > .sheet`, 편집 창은 `.edm-bg > .edm > .edm-h · .edm-b · .edm-f`
+
+### 10.8 Windows 재부팅 (2026-11-12 04:34 KST · 사용자가 알려 줌)
+- 로그인 뒤 작업 스케줄러 `hyper_hq-claude` → `claude-all.bat`이 8개 탭을 `cmd /k claude --continue`로 다시 띄웠다 (04:36:00, WT 프로세스 31600). 이번에는 wt5도 cmd 탭이다 → 10.2의 PID 표는 재부팅 전 것이다
+- **`--continue`는 8개 모두 같은 sessionId로 이어졌다** (SPEC 11 "대화는 같은 sessionId로 이어진다"와 맞음)
+- 세션 목록 파일은 새 PID 8개만 있다. 재부팅으로 끊긴 세션의 파일은 남지 않았다 (종료할 때 지웠는지, 새로 뜰 때 정리했는지는 이것만으로는 모른다 · 8절 7번은 taskkill로 끝낸 경우를 Phase 2~3에서 따로 본다)
+- **자동 이름(`nameSource: derived`)은 띄울 때마다 바뀐다**: `hyper-hq-1f` → `hyper-hq-0e`, `hyper-hq-wt1-4b` → `hyper-hq-wt1-1e` 등. 사용자가 붙인 이름(`nameSource: user`)은 그대로다. 세션끼리 메시지를 보낼 때 이름이 바뀔 수 있다
+- 재부팅 직후 hyper_hq 쪽 세션 7개는 모두 idle (입력 대기)이었다. 재부팅 후 이어서 진행(SPEC 9)이 없으면 이렇게 멈춰 있게 된다
+- Chrome 연결용 claude.exe도 새로 떴다 (PID 26572, 부모 cmd.exe) — 세션 목록에는 없다
+
+### 10.9 세션 기록 형식 (Phase 1 · 실제 기록 8개를 훑어 형식만 확인 · 내용은 보지 않음)
+- 훑는 속도: 150MB 기록 하나를 앞에서 끝까지 줄 종류만 세며 읽는 데 0.3 ~ 1초
+- **Fable 한도 오류는 기록 끝에서 21 ~ 43MB 떨어져 있었다** (main 21.8MB · wt1 43.3MB · wt2 36.7MB · wt3 40.0MB · wt4 39.4MB · wt5 31.0MB). SPEC 7.5의 "끝 256KB만 확인"으로는 데몬이 처음 뜰 때 못 찾는다 → 처음에는 끝에서 거꾸로, 가장 최근의 Fable 흔적(성공 응답이나 한도 오류)을 찾을 때까지 읽는다 (SPEC 7.5 고침)
+- app_b는 한도 오류가 없다 (그때 idle). 마지막 응답이 `claude-fable-5-2`이고 그 뒤에 `/model opus`가 있다 → **지금 모델은 마지막 응답이 아니라 그 뒤의 `/model` 결과로 판단해야 한다**
+- `/model` · `/effort` 줄: `type: "system"` · `subtype: "local_command"` · `commandRun: {command, args}` · `content`는 CLI 출력
+  - ``Set model to `Opus 5.5` and saved as your default for new sessions`` · ``Kept model as `Fable 5.1` `` (고르지 않고 닫음 · 바뀌지 않음) · `args`가 빈 문자열이면 고르기 화면을 연 것
+  - `Set effort level to max (this session only)`
+  - 모델 이름(`Opus 5.5`)과 effort 값만 꺼낸다
+- 압축 흔적: `type: "system"` · `subtype: "compact_boundary"` · `compactMetadata: { trigger: "auto"|"manual", preTokens, postTokens, durationMs, … }` + 바로 앞에 `type: "user"` · `isCompactSummary: true` 줄 (8절 18번)
+  - 자동 압축은 대부분 preTokens 96만 ~ 97만에서 일어났다 (문맥 100만). 47만 · 53만 · 72만 · 82만에서 일어난 것도 있다
+  - 압축 직후 응답 전에는 문맥 크기 = postTokens (1.4만 ~ 2.5만)
+- 그 밖의 줄 종류: `mode` · `permission-mode` · `ai-title` · `bridge-session` · `system/turn_duration`(차례 끝) · `system/informational` · `system/away_summary` · `file-history-*` · `tools-used` · `queued_command` · `deferred_tools_*` · `skill_listing` · `prompt_snapshot` 등. 이 중 쓰는 것은 `turn_duration`뿐이다
+- 한도 오류 줄에는 모델 필드가 없다 (`message.model: "<synthetic>"` · `requestedModel` 없음). 문구가 없고 `apiError`만 맞으면 그때 모델(앞의 응답 · `/model`)로 Fable 여부를 정한다
+
+### 10.10 Phase 1 (읽기 전용 감시) 실제 확인 (2026-11-12 04:53 KST)
+- `config.monitor.json`(운영 슬롯 8개 · dry-run · 127.0.0.1:8767 · 개발용 로컬 화면)으로 띄움
+- 결과: 모드 Opus · Fable 한도 · 복귀 2026-11-14 (토) 13:00 · **감지 2026-11-11 (수) 11:14 · wt1** (가장 먼저 걸린 슬롯 — 시안의 `main`이 아니라 실제로는 wt1이 02:14:25 UTC로 가장 빨랐다)
+- 8개 모두 Opus 5.5 · max · 문맥 1.9만 ~ 91만 · 기존 탭 · 생존 확인(시작 시각 대조) 통과
+- 처음 점검에서 거꾸로 읽은 양: 슬롯당 최대 43MB 정도, 전체 몇 초
+- 데몬을 강제로 끝낸 뒤 남은 잠금 파일은 pid가 없어서 지난 것으로 보고 넘어갔다. 떠 있는 데몬이 있을 때 하나 더 띄우면 `이미 실행 중 (pid …)`으로 거부했다
+- 화면 확인: Edge headless를 DevTools 프로토콜로 다루는 `tools/shot.js`(임시 프로필 · 사용자 브라우저와 따로)로 폰 390 · 360 · PC 1440 · 1200@120% · 라이트 · 다크를 찍었다. 가로 넘침 · 화면 밖 요소 · 12px 미만 글자 없음
+  - 일반 headless는 창 폭을 500px 아래로 줄이지 못해 폰 화면이 잘려 보였다 → 기기 크기 흉내(Emulation)로 찍는다
+
+### 10.11 Phase 2 (탭 래퍼 · 런처) 샌드박스 WT 시험 (2026-11-12 05:15 ~ 05:30 KST)
+hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨" 확답을 받은 뒤에 했다 (hyper_hq 실사용 서버 · 트레이는 작업 스케줄러 `hyper_hq` · `hyper_hq-tray`로 WT 밖에서 돈다 — Phase 6에서 건드리지 않는다).
+개발 설정(`config.dev.json` · dry-run 끔 · plan 모드)으로 `--boot` 기동 → 창 `csm-dev`에 slot-a · slot-b.
+
+- **환경 변수**: 이 세션 안에서 띄운 프로세스는 `CLAUDECODE` · `CLAUDE_CODE_SESSION_ID` · `CLAUDE_CODE_CHILD_SESSION` · `CLAUDE_CODE_MESSAGING_SOCKET/TOKEN` · `CLAUDE_CODE_BRIDGE_SESSION_ID` · `CLAUDE_CODE_ENTRYPOINT` · `CLAUDE_CODE_EXECPATH` · `CLAUDE_CODE_SESSION_ATTENDED` · `CLAUDE_PID` · `CLAUDE_EFFORT`를 물려받는다 → 래퍼가 claude에 넘기기 전에 뺀다
+  - **사용자 환경 변수 `CLAUDE_CODE_EFFORT_LEVEL=max`가 영구로 설정돼 있다** (레지스트리 User). 그래서 `--effort`를 넘기지 않아도 모든 모델이 max다 (haiku 대화의 effort max도 이것). 래퍼는 이 변수를 남긴다. SPEC 6.2의 effort "자동 = 넘기지 않음"은 실제로는 "환경 변수 max"다
+  - `--effort` 옵션이 이 환경 변수보다 앞서는지는 Phase 3에서 확인한다
+- **WT 창이 숨겨진 채 떴다**: 런처가 `wt.exe`를 `windowsHide: true`로 실행했더니, WT가 그 값을 새 창에 그대로 써서 창이 안 보였다 (탭과 프로세스는 정상). `windowsHide: false`로 고쳤다
+- 새 창은 hyper_hq 탭들과 같은 관리자 WT 프로세스(31600) 안에 생겼다. 래퍼의 부모 = WindowsTerminal.exe, claude의 부모 = 래퍼
+- **`--continue`는 print 모드 대화만 있는 폴더에서 바로 코드 1로 끝났다** (8절 8번의 답에 가깝다). 같은 대화를 `--resume <id>`로 띄우면 대화형으로 잘 이어졌다 → `--continue`를 쓰지 않고, 폴더의 가장 최근 대화 기록을 직접 찾아 `--resume`한다 (대화형 먼저)
+- **메시지를 한 번도 주고받지 않은 대화를 `--resume`하면 바로 코드 1로 끝났다** (`--session-id`로 시작한 대화는 첫 메시지 전에는 기록 파일이 없다). 같은 ID로 `--session-id`를 다시 쓰면 잘 떴다 → 기록 파일이 없으면 같은 ID로 `--session-id`
+- 래퍼가 claude 종료 뒤 화면을 지우면 바로 끝난 claude의 오류 문구가 사라져 원인을 볼 수 없었다 → 화면은 지우지 않는다 (대체 화면 해제 · 마우스 · 입력 모드만 되돌림)
+- **강제 종료(`taskkill /T /F`) 뒤 화면 정상** (8절 4번): 대체 화면에서 빠져나와 래퍼 안내 줄만 보였고, Enter로 다시 띄운 claude의 TUI도 정상
+- **Ctrl+C 신호** (`GenerateConsoleCtrlEvent`로 그 탭 콘솔에): 래퍼는 살았고, 쉬고 있던 claude는 끝났다 (8절 5번). 실제로 탭에서 누르는 Ctrl+C는 claude가 raw 모드에서 키로 받으므로 신호가 생기지 않는다
+- **세션 목록 파일** (8절 7번): Ctrl+C처럼 정상적으로 끝나면 바로 지워졌다. **강제 종료하면 남았다가**, 다음 claude가 뜨면서 지워졌다. 생존 확인(시작 시각 대조)이 남은 파일을 거른다
+- **같은 탭에서 다시 띄우기**: 같은 sessionId로 새 PID가 생겼다. 데몬이 래퍼 탭으로 판별했다 (세션 PID = 래퍼가 등록한 PID · 부모 = 래퍼)
+- **폴더 신뢰 확인 화면은 뜨지 않았다** (`.workspace` 아래 새 폴더 · 8절 15번 · 10.3의 상속과 맞음)
+- `q` → 래퍼가 코드 0으로 끝나며 탭이 닫혔다 (`closeOnExit` 기본값 · 래퍼 탭 기준 · 8절 3번은 레거시 탭이 남음). 마지막 탭이 닫히면 창도 닫혔다
+- **Windows에서 파이프 stdin을 한 번 읽으면 `pause()` 뒤에도 프로세스가 끝나지 않는다** → 래퍼는 끝낼 때 `process.exit`을 직접 부른다
+- 탭 제목은 claude가 `Claude Code`로 덮어쓴다 (`--title`은 처음에만). 래퍼는 claude가 끝나면 제목을 슬롯 이름으로 되돌린다
+- 샌드박스 창의 claude는 Remote Control(`/rc`)이 켜진 채 뜬다 (전역 설정 `remoteControlAtStartup`) — 폰의 세션 목록에 샌드박스 세션이 보일 수 있다
+
+### 10.12 Phase 3 (전환 엔진) 샌드박스 시험 (2026-11-12 05:38 ~ 05:50 KST)
+개발 데몬(Phase 3 코드)으로 slot-a · slot-b를 대시보드 API로 다뤘다. Fable이 막혀 있는 동안이라 Fable로 보낸 메시지는 비용 없이 한도 오류가 났다.
+
+- **재시작 (지금)**: 확인(래퍼가 등록한 PID = 세션 목록 PID · cwd · 시작 시각 · 이름 claude · 부모 = 래퍼) → `taskkill /T /F` → 같은 래퍼가 의도를 받아 `--resume <id> … "이어서 진행"`으로 다시 띄움 (같은 탭 · 같은 sessionId)
+- **8절 1번 — 대화형 `claude --resume <id> "<prompt>"`의 첫 메시지는 바로 전송된다.** 다시 뜬 지 1초 안에 사용자 입력(`promptSource: "typed"`)으로 기록됐다
+- 그 메시지가 Fable 한도에 걸렸고, 데몬이 새로 붙은 오류 줄에서 **Fable 한도를 감지**했다 (`text` 규칙) → 그 슬롯 상태 `Fable 한도`
+- **8절 17 · 18번 — 첫 입력 `/compact`는 슬래시 명령으로 실행된다** (`Compacting conversation…`). 끝나면 `system/compact_boundary` · `compactMetadata.trigger: "manual"` · preTokens 48,031 → postTokens 8,948 · **70초**(작은 대화인데도) + `isCompactSummary` 사용자 줄. → 지금 압축을 켠다 (`compactEnabled`). 압축 확인 시간은 2분이 아니라 5분으로 둔다 (실제 세션의 자동 압축이 80 ~ 170초)
+- **8절 11번 — `--autocompact 500k`를 받아들였다** (바로 끝나지 않음). 실제로 500k에서 압축하는지는 확인하지 않았다
+- **8절 12번 — `--settings '{"autoCompactEnabled":false}'`를 받아들였다**. 그 세션에서만 꺼지는지는 확인하지 않았다 (압축이 일어날 만큼 대화를 키워야 해서)
+- **effort (8절 13번)**: **환경 변수 `CLAUDE_CODE_EFFORT_LEVEL`이 `--effort` 옵션보다 앞선다** (print 모드 · Fable · 비용 0으로 비교)
+
+  | 조합 | 실제 effort (`perTurnEffort`) |
+  |---|---|
+  | 환경 변수 max + `--effort low` | **max** |
+  | 환경 변수 없음 + `--effort low` | low |
+  | 환경 변수 low + 옵션 없음 | low |
+  | 환경 변수 없음 + 옵션 없음 | medium (Fable 기본값) |
+
+  → effort를 정한 슬롯은 래퍼가 그 claude에게만 `CLAUDE_CODE_EFFORT_LEVEL`을 같은 값으로 넘긴다 (옵션도 같이). 고친 뒤 slot-a(Fable) effort low → `perTurnEffort: "low"` 확인. Fable은 low · medium · max를 받았다. Sonnet은 max를 받았다
+- **설정 바꾸기 → 지금 적용**: `설정 · slot-b / 모델 Sonnet · 지금` → 같은 탭에서 `--model sonnet`으로 다시 뜸. 기록이 없는 대화는 이어서 진행 메시지를 보내지 않았다 (새 대화 규칙)
+- **빼기**: 보호 슬롯(개발 설정의 slot-b)은 403으로 거부. slot-a "세션도 종료" → 확인 → 끔 → 래퍼가 종료 의도를 받아 끝남 → **탭 닫힘**. 폴더와 대화 기록은 그대로였고, slot-a가 추가 후보로 다시 나왔다
+- **폴더 추가**: slot-a를 다시 추가 → 작업 창 끝에 탭이 붙었다 → 그 폴더의 가장 최근 대화를 찾아 `--resume`
+- 시험 중 상태 줄에 **주간 한도 89%** (초기화 2026-11-14 13:00)가 보였다 (사용자의 statusline 표시). 남은 실제 API 시험은 Fable(비용 0)로만 했다. 샌드박스에서 Sonnet 응답 3번(ping · 이어서 진행 · 압축 요약)을 썼다
+- 찾아서 고친 것: 데몬이 일부러 끈 claude를 「바로 끝남」으로 경고하던 것 · 「지금」 적용이 다음 점검(최대 15초)을 기다리던 것 · 재시작 직후 응답 전에 예전 모델(Haiku)이 보이던 것 → 띄울 때 쓴 모델(Fable)을 보여 줌
+- 실제 탭에서 `/model`을 치는 시험은 하지 않았다: `/model`은 전역 `settings.json`의 기본 모델을 바꾼다 (5절 · 사용자 승인 필요). 「수동」 표시는 단위 테스트로만 확인했다
+
+### 10.13 Phase 4 (자동 감지 · 복귀) 샌드박스 확인 (2026-11-12 05:53 KST)
+- 개발 데몬이 앞 시험에서 slot-a의 진짜 Fable 한도를 감지해 둔 상태(모드 fable · 막힘)에서 Phase 4 코드로 다시 뜨자, 첫 점검의 재평가로 **`전환 · Fable → Opus / slot-a 한도 · 복귀 2026-11-14 (토) 13:00`** → 한도로 멈춰 있던 slot-a(모델 자동)를 기다리지 않고 **`재시작 · slot-a / Opus · low · 이어서 진행`** → 기록에 `claude-opus-5-5` 응답 (effort low = 앞 시험에서 slot-a에 정해 둔 값 · 환경 변수 우회가 Opus에도 먹음)
+- **실제 probe 1회** (수동 Fable 복귀): `blocked` (`model_requires_usage_credits`) · 왕복 4.6초(대부분 claude 기동) · 모드 그대로 · `data-dev/probe/`는 비어 있고 대화 기록 폴더도 생기지 않음 (`--no-session-persistence`)
+- 풀렸을 때의 자동 복귀(probe `available` → Fable)는 2026-11-14 13:00 뒤에만 볼 수 있다 → Phase 8 운영 확인
+- 한 점검 안에서 여러 슬롯의 새 줄은 시각 순으로 처리한다 (계정 단위 한도가 몇십 초 사이에 몰려도 「감지」는 가장 먼저 걸린 슬롯 · 전환은 한 번)
+
+### 10.14 Phase 5 (웹 화면) 확인 (2026-11-12 06:00 KST · 개발 데몬 · 샌드박스 슬롯)
+- 화면 점검: `tools/shot.js`(Edge headless · 기기 크기 흉내 · 누르기 · 기다리기)로 폰 390 · 360 · PC 1440 · 1200@120% · 2060@120% · 라이트 · 다크. 가로 넘침 · 화면 밖 요소 · 12px 미만 글자 없음
+- 눌러서 본 흐름: 줄 → 설정 창 · `⋯` → 아래 시트(설정 · 재시작 · 지금 압축 · 빼기) · 압축 확인 · 빼기 확인(`목록에서만 | 세션도 종료`) · `Fable 복귀` → 실제 probe 막힘 → `Fable 아직 막힘` + `그래도 복귀` · PC 표 `⋯` 펼침
+- PC 120%(본문 약 870px)에서 표 고르기 칸 글자가 잘렸다 → 표를 담은 카드가 1,000px보다 좁으면 `폴더` 열을 숨긴다 (컨테이너 쿼리 · hyper_hq 6.2.2 「칸 폭 기준」)
+- 글자 대비 (토큰 값으로 계산 · 이 화면이 쓰는 조합만): 라이트 최저 4.53(강조색 / 강조 옅은 바탕) · 다크 최저 4.50(빨강 / 떠 있는 바탕) — 모두 4.5:1 이상 (수용 기준 A16)
+- 프로세스 확인(PowerShell)은 probe · 캡처가 겹친 순간 한 번 실패했다 → 세 번 연달아 실패할 때만 경고한다
+
+### 10.15 Phase 6 · 7 준비 (2026-11-12 06:10 KST · 실행 없이)
+- **창 없이 실행** (8절 10번 일부): `conhost.exe --headless "node.exe" <스크립트>`로 띄우면 conhost · node 모두 보이는 창이 없고 node는 정상 실행됐다 (`stdout.isTTY = true` · 출력은 보이지 않는 콘솔로 감 → 데몬은 `--log <파일>`로 남긴다). 작업 스케줄러 안에서 되는지는 등록한 뒤에 본다
+- `bin/install-task.ps1 -DryRun`: `conhost.exe --headless "C:\Program Files\nodejs\node.exe" "…\src\daemon.js" --config "…\config.json" --boot --log "…\data\daemon.log"` · 로그인 30초 뒤 · 가장 높은 권한 · 대화형 · 실패 시 1분 간격 3번. 기존 `hyper_hq-claude`는 `-DisableOld`를 줄 때만 끈다
+- **기존 탭의 프로세스 모양** (8개 모두): `claude.exe ← cmd.exe("cmd /k claude --continue") ← WindowsTerminal.exe`. 샌드박스 래퍼 탭은 `claude.exe ← node.exe(tab.js) ← WindowsTerminal.exe`
+- **기존 탭 교체 dry-run 목록** (읽기 전용 확인 · 06:10 기준 PID)
+
+  | 슬롯 | 끌 것 | 이을 대화 |
+  |---|---|---|
+  | main | cmd.exe 29820 (claude 30764) | c80053ed… |
+  | wt1 | cmd.exe 30940 (claude 10256) | 9df2a487… |
+  | wt2 | cmd.exe 10060 (claude 31292) | a7432159… |
+  | wt3 | cmd.exe 31412 (claude 32124) | 81c518d0… |
+  | wt4 | cmd.exe 32016 (claude 32336) | d37520bb… |
+  | wt5 | cmd.exe 32408 (claude 32752) | 52026e44… |
+  | app_b | cmd.exe 32000 (claude 32400) | def0432b… |
+  | session_manager | cmd.exe 32864 (claude 33144) | 53342226… (이 세션) |
+
+- 아직 모르는 것: cmd를 강제로 끄면 그 WT 탭이 닫히는지 (8절 3번 · `closeOnExit` 기본값). 안 닫히면 옛 창에 끝난 탭이 남고, 사용자가 닫으면 된다 (대화는 새 창에서 이어짐) → 10.16에서 확인
+
+### 10.16 Phase 7 샌드박스 교체 시험 (2026-11-12 06:16 ~ 06:31 KST · hyper_hq 메인 확답 06:16)
+- 시험 방법: `claude-all.bat`과 같은 모양(`wt.exe -w <창> new-tab --title <id> -d <폴더> cmd /k claude --continue`)으로 샌드박스 슬롯 2개를 `csm-legacy` 창에 띄우고, 개발 데몬(새 상태 · `--boot` 없음)으로 `기존 탭 교체`를 예약했다. 샌드박스라 `--permission-mode plan`을 붙였다
+- **8절 3번 확인 — cmd를 taskkill로 끄면 탭이 남는다**: 종료 코드 1 → 탭에 `[코드 1 (0x00000001)로 프로세스 종료됨]` · `이제 Ctrl+D 이 터미널을 닫거나 Enter 키를 눌러 다시 시작할 수 있습니다`가 남고, 창 위에 `고급 프로필 설정에서 종료 동작을 구성할 수 있습니다` 안내 줄이 뜬다. 이 탭에서 Enter를 누르면 `cmd /k claude --continue`가 다시 떠서, 새 래퍼 탭과 **같은 대화를 두 곳에서 열게 된다**
+- **종료 코드 0으로 끝내면 탭이 닫힌다**: `TerminateProcess(핸들, 0)`로 cmd를 끝내자 WT가 그 탭을 바로 닫았다 (WT 설정에 `closeOnExit`이 없음 = 기본값). 창의 마지막 탭이 닫히면 창도 닫힌다
+  - 그래서 교체는 cmd 탭을 이렇게 끈다: claude와 그 하위는 `taskkill /T /F` → cmd는 같은 핸들로 실행 파일 이름(`cmd.exe`) · 실제 시작 시각을 다시 확인한 뒤 종료 코드 0 (`src/win/kill.js` `exitZero` · 실패하면 cmd도 taskkill하고 `교체 · 탭 남음` 경고)
+  - 단위 테스트에서 이 테스트가 띄운 `cmd.exe`로 실제 확인: 종료 코드 0 · 시작 시각이 다르면 거부 · `cmd.exe`가 아니면(node) 거부
+- **WT는 `wt.exe`를 부른 쪽의 환경 변수를 새 탭에 넘긴다**: 이 세션에서 띄운 시험용 기존 탭이 `CLAUDE_CODE_CHILD_SESSION`을 물려받아 `Transcript saving is off` 경고가 뜨고 세션 목록에도 올라오지 않았다. 실제 기존 탭(작업 스케줄러에서 뜸)과 래퍼 탭(래퍼가 세션 변수를 뺌 · 10.11)은 상관없다. 시험 도구도 같은 변수를 빼고 띄워야 한다
+- slot-a는 `--continue`로 `No conversation found to continue`가 났다 (그 대화가 print 모드에서 시작됨 · 10.4와 같은 현상) → 시험용 기존 탭은 `cmd /k claude --resume <id>`로 띄웠다 (교체 대상 확인 규칙 `cmd /k claude …`에 맞음)
+- **교체 결과**: `교체 예약` 06:29:32 → `교체 시작 · slot-a cmd 25284 · slot-b cmd 23972` 06:29:57 (모두 쉰 지 45초 넘음) → `띄움` 2개 06:29:59 → **`교체 끝 · 세션 2개`** 06:30:08
+  - 옛 창은 두 탭이 닫히면서 저절로 없어졌다. `교체 · 탭 남음` 경고 없음
+  - 새 창(`csm-dev`)에 래퍼 탭 2개가 슬롯 순서로 떴고, 같은 sessionId(a803f9e2… · 867fa662…)로 이어졌다. 이어서 진행 메시지는 보내지 않았다 (`launchReason: cutover`) · 기록 저장 정상
+- UI Automation으로 WT 창 하나(핸들 지정)의 탭 이름을 읽을 수 있다 (읽기만). 시험 중 남은 끝난 탭 2개는 그 창의 탭 닫기 단추로 닫았다 (샌드박스 창만)
+- 실제 작업 창(핸들 132930)의 탭 이름만 읽어 봄 (06:35 · 입력 없음): 관리 대상 8개(main · wt1~wt5 · app_b · session_manager)가 슬롯 순서대로 있고 다른 탭은 없다 → 실제 교체 때 8개 탭이 모두 닫히면 옛 창도 닫힌다
+
+### 10.17 로그인 구분 (2026-11-12 06:40 KST)
+- 작업 스케줄러의 「실패하면 다시 실행」은 같은 동작(`--boot` 포함)을 다시 실행한다 → 데몬은 `--boot`만으로는 로그인 직후인지 오류 뒤 재실행인지 모른다
+- `C:\Windows\System32\whoami.exe /logonid` → `S-1-5-5-0-1252365` (로그인 세션 SID 한 줄 · 언어 설정과 상관없음). 로그인할 때마다 바뀌고 같은 로그인 안에서는 그대로다 → `--boot`는 로그인 한 번에 한 번만 띄운다 (SPEC 17)
+- 빠른 시작(Fast Startup)을 켜 둔 PC는 전원을 껐다 켜도 부팅 시각(가동 시간)이 이어질 수 있어 부팅 시각은 기준으로 쓰지 않았다. 로그인은 껐다 켜면 언제나 새로 한다
+- Git Bash의 `whoami`는 GNU 것이라 `/logonid`를 모른다 → 절대 경로로 부른다
+
+### 10.18 작업 스케줄러로 실행 (2026-11-12 07:57 ~ 08:00 KST · 사용자 승인 · hyper_hq 메인 확답)
+- `bin/install-task.ps1` 등록 → `Start-ScheduledTask`: `conhost.exe --headless` → `node daemon.js`. 둘 다 창 없음(MainWindowHandle 0) · WT 창 목록 그대로 · 결과 코드 267009(실행 중) → **8절 10번 확인**
+- 127.0.0.1:8765: `/healthz` 200 · Tailscale 헤더 없는 `/api/status` · `/`는 403 (설계대로) · 첫 점검 `기록 확인 · Fable 한도 · 복귀 2026-11-14 (토) 13:00` (dry-run)
+- **`Stop-ScheduledTask`는 conhost만 끄고 node는 남긴다**: 작업은 「준비」로 바뀌는데 데몬은 포트와 잠금을 쥔 채 돌아서, 다시 실행하면 「이미 실행 중」으로 실패한다
+  - 데몬이 부모 pid를 2초마다 보고, 없어지면 정상 종료한다 (`종료 · 부모 <pid> 끝남` · 잠금 지움). 실행 → 멈춤 → 다시 실행 확인
+  - 처음 띄운 데몬(고치기 전 코드)은 그래서 남아 있었다 → 이름 `node.exe` · 명령줄(이 폴더 `src\daemon.js` · `config.json`) · 실제 시작 시각 = 잠금 파일 값 · cwd를 확인하고 껐다
+
+### 10.19 tailscale serve (2026-11-12 08:03 ~ 08:06 KST · 사용자 승인 · hyper_hq 메인 확답)
+- 사용자가 관리 콘솔에서 HTTPS 인증서를 켬 (08:03 · `CertDomains: ["my-pc.example.ts.net"]`)
+- `tailscale serve --bg --https=443 http://127.0.0.1:8765` → `https://my-pc.example.ts.net (tailnet only) |-- / proxy http://127.0.0.1:8765` (funnel 아님)
+- 켜기 전 열린 포트 (읽기만): 3000 app_b(node · 모든 주소) · 7900 hyper_hq 서버 · 8000 python(127.0.0.1) · 8765 이 데몬. 443 · 80을 쓰는 곳 없음
+- serve는 설정한 포트(443)만 넘긴다. 켜기 전후로 tailnet 주소(100.x.y.z)의 3000 · 7900 연결이 그대로 됐다 (연결만 · 요청 없음)
+- 이 PC에서 tailnet 주소로 시험:
+  - `/healthz` · `/api/status` · `/` 200
+  - **8절 9번 확인**: 클라이언트가 보낸 `Tailscale-User-Login: someone@example.com`(그리고 `Tailscale-User-Name`)은 serve가 진짜 값으로 바꾼다 → 200 (그대로 넘겼다면 허용 목록에 없어 403, 둘 다 붙였다면 「a, b」로 합쳐져 403)
+  - serve는 `Host`를 그대로 넘긴다 → Origin이 tailnet 주소인 POST가 CSRF 검사를 통과(200 · 바뀐 것 없음) · Origin 없는 POST는 403
+  - 엉뚱한 `Host`는 serve가 421로 막는다 (데몬까지 오지 않음)
+
+### 10.20 세션 목록의 처음 보는 status (2026-11-12 08:10 KST)
+- 확인 데몬(06:37)과 운영 데몬(08:02)이 `세션 목록 형식 · fields: status`를 한 번씩 남겼다 — 어떤 세션 파일의 `status`가 `busy` · `idle`이 아닌 때가 있었다 (데몬마다 파일별 한 번만 남겨서 어느 파일 · 어떤 값인지는 모름 · 지금은 8개 모두 busy/idle)
+- 그때까지는 그런 파일을 통째로 버렸다 → 그 순간 그 슬롯은 「안 떠 있음」으로 보인다 → 기존 탭 교체가 마침 그때 돌면 살아 있는 기존 탭 옆에 래퍼 탭을 또 띄워 **같은 대화를 두 곳에서 열 수 있었다**
+- 고침: (1) 처음 보는 status는 버리지 않고 「작업 중」으로 본다(`세션 상태 값 · <값> → 작업 중으로 봄`을 값마다 한 번) — 교체 · 재시작은 기다리고 슬롯은 떠 있는 것으로 보인다 (2) 못 읽은 세션 파일이 있으면 교체는 기다린다 (3) 교체에서 탭을 띄우기 직전에 세션 목록을 다시 읽어 그 폴더에 살아 있는 대화형 claude가 있으면 띄우지 않는다(`교체 · 띄우기 안 함`)
+- 표본 수집(0.3초마다 · 파일 이름 · status · entrypoint만)으로 확인: **`"shell"`** — 턴은 끝났는데 뒤에서 셸(백그라운드 작업)이 돌고 있는 세션 (08:12:39 · 이 세션이 표본 수집기를 띄워 둔 채 쉼). 이것을 작업 중으로 보는 것이 맞다 — 재시작하면 `taskkill /T`가 그 작업까지 끈다
+  - 그래서 교체 예약(08:12:28) 뒤 이 세션이 `shell`로 보여 교체가 기다렸다 (사용자가 알려 줌) → 표본 수집기를 끔. 교체 · 재시작 전에는 이 세션도 백그라운드 작업을 남기지 않는다
+
+### 10.21 실제 기존 탭 교체 (2026-11-12 08:12 ~ 08:21 KST · 사용자 승인 · hyper_hq 메인 확답 3번)
+- 예약 08:12:28 → (이 세션의 백그라운드 셸로 기다림 · 끈 뒤) **08:16:52 시작** (8개 cmd · 확인 8/8) → 08:16:59 래퍼 탭 8개 (Opus · max) → **08:17:05 `교체 끝 · 세션 8개`** (13초 · 경고 없음)
+- 옛 창(WT 프로세스 31600)은 탭 8개가 모두 닫히면서 프로세스째 끝났다. 새 창 `csm-workers`는 새 WT 프로세스(12080 · 관리자)에 떴다
+- 8개 모두 같은 sessionId로 이어짐 (main c80053ed · wt1 9df2a487 · wt2 a7432159 · wt3 81c518d0 · wt4 d37520bb · wt5 52026e44 · app_b def0432b · 이 세션 53342226)
+- 세션 사이 메시지 이름은 재시작하면 바뀐다 (hyper_hq main `hyper-hq-0e` → `hyper-hq-27`) → 다시 `ListAgents`로 찾는다. 다시 뜬 hyper_hq main은 「Remote Control로도 연결됨」으로 보였다 (8절 6번 일부)
+- ④ `hyper_hq-claude` 비활성 (삭제 안 함) · `hyper_hq`(실행 중) · `hyper_hq-tray` 그대로. hyper_hq 메인이 확인: 7900 두 주소 200 · 트레이 1개 · 저장소 깨끗 · 세션 이름 정상
+- **8절 16번 확인 — WT 명령줄로는 탭을 옮길 수 없다**: 공식 문서(command-line-arguments · 2025-11-10)의 하위 명령은 `new-tab` · `split-pane` · `focus-tab` · `move-focus` · `move-pane` · `swap-pane`뿐이고, 탭 순서를 바꾸는 것은 없다 (`move-pane --tab`은 창을 다른 탭으로 옮기는 것). 탭 순서는 전체 실행(로그인 · 교체) 때만 맞춰진다 → 사용자 요청으로 session_manager를 1번으로 (지금 창은 끌어서 옮기거나 다음 로그인부터)
+
+### 10.22 백그라운드 셸의 프로세스 모양 (2026-11-12 08:30 KST · 이 세션에서 시험)
+- Bash 도구(백그라운드): `claude.exe → bash.exe(Git\bin) → bash.exe(usr\bin) → bash.exe → <프로그램>` · 셋 다 같은 `-c "source <snapshot> … && eval '<명령>' < /dev/null && pwd -P >| …-cwd"`. 명령 속 작은따옴표는 `'"'"'` (명령줄에서는 `'\"'\"'`), 큰따옴표는 `\"`
+- PowerShell 도구: `claude.exe → cmd.exe /d /s /c "chcp 65001 & powershell.exe … -Command $__claudeCodeScript = $env:CLAUDE_CODE_SHELL_LAUNCHER_SCRIPT; … Invoke-Expression …"` → **명령이 환경 변수로 넘어가고 바로 지워져서 명령줄로는 안 보인다** → 그 아래에서 도는 프로그램만 적는다
+- MCP 서버 같은 것은 claude 바로 아래의 셸이 아닌 프로세스라 셸로 세지 않는다
+- 프로세스 표 전체(약 290개 · 명령줄 포함)를 PowerShell 한 번으로 읽는 데 약 0.9초 → 셸 상태인 슬롯이 있을 때만 1분에 한 번 읽는다
+
+### 10.23 답 대기 — 세션 목록 `status: "waiting"` (2026-11-12 08:45 KST · claude.exe 2.1.322 안의 코드를 읽기만)
+- 세션 목록 파일의 키 (값은 보지 않음): `pid sessionId cwd startedAt procStart version peerProtocol peerFeatures kind entrypoint pidDomain asksForConvertedSkills messagingSocketPath name nameSource nameSince updatedAt status statusUpdatedAt bridgeSessionId` (+ 기다릴 때 `waitingFor`)
+- Claude Code가 상태를 정하는 곳: 기다릴 이유가 있으면 `{status: "waiting", waitingFor: <이유>}`, 아니면 `busy`(응답 중) / `idle`. 이유: 입력 요청(elicitation) → `"input needed"` · 맨 위 대화 창 → 그 창의 이름표(대부분 `"dialog open"` · `"goal proposal"`) · `"worker request"` · `"sandbox request"` · 로컬 명령 창 → `"dialog open"`. 턴이 끝났는데 백그라운드 셸이 있으면 `"shell"` (10.20)
+- 실제 기록과 맞음: 이 세션이 질문 창(AskUserQuestion)을 띄운 시각 06:37:13 · 확인 데몬의 `세션 목록 형식 · fields: status` 06:37:26 · 답 07:55:47 (기록의 tool_use → tool_result) → 질문 창 = `waiting` (08:02 경고는 `shell`)
+- `bridgeSessionId`(`session_` + 영문 · 숫자)는 이 세션의 Remote Control 주소 `https://claude.ai/code/session_…`와 같다 → 대시보드 `열기` 링크
+- 글로 묻고 턴을 끝낸 경우는 `idle`이라 구분할 수 없다 (대화 내용을 읽어야 함 · 하지 않음)
+
+### 10.24 Claude Code 설치 · 업데이트 (2026-11-12 09:00 KST · 읽기 · 이미 최신일 때 `claude update` 한 번)
+- 설치 모양 (네이티브 설치): 실행 파일 `~/.local/bin/claude.exe` (346,496,160 바이트 = 지금 버전의 복사본) · 버전마다 `~/.local/share/claude/versions/<버전>` (2.1.319 · 2.1.321 · 2.1.322 — 11-06 · 11-10 08:27 · 11-10 11:48, 스스로 업데이트한 흔적)
+- `claude update --help`: 「Check for updates and install if available」 · 확인만 하는 옵션은 없다
+- 최신 버전 주소 (claude.exe 안의 코드): `https://downloads.claude.ai/claude-code-releases/<채널>` → 버전 글자 한 줄. 09:00 기준 `latest` = 2.1.322 · `stable` = 2.1.311. 채널은 settings.json `autoUpdatesChannel` (`latest`)
+- `claude update` (data/probe · 세션 환경 변수 뺌 · 이미 최신): 1.2초 · 종료 코드 0 · 출력 `Current version: 2.1.322` / `Checking for updates to latest version...` / `Claude Code is up to date (2.1.322)`. 세션 목록 파일 · 대화 기록은 생기지 않았다
+- Windows에서 claude.exe가 잠겨 바꾸지 못하면 Claude Code는 `windows_running_exe_lock` (`Failed to install new version of claude (running executable is locked)`)로 끝낸다 → 세션이 떠 있으면 업데이트가 실패할 수 있다 (실패하면 `업데이트 실패 · claude.exe 잠김` 로그). 실제 새 버전 설치는 아직 못 봤다 (새 버전이 나와야 함)
+
+### 10.25 세션 탭에 입력 넣기 (2026-11-12 09:10 KST · 시험용 콘솔)
+- 다른 프로세스의 콘솔에 붙어(`FreeConsole` → `AttachConsole(pid)` → `CONIN$`) `WriteConsoleInputW`로 키 이벤트(글자마다 누름 · 뗌 · UnicodeChar)를 쓰면, 그 콘솔에서 날것 입력을 읽는 node가 그대로 받는다: 한글 문장 + Enter → `…\r` · Esc → `\u001b` (test/commands.test.js 실제 시험)
+- 시험용 콘솔은 `conhost.exe --headless`로 만든다. **이 모드의 conhost는 자기 표준 입력을 터미널 연결로 쓴다** → `stdio: 'ignore'`(NUL)이면 바로 끝나고, 열린 파이프를 줘야 산다 (작업 스케줄러에서 데몬을 띄울 때는 문제없었다)
+- **실제 Claude Code 화면 확인** (09:22 ~ 09:26 · hyper_hq 메인 확답 · 샌드박스 slot-b · Sonnet low · plan 모드 · 개발 데몬 API로 보냄)
+  - 작업 재개 (쉬는 중): 글이 사용자 메시지로 제출되고 응답이 시작됨 (`대기` · 2초)
+  - 마치고 중단 (긴 응답 중): 넣은 글이 **대기열**로 들어감 (입력칸 `Press up to edit queued messages` · `ctrl+x ctrl+s to send now`) → 하던 응답(숫자 600줄)이 끝난 뒤 전달 → 한 일 · 남은 일을 짧게 남기고 `이제 대기합니다`로 멈춤. 도구 없이 글만 쓰는 응답이라 끝난 뒤 전달됐다 (도구를 여러 번 쓰는 긴 작업이면 도구 사이에 전달된다)
+  - 즉시 중단 (긴 응답 중): Esc 한 번에 109줄째에서 `Interrupted · What should Claude do instead?` · 1초 안에 쉼
+- **고친 것**: 처음 시험에서 마치고 중단이 거절됐다 — 데몬이 명령을 볼 때 쓰는 상태가 마지막 점검(최대 15초 전) 것이라 「응답 중」을 「쉼」으로 봤다. 명령을 받으면 그 자리에서 다시 점검한 뒤 정한다 (안 맞으면 `상태 바뀜`)
+- 상태줄에 주간 한도 91%가 보여 시험은 짧게 했다 (Sonnet low · 숫자 쓰기 몇 번)
+
+### 10.26 첫 실제 Fable 복귀 — 한꺼번에 주간 한도 7% (2026-11-14 18:39 KST · 운영 로그 읽기)
+- 초기화는 13:00이었지만 PC가 18:39에 켜졌다. 순서: 데몬 `--boot` → 탭 8개를 Opus로 띄움(상태에 남아 있던 모드 = opus) 18:39:21 → 8초 뒤 `Fable 확인 · 풀림` → `전환 · Opus → Fable` 18:39:29 → 쉰 지 45초가 지난 슬롯부터 15초에 하나씩 `재시작 · Fable · 이어서 진행` 18:40:21 ~ 18:42:06
+- 결과: 8개 모두 같은 대화로 Fable에 떴고 경고는 없었다 (수용 기준 A4를 실제로 확인 · WORKPLAN Phase 8)
+- **비용**: 사용자가 본 것 — 주간 한도가 한 번에 7% 줄었다. 그때 세션 문맥은 388k ~ 723k, 합계 약 483만 토큰이었다. 모델이 바뀌면 프롬프트 캐시를 쓸 수 없어서, 이어서 진행 메시지 한 번에 Fable이 대화 전체를 처음부터 다시 읽는다
+- 반대 방향(한도 → Opus)도 Opus가 전체를 한 번 읽지만, 그때 Fable은 이미 막혀 있어서 미리 줄일 방법이 없다
+- 그래서: Fable로 바뀌기 전에 바뀌기 전 모델(Opus)로 먼저 압축한다 → SPEC 8.2 (사용자 요청 2026-11-14)
+  - 압축은 이미 확인된 길을 쓴다: 제자리 재시작 + 첫 입력 `/compact` (10.12 · 8절 17번). 탭에 `/compact`를 쳐 넣는 방법(콘솔 입력)은 쓰지 않는다 — 입력칸에 쓰다 만 글이 있으면 섞여 들어가고, 슬래시 메뉴 동작을 따로 확인해야 한다
+
+### 10.27 전환 전 압축 — 샌드박스 끝에서 끝까지 · 압축 뒤 실제 문맥 (2026-11-14 19:17 ~ 19:24 KST)
+- 방법: 샌드박스 slot-b(대화형 · plan 모드 · 문맥 55k) 하나. 데몬은 시험 스크립트 안에서, 래퍼는 숨은 콘솔(`conhost --headless`)에서 띄웠다 — WT 창을 만들지 않았다. Opus로 띄운 뒤 수동 Fable 복귀(probe 건너뜀)
+- 결과 (로그 그대로): `전환 · Opus → Fable` 19:17:59 → `전환 전 압축 · slot-b / 문맥 55k` · `재시작 · Opus · max · 압축` 19:18:01 → `압축 · 56k → 10k` 19:20:56 (압축 171초) → 쉰 지 10초(시험 설정) 뒤 `재시작 · Fable · 이어서 진행` 19:21:06 → Fable 응답
+  - 확인한 것: 띄울 때 쓴 사양 그대로(`--model opus --effort max "/compact"`) 다시 뜬다 · 압축 흔적을 보고 전환을 잇는다 · 같은 대화(sessionId)다 · 재시작 횟수는 한 번으로 센다
+- **압축 뒤에도 문맥이 0에 가깝지는 않다**: 이 작은 세션에서 Fable 첫 요청은 52.9k(전부 캐시 쓰기)였다. 압축 전 55.5k와 거의 같다. 기록의 `postTokens`(10k)는 요약 크기일 뿐이고, 실제 요청에는 시스템 글 · 도구 정의 · CLAUDE.md · 다시 붙는 파일이 더해진다
+- 큰 세션의 실제 값 (이 세션 기록의 자동 압축 두 번 · 숫자만 읽음): 967k → 압축 뒤 첫 요청 74.8k · 972k → 79.5k. 곧 **압축 뒤 문맥은 원래 크기와 상관없이 75k ~ 80k**다
+- 그래서 기준(`preSwitchCompact.minTokens`) 기본값을 200k로 정했다. 그보다 작으면 줄어드는 양(수만 토큰)에 비해 요약으로 잃는 것과 3분이 아깝다
+- 어림: 운영 세션 8개(388k ~ 723k · 합계 483만)가 Fable로 넘어갈 때 Fable이 읽는 양이 약 483만 → 약 62만 토큰으로 준다 (87% 감소). 전체를 한 번 읽는 일은 Opus가 한다
+- 덤으로 본 것: 이어서 진행 메시지 한 번에 Fable(max)이 출력 14k 토큰을 썼다 (할 일이 없다는 결론까지의 생각). 복귀 때 모든 슬롯에 보내는 이 메시지에도 비용이 있다 — 사용자가 정한 것이라 그대로 두고 보고만 한다
+
+### 10.28 PowerShell 7 설치 뒤 — 환경 변수가 세션에 닿는 길 (2026-11-14 19:30 ~ 20:30 KST)
+- 배경: hyper_hq 메인이 사용자 지시로 PowerShell 7.6.10 LTS를 설치했다 (`C:\Program Files\PowerShell\7\pwsh.exe` · 시스템 PATH · 5.1은 그대로 · WT 기본 프로필도 PowerShell 7). 세션을 그것으로 다시 띄우는 일은 이 프로젝트 몫이 됐다 (사용자 지시)
+- **제자리 재시작으로는 새 PATH가 닿지 않는다** (확인): 레지스트리 시스템 PATH에는 `PowerShell\7`이 있는데, 이 세션(옛 래퍼가 띄운 claude)의 PATH에는 없고 `pwsh`를 이름으로 찾지 못한다. 길은 작업 스케줄러 → 데몬 → `wt.exe`(부른 쪽 환경을 새 탭에 넘김 · 10.16) → 래퍼 → claude이고, 래퍼가 뜰 때 받은 환경을 계속 쥐고 넘긴다
+- 고친 것
+  - 래퍼가 claude를 띄울 때마다 레지스트리의 시스템 · 사용자 PATH를 다시 읽는다 (`src/win/env-path.js` · 약 150ms · 못 읽으면 그대로). 가짜 claude로 확인: 래퍼를 빈약한 PATH로 띄워도 claude에는 레지스트리의 모든 항목이 보인다
+  - 이미 떠 있는 래퍼는 옛 코드라, 한 번은 탭째 다시 떠야 한다 → 탭 다시 만들기 (SPEC 11.1)
+  - `powershell.exe`(5.1)는 이름이 아니라 자리(`%SystemRoot%\System32\WindowsPowerShell\v1.0`)로 부른다 — PATH가 빈약하면 조용히 못 찾던 것을 시험이 잡았다
+- **이 프로젝트의 PowerShell 사용**: 프로세스 조회(CIM) · 종료 코드 0 · 콘솔 입력(Add-Type) · PATH 읽기 · 작업 등록 스크립트. 모두 5.1로 돌고 7로 바꿀 이유가 없다 (5.1은 늘 있고 시작이 빠르다)
+- app_b가 실제로 돌려 확인해 알려 준 것 (다른 프로젝트 담당이 각자 고친다 · 사용자 지시)
+  1. PowerShell 7.6은 WinRT 형식(`Windows.UI.Notifications…`)을 못 읽는다 → 스크립트에서 Windows 알림을 직접 띄우는 코드는 7에서 실패한다
+  2. PowerShell 7 아래에서 뜬 cmd · bash · node가 `powershell.exe`(5.1)를 부르면, 5.1의 `PSModulePath` 앞에 7의 모듈 폴더가 와서 일부 명령이 깨진다 (`Get-FileHash` · `New-Guid` · `Get-WmiObject` · 보안 모듈 등). `Get-CimInstance` · `Get-ScheduledTask` · `Add-Type` 등은 그대로 된다
+  - 이 프로젝트는 깨지는 명령을 쓰지 않는다 (소스 · 스크립트 전체 확인). 그래도 5.1을 부를 때 `PSModulePath`에서 7의 모듈 폴더를 뺀다 (`win/proc.js` `ps51Env`)
+
+### 10.29 탭 다시 만들기 — 샌드박스 끝에서 끝까지 (2026-11-14 20:24 KST · hyper_hq 메인 「진행해도 됨」 뒤)
+- 방법: 샌드박스 slot-a · slot-b (plan 모드 · 실제 claude · 실제 WT 창 `csm-dev`) · 데몬은 시험 스크립트 안에서 · 따로 둔 data 폴더
+- 결과 (로그 그대로): `띄움` 둘 20:24:50 → `다시 만들기 예약 · 탭 2개` 20:24:54 → (쉰 지 10초 · 시험 설정) `다시 만들기 시작 · slot-a slot-b` 20:25:04 → `띄움` 둘 20:25:06 → `다시 만들기 끝 · 세션 2개` 20:25:10
+- 확인: 같은 sessionId 둘 · 래퍼 pid와 claude pid가 모두 새것 · 옛 프로세스 없음 · 다시 뜬 세션에 입력 없음(`띄움 · Fable`) · 창의 마지막 탭이 닫히면 창도 닫히고 새 창이 생긴다 · WT 기본 프로필이 PowerShell 7로 바뀐 뒤에도 탭 실행(명령을 직접 줌)은 그대로다
+- 닫는 길은 `빼기 · 세션도 종료`와 같다: 종료 의도 → claude 끔 → 래퍼가 받아 종료 코드 0으로 끝남 → 탭 닫힘. 끝낼 때 걸린 시간은 2초 안쪽
+
+### 10.30 운영 반영 · 운영 탭 다시 만들기 예약 (2026-11-14 20:30 KST)
+- 운영 반영: 데몬 pid 35600 (`964bfc7`) → 4600 (`0808029`) · 20:30:58 시작 · 슬롯 8개 모두 래퍼 탭 그대로 · `caps.recreate: true` · Claude Code 2.1.325
+- **반영 중 실수 (재시작 명령을 잘못 짬)**: 사전 점검을 `127.0.0.1`의 `/api/status`로 했다. 이 주소는 신원 헤더가 없어 거부된다 (SPEC 15 · 로컬은 `/healthz`만). 명령이 거기서 멈추지 않아 옛 데몬이 끝나기를 기다리지 않고 바로 다시 시작했고, 새 데몬은 `이미 실행 중 (pid 35600)`으로 끝났다 (20:30:35). 옛 데몬은 20:30:38에 끝났고, 20:30:58에 다시 시작할 때까지 20초 동안 데몬이 없었다
+  - 영향: 세션 · 탭은 그대로다 (래퍼는 데몬이 없으면 기다린다) · 그 20초 동안은 화면과 한도 감지가 멈췄다
+  - 확인한 사실: `Stop-ScheduledTask`는 데몬이 끝나기 전에 돌아온다 (데몬은 부모가 끝난 것을 보고 몇 초 뒤 끝난다 · 로그 `종료 · 부모 … 끝남`) · 그 사이에 시작한 새 데몬은 잠금에 막혀 끝난다 · 아무것도 다시 띄워 주지 않는다
+  - 남은 일: 반영 절차를 스크립트로 — 점검이 실패하면 멈추고, 옛 데몬이 끝난 것을 확인한 뒤에만 시작 (WORKPLAN)
+- 예약: 화면 단추와 같은 요청 (`POST /api/recreate` · `Origin` 헤더가 있어야 받는다)으로 20:32:43 `다시 만들기 예약 · 탭 8개` · 바로 앞에 hyper_hq 메인에 알림 · 그때 다른 세션 7개는 모두 대기
+
+### 10.31 운영 탭 다시 만들기 결과 · PowerShell 5.1 대 7 실측 (2026-11-14)
+- 실행 (로그 그대로): 20:34:46 `다시 만들기 시작` (8개) → 20:34:48 `띄움` 8개 → 20:34:59 `다시 만들기 끝 · 세션 8개` · 경고 없음 · 모두 래퍼 탭 · 기존 탭 0
+- 확인: 다시 뜬 이 세션의 PowerShell 도구가 7.6.10 (Core) · `pwsh` = `C:\Program Files\PowerShell\7\pwsh.exe` · Bash 도구의 PATH 에도 `PowerShell\7` 있음 → 최신 PATH 가 claude 까지 간다 (SPEC 10)
+- 데몬이 부르는 PowerShell 을 7 로 바꾸면 나아지나 — 데몬의 실제 스크립트를 양쪽으로 7번씩 (첫 번 빼고 중앙값 · 결과는 모두 같음):
+
+| 스크립트 | 5.1 | 7 |
+|---|---|---|
+| 시작만 | 130ms | 162ms |
+| 프로세스 몇 개 확인 (점검마다) | 294ms | 357ms |
+| 프로세스 표 전체 (백그라운드 셸 찾기) | 306ms | 393ms |
+| 레지스트리 PATH (claude 띄울 때) | 139ms | 185ms |
+| Add-Type 컴파일 (입력 보내기 · 종료 코드 0으로 끝내기) | 230ms | 431ms |
+
+- 결론: 7 이 20 ~ 90% 느리고 결과는 같다. 7 에서만 되는 기능은 쓰는 것이 없다 → 5.1 그대로 (`win/proc.js` · 늘 있는 것을 자리로 부른다)
+
+### 10.32 하이브리드 구성 점검 · 전환 후 이어서 진행 (2026-11-16)
+- 사용자가 대시보드에서 바꾼 구성 (00:51 ~ 00:52): session_manager · hyper_hq · app_b = `자동` · hyper_hq-wt1 ~ wt5 = `Opus` 고정 (띄운 것 Opus · max). 자동 전환 켜짐 · 모드 fable
+- 이 구성에 코드가 따로 필요한지 확인한 것 (필요 없음)
+  - 한도 판정은 오류 종류로 한다: 글이 `You've reached your Fable limit`로 시작하면 Fable 한도 · `model_requires_usage_credits`는 그때 모델이 Fable일 때만 · `rate_limit`은 일반 한도 (`claude/transcript-lines.js`). Opus 작업 세션이 일반 한도에 걸려도 모드는 바뀌지 않는다
+  - 모드가 바뀌면 실행 사양이 달라지는 슬롯(`자동`)만 적용 대기가 된다. `Opus` 고정은 양쪽 방향 모두 그대로다 (`engine/mode.js` · SPEC 6.1)
+  - 복귀 판단(probe · 초기화 시각)과 처음 뜰 때의 모드 판단은 슬롯이 무슨 모델로 떠 있는지와 상관없다 (기록의 Fable 한도 · Fable 응답 시각만 본다)
+  - 실제 모양(자동 3 + Opus 고정 1)으로 한도 → Opus → 복귀를 시험으로 돌려 봤다 (`test/resume-switch.test.js`)
+- 사용자가 본 것: 슬롯 설정을 `지금`으로 바꾸자 다섯 세션 모두 `재시작 · Opus · max · 이어서 진행` — 쉬던 세션인데도 메시지가 갔다. 설정 변경으로 다시 띄울 때는 늘 보내고 있었다 (모드 전환으로 Opus로 갈 때도 같다)
+- 고친 것: 설정 `전환 후 이어서 진행` = `모두`(기본 · 전과 같음) · `끊긴 세션` · `없음` (SPEC 9)
+  - `끊긴 세션`은 끄는 순간에 정한다 (한도 오류로 멈춰 있음 · 작업 중에 끔). 한도는 계정 단위라 다른 세션에는 몇십 초 뒤에 오므로 모드가 바뀌는 순간에는 알 수 없다
+  - 같이 드러난 것: 메시지 없이 Opus로 다시 띄운 세션은 응답이 없어서 기록의 마지막 줄이 계속 Fable 한도 오류다 → 화면에 `Fable 한도`로 남고 작업 명령도 못 보낸다. 래퍼가 그 오류 뒤에 Fable이 아닌 모델로 다시 띄웠으면 멈춘 것으로 보지 않게 했다 (`engine/views.js` `stoppedOf`). 메시지를 보내는 경우에도 첫 응답 전까지 `Fable 한도`로 보이던 것이 같이 고쳐진다
+- 같은 날 이어서 (사용자: 나머지도 같은 조치): 수동 `세션 재시작` · 옛 버전 세션 재시작(Claude Code 업데이트)도 같은 설정을 따른다. 범위가 넓어져 이름을 `이어서 진행`(`resumeOnRestart`)으로 바꿨고, 옛 이름으로 저장된 값(사용자가 고른 `끊긴 세션`)은 읽을 때 옮긴다. 정하는 때도 끄는 순간으로 맞췄다 (쉴 때를 기다리는 동안 설정을 바꾸면 바꾼 값)
+- 화면 글자: `재시작 후 이어서 진행`은 폰 폭 360(흔한 안드로이드 폭)에서 두 줄이 되고 마지막 글자 하나가 떨어진다 (캡처로 확인 · `전환 후 이어서 진행`은 한 줄이었다) → `이어서 진행`으로 줄였다 (폭 320에서도 한 줄). 부품의 치수는 건드리지 않는다 (DESIGN)
+- 그대로 둔 것 (설정과 상관없이 보낸다): `Fable 한도 풀림`(Fable 고정 슬롯 — 끊긴 일을 이으려고 다시 띄우는 것)
+
+### 10.33 셸 탭 — 탭의 첫 프로세스를 보통 PowerShell 로 (2026-11-18 · 사용자 요청)
+사용자: 래퍼가 탭을 쥐고 있는 방식(`[csm] …` · `세션 종료됨 — Enter / q`)이 마음에 들지 않는다. 탭을 직접 다룰 때 보통 터미널 그대로였으면 한다.
+
+- 이 PC의 평소 터미널: Windows Terminal 기본 프로필 = `PowerShell`(PowerShell 7.6.10) · PSReadLine 2.4.5 · 프로필 파일 없음 · WT 설정에 `closeOnExit` 없음(기본값)
+- 스크립트 실행 정책: PowerShell 7은 LocalMachine `RemoteSigned`(로컬 스크립트는 돈다) · Windows PowerShell 5.1은 정해 둔 것이 없어 기본 `Restricted`(`-File`이 막힌다) → 셸 탭은 PowerShell 7로만 띄우고, 없으면 래퍼 탭으로 띄운다
+- **바깥에서 넣은 키 하나로 프롬프트의 셸이 명령을 실행하게 할 수 있다** (보이지 않는 콘솔 `conhost.exe` + `Start-Process -WindowStyle Hidden`에서 확인 · WT는 쓰지 않음)
+  - 셸에 `Set-PSReadLineKeyHandler -Chord F24`를 걸어 둔다: 입력 줄이 비어 있으면 `Insert` + `AcceptLine` (`GetBufferState`로 본다)
+  - 다른 프로세스가 그 콘솔에 붙어(`AttachConsole`) F24 키 이벤트(가상 키 0x87 · 글자 없음)를 쓴다 (`WriteConsoleInput` — 작업 명령과 같은 방식)
+
+  | 셸의 상태 | F24를 넣으면 |
+  |---|---|
+  | 빈 프롬프트 | 바로 실행된다 |
+  | 무언가 쳐 둔 프롬프트 (`abc`) | 아무 일도 없다 (쳐 둔 것 그대로) · Esc로 지운 뒤 넣으면 실행된다 |
+  | PowerShell 명령이 도는 중 (`Start-Sleep 4`) | 키가 기다렸다가 프롬프트로 돌아온 뒤 실행된다 (3초 뒤) |
+  | 다른 프로그램이 앞에서 도는 중 (날것 입력을 읽는 node) | 그 프로그램에는 아무것도 들어가지 않는다 (같이 넣은 `x`만 받았다) |
+
+- PSReadLine 안에서 직접 claude를 돌리는 방법(대기 이벤트 `OnIdle` · 키 처리 안에서 실행 · 읽기 취소)은 쓰지 않는다: 읽기 스레드가 콘솔 입력을 기다리는 채로 남아 첫 키를 가로챌 수 있다 (PSReadLine 구조 — 확인은 하지 않았다). 명령 줄에 넣고 받아들이게 하면 사람이 친 것과 같은 길이다
+- `-NoExit -File` 스크립트가 도는 중(탭이 막 열렸을 때)에도 `$Host.SetShouldExit(0)` + `exit`로 셸이 끝난다 (시험으로 확인). `exit`만으로는 스크립트만 끝나고 `-NoExit` 때문에 셸이 남는다
+- 자동 시험에 실제 PowerShell 7을 넣었다 (`conhost.exe --headless` · 가짜 claude · `test/tab.test.js` 끝): 탭 열림 → claude → 프롬프트 → 인자를 붙인 `claude`는 보통 claude로 → 쳐 둔 줄이 있으면 키를 넣어도 그대로 → 지우면 실행 → 종료 의도로 셸이 끝남 (8초)
+- 진짜 claude로 끝에서 끝까지 (샌드박스 `slot-b` · Sonnet · plan 모드 · 개발 데몬 `config.dev.json` · 창 없는 콘솔 · 메시지를 보내지 않아 토큰 0 · 20:53 ~ 20:55)
+
+  | 한 일 | 본 것 |
+  |---|---|
+  | 탭 열기 | `pwsh` → `node bin\tab.js --shell` → `claude` · 상태 `대기` |
+  | 대시보드 재시작 (지금) | claude pid만 바뀜 · 같은 래퍼 · 같은 셸 · 같은 대화 |
+  | 탭에서 `/exit` | 상태 `꺼짐` · 탭 있음 · 적용 대기 아님 · 래퍼 끝남 · 셸은 살아 있고 보통 명령이 돈다 (`Set-Content` · 폴더 = 슬롯 폴더) |
+  | 꺼진 세션을 대시보드에서 재시작 | 탭에 `claude`가 입력돼 같은 셸 · 같은 대화로 다시 뜸 (15초 안) |
+  | 탭에서 `claude --resume <id> --permission-mode plan` (손으로) | `손으로 띄움` · 부모 = 그 탭의 셸 · 기존 탭 아님 · 적용 대기 아님 |
+  | 슬롯 설정 변경 (effort · 지금) | 손으로 띄운 것을 끄고 → 깨워서 다시 (`재시작 · Sonnet · medium`) · 같은 셸 · 같은 대화 |
+  | 빼기 + 세션도 종료 (claude 도는 탭) | 탭 닫힘 (셸 끝남) |
+  | 꺼진 탭에 설정 변경 (쉴 때) | 스스로 띄우지 않음 · 탭에서 `exit` → 탭 닫힘 → 데몬도 탭 없음으로 봄 |
+
+  - 탭 화면에 `[csm]`도 `세션 종료됨`도 없다. 데몬이 깨운 것은 `PS …\slot-b> claude` 한 줄로 보인다 (사람이 친 것과 같다)
+- 같이 드러나 고친 것: 재시작으로 다시 뜬 세션을 사용자가 다음 점검(15초) 전에 끝내면, 데몬은 떠 있는 것을 한 번도 못 봐서 「다시 떴는지 확인」을 2분 동안 쥐고 있었다. 그동안 그 슬롯의 재시작 요청이 밀리고, 2분 뒤에는 `다시 시도`로 사용자가 끝낸 세션을 또 띄운다 (탭 방식과 상관없다) → 래퍼가 그 뒤에 띄웠다고 알렸고 지금 꺼져 있으면 다시 뜬 것으로 본다 (`engine/restarter.js`)
+- 개발 데몬이 오래 꺼져 있다가 뜨면 그동안 기록에 쌓인 옛 압축 흔적을 지금 시각의 `압축` 로그로 남긴다 (11-14의 `56k → 10k`가 오늘 로그에 나옴 · 기록에는 오늘 주고받은 것이 없다). 그대로 뒀다
+- 실제 Windows Terminal 창에서 (샌드박스 창 `csm-dev` · 사용자 승인 「운영에 적용해 줘」 · hyper_hq 메인 확답은 사용자가 생략하게 함 · 21:44 ~ 21:48) — 운영에서 할 순서 그대로
+
+  | 한 일 | 본 것 |
+  |---|---|
+  | 래퍼 탭 방식 데몬 → `빠진 세션 띄우기` | `claude ← node bin\tab.js ← WindowsTerminal` (지금 운영 탭과 같은 모양 · 같은 WT 프로세스의 새 창) |
+  | 데몬을 새 코드 · 셸 탭 방식으로 다시 띄움 | 옛 래퍼 탭을 그대로 관리 탭으로 본다 (기존 탭 아님) |
+  | `탭 다시 만들기` | 래퍼 탭이 닫히고 `claude ← node (--shell) ← pwsh ← WindowsTerminal`로 다시 뜸 · 같은 대화 · `다시 만들기 끝 · 세션 1개` |
+  | 셸의 명령줄 | `"C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo -NoExit -File …\bin\tab.ps1 -Slot slot-b -Config …\config.dev.json -Node "C:\Program Files\nodejs\node.exe"` — 빈칸이 든 인자는 WT가 따옴표로 묶어 넘긴다 |
+  | 대시보드 재시작 (지금) | claude pid만 바뀜 · 같은 셸 · 같은 대화 |
+  | 탭에서 `/exit` | 평소 프롬프트 · 폴더 = 슬롯 폴더 · PowerShell 7.6.10 · 창 제목 `관리자: slot-b` (슬롯 이름으로 돌아옴) |
+  | 꺼진 세션을 대시보드에서 재시작 | 실제 WT 콘솔에서도 키(F24)가 들어가 같은 셸 · 같은 대화로 다시 뜸 |
+  | 탭에서 `exit` | 셸이 끝나고 탭이 닫힘 (마지막 탭이라 창도) · 남은 프로세스 없음 · 데몬도 탭 없음으로 봄 |
+
+  - 내 확인 스크립트가 한 번 틀렸다: `WindowsTerminal`의 부모(시스템 프로세스)까지 조회하다 PowerShell이 오류 코드로 끝남 → 탭은 떠 있었고 데몬 · 제품 코드와는 상관없다 (조회를 WindowsTerminal에서 멈추게 고침)
+
+### 10.34 예전 claude-all.bat 으로 다시 띄움 → 기존 탭 · 옛 대화 (2026-11-20)
+사용자: 탭이 제대로 안 떠서 `claude-all.bat`으로 띄웠더니 완전히 망가졌다 → 최신화 요청.
+
+- 그 전 순서 (데몬 로그): 17:48:48 `교체 예약 · 기존 탭 1개` + `다시 만들기 예약 · 탭 6개` → 17:50:10 `교체 시작 · 4th_project claude 21124` (사용자가 연 PowerShell 탭 — claude만 끔) → 17:50:11 4th_project 셸 탭 → 17:50:25 `교체 끝 · 세션 1개`. 다시 만들기는 그 뒤 모두가 다시 45초 쉬어야 시작한다 (≈ 17:51:10)
+- 17:50:50 `claude-all.bat`(11-12판)이 새 창에 cmd 탭을 띄움 → 17:50:55 `다시 만들기 보류 · 기존 탭 있음`. 예전 작업 창(WT 8180)과 그 셸 탭들은 남아 있지 않다 (어떻게 닫혔는지는 기록에 없다)
+- 예전 배치가 한 것 (폴더 8개를 박아 둠 · `wt -w new` · 탭마다 `cmd /k claude --continue`)
+
+  | 탭 | 결과 |
+  |---|---|
+  | hyper_hq · session_manager | 같은 대화 (그 폴더의 가장 최근 대화가 맞았다) · 기존 탭 |
+  | hyper_hq-wt1 · wt2 | **11-18의 옛 대화** (9df2a487 · a7432159) · 기존 탭 — 새 대화로 넣은 대화(2fc8c33f · f5bb6935)가 아직 메시지를 주고받지 않아 기록 파일이 없었고, `--continue`는 그 폴더의 가장 최근 기록을 열었다 |
+  | hyper_hq-wt3 ~ wt5 | 폴더 없음 → 프로세스 없음 |
+  | app_b | 관리에서 뺀 폴더 · 지금 그 폴더에 claude 없음 |
+  | app_c · 4th_project | 배치에 없음 → 꺼짐 |
+
+- 데몬 상태 파일에는 wt1 · wt2의 새 대화 ID가 그대로 있다 (기존 탭은 등록된 claude가 아니라서 그 ID로 바꾸지 않는다) → 옛 대화의 claude만 내리면 다시 새 대화로 뜬다
+- 고친 것: 배치는 폴더 목록을 들고 있지 않고 `bin/open-tabs.js`를 부른다 (SPEC 17 · v0.18). 데몬이 떠 있으면 데몬의 `빠진 세션 띄우기` (`/internal/launch-missing`), 꺼져 있으면 슬롯 목록대로 직접. 떠 있는 것은 그대로 · 아무것도 끄지 않는다
+- 운영에서 `--dry-run` 확인 (17:5x · 이 상태 그대로): `띄울 것 · app_c 4th_project` / `떠 있음 · session_manager hyper_hq hyper_hq-wt1 hyper_hq-wt2` · 배치로도 같음 · `--new`는 사용법만
+- 남은 것: 교체가 끝난 뒤 다시 만들기가 시작하기까지(모두 45초 쉬기) 화면에는 `모두 쉬면 시작`만 보여서, 사용자는 「안 뜬다」로 본다
+- 정리 (사용자 승인 「지금 정리」 · hyper_hq 메인 확답 「끝」 · 18:0x)
+  1. wt1 · wt2의 옛 대화 claude만 끔 (제품의 끄기 전 확인 `verifyLegacyTarget` 통과 — 세션 목록 pid · 시작 시각 · 폴더 · 대화형 · 이름 claude · 부모 `cmd /k claude` · 그 부모 WindowsTerminal · 더해서 옛 대화 ID일 때만) → claude 33492 · 26592 하위째 끔 → cmd 33912 · 9228은 종료 코드 0 → 탭 닫힘 · 남은 프로세스 없음 · 상태의 새 대화 ID 그대로
+  2. 기존 탭 교체 예약 → 모두 45초 쉬면 hyper_hq · session_manager의 cmd 탭을 닫고 6개 슬롯을 슬롯 순서대로 새 `csm-workers` 창에 띄운다 (wt1 · wt2는 새 대화 · 이어서 진행 메시지 없음)
+  3. 결과: 18:09:48 `교체 예약 · 기존 탭 2개` → 18:10:48 `교체 시작 · session_manager cmd 23332 · hyper_hq cmd 16932` → 18:10:50 여섯 슬롯 `띄움` (한 번에 · 슬롯 순서) → 18:11:01 `교체 끝 · 세션 2개` · 경고 없음. 여섯 모두 셸 탭 (`claude ← node ← pwsh ← WindowsTerminal` · 한 창) · 기존 탭 0 · 빠진 것 0 · wt1 · wt2 = 새 대화 ID(2fc8c33f · f5bb6935) · 나머지는 같은 대화. 사용자 확인 「잘 떴다」
+
+### 10.35 Fable 한도 형식이 바뀜 · 자동 전환 안 됨 · 압축 실패를 못 알아챔 (2026-11-26 · Claude Code 2.1.332)
+사용자: Fable 한도 뒤 Opus 자동 전환이 안 돼 손으로 했고, session_manager는 압축도 끝나지 않아 손으로 재시작했다.
+
+- 그날 순서 (데몬 로그 · 기록): 08:21 재부팅 뒤 여덟 세션 Fable → 10:07:44 사용자가 `Opus 전환` (수동 · 그 앞에 관리 세션의 한도 오류는 없다) → 10:07:48 `자동 전환` 켬 → 10:15:58 wt1 · 10:16:00 main이 실제 Fable 한도 → 데몬은 `한도 · seven_day_overage_included`(일반 한도)로 남김 → 10:18:55 `전체 모델 · Opus` → session_manager(542k) · hogyuns_virtual_drum(950k)을 **Fable로 먼저 압축**하려 다시 띄움 → 둘 다 `/compact`가 Fable 한도로 실패 → 데몬은 10분 기한을 기다림 → 10:22 사용자가 두 세션을 `재시작`
+- **새 한도 줄** (API 오류 줄 · 대화 내용 아님): `isApiErrorMessage: true` · `error: rate_limit` · `apiError: usage_limit_reached` · `message.model: <synthetic>` · 문구 `You've hit your Fable limit · resets Nov 28, 1pm (Asia/Seoul). /model to switch models.` · `apiErrorParams.rate_limit_info` = `status · resetsAt · rateLimitType(seven_day_overage_included) · overageStatus · overageDisabledReason · isUsingOverage`
+  - 11-11 형식과 다른 것: 문구 `reached` → `hit` · `apiError` `model_requires_usage_credits` → `usage_limit_reached`. 같은 것: `rateLimitType: seven_day_overage_included` · `resetsAt`
+  - 판별 두 규칙이 모두 빗나가 `error: rate_limit` → 일반 한도가 됐다
+- **압축 실패 줄**: `type: system` · `subtype: local_command` · `commandRun: {command: compact}` · `commandOutcome: {kind: failed}` · `content: <local-command-stderr>Error during compaction: You've hit your Fable limit · …</local-command-stderr>`. API 오류 줄은 생기지 않는다 → 「한도로 멈춤」으로도 안 보여 전환 전 압축이 기한(10분)까지 기다렸다
+- **probe** (`data/probe` · `--no-session-persistence` · 11-26 10:5x 실측): `is_error: true` · `subtype: success` · `api_error: usage_limit_reached` · `api_error_status: 429` · `result: You've hit your Fable limit · …` → 옛 판정은 `unknown` (복귀하지 않고 다시 보므로 잘못 복귀하지는 않았다)
+- 감지가 됐더라도 바뀌지 않았을 것: 모든 슬롯이 `Fable` 고정이었다 (11-23 `전체 모델 · Fable`). 고정 `Fable`은 한도 동안 멈춰 기다리는 정책이다 (SPEC 6.1) — 평소 Fable · 한도면 Opus · 풀리면 Fable은 `자동`이다. 또 `자동 전환`이 11-20 23:50부터 꺼져 있었다
+- 고친 것 (SPEC v0.23): 판별은 문구의 `Fable limit` · `rateLimitType`(그때 모델이 Fable일 때) · `/compact` 실패 줄 · probe는 `usage_limit_reached`와 문구 · 실패한 `/compact`는 기다리지 않고 거둔다. 실제 11-26 기록을 고친 분류기에 다시 넣어 네 줄 모두 Fable 한도로 나오는 것을 확인 (wt1 10:15:58 · main 10:16:00 · session_manager 10:19:09 · hogyuns_virtual_drum 10:20:55)
+- 운영: 슬롯을 `자동`으로 (모드가 Opus라 다시 띄우지 않음) · 상태의 마지막 감지를 wt1 10:15:58로 바로잡음 (데몬은 이미 읽은 줄을 다시 읽지 않는다)
+
+### 10.36 CLAUDE.local.md 는 저절로 읽힌다 · 로그인 만료 경고 (2026-11-26 · Claude Code 2.1.332)
+- 공개 저장소로 바꾸면서 이 PC만의 규칙을 `CLAUDE.local.md`(`.gitignore`)로 옮겼다. 저절로 읽히는지 확인: 워크스페이스 밖 빈 폴더에 `CLAUDE.md` + `CLAUDE.local.md`(암호 단어)를 두고 `claude -p --no-session-persistence --model haiku` → 암호 단어를 답함 (가져오기 줄 `@` 없이)
+- 같은 실행에서 경고: 「이 로그인은 2026-11-30 ~ 12-03 사이에 끝난다 · 그 전에 `claude auth login` · 사람 없이 돌리려면 `claude setup-token`」. 끝나면 세션과 Fable 확인(`claude -p`)이 모두 막힌다 → 사용자에게 알림. probe 가 로그인 오류를 따로 알아보는지는 아직 확인하지 않았다

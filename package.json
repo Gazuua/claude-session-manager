@@ -1,0 +1,15 @@
+{
+  "name": "claude-session-manager",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Windows Terminal 탭에 띄워 둔 Claude Code 세션을 관리하는 데몬과 폰 대시보드 (의존성 없음 · Node 기본 모듈만)",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/Gazuua/claude-session-manager.git" },
+  "engines": { "node": ">=26" },
+  "scripts": {
+    "test": "node --test test/",
+    "coverage": "node --test --experimental-test-coverage test/",
+    "check": "node src/daemon.js --check",
+    "check:dev": "node src/daemon.js --config config.dev.json --check"
+  }
+}

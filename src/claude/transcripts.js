@@ -1,0 +1,168 @@
+'use strict';
+/* 세션 기록 따라 읽기 (~/.claude/projects/<폴더>/<sessionId>.jsonl · FINDINGS 4 · 10.4)
+ * - 한 파일이 60~170MB 라 읽은 위치(offset)를 기억하고 새로 붙은 것만 읽는다 (SPEC 7.5)
+ * - 처음에는 끝에서부터 거꾸로, 「마지막 응답」과 「Fable 흔적(성공 응답이나 한도 오류)」을 찾을 때까지 읽는다
+ *   (Fable 한도 오류가 끝에서 21~43MB 떨어져 있었다 · FINDINGS 10.9)
+ * 줄을 무엇으로 읽는지(분류 · 요약)는 transcript-lines.js · 파일을 찾는 것은 projects.js */
+const fs = require('node:fs');
+const { modelFamily } = require('./models.js');
+const { parseLine, classify, reduce, emptySummary, currentOf } = require('./transcript-lines.js');
+
+const NL = 0x0a;
+
+/** 끝(endOffset)에서부터 거꾸로 줄을 넘긴다. onLine(buf) 가 false 를 돌려주면 멈춘다 */
+function scanBackward(fd, endOffset, onLine, { chunk = 4 * 1024 * 1024, maxBytes = Infinity } = {}) {
+  let pos = endOffset;
+  let carry = null;
+  let scanned = 0;
+  while (pos > 0 && scanned < maxBytes) {
+    const start = Math.max(0, pos - chunk);
+    const len = pos - start;
+    const buf = Buffer.allocUnsafe(len);
+    fs.readSync(fd, buf, 0, len, start);
+    const data = carry ? Buffer.concat([buf, carry]) : buf;
+    let end = data.length;
+    let i = data.lastIndexOf(NL, end - 1);
+    while (i !== -1) {
+      if (end > i + 1 && onLine(data.subarray(i + 1, end)) === false) return { stopped: true, scanned: scanned + len };
+      end = i;
+      i = end > 0 ? data.lastIndexOf(NL, end - 1) : -1;
+    }
+    carry = data.subarray(0, end);
+    pos = start;
+    scanned += len;
+  }
+  if (pos === 0 && carry && carry.length) onLine(carry);
+  return { stopped: false, scanned, reachedStart: pos === 0 };
+}
+
+/** 파일 끝에서 마지막 줄바꿈 바로 뒤 위치 (끝에 쓰는 중인 반쪽 줄은 빼고) */
+function lastLineEnd(fd, size) {
+  const CH = 64 * 1024;
+  let pos = size;
+  while (pos > 0) {
+    const start = Math.max(0, pos - CH);
+    const buf = Buffer.allocUnsafe(pos - start);
+    fs.readSync(fd, buf, 0, buf.length, start);
+    const i = buf.lastIndexOf(NL);
+    if (i !== -1) return start + i + 1;
+    pos = start;
+  }
+  return 0;
+}
+
+/** 세션 기록 하나를 따라간다. 저장해 둔 { offset, summary } 가 있으면 거기서 잇는다 */
+class TranscriptTracker {
+  constructor(file, { offset = null, summary = null, backScanMaxBytes = 512 * 1024 * 1024, rescanIfBehindBytes = 64 * 1024 * 1024 } = {}) {
+    this.file = file;
+    this.offset = Number.isInteger(offset) ? offset : null;
+    this.summary = summary || emptySummary();
+    this.backScanMaxBytes = backScanMaxBytes;
+    this.rescanIfBehindBytes = rescanIfBehindBytes;
+    this.parseFails = 0;
+    this.seen = 0; // 파싱한 줄 수
+    this.lastScan = null; // { kind, bytes, ms }
+  }
+
+  /** 새 줄을 읽어 요약에 넣고, 새로 생긴 기록(처음 읽을 때는 빈 배열)을 돌려준다 */
+  update({ maxBytes = 32 * 1024 * 1024 } = {}) {
+    let st;
+    try {
+      st = fs.statSync(this.file);
+    } catch (e) {
+      if (e.code === 'ENOENT') return [];
+      throw e;
+    }
+    if (this.offset !== null && (st.size < this.offset || st.size - this.offset > this.rescanIfBehindBytes)) this.offset = null; // 줄었거나 너무 뒤처짐 → 처음부터
+    if (this.offset === null) {
+      this.initialScan(st.size);
+      return [];
+    }
+    if (st.size === this.offset) return [];
+    return this.readForward(st.size, maxBytes);
+  }
+
+  initialScan(size) {
+    const t0 = Date.now();
+    const fd = fs.openSync(this.file, 'r');
+    try {
+      const end = lastLineEnd(fd, size);
+      const recs = [];
+      let haveAssistant = false;
+      let haveFable = false;
+      const res = scanBackward(
+        fd,
+        end,
+        (buf) => {
+          const j = parseLine(buf);
+          if (j === undefined) {
+            this.parseFails++;
+            return true;
+          }
+          if (!j) return true;
+          this.seen++;
+          const r = classify(j);
+          if (!r) return true;
+          recs.push(r);
+          if (r.k === 'a') {
+            haveAssistant = true;
+            if (modelFamily(r.model) === 'fable') haveFable = true;
+          }
+          if (r.k === 'limit' && r.fable === true) haveFable = true;
+          return !(haveAssistant && haveFable);
+        },
+        { maxBytes: this.backScanMaxBytes },
+      );
+      this.summary = emptySummary();
+      for (let i = recs.length - 1; i >= 0; i--) reduce(this.summary, recs[i]); // 앞에서 뒤로
+      this.offset = end;
+      this.lastScan = { kind: 'back', bytes: res.scanned, ms: Date.now() - t0, complete: res.stopped || res.reachedStart };
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+
+  readForward(size, maxBytes) {
+    const len = Math.min(size - this.offset, maxBytes);
+    const buf = Buffer.allocUnsafe(len);
+    const fd = fs.openSync(this.file, 'r');
+    try {
+      fs.readSync(fd, buf, 0, len, this.offset);
+    } finally {
+      fs.closeSync(fd);
+    }
+    const lastNl = buf.lastIndexOf(NL);
+    if (lastNl === -1) {
+      if (len === maxBytes) this.offset += len; // 한 줄이 maxBytes 보다 김 — 건너뛴다 (다음 줄바꿈부터 다시 맞춰짐)
+      return [];
+    }
+    const out = [];
+    let s = 0;
+    while (s <= lastNl) {
+      const e = buf.indexOf(NL, s);
+      if (e > s) {
+        const j = parseLine(buf.subarray(s, e));
+        if (j === undefined) this.parseFails++;
+        else if (j) {
+          this.seen++;
+          const r = classify(j);
+          if (r) out.push(reduce(this.summary, r));
+        }
+      }
+      s = e + 1;
+    }
+    this.offset += lastNl + 1;
+    return out;
+  }
+
+  current() {
+    return currentOf(this.summary);
+  }
+
+  /** 저장할 것 (state.json) */
+  save() {
+    return { file: this.file, offset: this.offset, summary: this.summary };
+  }
+}
+
+module.exports = { TranscriptTracker };

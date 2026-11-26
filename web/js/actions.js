@@ -1,0 +1,389 @@
+/* 동작 (SPEC 14.4 · 18.1): 서버에 보내고 토스트 · 되돌리기 어려운 것은 먼저 확인 창
+ * 확인 창의 경고만 문장 예외 (DESIGN 2.1) · 보내고 나면 바로 다시 읽는다 (poll)
+ * 슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작은 actions-slots.js (파일 하나 500줄까지) */
+import { ui, data, POLICY, WIN, RESUME_RS, slotOf } from './state.js';
+import { esc, tokens, runFor } from './fmt.js';
+import { postJson, poll, loadEvents } from './api.js';
+import { render, openLayer, closeLayer, renderLayer, toast } from './frame.js';
+import { cmdTargets } from './screens/sessions.js';
+import { KEEP } from './dialogs.js';
+
+/** 자동 압축 ↔ 한 줄 고르기 값 (auto · 200k · 500k · 1m · off — 설정 창 셋 · PC 표의 고르기 칸이 같이 쓴다) */
+export const acKey = (ac) => (ac && ac.enabled === false ? 'off' : (ac && ac.window) || 'auto');
+export const acOf = (k) => (k === 'off' ? { enabled: false, window: 'auto' } : { enabled: true, window: k });
+
+/** 보내고 결과를 알린다 — 창이 열려 있으면 그동안 막고, 되면 닫는다 · failText 는 글자 또는 (응답) => 글자 */
+export async function act(promise, okText, failText) {
+  if (ui.layer) {
+    ui.layer.busy = true;
+    renderLayer();
+  }
+  let r;
+  try {
+    r = await promise;
+  } catch {
+    r = { ok: false, body: {} };
+  }
+  if (ui.layer) ui.layer.busy = false;
+  if (r.ok) {
+    if (ui.layer) closeLayer();
+    if (okText) toast(okText);
+  } else {
+    if (ui.layer) renderLayer();
+    toast((typeof failText === 'function' ? failText(r) : failText) || '실패');
+  }
+  poll();
+  return r;
+}
+
+/* ───── 화면 ───── */
+
+export function setLogKind(kind) {
+  ui.logKind = kind;
+  data.events = null;
+  data.eventsMore = [];
+  data.eventsEnd = false;
+  render(true);
+  poll();
+}
+
+export function moreEvents() {
+  loadEvents(true)
+    .then(() => render(true))
+    .catch(() => {});
+}
+
+export function setTheme(t) {
+  if (window.csmTheme) window.csmTheme.set(t);
+  render(true);
+}
+
+/* ───── 켜고 끄기: 누르는 즉시 그 모양으로 그리고 보낸다 (실패하면 다음 새로 읽기가 되돌린다) ───── */
+
+export function setAutoSwitch(on) {
+  data.status.mode.autoSwitch = on;
+  render(true);
+  act(postJson('api/auto-switch', { enabled: on }), `자동 전환 · ${on ? '켬' : '끔'}`, '실패');
+}
+
+export function setResumeOnBoot(on) {
+  data.status.settings.resumePromptOnBoot = on;
+  render(true);
+  act(postJson('api/settings', { resumePromptOnBoot: on }), `재부팅 후 이어서 진행 · ${on ? '켬' : '끔'}`, '실패');
+}
+
+/** 이어서 진행 (SPEC 9): 모두 · 끊긴 세션 · 없음 */
+export function setResumeOnRestart(v) {
+  const it = RESUME_RS.find(([k]) => k === v);
+  if (!it || data.status.settings.resumeOnRestart === v) return;
+  data.status.settings.resumeOnRestart = v;
+  render(true);
+  act(postJson('api/settings', { resumeOnRestart: v }), `이어서 진행 · ${it[1]}`, '실패');
+}
+
+/* ───── 작업 명령 (SPEC 18.1) — 재개 · 마치고 중단은 바로 · 즉시 중단은 확인 창 · 전체는 언제나 확인 창 ───── */
+
+const CMD_LABEL = { resume: '작업 재개', finish: '작업 마치고 중단', stop: '작업 즉시 중단' };
+const STOP_WARN = '<span class="st-bad">하던 응답 · 도구 실행 끊김</span>';
+
+export function sendCmd(id, cmd) {
+  const v = slotOf(id);
+  if (!v) return;
+  const send = (confirm) => act(postJson(`api/slots/${encodeURIComponent(id)}/command`, { cmd, ...(confirm ? { confirm: true } : {}) }), `${CMD_LABEL[cmd]} · ${v.title}`, (r) => `${CMD_LABEL[cmd]} 안 함 · ${(r.body && r.body.error) || '실패'}`);
+  if (cmd !== 'stop') return send(false);
+  openLayer({ kind: 'confirm', title: `${v.title} 작업 즉시 중단`, detail: `${STOP_WARN}${v.ask ? ' · 질문 창 닫힘' : ''}`, ok: '중단', danger: true, run: () => send(true) });
+}
+
+/** 전체 작업 명령 (SPEC 18.1 · 14.4): 「전체」 메뉴의 줄마다 — 보낼 세션 이름 · 즉시 중단이면 경고 (전체는 언제나 확인 창) */
+export function confirmBulkCmd(k) {
+  const list = cmdTargets(k);
+  if (!list.length) {
+    toast('보낼 세션 없음');
+    return;
+  }
+  openLayer({
+    kind: 'confirm',
+    title: `전체 ${CMD_LABEL[k]}`,
+    detail: `${list.map((v) => esc(v.title)).join(' · ')}${k === 'stop' ? `<br>${STOP_WARN}` : ''}`,
+    ok: k === 'resume' ? '재개' : '중단',
+    danger: k === 'stop',
+    run: () => act(postJson('api/command', { cmd: k, confirm: true }), `전체 ${CMD_LABEL[k]}`, (r) => `전체 ${CMD_LABEL[k]} 안 함 · ${(r.body && r.body.error) || '실패'}`),
+  });
+}
+
+/* ───── 세션 ───── */
+
+/** Remote Control 로 그 세션 열기 (claude.ai/code/session_… · 새 탭) */
+export function openRc(id) {
+  const v = slotOf(id);
+  if (v && v.rc && /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+$/.test(v.rc)) window.open(v.rc, '_blank', 'noopener,noreferrer');
+}
+
+export function confirmShellKill(id, pid, start) {
+  const v = slotOf(id);
+  if (!v) return;
+  const x = (v.shells || []).find((s) => s.pid === pid);
+  const run = x ? runFor(x.since) : '';
+  const what = x ? `${esc(x.shell)} · ${esc(x.what)}${run ? ` · ${run}` : ''}` : `pid <span class="num">${pid}</span>`;
+  openLayer({
+    kind: 'confirm',
+    title: `${v.title} 셸 종료`,
+    detail: `${what}<br><span class="st-bad">아래 프로그램도 종료</span>`,
+    ok: '종료',
+    danger: true,
+    run: () => act(postJson(`api/slots/${encodeURIComponent(id)}/shell-kill`, { pid, start, confirm: true }), `셸 종료 · ${v.title}`, (r) => `셸 종료 안 함 · ${(r.body && r.body.error) || '실패'}`),
+  });
+}
+
+const autoCount = () => data.status.slots.filter((v) => v.model === 'auto' && v.wrapper).length;
+const restartDetail = (n) => (n > 0 ? `세션 ${n}개 다시 시작 · 쉴 때부터` : '쉴 때부터');
+const preText = (n) => (n ? ` · 먼저 압축 <span class="num">${n}</span>개` : '');
+/** 지금 떠 있는 모델과 다른 모델(fam)로 다시 띄울 때 먼저 압축하는가 (SPEC 8.2 · 서버 재시작기 wantsPreCompact 와 같다) */
+const preCompactFor = (v, fam) => {
+  const pc = data.status.caps.preCompact;
+  if (!pc || !v.launched || !v.launched.model || v.launched.model === fam) return false;
+  if (!v.running || !v.wrapper || v.stopped) return false;
+  if (v.launched.model === 'fable' && data.status.mode.limited) return false; // 한도로 막힌 Fable 로는 압축할 수 없다
+  return !!(v.actual && v.actual.ctx >= pc.minTokens);
+};
+/** 모드 전환 때 먼저 압축할 「자동」 세션 수 */
+const preCompactCount = (fam) => data.status.slots.filter((v) => v.model === 'auto' && preCompactFor(v, fam)).length;
+/** 슬롯 모델 → 띄울 모델 (자동 = 지금 모드) */
+const familyOf = (policy) => (policy === 'auto' ? data.status.mode.mode : policy);
+
+/** 모드 전환 — Fable 복귀는 서버가 먼저 확인(probe)하고, 막혀 있으면 경고와 「그래도 복귀」 (SPEC 7.2) */
+export function confirmMode(target) {
+  const n = autoCount();
+  if (target === 'opus') {
+    openLayer({ kind: 'confirm', title: 'Opus 전환', detail: `${esc(restartDetail(n))}${preText(preCompactCount('opus'))}`, ok: '전환', run: () => act(postJson('api/mode', { target: 'opus', confirm: true }), '전환 · Opus', '전환 실패') });
+    return;
+  }
+  const pre = preCompactCount('fable');
+  const L = {
+    kind: 'confirm',
+    title: 'Fable 복귀',
+    detail: `${esc(restartDetail(n))}${preText(pre)}`,
+    ok: '복귀',
+    run: async () => {
+      L.busy = true;
+      renderLayer();
+      let r;
+      try {
+        r = await postJson('api/mode', { target: 'fable', confirm: true, force: !!L.force });
+      } catch {
+        r = { ok: false, body: {} };
+      }
+      L.busy = false;
+      if (r.ok) {
+        closeLayer();
+        toast('복귀 · Fable');
+      } else if (r.body && r.body.probe && !L.force) {
+        // probe 가 막힘 · 모름 → 경고와 「그래도 복귀」 (확인 창의 경고만 예외로 문장 · SPEC 7.2)
+        L.force = true;
+        L.detail = '<span class="st-bad">Fable 아직 막힘</span>';
+        L.ok = '그래도 복귀';
+        L.danger = true;
+        renderLayer();
+      } else {
+        renderLayer();
+        toast('복귀 실패');
+      }
+      poll();
+    },
+  };
+  openLayer(L);
+}
+
+export function confirmRestart(id) {
+  const v = slotOf(id);
+  if (!v) return;
+  const detail = `띄운 프로그램도 종료${v.busy ? ' · <span class="st-bad">작업 중 · 지금 끊김</span>' : ''}`;
+  openLayer({ kind: 'confirm', title: `${v.title} 세션 재시작`, detail, ok: '재시작', run: () => act(postJson(`api/slots/${encodeURIComponent(id)}/restart`, { confirm: true, now: true }), `세션 재시작 · ${v.title}`, `세션 재시작 실패 · ${v.title}`) });
+}
+
+export function confirmCompact(id) {
+  const v = slotOf(id);
+  if (!v) return;
+  const ctx = v.actual && v.actual.ctx ? `문맥 <span class="num">${tokens(v.actual.ctx)}</span> → 요약` : '요약';
+  const L = {
+    kind: 'confirm',
+    title: `${v.title} 압축`,
+    detail: `${ctx} · 되돌릴 수 없음`,
+    seg: v.busy
+      ? {
+          options: [
+            ['idle', '쉴 때'],
+            ['now', '지금'],
+          ],
+          value: 'idle',
+        }
+      : null,
+    ok: '압축',
+    danger: true,
+    run: () => act(postJson(`api/slots/${encodeURIComponent(id)}/compact`, { confirm: true, when: L.seg ? L.seg.value : 'now' }), `압축 · ${v.title}`, `압축 실패 · ${v.title}`),
+  };
+  openLayer(L);
+}
+
+/* ───── 슬롯 설정 (SPEC 6.5 · 14.2) ───── */
+
+/** 전체 설정 (SPEC 14.4 · 2026-11-26): 세션 하나의 설정 창과 같은 칸(모델 · effort · 자동 압축 · 적용) + 칸마다 「그대로」
+ *  바뀌는 세션 · 다시 시작 · 먼저 압축 수를 고를 때마다 보여 준다 · 바뀌는 것이 없으면 저장 단추를 숨긴다 */
+export function openAllDialog() {
+  const L = { kind: 'all', form: { model: KEEP, effort: KEEP, ac: KEEP, apply: 'idle' } };
+  L.summary = () => allSummary(L.form);
+  L.off = () => !allChanged(L.form).length;
+  openLayer(L);
+}
+
+/** effort 「자동」이 그 모델에서 무엇이 되는지 (서버 config effortDefaults · SPEC 6.2) */
+const effortOf = (policy, fam) => (policy === 'auto' ? ((data.status.caps.effortDefaults || {})[fam] ?? null) : policy);
+/** 전체 설정을 저장하면 그 슬롯이 무엇이 되는지 */
+function afterOf(v, f) {
+  const model = f.model === KEEP ? v.model : f.model;
+  const fam = familyOf(model);
+  const ac = f.ac === KEEP ? v.autocompact : acOf(f.ac);
+  return { fam, effort: effortOf(f.effort === KEEP ? v.effort : f.effort, fam), ac };
+}
+const allChanged = (f) => data.status.slots.filter((v) => (f.model !== KEEP && v.model !== f.model) || (f.effort !== KEEP && v.effort !== f.effort) || (f.ac !== KEEP && acKey(v.autocompact) !== f.ac));
+/** 다시 뜰 세션: 관리 탭으로 떠 있고 · 띄운 사양과 바뀐 뒤의 목표가 다르다 (서버 sameSpec 과 같은 비교) */
+function relaunches(v, a) {
+  const l = v.launched;
+  if (!v.wrapper || !l) return false;
+  const la = l.autocompact || {};
+  return l.model !== a.fam || (l.effort || null) !== (a.effort || null) || !!la.enabled !== !!a.ac.enabled || (la.window || null) !== (a.ac.enabled ? a.ac.window || 'auto' : null);
+}
+function allSummary(f) {
+  const ch = allChanged(f);
+  if (!ch.length) return '바뀌는 세션 없음';
+  const re = ch.filter((v) => relaunches(v, afterOf(v, f)));
+  const pre = re.filter((v) => preCompactFor(v, afterOf(v, f).fam)).length;
+  const busy = f.apply === 'now' ? re.filter((v) => v.busy).length : 0;
+  const when = f.apply === 'now' ? '지금' : '쉴 때부터';
+  return `${ch.map((v) => esc(v.title)).join(' · ')}<br>${re.length ? `세션 <span class="num">${re.length}</span>개 다시 시작 · ${when}` : '다시 시작 없음'}${preText(pre)}${busy ? `<br><span class="st-bad">작업 중 <span class="num">${busy}</span>개 · 지금 끊김</span>` : ''}`;
+}
+
+/** 전체 설정 저장 — 고른 칸만 보낸다 · 지금 + 다시 뜰 세션 중에 작업 중이 있으면 확인 창 (세션 하나와 같다) */
+export function saveAll(L) {
+  const f = L.form;
+  const ch = allChanged(f);
+  if (!ch.length) return;
+  const body = { apply: f.apply, confirm: true };
+  if (f.model !== KEEP) body.model = f.model;
+  if (f.effort !== KEEP) body.effort = f.effort;
+  if (f.ac !== KEEP) body.autocompact = acOf(f.ac);
+  const send = () => act(postJson('api/slots/settings', body), `전체 설정 · 세션 ${ch.length}개`, (r) => `전체 설정 안 함 · ${(r.body && r.body.error) || '실패'}`);
+  const busy = f.apply === 'now' ? ch.filter((v) => v.busy && relaunches(v, afterOf(v, f))).length : 0;
+  if (busy) {
+    openLayer({ kind: 'confirm', title: '전체 지금 적용', detail: `<span class="st-bad">작업 중 <span class="num">${busy}</span>개 · 지금 끊김</span>`, ok: '적용', danger: true, run: send });
+    return;
+  }
+  send();
+}
+
+export function openSlotDialog(id) {
+  const v = slotOf(id);
+  if (!v) return;
+  openLayer({ kind: 'slot', id, form: { model: v.model, effort: v.effort, ac: acKey(v.autocompact), apply: 'idle' } });
+}
+
+/** 저장 (지금 + 작업 중이면 확인 창 · SPEC 14.4) */
+export function saveSlot(id, form) {
+  const v = slotOf(id);
+  if (!v) return;
+  const body = { model: form.model, effort: form.effort, autocompact: acOf(form.ac), apply: form.apply };
+  const send = (confirm) => act(postJson(`api/slots/${encodeURIComponent(id)}/settings`, confirm ? { ...body, confirm: true } : body), `설정 · ${v.title}`, `설정 실패 · ${v.title}`);
+  if (form.apply === 'now' && v.busy) {
+    openLayer({ kind: 'confirm', title: `${v.title} 지금 적용`, detail: '<span class="st-bad">작업 중 · 지금 끊김</span>', ok: '적용', danger: true, run: () => send(true) });
+    return;
+  }
+  send(false);
+}
+
+/** PC 표: 고르기 칸을 바꾸면 작은 팝업으로 쉴 때 / 지금 */
+export function onTableSelect(sel) {
+  const v = slotOf(sel.dataset.id);
+  if (!v) return;
+  const form = { model: v.model, effort: v.effort, ac: acKey(v.autocompact), apply: 'idle' };
+  let what = '';
+  if (sel.dataset.field === 'model') {
+    form.model = sel.value;
+    what = `모델 ${POLICY[sel.value]}`;
+  } else if (sel.dataset.field === 'effort') {
+    form.effort = sel.value;
+    what = `effort ${sel.value === 'auto' ? '자동' : sel.value}`;
+  } else {
+    form.ac = sel.value;
+    what = `자동 압축 ${sel.value === 'off' ? '꺼짐' : WIN[sel.value]}`;
+  }
+  sel.blur();
+  const L = {
+    kind: 'pop',
+    id: v.id,
+    title: `${v.title} · ${what}`,
+    apply: 'idle',
+    form,
+    run: () => {
+      ui.layer = null;
+      renderLayer();
+      saveSlot(v.id, { ...form, apply: L.apply });
+    },
+  };
+  openLayer(L);
+}
+
+/* ───── 데몬 작업 (설정 화면 — Claude Code 업데이트 · 전체 메뉴의 탭 — 기존 탭 교체 · 탭 다시 만들기 · SPEC 11 · 14.3) ───── */
+
+export function checkUpdates() {
+  act(postJson('api/updates', { action: 'check' }), '업데이트 확인', '확인 실패');
+}
+
+export function confirmUpdate() {
+  const u = data.status.updates;
+  openLayer({
+    kind: 'confirm',
+    title: 'Claude Code 업데이트',
+    detail: `<span class="num">${esc(u.installed)}</span> → <span class="num">${esc(u.latest)}</span> · 새로 띄우는 세션부터`,
+    ok: '업데이트',
+    run: () => act(postJson('api/updates', { action: 'install', confirm: true }), '업데이트 시작', '업데이트 실패'),
+  });
+}
+
+export function confirmRestartOutdated() {
+  const u = data.status.updates;
+  openLayer({
+    kind: 'confirm',
+    title: `세션 ${u.outdated}개 재시작`,
+    // 이어서 진행 메시지는 설정(이어서 진행 · SPEC 9)을 따른다 — 쉴 때 다시 띄우므로 「모두」일 때만 간다 (끊긴 세션 = 한도로 멈춘 것뿐)
+    detail: `Claude Code <span class="num">${esc(u.installed)}</span> · 쉴 때부터${data.status.settings.resumeOnRestart === 'all' ? ' · 이어서 진행' : ''}`,
+    ok: '재시작',
+    run: () => act(postJson('api/updates', { action: 'restart', confirm: true }), `재시작 예약 · 세션 ${u.outdated}개`, '재시작 실패'),
+  });
+}
+
+export function confirmCutover() {
+  const s = data.status;
+  const n = s.slots.filter((v) => v.legacy || (!v.tab && !v.parked)).length; // 꺼 둔 세션은 띄우지 않는다 (cutover.js toLaunch)
+  openLayer({ kind: 'confirm', title: `기존 탭 ${s.legacy}개 교체`, detail: `모두 쉬면 시작 · 세션 ${n}개 다시 띄움`, ok: '교체', run: () => act(postJson('api/cutover', { confirm: true }), `교체 예약 · 기존 탭 ${s.legacy}개`, '교체 예약 실패') });
+}
+
+export function cancelCutover() {
+  act(postJson('api/cutover', { cancel: true }), '교체 취소', '실패');
+}
+
+/** 탭 다시 만들기 (SPEC 11.1): 모두 쉴 때 탭을 닫고 같은 대화로 다시 띄운다 — 새 환경(PATH) · 고친 래퍼가 쓰이게 */
+export function confirmRecreate() {
+  const n = data.status.slots.filter((v) => v.tab && !v.parked).length; // 꺼 둔 세션은 닫고 다시 띄우지 않는다 (recreate.js toLaunch)
+  openLayer({
+    kind: 'confirm',
+    title: `탭 ${n}개 다시 만들기`,
+    detail: '모두 쉬면 시작 · 띄운 프로그램도 종료',
+    ok: '다시 만들기',
+    run: () => act(postJson('api/recreate', { confirm: true }), `다시 만들기 예약 · 탭 ${n}개`, (r) => `다시 만들기 안 함 · ${(r.body && r.body.error) || '실패'}`),
+  });
+}
+
+export function cancelRecreate() {
+  act(postJson('api/recreate', { cancel: true }), '다시 만들기 취소', '실패');
+}
+

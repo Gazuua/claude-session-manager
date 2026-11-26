@@ -1,0 +1,116 @@
+'use strict';
+/* 프로세스 정보 — 읽기 전용. 프로세스를 끄는 코드는 여기 두지 않는다
+ * (끄는 곳은 win/kill.js 의 확인을 거친 한 곳뿐 · SPEC 8 · 수용 기준 A8 · test/safety.test.js 가 지킨다) */
+const path = require('node:path');
+const { execFile } = require('node:child_process');
+
+/** 프로세스가 있는지만 본다.
+ *  process.kill(pid, 0) 은 Windows 에서 상태 확인만 한다 (libuv uv__kill: signum 0 = GetExitCodeProcess).
+ *  0 말고 다른 신호는 절대 쓰지 않는다 — Windows 에서는 SIGTERM · SIGINT 도 TerminateProcess 다 */
+function pidExists(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === 'EPERM'; // 있는데 권한이 없음
+  }
+}
+
+/** PowerShell 한 번으로 여러 pid 의 실제 시작 시각(FILETIME) · 이름 · 부모 pid 를 읽는다.
+ *  Get-Process 의 StartTime.ToFileTime() 은 세션 목록의 procStart 와 같은 값이다 (FINDINGS 10.2) */
+function queryProcesses(pids, { timeoutMs = 20000, run = runPowerShell, cmdline = false } = {}) {
+  const ids = [...new Set(pids)].filter((p) => Number.isInteger(p) && p > 0);
+  if (!ids.length) return Promise.resolve(new Map());
+  const list = ids.join(',');
+  const filter = ids.map((p) => `ProcessId=${p}`).join(' OR ');
+  const script = [
+    '$ErrorActionPreference = "SilentlyContinue"',
+    '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
+    '$par = @{}',
+    '$cmd = @{}',
+    `Get-CimInstance Win32_Process -Filter "${filter}" | ForEach-Object { $par[[int]$_.ProcessId] = $_.ParentProcessId; $cmd[[int]$_.ProcessId] = $_.CommandLine }`,
+    `foreach ($id in @(${list})) {`,
+    '  $p = Get-Process -Id $id',
+    // 명령줄은 탭 · 줄바꿈이 들어갈 수 있어 base64(UTF-8)로
+    cmdline
+      ? '  if ($p) { $c = if ($cmd[$id]) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($cmd[$id])) } else { "" }; "{0}`t{1}`t{2}`t{3}`t{4}" -f $p.Id, $p.StartTime.ToFileTime(), $p.ProcessName, $par[$id], $c }'
+      : '  if ($p) { "{0}`t{1}`t{2}`t{3}" -f $p.Id, $p.StartTime.ToFileTime(), $p.ProcessName, $par[$id] }',
+    '}',
+  ].join('\n');
+  return run(script, timeoutMs).then(parseQuery);
+}
+
+function parseQuery(out) {
+  const m = new Map();
+  for (const line of String(out).split(/\r?\n/)) {
+    const [id, start, name, ppid, cmd] = line.split('\t');
+    if (!/^\d+$/.test(id || '') || !/^\d+$/.test(start || '')) continue;
+    const r = { start, name: name || '', ppid: /^\d+$/.test(ppid || '') ? Number(ppid) : null };
+    if (cmd !== undefined) r.cmdline = cmd ? Buffer.from(cmd.trim(), 'base64').toString('utf8') : '';
+    m.set(Number(id), r);
+  }
+  return m;
+}
+
+/** 프로세스 표 전체 (pid → 이름 · 부모 · 명령줄 · 시작 시각 ms) — 백그라운드 셸 찾기용 (shells.js · 읽기만)
+ *  명령줄은 base64(UTF-8) 로 받는다 (탭 · 줄바꿈) */
+function processTable({ timeoutMs = 20000, run = runPowerShell } = {}) {
+  const script = [
+    '$ErrorActionPreference = "SilentlyContinue"',
+    '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
+    'Get-CimInstance Win32_Process | ForEach-Object {',
+    '  $c = if ($_.CommandLine) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_.CommandLine)) } else { "" }',
+    '  $t = if ($_.CreationDate) { $_.CreationDate.ToFileTime() } else { "" }',
+    '  "{0}`t{1}`t{2}`t{3}`t{4}" -f $_.ProcessId, $_.ParentProcessId, $_.Name, $t, $c',
+    '}',
+  ].join('\n');
+  return run(script, timeoutMs).then(parseTable);
+}
+
+function parseTable(out) {
+  const m = new Map();
+  for (const line of String(out).split(/\r?\n/)) {
+    const [id, ppid, name, ft, cmd] = line.split('\t');
+    if (!/^\d+$/.test(id || '')) continue;
+    const startMs = /^\d{10,20}$/.test(ft || '') ? Number(BigInt(ft) / 10000n - 11644473600000n) : null;
+    m.set(Number(id), {
+      start: /^\d{10,20}$/.test(ft || '') ? ft : null,
+      name: name || '',
+      ppid: /^\d+$/.test(ppid || '') ? Number(ppid) : null,
+      startMs,
+      cmdline: cmd ? Buffer.from(cmd.trim(), 'base64').toString('utf8') : '',
+    });
+  }
+  return m;
+}
+
+/** Windows PowerShell 5.1 — 늘 있는 것을 자리로 부른다 (PATH 에 기대지 않는다: PATH 가 빈약하거나 바뀌어도 같은 것이 돈다)
+ *  PowerShell 7(pwsh)로 바꾸지 않는다: 설치돼 있지 않을 수 있고, 여기 쓰는 것(CIM 조회 · Add-Type)은 5.1 로 충분하며 시작도 빠르다 */
+const POWERSHELL = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+
+/** 5.1 에 넘길 환경 변수: PSModulePath 에서 PowerShell 7 의 모듈 폴더(…\PowerShell\…)를 뺀다
+ *  PowerShell 7 아래에서 뜬 프로세스(cmd · bash · node)가 5.1 을 부르면 7 의 모듈 폴더가 앞에 와서 5.1 의 일부 명령이 깨진다
+ *  (Get-FileHash · 보안 모듈 등 · app_b 가 실제로 확인 · FINDINGS 10.28) — 여기 쓰는 명령은 해당 없지만 막아 둔다 */
+function ps51Env(env = process.env) {
+  const key = Object.keys(env).find((k) => k.toLowerCase() === 'psmodulepath');
+  if (!key) return env;
+  const kept = String(env[key])
+    .split(';')
+    .filter((p) => p && !/(^|[\\/])PowerShell([\\/]|$)/i.test(p));
+  return { ...env, [key]: kept.join(';') };
+}
+
+function runPowerShell(script, timeoutMs) {
+  const enc = Buffer.from(script, 'utf16le').toString('base64');
+  return new Promise((resolve, reject) => {
+    execFile(
+      POWERSHELL,
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc],
+      { windowsHide: true, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env: ps51Env() },
+      (err, stdout) => (err ? reject(err) : resolve(stdout)),
+    );
+  });
+}
+
+module.exports = { pidExists, queryProcesses, parseQuery, processTable, parseTable, runPowerShell, ps51Env };

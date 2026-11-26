@@ -1,0 +1,81 @@
+'use strict';
+/* 시험용 감시(Monitor) — 바깥과 닿는 함수는 모두 가짜다
+ * 끄기 · 종료 코드 0 · 콘솔 입력 · 탭 띄우기 · 프로세스 조회 · Fable 확인(probe) · 업데이트 — 시험이 실제 프로세스를 끄거나
+ * 실제 탭에 입력하거나 wt.exe · claude 를 부르는 일이 구조적으로 없게 한다 (CLAUDE.md 절대 규칙)
+ * 시험 파일은 new Monitor( 를 직접 쓰지 않고 이것으로만 만든다 (test/safety.test.js 가 지킨다)
+ * 부른 것은 calls 에 남는다: kills · zeros · inputs · launches · probes · saves */
+const path = require('node:path');
+const { buildConfig } = require('../src/config.js');
+const { initSlots } = require('../src/slots.js');
+const { initialState } = require('../src/engine/state.js');
+const { EventLog } = require('../src/lib/store.js');
+const { Monitor } = require('../src/engine/monitor.js');
+const { fakeHome, tmp } = require('./helpers.js');
+
+const T_DEFAULT = Date.parse('2026-11-12T00:00:00Z');
+// 바깥과 닿는 Monitor 인자 — 여기서 모두 가짜로 채운다 (safety.test.js 가 이 목록을 확인한다)
+const OUTWARD = ['kill', 'endZero', 'input', 'launch', 'procQuery', 'procTable', 'probe', 'updater'];
+
+/**
+ * @param t          node:test 의 t (임시 폴더 정리)
+ * @param o.slots    defaultSlots (기본: a · b)
+ * @param o.config   buildConfig 에 더 넣을 것 (dryRun · workspace 등 · 기본 workspace C:\w)
+ * @param o.cfg      이미 만든 설정 (config 대신 · 래퍼 시험처럼 설정 파일이 필요할 때)
+ * @param o.slotList 이미 만든 슬롯 목록 (없으면 initSlots(cfg))
+ * @param o.home     가짜 ~/.claude (없으면 새로)
+ * @param o.now      시작 시각 (realClock 이면 쓰지 않음)
+ * @param o.realClock 실제 시계 (래퍼 · 가짜 claude 같은 실제 프로세스와 같이 도는 시험)
+ * @param o.state    처음 상태 (initialState 위에 덮음)
+ * @param o.ppid     (pid) => 부모 pid (생존 확인 결과 · 기본 1)
+ * @param o.fresh    데몬이 처음 뜬 것처럼 (기록만 보고 모드를 정함)
+ * 그 밖의 키는 Monitor 인자로 그대로 (procQuery · kill · persist … 를 시험에 맞게 바꿀 때)
+ */
+function makeMonitor(
+  t,
+  { slots = [{ id: 'a', title: 'a', dir: 'a' }, { id: 'b', title: 'b', dir: 'b' }], config = {}, cfg: given = null, slotList = null, home = null, now: t0 = T_DEFAULT, realClock = false, state: st = {}, ppid = () => 1, fresh = false, ...over } = {},
+) {
+  const h = home || (given ? given.claudeHome : fakeHome(t));
+  const cfg = given || buildConfig({ workspace: 'C:\\w', claudeHome: h, dataDir: tmp(t, 'csm-kit-'), defaultSlots: slots, ...config });
+  let now = t0;
+  const clock = realClock ? Date.now : () => now;
+  const events = new EventLog(path.join(cfg.dataDir, 'events.jsonl'), { now: clock });
+  const state = Object.assign(initialState(clock()), st);
+  const calls = { kills: [], zeros: [], inputs: [], launches: [], probes: [], saves: 0 };
+  const mon = new Monitor({
+    cfg,
+    slots: slotList || initSlots(cfg),
+    state,
+    fresh,
+    events,
+    liveness: { lastError: null, check: async (es) => new Map(es.map((e) => [e.pid, { alive: true, verified: true, ppid: ppid(e.pid) }])) },
+    now: clock,
+    persist: () => {
+      calls.saves++;
+    },
+    kill: async (pid) => {
+      calls.kills.push(pid);
+    },
+    endZero: async (pid, start) => {
+      calls.zeros.push([pid, start]);
+    },
+    input: async (pid, opts) => {
+      calls.inputs.push([pid, opts]);
+    },
+    launch: async (c, list) => {
+      calls.launches.push(list.map((s) => s.id));
+      return { dryRun: c.dryRun, args: [] };
+    },
+    procQuery: async () => new Map(),
+    procTable: async () => new Map(),
+    probe: async () => {
+      calls.probes.push(clock());
+      return { result: 'unknown', detail: 'test', ms: 0, at: clock() };
+    },
+    updater: null,
+    ...over,
+  });
+  mon.kick = () => {}; // 시험에서는 점검을 직접 부른다
+  return { mon, cfg, home: h, events, state, calls, ws: cfg.workspace, setNow: (v) => (now = v), getNow: clock };
+}
+
+module.exports = { makeMonitor, OUTWARD, T_DEFAULT };

@@ -1,0 +1,8 @@
+{
+  "extends": "config.json",
+  "port": 8767,
+  "dataDir": "data-monitor",
+  "allowedHosts": ["127.0.0.1:8767"],
+  "allowLocalUi": true,
+  "dryRun": true
+}

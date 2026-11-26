@@ -1,0 +1,213 @@
+'use strict';
+/* 슬롯 목록 (SPEC 4 · 12): data/slots.json — 없으면 config.defaultSlots 로 만든다. 순서(order)가 곧 탭 순서
+ * parked = 꺼 둠 (SPEC 12.4): 대시보드에서 끈 세션 — 켜기 전까지 재부팅 · 배치 · 빠진 세션 띄우기로도 띄우지 않는다 (없으면 false)
+ * 폴더: 워크스페이스 기준 상대 경로 (`a` · `a/b/c` · 저장은 / · 2026-11-26 전에는 바로 아래만) · 실제 경로(realpath)로 다시 검사 (SPEC 12.1 · 15)
+ *   진짜 폴더 = 실제 경로가 글자 그대로의 경로와 같다 — 중간 어디에도 링크 · 정션이 없고 워크스페이스 밖으로 나가지 않는다 */
+const fs = require('node:fs');
+const path = require('node:path');
+const { ID_RE, EFFORTS } = require('./config.js');
+const { readJson, writeJsonAtomic } = require('./lib/store.js');
+
+const MODEL_POLICIES = ['auto', 'fable', 'opus', 'sonnet'];
+const EFFORT_POLICIES = ['auto', ...EFFORTS];
+const lower = (p) => p.toLowerCase();
+const slotsFile = (cfg) => path.join(cfg.dataDir, 'slots.json');
+
+function newSlot({ id, title, dir, order, protected: prot = false, model = 'auto', effort = 'auto', autocompact = { enabled: true, window: 'auto' }, parked = false }, now = Date.now()) {
+  return { id, title, dir, order, protected: !!prot, model, effort, autocompact: { enabled: autocompact.enabled !== false, window: autocompact.window || 'auto' }, ...(parked ? { parked: true } : {}), addedAt: new Date(now).toISOString() };
+}
+
+/** 꺼 둠을 켜거나 푼다 (새 레코드 · 풀면 키를 뺀다) */
+function withParked(slot, on) {
+  const { parked: _was, ...rest } = slot;
+  return on ? { ...rest, parked: true } : rest;
+}
+
+function initSlots(cfg, now = Date.now()) {
+  return cfg.defaultSlots.map((s, i) => newSlot({ ...s, order: i + 1 }, now));
+}
+
+function validateSlot(s, cfg) {
+  const p = [];
+  if (!s || typeof s !== 'object') return ['객체 아님'];
+  if (typeof s.id !== 'string' || !ID_RE.test(s.id)) p.push('id');
+  if (typeof s.title !== 'string' || !ID_RE.test(s.title)) p.push('title');
+  if (!dirParts(s.dir)) p.push('dir');
+  if (!Number.isInteger(s.order) || s.order < 1) p.push('order');
+  if (typeof s.protected !== 'boolean') p.push('protected');
+  if (s.parked !== undefined && typeof s.parked !== 'boolean') p.push('parked');
+  if (!MODEL_POLICIES.includes(s.model)) p.push('model');
+  if (!EFFORT_POLICIES.includes(s.effort)) p.push('effort');
+  const ac = s.autocompact;
+  if (!ac || typeof ac.enabled !== 'boolean' || !cfg.autocompactWindows.includes(ac.window)) p.push('autocompact');
+  return p;
+}
+
+/** 읽기 (없으면 만든다). 깨졌거나 값이 틀리면 던진다 — 슬롯 목록을 추측으로 고치지 않는다 */
+function loadSlots(cfg, { now = Date.now() } = {}) {
+  const file = slotsFile(cfg);
+  const data = readJson(file, null);
+  if (data === null) {
+    const slots = initSlots(cfg, now);
+    writeJsonAtomic(file, { version: 1, slots });
+    return { slots, created: true };
+  }
+  const list = Array.isArray(data.slots) ? data.slots : null;
+  if (!list) throw new Error(`${file}: slots 배열 없음`);
+  const problems = [];
+  const ids = new Set();
+  const dirs = new Set();
+  const titles = new Set();
+  list.forEach((s, i) => {
+    const bad = validateSlot(s, cfg);
+    if (bad.length) problems.push(`slots[${i}]: ${bad.join(', ')}`);
+    for (const [set, v, k] of [
+      [ids, s.id, 'id'],
+      [dirs, s.dir, 'dir'],
+      [titles, s.title, 'title'],
+    ]) {
+      const key = typeof v === 'string' ? (k === 'dir' ? relKey(v) : lower(v)) : v;
+      if (set.has(key)) problems.push(`slots[${i}].${k} 겹침`);
+      set.add(key);
+    }
+  });
+  if (list.length > cfg.maxSlots) problems.push(`슬롯 ${list.length}개 > maxSlots ${cfg.maxSlots}`);
+  if (problems.length) throw new Error(`${file}:\n  - ${problems.join('\n  - ')}`);
+  return { slots: [...list].sort((a, b) => a.order - b.order), created: false };
+}
+
+function saveSlots(cfg, slots) {
+  const ordered = [...slots].sort((a, b) => a.order - b.order).map((s, i) => ({ ...s, order: i + 1 }));
+  writeJsonAtomic(slotsFile(cfg), { version: 1, slots: ordered });
+  return ordered;
+}
+
+const slotPath = (cfg, slot) => path.join(cfg.workspace, slot.dir);
+
+function realOrNull(p) {
+  try {
+    return fs.realpathSync.native(p);
+  } catch {
+    return null;
+  }
+}
+
+/* ───── 폴더 경로 (SPEC 12.1 · 2026-11-26 여러 단계) ───── */
+
+const MAX_DEPTH = 6; // 워크스페이스 아래 몇 단계까지
+const SEG_BAD = /[\\/:*?"<>|;\x00-\x1f]/; // 마디에 못 쓰는 글자 (; 는 WT 명령 구분자)
+const SKIP_NAMES = new Set(['node_modules']); // 후보에서 뺄 이름 (점으로 시작하는 폴더도 뺀다)
+
+/** 슬롯 폴더 값(상대 경로) → 마디들 · 틀리면 null — 구분은 / 또는 \\ · 빈 마디 · . · .. · 드라이브(:) · 너무 깊으면 틀림 */
+function dirParts(dir) {
+  if (typeof dir !== 'string' || !dir || dir.length > 240) return null;
+  const parts = dir.split(/[\\/]/);
+  if (parts.length > MAX_DEPTH) return null;
+  for (const p of parts) if (!p || p === '.' || p === '..' || SEG_BAD.test(p)) return null;
+  return parts;
+}
+/** 저장 · 비교용 모양 (마디를 / 로) — 틀리면 null */
+const normRel = (dir) => {
+  const p = dirParts(dir);
+  return p ? p.join('/') : null;
+};
+const relKey = (dir) => lower(normRel(dir) || String(dir));
+
+/** 워크스페이스 안의 진짜 폴더인가 (rel = '' 이면 워크스페이스 자신) — 실제 경로 = 글자 그대로의 경로 (링크 · 정션이 끼면 아니다) */
+function realFolder(cfg, rel) {
+  const parts = rel === '' ? [] : dirParts(rel);
+  if (!parts) return false;
+  const rootReal = realOrNull(cfg.workspace);
+  if (!rootReal) return false;
+  const real = realOrNull(path.join(cfg.workspace, ...parts));
+  if (!real || lower(real) !== lower(path.join(rootReal, ...parts))) return false;
+  try {
+    return fs.statSync(real).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** 후보가 될 수 있는 이름 (점 폴더 · node_modules · 못 쓰는 글자는 아니다) */
+const listable = (name) => !name.startsWith('.') && !SKIP_NAMES.has(lower(name)) && !SEG_BAD.test(name);
+
+/** 들어갈 하위 폴더가 있는가 (진짜 폴더 하나라도) */
+function hasSub(cfg, rel) {
+  if (rel.split('/').length >= MAX_DEPTH) return false;
+  let ents;
+  try {
+    ents = fs.readdirSync(path.join(cfg.workspace, ...rel.split('/')), { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  return ents.some((d) => d.isDirectory() && !d.isSymbolicLink() && listable(d.name));
+}
+
+/** 폴더 하나의 하위 폴더들 (SPEC 12.1): 진짜 폴더만 · 점 폴더 · node_modules · 링크 · 정션 · 파일은 뺀다
+ *  → [{ name, dir(상대 경로), managed, sub(들어갈 하위 폴더가 있다) }] · parent 가 진짜 폴더가 아니면 null */
+function folderChildren(cfg, slots, parent = '') {
+  const rel = parent === '' ? '' : normRel(parent);
+  if (rel === null || !realFolder(cfg, rel)) return null;
+  if (rel && rel.split('/').length >= MAX_DEPTH) return [];
+  const managed = new Set(slots.map((s) => relKey(s.dir)));
+  let ents;
+  try {
+    ents = fs.readdirSync(rel ? path.join(cfg.workspace, ...rel.split('/')) : cfg.workspace, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const d of ents) {
+    if (!d.isDirectory() || d.isSymbolicLink() || !listable(d.name)) continue;
+    const dir = rel ? `${rel}/${d.name}` : d.name;
+    if (!realFolder(cfg, dir)) continue;
+    out.push({ name: d.name, dir, managed: managed.has(lower(dir)), sub: hasSub(cfg, dir) });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** 슬롯으로 넣을 수 있는 폴더인가 → 저장할 모양 (마디를 /) · 아니면 null — 진짜 폴더 · 워크스페이스 자신이 아님 · 관리 중 아님 · 점 폴더 · node_modules 아님 */
+function addableDir(cfg, slots, dir) {
+  const rel = normRel(dir);
+  if (!rel || !rel.split('/').every(listable)) return null;
+  if (slots.some((s) => relKey(s.dir) === lower(rel))) return null;
+  return realFolder(cfg, rel) ? rel : null;
+}
+
+/** 새 폴더 이름 (SPEC 12.5): 영문 · 숫자로 시작 · 영문 숫자 _ - 만 · 40자까지 — 경로가 될 글자(\\ / : . 띄어쓰기)는 받지 않는다 · Windows 예약 이름도 */
+const NEW_FOLDER_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
+const RESERVED_RE = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
+const validFolderName = (name) => typeof name === 'string' && NEW_FOLDER_RE.test(name) && !RESERVED_RE.test(name);
+
+/** 빈 폴더를 만든다 (SPEC 12.5) — dir = 상대 경로 (`이름` · `a/b/이름`): 마지막 마디만 새로 · 그 위는 이미 있는 진짜 폴더여야 한다
+ *  마지막 마디는 새 폴더 이름 규칙 (validFolderName) · 이미 있으면(대소문자 무시 · 파일이어도) 만들지 않는다 · 지우는 일은 어디에도 없다
+ *  @returns {{ok: true} | {ok: false, error: 'name' | 'parent' | 'exists' | 'mkdir', code?: string}} */
+function createFolder(cfg, dir) {
+  const parts = dirParts(dir);
+  if (!parts || !validFolderName(parts[parts.length - 1])) return { ok: false, error: 'name' };
+  const name = parts[parts.length - 1];
+  const parent = parts.slice(0, -1);
+  if (!parent.every(listable)) return { ok: false, error: 'parent' };
+  if (!realFolder(cfg, parent.join('/'))) return parent.length ? { ok: false, error: 'parent' } : { ok: false, error: 'mkdir', code: 'ENOENT' };
+  const base = path.join(cfg.workspace, ...parent);
+  let ents;
+  try {
+    ents = fs.readdirSync(base);
+  } catch (e) {
+    return { ok: false, error: 'mkdir', code: e.code || 'error' };
+  }
+  if (ents.some((n) => lower(n) === lower(name))) return { ok: false, error: 'exists' };
+  try {
+    fs.mkdirSync(path.join(base, name)); // 한 단계만 (recursive 아님)
+  } catch (e) {
+    return e.code === 'EEXIST' ? { ok: false, error: 'exists' } : { ok: false, error: 'mkdir', code: e.code || 'error' };
+  }
+  return { ok: true };
+}
+
+/** 워크스페이스 바로 아래의 추가할 수 있는 폴더 (예전 이름 · 시험 · 화면은 folderChildren) */
+function folderCandidates(cfg, slots) {
+  return (folderChildren(cfg, slots, '') || []).filter((c) => !c.managed).map((c) => ({ name: c.name, dir: c.dir }));
+}
+
+module.exports = { MODEL_POLICIES, EFFORT_POLICIES, MAX_DEPTH, newSlot, withParked, initSlots, validateSlot, loadSlots, saveSlots, slotPath, dirParts, normRel, realFolder, folderChildren, folderCandidates, addableDir, validFolderName, createFolder };

@@ -1,0 +1,112 @@
+'use strict';
+/* 화면용 슬롯 상태 (SPEC 14.2 · 18): 점검 한 번에서 모은 것(세션 목록 · 생존 확인 · 기록 · 래퍼)으로 슬롯 카드 하나를 만든다
+ * 상태 이름(status)과 우선순위는 여기 한 곳에서 정한다 — 화면(web/js/state.js 의 ST)은 이 이름만 안다
+ * 값만 받아 값만 돌려준다 (파일 · 프로세스를 보지 않는다) */
+const { computeSpec, sameSpec } = require('../claude/launchspec.js');
+const { FAMILY_LABEL } = require('../claude/models.js');
+
+/** 한도 오류로 멈춰 있는가: 기록의 마지막이 한도 오류다 (cur.stoppedByLimit)
+ *  다만 Fable 한도는, 그 뒤에 래퍼가 다른 모델로 다시 띄웠으면 더는 멈춘 것이 아니다 —
+ *  메시지 없이 다시 띄우면 응답이 없어 기록만으로는 알 수 없다 (이어서 진행 「없음」 · SPEC 9) */
+function stoppedOf(cur, st, wrapper) {
+  const lim = cur && cur.stoppedByLimit;
+  if (!lim) return null;
+  const ls = st.launchedSpec;
+  if (lim.fable && wrapper && ls && ls.modelKey !== 'fable' && st.claudeStartedAt > lim.t) return null;
+  return lim;
+}
+
+/** 상태 이름 (앞의 것이 이긴다): check · off · limit/glimit · ask · pending · idle · shell · busy
+ *  stopped = 한도로 멈춤 (stoppedOf · 안 주면 기록 그대로) */
+function statusOf({ st, ent, cur, pending, stopped = (cur && cur.stoppedByLimit) || null }) {
+  if (st.needsCheck) return 'check';
+  if (!ent) return 'off';
+  if (stopped) return stopped.fable ? 'limit' : 'glimit';
+  if (ent.statusRaw === 'waiting') return 'ask'; // 사용자 답을 기다림 (질문 · 선택 창 · 입력 요청)
+  if (pending) return 'pending';
+  if (ent.status !== 'busy') return 'idle';
+  return ent.statusRaw === 'shell' ? 'shell' : 'busy';
+}
+
+/** 화면의 실제 모델 · effort · 문맥: 기록이 기준. 다만 이번에 띄운 뒤 아직 응답이 없으면 띄울 때 쓴 모델(버전은 응답 뒤에 앎) */
+function actualOf(cur, st, wrapper, manual) {
+  const fromCur = cur ? { model: cur.model ? cur.model.label : null, family: cur.model ? cur.model.family : null, effort: cur.effort, ctx: cur.ctx, lastAt: cur.lastAt } : null;
+  const ls = st.launchedSpec;
+  if (wrapper && ls && st.claudeStartedAt && !manual && (!cur || !cur.lastAt || cur.lastAt < st.claudeStartedAt)) {
+    return { model: FAMILY_LABEL[ls.modelKey] || ls.model, family: ls.modelKey, effort: ls.effort || (fromCur && fromCur.effort) || null, ctx: fromCur ? fromCur.ctx : null, lastAt: fromCur ? fromCur.lastAt : null };
+  }
+  return fromCur;
+}
+
+/**
+ * 슬롯 카드 하나
+ * @param {object} o
+ * @param o.slot         관리 슬롯
+ * @param o.ent          세션 목록 항목 (안 떠 있으면 null)
+ * @param o.live         그 claude 의 생존 확인 { alive, verified, ppid }
+ * @param o.cur          기록에서 본 지금 상태 (TranscriptTracker.current())
+ * @param o.summary      기록 요약 (탭에서 친 /model · /effort)
+ * @param o.wrapperAlive 래퍼가 살아 있음 (래퍼 탭 · 또는 셸 탭에서 claude 를 띄우는 프로그램이 도는 중)
+ * @param o.shellAlive   셸 탭의 셸이 살아 있음 (SPEC 10 — claude 가 꺼져 있어도 탭은 평소 프롬프트로 남아 있다)
+ * @param o.st           슬롯 상태 (state.slots[id])
+ * @param o.mode         지금 모드 (fable | opus) — 목표 실행 사양이 모드를 따른다
+ * @param o.shell        셸 { shell, shells } (engine/shells.js)
+ * @param o.ask          답 대기 { reason } | null (engine/asks.js)
+ * @param o.queued       재시작 대기열에 있음
+ * @param o.starting     켜기를 눌러 띄우는 중 (재시작기 · SPEC 12.4)
+ * @param o.conv         그 폴더에 지난 대화가 있음 (꺼져 있을 때만 본다 — 「새 대화로 켜기」를 보일지)
+ */
+function slotView({ slot, ent = null, live = null, cur = null, summary = null, wrapperAlive = false, shellAlive = false, st = {}, mode, cfg, shell = { shell: null, shells: null }, ask = null, queued = false, starting = false, conv = false }) {
+  const spec = computeSpec(slot, mode, cfg);
+  const running = !!ent;
+  // 관리 탭의 세션 (데몬이 다시 띄울 수 있다) — 둘 중 하나
+  //   래퍼가 띄운 것: 래퍼가 등록한 claude pid = 세션 목록의 pid · 그 프로세스의 부모 = 래퍼 · 래퍼가 살아 있음
+  //   손으로 띄운 것 (셸 탭 · SPEC 10): 그 프로세스의 부모 = 그 탭의 셸 · 셸이 살아 있음
+  const launched = !!(ent && wrapperAlive && st.claudePid === ent.pid && live && live.ppid === st.wrapperPid);
+  const byHand = !!(ent && !launched && shellAlive && Number.isInteger(st.shellPid) && live && live.ppid === st.shellPid);
+  const wrapper = launched || byHand;
+  // 적용 대기 (SPEC 6.5): 관리 탭의 세션이고, 띄울 때 쓴 실행 사양과 지금 목표가 다름 · 또는 데몬이 다시 띄우기로 한 것(Fable 풀림 등)
+  //   래퍼 탭은 claude 가 꺼져 있어도 (래퍼가 「세션 종료됨」에서 묻는다) · 셸 탭의 꺼진 세션은 아니다 (사용자가 끝낸 탭에 스스로 띄우지 않는다 — 다음에 띄울 때 지금 목표로 뜬다)
+  const pending = !!((wrapper || (wrapperAlive && !shellAlive && !running)) && ((st.launchedSpec && !sameSpec(spec, st.launchedSpec)) || st.forceRelaunch));
+  // 탭에서 직접 바꿈 (SPEC 6.5): 이번에 띄운 뒤 탭에서 /model · /effort 를 쳤다 · 또는 손으로 띄웠다 — 되돌리지 않고 표시만
+  const since = st.claudeStartedAt || 0;
+  const manual = !!(byHand || (wrapper && summary && ((summary.lastModelCmd && summary.lastModelCmd.t > since) || (summary.lastEffortCmd && summary.lastEffortCmd.t > since))));
+  const stopped = stoppedOf(cur, st, wrapper);
+  return {
+    id: slot.id,
+    title: slot.title,
+    dir: slot.dir,
+    order: slot.order,
+    protected: slot.protected,
+    parked: !!slot.parked, // 꺼 둠 (SPEC 12.4) — 켜기 전까지 스스로 띄우지 않는다
+    starting: !running && !!starting, // 켜는 중
+    conv: !running && !!conv,
+    model: slot.model,
+    effort: slot.effort,
+    autocompact: slot.autocompact,
+    running,
+    wrapper,
+    tab: running || wrapperAlive || shellAlive, // 탭이 있다 (claude 가 꺼져 있어도 래퍼가 「세션 종료됨」으로 기다리는 중 · 셸 탭은 평소 프롬프트)
+    legacy: running && !wrapper,
+    status: statusOf({ st, ent, cur, pending, stopped }),
+    busy: !!ent && ent.status === 'busy',
+    version: ent && typeof ent.version === 'string' ? ent.version : null, // 이 세션이 뜬 Claude Code 버전
+    shell: shell.shell, // 백그라운드 셸이 무엇을 돌리는지
+    shells: shell.shells,
+    ask, // 사용자 답 대기 이유 (이름표만)
+    compacting: running && !!(st.compactWatch || (st.preCompact && st.preCompact.phase === 'running')), // 시킨 압축이 도는 중 (지금 압축 · 전환 전 압축)
+    rc: ent && ent.rc ? `https://claude.ai/code/${ent.rc}` : null, // Remote Control 로 그 세션 열기
+    since: ent ? ent.statusUpdatedAt || ent.updatedAt || ent.startedAt || null : null,
+    startedAt: ent ? ent.startedAt || null : null,
+    verified: live ? !!live.verified : false,
+    actual: actualOf(cur, st, wrapper, manual),
+    stopped: stopped ? { fable: stopped.fable, t: stopped.t } : null,
+    target: { model: spec.modelKey, effort: spec.effort, autocompact: spec.autocompact },
+    launched: st.launchedSpec ? { model: st.launchedSpec.modelKey, effort: st.launchedSpec.effort, autocompact: st.launchedSpec.autocompact } : null,
+    pending,
+    queued,
+    manual,
+  };
+}
+
+module.exports = { slotView, statusOf, stoppedOf };

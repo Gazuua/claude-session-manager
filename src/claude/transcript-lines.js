@@ -1,0 +1,179 @@
+'use strict';
+/* 기록 한 줄 → 작은 기록 → 요약 (값만 받아 값만 돌려준다 · 파일은 transcripts.js)
+ * Claude Code 의 기록 형식이 바뀌면 고칠 곳은 여기다 (자동 업데이트 채널 latest · CLAUDE.md 환경 메모)
+ * - 대화 내용은 꺼내지 않는다. 줄마다 정해 둔 필드만: 종류 · 시각 · 모델 · effort · 문맥 크기(usage 합) · 한도 오류 종류 ·
+ *   /model · /effort 결과 이름 · 압축 숫자. session-owner · last-prompt · api-request · attachment 줄은 파싱조차 하지 않는다
+ * - Fable 한도: 문구(text) · apiError · rateLimitType(둘 다 그때 모델이 Fable 일 때만) 세 규칙 (SPEC 7.4 · FINDINGS 10.9 · 10.35)
+ *   + 압축(/compact)이 Fable 한도로 실패한 줄 (compactErr — 그 세션이 멈춘 것은 아니다 · 압축만 안 됐다) */
+const { modelFamily, modelLabel } = require('./models.js');
+
+// 문구는 버전마다 바뀌었다: "You've reached your Fable limit. Run /usage-credits …" (11-11) → "You've hit your Fable limit · resets Nov 28, 1pm …" (2.1.332 · 11-26)
+// → 동사에 기대지 않고 「Fable limit」만 본다 (API 오류 줄 · /compact 오류 줄 안의 Claude Code 문구다 — 대화 내용이 아니다)
+const FABLE_TEXT_RE = /\bFable limit\b/;
+// Fable 주간 한도의 rateLimitType (11-11 · 11-26 둘 다 이 값) — 문구가 또 바뀌어도 잡게 · 그때 모델이 Fable 일 때만 (reduce)
+const FABLE_RATE_TYPE = 'seven_day_overage_included';
+// 이 글자가 든 줄만 파싱한다 (JSON 안의 같은 글자는 \" 로 escape 돼 있어 걸리지 않는다)
+const MARKERS = ['"type":"assistant"', '"subtype":"local_command"', '"subtype":"compact_boundary"', '"subtype":"turn_duration"'].map((s) => Buffer.from(s));
+
+const num = (v) => (Number.isFinite(v) ? v : 0);
+const str = (v) => (typeof v === 'string' ? v : null);
+
+function wanted(buf) {
+  for (const m of MARKERS) if (buf.indexOf(m) !== -1) return true;
+  return false;
+}
+
+/** 줄(Buffer) → JSON · 볼 필요 없는 줄은 null · 파싱 실패는 undefined (형식이 바뀌었거나 줄이 깨짐) */
+function parseLine(buf) {
+  if (!wanted(buf)) return null;
+  try {
+    return JSON.parse(buf.toString('utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
+function limitRecord(j, t) {
+  const content = j.message && Array.isArray(j.message.content) ? j.message.content : [];
+  const first = content.find((c) => c && c.type === 'text');
+  const text = first && typeof first.text === 'string' ? first.text : '';
+  const ri = (j.apiErrorParams && j.apiErrorParams.rate_limit_info) || {};
+  const base = {
+    t,
+    resetsAt: Number.isFinite(ri.resetsAt) && ri.resetsAt > 0 ? ri.resetsAt * 1000 : null,
+    rateLimitType: str(ri.rateLimitType),
+    apiError: str(j.apiError),
+    error: str(j.error),
+  };
+  if (FABLE_TEXT_RE.test(text.slice(0, 160))) return { k: 'limit', fable: true, rule: 'text', ...base };
+  if (j.apiError === 'model_requires_usage_credits') return { k: 'limit', fable: null, rule: 'apiError', ...base }; // 모델이 Fable 일 때만 (reduce)
+  if (j.error === 'rate_limit' && base.rateLimitType === FABLE_RATE_TYPE) return { k: 'limit', fable: null, rule: 'rateLimitType', ...base }; // 모델이 Fable 일 때만 (reduce)
+  if (j.error === 'rate_limit') return { k: 'limit', fable: false, rule: 'rate_limit', ...base };
+  return { k: 'err', ...base };
+}
+
+/** JSON 한 줄 → 필요한 것만 담은 작은 기록 (없으면 null) */
+function classify(j) {
+  if (!j || typeof j !== 'object') return null;
+  const t = Date.parse(j.timestamp);
+  if (!Number.isFinite(t)) return null;
+  if (j.type === 'assistant') {
+    if (j.isSidechain === true) return null; // 부속 에이전트의 줄은 이 세션의 모델 · 문맥이 아니다
+    if (j.isApiErrorMessage === true) return limitRecord(j, t);
+    const model = j.message && j.message.model;
+    if (typeof model !== 'string' || !model || model === '<synthetic>') return null;
+    const u = (j.message && j.message.usage) || {};
+    const ctx = num(u.input_tokens) + num(u.cache_creation_input_tokens) + num(u.cache_read_input_tokens);
+    return { k: 'a', t, model, effort: str(j.effort), ctx: ctx || null };
+  }
+  if (j.type === 'system') {
+    if (j.subtype === 'local_command' && j.commandRun && typeof j.commandRun.command === 'string') {
+      const out = typeof j.content === 'string' ? j.content : '';
+      if (j.commandRun.command === 'model') {
+        const m = /(?:Set model to|Kept model as) `([^`]{1,40})`/.exec(out);
+        return m ? { k: 'model', t, label: m[1] } : null; // 고르지 않고 닫았으면 바뀐 것 없음
+      }
+      if (j.commandRun.command === 'effort') {
+        const m = /Set effort level to ([a-z]{2,8})\b/.exec(out);
+        return m ? { k: 'effort', t, level: m[1] } : null;
+      }
+      // /compact 실패 (2.1.332: commandOutcome.kind = failed · stderr "Error during compaction: <이유>" · FINDINGS 10.35) — 이유가 Fable 한도인지만 본다
+      if (j.commandRun.command === 'compact') {
+        const failed = (j.commandOutcome && j.commandOutcome.kind === 'failed') || /Error during compaction/.test(out);
+        return failed ? { k: 'compactErr', t, fable: FABLE_TEXT_RE.test(out.slice(0, 300)) } : null;
+      }
+      return null;
+    }
+    if (j.subtype === 'compact_boundary') {
+      const m = j.compactMetadata || {};
+      const trigger = m.trigger === 'manual' || m.trigger === 'auto' ? m.trigger : 'other';
+      return { k: 'compact', t, trigger, pre: num(m.preTokens) || null, post: num(m.postTokens) || null };
+    }
+    if (j.subtype === 'turn_duration') return { k: 'turn', t };
+  }
+  return null;
+}
+
+/* ───── 요약 (줄을 하나씩 접어 넣는다 · 앞에서 뒤로) ───── */
+function emptySummary() {
+  return {
+    lastAssistant: null, // { t, model, effort, ctx }
+    lastFableOk: null, // t
+    lastLimit: null, // { t, fable, rule, resetsAt, rateLimitType }
+    lastFableLimit: null,
+    lastModelCmd: null, // { t, label }
+    lastEffortCmd: null, // { t, level }
+    lastCompact: null, // { t, trigger, pre, post }
+    lastTurn: null, // t
+    lastErr: null, // { t, apiError, error }
+  };
+}
+
+/** 그 시점의 모델 계열 (마지막 응답과 /model 중 늦은 것) */
+function familyAt(sum) {
+  const a = sum.lastAssistant;
+  const c = sum.lastModelCmd;
+  if (c && (!a || c.t > a.t)) return modelFamily(c.label);
+  return a ? modelFamily(a.model) : null;
+}
+
+const later = (prev, t) => !prev || t >= (typeof prev === 'number' ? prev : prev.t);
+
+/** 요약에 기록 하나를 넣는다 → 그 기록 (한도는 Fable 인지 판정을 마친 것) */
+function reduce(sum, r) {
+  switch (r.k) {
+    case 'a':
+      if (later(sum.lastAssistant, r.t)) sum.lastAssistant = { t: r.t, model: r.model, effort: r.effort, ctx: r.ctx };
+      if (modelFamily(r.model) === 'fable' && later(sum.lastFableOk, r.t)) sum.lastFableOk = r.t;
+      break;
+    case 'limit': {
+      const fable = r.fable === null ? familyAt(sum) === 'fable' : r.fable;
+      const rec = { k: 'limit', t: r.t, fable, rule: r.rule, resetsAt: r.resetsAt, rateLimitType: r.rateLimitType };
+      if (later(sum.lastLimit, r.t)) sum.lastLimit = rec;
+      if (fable && later(sum.lastFableLimit, r.t)) sum.lastFableLimit = rec;
+      return rec; // 판정이 끝난 기록 (감시가 받는다)
+    }
+    case 'compactErr':
+      // Fable 한도로 압축이 안 됐다 = Fable 이 막혀 있다는 흔적 (처음 뜰 때의 판단 · initialMode) · 마지막 한도(lastLimit)에는 넣지 않는다 — 세션이 멈춘 것은 아니다
+      if (r.fable && later(sum.lastFableLimit, r.t)) sum.lastFableLimit = { k: 'limit', t: r.t, fable: true, rule: 'compact', resetsAt: null, rateLimitType: null };
+      break;
+    case 'err':
+      if (later(sum.lastErr, r.t)) sum.lastErr = { t: r.t, apiError: r.apiError, error: r.error };
+      break;
+    case 'model':
+      if (later(sum.lastModelCmd, r.t)) sum.lastModelCmd = { t: r.t, label: r.label };
+      break;
+    case 'effort':
+      if (later(sum.lastEffortCmd, r.t)) sum.lastEffortCmd = { t: r.t, level: r.level };
+      break;
+    case 'compact':
+      if (later(sum.lastCompact, r.t)) sum.lastCompact = { t: r.t, trigger: r.trigger, pre: r.pre, post: r.post };
+      break;
+    case 'turn':
+      if (later(sum.lastTurn, r.t)) sum.lastTurn = r.t;
+      break;
+    default:
+  }
+  return r;
+}
+
+/** 요약 → 지금 상태: 모델(마지막 응답 뒤에 /model 이 있으면 그것) · effort · 문맥 · 한도로 멈춤 */
+function currentOf(sum) {
+  const a = sum.lastAssistant;
+  const mc = sum.lastModelCmd;
+  const ec = sum.lastEffortCmd;
+  let model = null;
+  if (mc && (!a || mc.t > a.t)) model = { label: mc.label, family: modelFamily(mc.label), id: null, fromCmd: true };
+  else if (a) model = { label: modelLabel(a.model), family: modelFamily(a.model), id: a.model, fromCmd: false };
+  const effort = ec && (!a || ec.t > a.t) ? ec.level : a ? a.effort : null;
+  let ctx = a ? a.ctx : null;
+  const c = sum.lastCompact;
+  if (c && (!a || c.t > a.t) && c.post) ctx = c.post; // 압축 뒤 아직 응답 전
+  // 한도 오류가 마지막 응답 · /model 보다 뒤 = 그 오류에서 멈춰 있음
+  const lim = sum.lastLimit;
+  const after = Math.max(a ? a.t : 0, mc ? mc.t : 0);
+  const stoppedByLimit = lim && lim.t > after ? lim : null;
+  return { model, effort, ctx, stoppedByLimit, lastAt: a ? a.t : null };
+}
+
+module.exports = { parseLine, classify, reduce, emptySummary, currentOf };

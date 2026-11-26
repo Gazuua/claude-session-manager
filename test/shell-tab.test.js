@@ -1,0 +1,386 @@
+'use strict';
+/* 셸 탭 (SPEC 10 · 사용자 요청 2026-11-18): 탭의 첫 프로세스가 보통 PowerShell 7 — claude 는 그 안에서 도는 명령
+ *   - 띄우는 프로그램(bin/tab.js --shell)은 claude 가 도는 동안만 산다 · 끝나면 탭은 평소 프롬프트로 남는다
+ *   - 평소 프롬프트에 있는 탭에는 데몬이 키 하나(F24)로 의도를 전한다 (engine/nudge.js) — 그 탭에서 다른 것이 돌면 넣지 않는다
+ *   - 손으로 띄운 claude (부모 = 그 탭의 셸)도 그 슬롯의 세션이다 — 데몬이 끄고 다시 띄울 수 있다
+ * 탭 안에서 일어나는 일(셸 · 띄우는 프로그램 · claude)은 시험이 흉내 낸다. 끄기 · 입력 · 띄우기는 가짜 (test/kit.js)
+ * 실제 PowerShell 로 하는 시험은 test/tab.test.js 끝에 있다 */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { verifyTarget } = require('../src/win/kill.js');
+const { slotView } = require('../src/engine/views.js');
+const { GAP_MS, MAX_TRIES } = require('../src/engine/nudge.js');
+const { buildConfig } = require('../src/config.js');
+const { sessionFile, uuid } = require('./helpers.js');
+const { makeMonitor } = require('./kit.js');
+
+const T0 = Date.parse('2026-11-18T11:00:00Z');
+const start = (pid) => `1343890000000${String(pid).padStart(5, '0')}`;
+const FABLE = { modelKey: 'fable', model: 'fable', effort: null, autocompact: { enabled: true, window: 'auto' } };
+const shellCmd = (id) => `"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -NoLogo -NoExit -File C:\\x\\bin\\tab.ps1 -Slot ${id} -Config C:\\x\\config.json -Node C:\\n\\node.exe`;
+const F24 = { key: 'f24' };
+
+/** a = 셸 탭(300) 안에서 띄우는 프로그램(200)이 claude(100)를 돌리는 중 · b = 셸 탭(301)이 평소 프롬프트 (claude 꺼짐) */
+function world(t, { dryRun = false } = {}) {
+  const alive = new Set([100, 200, 300, 301]);
+  const procs = new Map([
+    [300, { start: start(300), name: 'pwsh', ppid: 1, cmdline: shellCmd('a') }],
+    [301, { start: start(301), name: 'pwsh', ppid: 1, cmdline: shellCmd('b') }],
+    [200, { start: start(200), name: 'node', ppid: 300, cmdline: 'node C:\\x\\bin\\tab.js --slot a --config c --shell' }],
+    [100, { start: start(100), name: 'claude', ppid: 200 }],
+  ]);
+  const rows = () => new Map([...procs].filter(([p]) => alive.has(p)));
+  const w = makeMonitor(t, {
+    slots: [
+      { id: 'a', title: 'a', dir: 'a' },
+      { id: 'b', title: 'b', dir: 'b' },
+    ],
+    config: { dryRun, restartGapSec: 0, idleDebounceSec: 0 },
+    now: T0,
+    procQuery: async (pids) => new Map(pids.filter((p) => procs.has(p) && alive.has(p)).map((p) => [p, procs.get(p)])),
+    procTable: async () => rows(),
+    kill: async (pid) => {
+      w.calls.kills.push(pid);
+      alive.delete(pid);
+    },
+  });
+  const sid = { a: uuid(), b: uuid() };
+  w.state.slots.a = { shellPid: 300, shellStart: start(300), wrapperPid: 200, wrapperStart: start(200), claudePid: 100, sessionId: sid.a, launchedSpec: FABLE };
+  w.state.slots.b = { shellPid: 301, shellStart: start(301), sessionId: sid.b, launchedSpec: FABLE };
+  const session = (pid, id, over = {}) => sessionFile(w.home, { pid, sessionId: sid[id], cwd: path.join(w.ws, id), status: 'idle', startedAt: T0 - 3600e3, procStart: start(pid), ...over });
+  session(100, 'a');
+  w.mon.liveness.check = async (es) => new Map(es.map((e) => [e.pid, { alive: alive.has(e.pid), verified: true, ppid: (procs.get(e.pid) || {}).ppid ?? 1 }]));
+  w.mon.nudger.exists = (pid) => alive.has(pid);
+  w.mon.recreate.exists = (pid) => alive.has(pid);
+  let nextPid = 400;
+  const spawnProc = (name, ppid, extra = {}) => {
+    const pid = nextPid++;
+    procs.set(pid, { start: start(pid), name, ppid, ...extra });
+    alive.add(pid);
+    return pid;
+  };
+  /** 그 탭의 PowerShell 이 깨우는 키를 받은 것처럼 (또는 사용자가 claude 를 친 것처럼): 띄우는 프로그램이 떠서 데몬에 묻는다
+   *  run → claude 를 띄우고 알린다 · stop → 탭이 닫힌다 (셸이 끝난다) */
+  const press = async (id, shellPid) => {
+    const wp = spawnProc('node', shellPid, { cmdline: `node C:\\x\\bin\\tab.js --slot ${id} --config c --shell` });
+    const p = await w.mon.plan({ slot: id, phase: 'manual', wrapperPid: wp, shellPid });
+    if (p.action === 'run') {
+      const cp = spawnProc('claude', wp);
+      session(cp, id);
+      w.mon.report({ slot: id, event: 'claude-start', wrapperPid: wp, claudePid: cp, launchId: p.launchId });
+      return { ...p, wp, cp };
+    }
+    if (p.action === 'stop') w.mon.report({ slot: id, event: 'wrapper-exit', wrapperPid: wp });
+    alive.delete(wp);
+    if (p.action === 'stop') alive.delete(shellPid);
+    return p;
+  };
+  /** 사용자가 claude 를 끝냄: 띄우는 프로그램이 알리고 · 묻고(의도 없음 → prompt) · 스스로 끝난다 → 셸은 남는다 */
+  const userExit = async (id, wp, cp) => {
+    alive.delete(cp);
+    w.mon.report({ slot: id, event: 'claude-exit', wrapperPid: wp, code: 0, ms: 60_000 });
+    const p = await w.mon.plan({ slot: id, phase: 'exit', wrapperPid: wp, shellPid: procs.get(wp).ppid });
+    w.mon.report({ slot: id, event: 'wrapper-exit', wrapperPid: wp });
+    alive.delete(wp);
+    return p;
+  };
+  const view = (id) => w.mon.snap.slots.find((v) => v.id === id);
+  const evs = () =>
+    w.events
+      .read({ limit: 60 })
+      .reverse()
+      .map((e) => [e.action, e.slot || null, e.text || '']);
+  const advance = (ms) => w.setNow(w.getNow() + ms);
+  return { ...w, sid, alive, procs, session, spawnProc, press, userExit, view, evs, advance, sent: w.calls.inputs };
+}
+
+test('셸 탭 등록: 띄우는 프로그램의 부모(셸)를 받아 둔다 — PowerShell 일 때만 · 시작 시각까지', async (t) => {
+  const x = world(t);
+  delete x.state.slots.b.shellPid;
+  delete x.state.slots.b.shellStart;
+  const wp = x.spawnProc('node', 301);
+  // 부모가 PowerShell 이 아니면 (시험 · 다른 곳에서 띄움) 셸 탭으로 보지 않는다
+  const other = x.spawnProc('cmd', 1);
+  await x.mon.plan({ slot: 'b', phase: 'start', wrapperPid: wp, shellPid: other });
+  assert.equal(x.state.slots.b.shellPid, undefined);
+  await x.mon.plan({ slot: 'b', phase: 'manual', wrapperPid: wp, shellPid: 301 });
+  assert.deepEqual([x.state.slots.b.shellPid, x.state.slots.b.shellStart, x.state.slots.b.wrapperPid], [301, start(301), wp]);
+  // 모르는 슬롯의 것은 받지 않는다
+  assert.deepEqual(await x.mon.plan({ slot: 'zz', phase: 'start', wrapperPid: wp, shellPid: 301 }), { action: 'detach' });
+  assert.equal((x.state.slots.zz || {}).shellPid, undefined);
+});
+
+test('claude 를 끝내면 탭은 남는다: 꺼짐 · 탭 있음 · 적용 대기 아님 — 사용자가 끝낸 탭에 스스로 띄우지 않는다', async (t) => {
+  const x = world(t);
+  await x.mon.tick();
+  assert.deepEqual([x.view('a').running, x.view('a').wrapper, x.view('a').tab, x.view('a').legacy], [true, true, true, false]);
+  assert.deepEqual([x.view('b').running, x.view('b').tab, x.view('b').status], [false, true, 'off'], '평소 프롬프트에 있는 탭');
+  assert.equal(x.mon.snap.missing, 0, '빠진 세션이 아니다 (탭이 있다)');
+  const p = await x.userExit('a', 200, 100);
+  assert.equal(p.action, 'prompt', '의도가 없으면 띄우는 프로그램은 끝난다 (래퍼 탭이면 「세션 종료됨」)');
+  x.state.mode = 'opus'; // 모드가 바뀌어 목표가 달라져도
+  x.advance(15e3);
+  await x.mon.tick();
+  x.advance(15e3);
+  await x.mon.tick();
+  assert.deepEqual([x.view('a').running, x.view('a').tab, x.view('a').status, x.view('a').pending], [false, true, 'off', false]);
+  assert.deepEqual([x.state.slots.a.restartIntent, x.sent, x.calls.kills], [undefined, [], []], '의도도 · 키도 · 끄기도 없다');
+  assert.deepEqual([x.state.slots.a.shellPid, x.state.slots.a.wrapperPid], [300, null]);
+  // 다음에 띄우면 그때의 목표로 뜬다 (사용자가 claude 를 치거나 · 대시보드에서 재시작)
+  const again = await x.press('a', 300);
+  assert.deepEqual(again.args.slice(0, 6), ['--session-id', x.sid.a, '--model', 'opus', '--effort', 'max']);
+  // 탭을 닫으면 (셸이 끝나면) 빠진 세션이 된다
+  x.alive.delete(301);
+  x.advance(15e3);
+  await x.mon.tick();
+  assert.deepEqual([x.view('b').tab, x.state.slots.b.shellPid, x.mon.snap.missing], [false, null, 1]);
+});
+
+test('꺼진 세션을 대시보드에서 재시작: 의도를 남기고 그 탭의 셸에 키를 넣는다 → 탭이 스스로 claude 를 실행한다', async (t) => {
+  const x = world(t);
+  await x.mon.tick();
+  assert.equal(x.mon.requestRestart('b').ok, true);
+  await x.mon.tick();
+  assert.equal(x.state.slots.b.restartIntent.reason, '수동 재시작');
+  assert.deepEqual(x.sent, [[301, F24]], '끌 것이 없으니 끄지 않고 · 같은 점검에서 바로 깨운다');
+  assert.deepEqual(x.calls.kills, []);
+  // 간격: 3초 안에는 다시 넣지 않는다
+  x.advance(GAP_MS - 1);
+  await x.mon.tick();
+  assert.equal(x.sent.length, 1);
+  x.advance(1);
+  await x.mon.tick();
+  assert.equal(x.sent.length, 2, '아직 안 떴으면 다시');
+  // 탭이 키를 받아 claude 를 실행했다 → 의도를 받아 같은 대화로
+  const p = await x.press('b', 301);
+  assert.deepEqual([p.action, p.sessionId, p.reason], ['run', x.sid.b, '수동 재시작']);
+  assert.equal(x.state.slots.b.restartIntent, undefined);
+  x.advance(15e3);
+  await x.mon.tick();
+  assert.deepEqual([x.view('b').running, x.view('b').wrapper, x.sent.length], [true, true, 2], '떴으면 더 넣지 않는다');
+  assert.ok(x.evs().some((e) => e[0] === '재시작' && e[1] === 'b'));
+});
+
+test('깨우기: 그 탭에서 다른 프로그램이 돌면 넣지 않는다 · 오래 그러면 한 번 알린다 · 응답이 없으면 10번까지', async (t) => {
+  const x = world(t);
+  await x.mon.tick();
+  const other = x.spawnProc('node', 301, { cmdline: 'node server.js' }); // 사용자가 그 탭에서 띄운 것
+  x.mon.requestRestart('b');
+  await x.mon.tick();
+  assert.deepEqual(x.sent, [], '사용자가 쓰는 탭은 건드리지 않는다');
+  x.advance(31e3);
+  await x.mon.tick();
+  assert.deepEqual(x.sent, []);
+  assert.deepEqual(x.evs().filter((e) => e[0] === '탭 깨우기 안 됨'), [['탭 깨우기 안 됨', 'b', '탭 사용 중']]);
+  x.alive.delete(other);
+  x.advance(GAP_MS);
+  await x.mon.tick();
+  assert.deepEqual(x.sent, [[301, F24]], '끝나면 넣는다');
+  // 응답이 없으면 (프롬프트에 무언가 쳐 둔 것 등) 10번까지만
+  for (let i = 0; i < MAX_TRIES + 3; i++) {
+    x.advance(GAP_MS);
+    await x.mon.nudger.tick();
+  }
+  assert.equal(x.sent.length, MAX_TRIES);
+  // 셸이 다른 것으로 바뀌었으면 (pid 재사용) 넣지 않는다
+  const y = world(t);
+  await y.mon.tick();
+  y.mon.requestRestart('b');
+  y.procs.get(301).cmdline = 'pwsh -NoExit';
+  await y.mon.tick();
+  assert.deepEqual(y.sent, []);
+  assert.deepEqual(y.evs().filter((e) => e[0] === '탭 깨우기 안 됨'), [['탭 깨우기 안 됨', 'b', '명령줄 다름']]);
+  // dry-run 은 의도도 쓰지 않으니 넣을 것도 없다
+  const d = world(t, { dryRun: true });
+  await d.mon.tick();
+  d.mon.requestRestart('b');
+  await d.mon.tick();
+  assert.deepEqual(d.sent, []);
+});
+
+test('띄우는 프로그램이 돌고 있으면 깨우지 않는다 — claude 가 끝날 때 스스로 묻는다 (재시작은 그대로 끄고 다시)', async (t) => {
+  const x = world(t);
+  await x.mon.tick();
+  assert.equal(x.mon.requestRestart('a', { now: true }).ok, true);
+  await x.mon.tick();
+  assert.deepEqual(x.calls.kills, [100]);
+  assert.deepEqual(x.sent, [], '띄우는 프로그램(200)이 살아 있다');
+  x.mon.report({ slot: 'a', event: 'claude-exit', wrapperPid: 200, code: 1, ms: 60_000 });
+  const p = await x.mon.plan({ slot: 'a', phase: 'exit', wrapperPid: 200, shellPid: 300 });
+  assert.deepEqual([p.action, p.sessionId], ['run', x.sid.a]);
+});
+
+test('재시작한 세션을 사용자가 곧바로 끝내면 다시 뜬 것으로 본다 — 2분 뒤 「다시 시도」로 또 띄우지 않는다 (탭 방식과 상관없다)', async (t) => {
+  const x = world(t);
+  await x.mon.tick();
+  x.mon.requestRestart('a', { now: true });
+  await x.mon.tick();
+  assert.deepEqual(x.calls.kills, [100]);
+  x.mon.report({ slot: 'a', event: 'claude-exit', wrapperPid: 200, code: 1, ms: 60_000 });
+  const p = await x.mon.plan({ slot: 'a', phase: 'exit', wrapperPid: 200, shellPid: 300 });
+  const cp = x.spawnProc('claude', 200);
+  x.session(cp, 'a');
+  x.advance(1000);
+  x.mon.report({ slot: 'a', event: 'claude-start', wrapperPid: 200, claudePid: cp, launchId: p.launchId });
+  await x.userExit('a', 200, cp); // 다음 점검(15초) 전에 사용자가 끝냈다 → 데몬은 떠 있는 것을 한 번도 못 봤다
+  x.advance(15e3);
+  await x.mon.tick();
+  assert.equal(x.mon.restarter.inflight.size, 0, '다시 떴다가 끝난 것 — 더 기다리지 않는다');
+  // 그 뒤의 재시작 요청이 밀리지 않는다 (전에는 2분을 기다렸다)
+  x.mon.requestRestart('a');
+  await x.mon.tick();
+  assert.deepEqual(x.sent, [[300, F24]]);
+  await x.press('a', 300);
+  x.advance(130e3);
+  await x.mon.tick();
+  assert.ok(!x.evs().some((e) => e[0] === '다시 시도' || e[0] === '확인 필요'), JSON.stringify(x.evs()));
+});
+
+test('손으로 띄운 claude (부모 = 그 탭의 셸): 그 슬롯의 세션으로 받아들인다 · 바로 다시 띄우지 않는다 · 설정이 바뀌면 끄고 깨워서 다시 띄운다', async (t) => {
+  const x = world(t);
+  await x.mon.tick();
+  const cp = x.spawnProc('claude', 301); // 사용자가 b 탭에서 claude.exe --resume … 을 직접 실행
+  const other = uuid();
+  x.sid.b = other; // 다른 대화를 골랐다
+  x.session(cp, 'b');
+  x.advance(15e3);
+  await x.mon.tick();
+  const v = x.view('b');
+  assert.deepEqual([v.running, v.wrapper, v.legacy, v.manual, v.pending], [true, true, false, true, false], '기존 탭이 아니다 · 손댄 것으로 표시 · 적용 대기 아님');
+  assert.deepEqual([x.state.slots.b.claudePid, x.state.slots.b.byHand, x.state.slots.b.sessionId], [cp, true, other], '그 대화를 따라간다');
+  assert.ok(x.evs().some((e) => e[0] === '손으로 띄움' && e[1] === 'b'));
+  assert.deepEqual(v.cmds, ['resume'], '작업 명령도 보낼 수 있다');
+  assert.deepEqual([x.calls.kills, x.sent], [[], []]);
+  // 슬롯 설정을 바꾼다 (지금) → 끄기 전 확인(부모 = 등록된 셸)을 거쳐 끄고 → 프롬프트로 돌아온 탭을 깨운다
+  x.mon.updateSlotSettings('b', { model: 'opus', apply: 'now' });
+  await x.mon.tick();
+  assert.deepEqual(x.calls.kills, [cp]);
+  assert.deepEqual(x.sent, [[301, F24]], '끈 뒤 같은 점검에서');
+  const p = await x.press('b', 301);
+  assert.deepEqual([p.action, p.sessionId, p.args.slice(0, 6)], ['run', other, ['--session-id', other, '--model', 'opus', '--effort', 'max']]);
+  x.advance(15e3);
+  await x.mon.tick();
+  assert.deepEqual([x.view('b').wrapper, x.view('b').manual, x.state.slots.b.byHand], [true, false, false], '이제 띄우는 프로그램이 띄운 세션');
+  // 손으로 띄운 claude 를 사용자가 끝내면 (알려 줄 프로그램이 없다) 다음 점검에서 정리된다
+  const y = world(t);
+  await y.mon.tick();
+  const c2 = y.spawnProc('claude', 301);
+  y.session(c2, 'b');
+  y.advance(15e3);
+  await y.mon.tick();
+  assert.equal(y.state.slots.b.claudePid, c2);
+  y.alive.delete(c2);
+  y.advance(15e3);
+  await y.mon.tick();
+  assert.deepEqual([y.state.slots.b.claudePid, y.state.slots.b.byHand, y.view('b').status, y.view('b').tab], [null, false, 'off', true]);
+});
+
+test('끌 대상 확인: 손으로 띄운 claude 는 부모가 등록된 셸일 때만 — 셸의 시작 시각 · 이름까지 다시 본다 (A8)', async () => {
+  const cfg = buildConfig({ workspace: 'C:\\w' });
+  const slot = { id: 'a', title: 'a', dir: 'a' };
+  const sess = { pid: 100, sessionId: 'sid-1', cwd: 'C:\\w\\a', procStart: '555', entrypoint: 'cli' };
+  const run = (st, table) => verifyTarget({ cfg, slot, st, query: async (pids) => new Map(pids.filter((p) => table[p]).map((p) => [p, table[p]])), readSession: () => sess });
+  const claude = { start: '555', name: 'claude', ppid: 300 };
+  const shell = { start: '777', name: 'pwsh', ppid: 1 };
+  const st = { claudePid: 100, shellPid: 300, shellStart: '777' };
+  assert.deepEqual(await run(st, { 100: claude, 300: shell }), { ok: true, pid: 100, sessionId: 'sid-1', byHand: true });
+  assert.equal((await run(st, { 100: claude, 300: { ...shell, start: '778' } })).why, '셸 다름', '그 pid 가 다른 프로세스가 됐다');
+  assert.equal((await run(st, { 100: claude, 300: { ...shell, name: 'cmd' } })).why, '셸 다름');
+  assert.equal((await run(st, { 100: claude })).why, '셸 다름', '셸이 없다');
+  assert.equal((await run(st, { 100: { ...claude, ppid: 301 }, 300: shell })).why, '부모 다름', '다른 탭 · 다른 곳에서 띄운 claude');
+  assert.equal((await run({ claudePid: 100, shellPid: 300 }, { 100: claude, 300: shell })).why, '래퍼 없음', '시작 시각을 모르는 셸은 쓰지 않는다');
+  // 띄우는 프로그램이 부모면 전과 같다 (셸이 등록돼 있어도)
+  assert.deepEqual(await run({ ...st, wrapperPid: 200 }, { 100: { ...claude, ppid: 200 }, 300: shell }), { ok: true, pid: 100, sessionId: 'sid-1' });
+});
+
+test('화면용 상태: 셸이 살아 있으면 탭이 있다 · 손으로 띄운 것은 관리 탭의 세션 · 꺼진 셸 탭은 적용 대기가 아니다', () => {
+  const cfg = buildConfig({ workspace: 'C:\\w' });
+  const slot = { id: 'a', title: 'A', dir: 'a', order: 1, protected: false, model: 'auto', effort: 'auto', autocompact: { enabled: true, window: 'auto' } };
+  const ent = { pid: 11, sessionId: 's1', status: 'idle', statusRaw: 'idle' };
+  const view = (o) => slotView({ slot, mode: 'fable', cfg, ...o });
+  const off = view({ shellAlive: true, st: { shellPid: 300, launchedSpec: FABLE }, mode: 'opus' });
+  assert.deepEqual([off.tab, off.running, off.status, off.pending], [true, false, 'off', false]);
+  const wrapperOff = view({ wrapperAlive: true, st: { wrapperPid: 900, launchedSpec: FABLE }, mode: 'opus' });
+  assert.equal(wrapperOff.pending, true, '래퍼 탭은 전과 같다 (래퍼가 기다리며 묻는다)');
+  const byHand = view({ ent, live: { alive: true, verified: true, ppid: 300 }, shellAlive: true, st: { shellPid: 300, claudePid: 11 } });
+  assert.deepEqual([byHand.wrapper, byHand.legacy, byHand.manual], [true, false, true]);
+  const launched = view({ ent, live: { alive: true, verified: true, ppid: 900 }, wrapperAlive: true, shellAlive: true, st: { shellPid: 300, wrapperPid: 900, claudePid: 11 } });
+  assert.deepEqual([launched.wrapper, launched.manual], [true, false], '띄우는 프로그램이 띄운 것');
+  const elsewhere = view({ ent, live: { alive: true, verified: true, ppid: 5 }, shellAlive: true, st: { shellPid: 300 } });
+  assert.deepEqual([elsewhere.wrapper, elsewhere.legacy], [false, true], '그 폴더의 다른 곳에서 뜬 claude 는 기존 탭');
+  assert.equal(view({ ent, live: { alive: true, verified: true, ppid: 300 }, shellAlive: false, st: { shellPid: 300 } }).wrapper, false, '셸이 죽었으면 아니다');
+});
+
+test('빼기 + 세션도 종료: 평소 프롬프트에 있는 셸 탭은 깨워서 닫는다 · claude 가 돌던 탭은 끄면 띄우는 프로그램이 받아 닫는다', async (t) => {
+  const x = world(t);
+  await x.mon.tick();
+  assert.deepEqual(await x.mon.removeSlot('b', { stopSession: true }), { ok: true, stopped: true });
+  assert.deepEqual(x.sent, [[301, F24]], '바로 깨운다');
+  assert.deepEqual(Object.keys(x.state.slots.b).sort(), ['shellPid', 'shellStart', 'stopIntent', 'wrapperPid'], '목록에서 빠져도 그 탭의 셸은 알아야 닫을 수 있다');
+  const p = await x.press('b', 301);
+  assert.equal(p.action, 'stop');
+  assert.equal(x.alive.has(301), false, '탭이 닫혔다');
+  // 못 받았으면 점검마다 다시 (목록에서 빠진 슬롯이어도)
+  const y = world(t);
+  await y.mon.tick();
+  await y.mon.removeSlot('b', { stopSession: true });
+  y.advance(GAP_MS);
+  await y.mon.tick();
+  assert.equal(y.sent.length, 2);
+  // claude 가 돌던 탭: 끈다 → 띄우는 프로그램이 종료 의도를 받는다 (키는 넣지 않는다)
+  assert.deepEqual(await y.mon.removeSlot('a', { stopSession: true }), { ok: true, stopped: true });
+  assert.deepEqual(y.calls.kills, [100]);
+  assert.equal(y.sent.length, 2);
+  assert.deepEqual(await y.mon.plan({ slot: 'a', phase: 'exit', wrapperPid: 200, shellPid: 300 }), { action: 'stop' });
+  // 목록에서만: 탭은 그대로 · 남기는 것 없음
+  const z = world(t);
+  await z.mon.tick();
+  await z.mon.removeSlot('b', { stopSession: false });
+  assert.deepEqual([z.state.slots.b, z.sent], [{}, []]);
+});
+
+test('탭 다시 만들기: 셸 탭도 닫고 다시 띄운다 — claude 가 돌던 탭은 끄면 닫히고 · 프롬프트에 있던 탭은 깨워서 닫는다', async (t) => {
+  const x = world(t);
+  await x.mon.tick();
+  // 기다리는 동안 탭들이 하는 일
+  x.mon.recreate.wait = async () => {
+    const a = x.state.slots.a;
+    if (x.alive.has(200) && a.claudePid && !x.alive.has(a.claudePid)) {
+      x.mon.report({ slot: 'a', event: 'claude-exit', wrapperPid: 200, code: 1, ms: 60_000 });
+      const p = await x.mon.plan({ slot: 'a', phase: 'exit', wrapperPid: 200, shellPid: 300 });
+      assert.equal(p.action, 'stop');
+      x.mon.report({ slot: 'a', event: 'wrapper-exit', wrapperPid: 200 });
+      x.alive.delete(200);
+      x.alive.delete(300); // 띄우는 프로그램이 87 로 끝나면 셸도 끝난다
+    }
+    if (x.alive.has(301) && x.sent.some(([pid]) => pid === 301)) await x.press('b', 301); // 키를 받은 탭
+  };
+  assert.deepEqual(x.mon.scheduleRecreate(), { ok: true });
+  await x.mon.tick();
+  assert.deepEqual(x.calls.kills, [100]);
+  assert.deepEqual(x.sent, [[301, F24]], '프롬프트에 있던 탭만 깨운다');
+  assert.deepEqual([x.alive.has(300), x.alive.has(301)], [false, false]);
+  assert.deepEqual(x.calls.launches, [['a', 'b']]);
+  for (const id of ['a', 'b']) assert.deepEqual([x.state.slots[id].shellPid, x.state.slots[id].wrapperPid, x.state.slots[id].stopIntent], [null, null, undefined]);
+  assert.ok(!x.evs().some((e) => /탭 남음|보류/.test(e[0])));
+  // 닫히지 않은 탭 (사용자가 다른 것을 돌리는 중)은 다시 띄우지 않는다 — 탭이 둘이 되지 않게
+  const y = world(t);
+  await y.mon.tick();
+  y.spawnProc('node', 301, { cmdline: 'node server.js' });
+  y.mon.recreate.wait = async () => {
+    y.alive.delete(200);
+    y.alive.delete(300);
+  };
+  y.mon.scheduleRecreate();
+  await y.mon.tick();
+  assert.deepEqual(y.calls.launches, [['a']]);
+  assert.ok(y.evs().some((e) => e[0] === '다시 만들기 · 탭 남음' && e[1] === 'b' && e[2] === '셸 301'));
+});
+
+test('작업 명령: 셸 탭이면 그 탭의 셸 콘솔로 (같은 콘솔을 쓴다)', async (t) => {
+  const x = world(t);
+  await x.mon.tick();
+  assert.deepEqual(await x.mon.sendCommand('a', 'resume'), { ok: true });
+  assert.deepEqual(x.sent, [[300, { text: x.cfg.commandPrompts.resume, enter: true }]]);
+});

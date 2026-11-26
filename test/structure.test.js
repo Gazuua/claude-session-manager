@@ -1,0 +1,117 @@
+'use strict';
+/* 구조 검사 (src/README.md): 폴더 사이 의존 방향 · require 고리 없음 · 파일 크기 · README 에 모든 파일
+ * 아래 층은 위 층을 모른다. 규칙을 바꾸려면 src/README.md 와 이 파일을 같이 고친다 */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.join(__dirname, '..');
+const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : e.name.endsWith('.js') ? [path.join(d, e.name)] : []));
+const files = [...walk(path.join(ROOT, 'src')), ...walk(path.join(ROOT, 'bin'))];
+const rel = (f) => path.relative(ROOT, f).split(path.sep).join('/');
+const code = (f) =>
+  fs
+    .readFileSync(f, 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
+
+/** 층 이름: src/lib/x.js → lib · src/config.js → config · bin/tab.js → bin */
+const area = (r) => {
+  const p = r.split('/');
+  if (p[0] === 'bin') return 'bin';
+  return p.length === 2 ? p[1].replace(/\.js$/, '') : p[1];
+};
+// 층마다 기댈 수 있는 층 (node: 모듈은 늘 됨)
+const ALLOW = {
+  lib: ['lib'],
+  config: [],
+  slots: ['lib', 'config'],
+  claude: ['lib', 'config', 'slots', 'claude', 'win'],
+  win: ['lib', 'config', 'slots', 'claude', 'win'],
+  engine: ['lib', 'config', 'slots', 'claude', 'win', 'engine'],
+  server: ['lib', 'config', 'slots', 'server'], // engine 은 monitor 객체로 받아 쓴다 (daemon.js 가 묶는다)
+  daemon: null, // 묶는 곳: 무엇이든
+  bin: null,
+};
+const MAX_LINES = 500; // 넘으면 나눌 때다 (monitor.js 가 960줄까지 커졌던 것)
+
+const deps = (f) =>
+  [...code(f).matchAll(/require\('(\.{1,2}\/[^']+)'\)/g)]
+    .map((m) => path.resolve(path.dirname(f), m[1]))
+    .filter((d) => d.endsWith('.js'));
+
+test('모든 파일이 아는 층에 있다', () => {
+  for (const f of files) assert.ok(area(rel(f)) in ALLOW, `${rel(f)}: 모르는 층 ${area(rel(f))} (src/README.md 에 먼저 정한다)`);
+});
+
+test('의존 방향: 아래 층은 위 층을 모른다', () => {
+  for (const f of files) {
+    const from = area(rel(f));
+    const ok = ALLOW[from];
+    if (!ok) continue;
+    for (const d of deps(f)) {
+      const to = area(rel(d));
+      assert.ok(ok.includes(to), `${rel(f)} → ${rel(d)}: ${from} 은 ${to} 에 기대지 않는다`);
+    }
+  }
+});
+
+test('require 고리가 없다', () => {
+  const graph = new Map(files.map((f) => [f, deps(f).filter((d) => fs.existsSync(d))]));
+  const state = new Map(); // 1 = 보는 중 · 2 = 끝
+  const visit = (f, trail) => {
+    if (state.get(f) === 2) return;
+    assert.notEqual(state.get(f), 1, `고리: ${[...trail, f].map(rel).join(' → ')}`);
+    state.set(f, 1);
+    for (const d of graph.get(f) || []) visit(d, [...trail, f]);
+    state.set(f, 2);
+  };
+  for (const f of files) visit(f, []);
+});
+
+test(`파일 하나는 ${MAX_LINES}줄까지`, () => {
+  for (const f of files) {
+    const n = fs.readFileSync(f, 'utf8').split('\n').length;
+    assert.ok(n <= MAX_LINES, `${rel(f)}: ${n}줄 — 나눌 때다`);
+  }
+});
+
+test('src/README.md 에 src 의 모든 파일이 적혀 있다', () => {
+  const readme = fs.readFileSync(path.join(ROOT, 'src', 'README.md'), 'utf8');
+  for (const f of files.filter((x) => rel(x).startsWith('src/'))) {
+    const name = rel(f).slice('src/'.length);
+    assert.ok(readme.includes(name), `src/README.md 에 ${name} 이 없다`);
+  }
+});
+
+/* ───── 화면 모듈 (web/js · ES 모듈) ───── */
+const WEBJS = path.join(ROOT, 'web', 'js');
+const webFiles = walk(WEBJS);
+const webDeps = (f) => [...fs.readFileSync(f, 'utf8').matchAll(/^\s*(?:import|export)\s[^'"]*?from\s+['"](\.{1,2}\/[^'"]+)['"]/gm)].map((m) => path.resolve(path.dirname(f), m[1]));
+
+test('화면 모듈: import 고리가 없다 · 파일 하나 500줄까지', () => {
+  assert.ok(webFiles.length >= 10);
+  const graph = new Map(webFiles.map((f) => [f, webDeps(f)]));
+  const state = new Map();
+  const visit = (f, trail) => {
+    if (state.get(f) === 2) return;
+    assert.notEqual(state.get(f), 1, `고리: ${[...trail, f].map(rel).join(' → ')}`);
+    state.set(f, 1);
+    for (const d of graph.get(f) || []) visit(d, [...trail, f]);
+    state.set(f, 2);
+  };
+  for (const f of webFiles) visit(f, []);
+  for (const f of webFiles) {
+    const n = fs.readFileSync(f, 'utf8').split('\n').length;
+    assert.ok(n <= MAX_LINES, `${rel(f)}: ${n}줄 — 나눌 때다`);
+  }
+});
+
+test('화면 모듈: 그리는 쪽(screens · dialogs · fmt · state)은 서버 · 동작 · 이벤트를 모른다', () => {
+  const name = (f) => path.relative(WEBJS, f).split(path.sep).join('/');
+  const pure = webFiles.filter((f) => /^(screens\/[^/]+|dialogs|fmt|state)\.js$/.test(name(f)));
+  assert.ok(pure.length >= 7);
+  for (const f of pure)
+    for (const d of webDeps(f)) assert.ok(!/^(api|actions|events|frame|main)\.js$/.test(name(d)), `${rel(f)} → ${rel(d)}: 그리기만 하는 모듈은 서버 · 동작에 기대지 않는다`);
+});

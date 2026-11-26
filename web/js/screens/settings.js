@@ -1,0 +1,87 @@
+/* 설정 화면 (SPEC 14.2 · 14.3): 화면(테마) · 자동 · 데몬(Claude Code 버전 · 업데이트)
+ * 켜고 끄는 칸은 스위치 (hyper_hq 6.4.1 · 줄 글자를 눌러도 바뀐다) · 세션을 한꺼번에 하는 일(기존 탭 교체 · 탭 다시 만들기)은 세션 카드의 「전체」 메뉴 (2026-11-26) */
+import { data, WD, RESUME_RS, can } from '../state.js';
+import { I, esc, span, pageHead, cardHead, sw } from '../fmt.js';
+
+/** 버전 비교 (서버 claude/releases.js cmpVer 와 같은 규칙) */
+const cmpVer = (a, b) => {
+  const x = String(a || '').split('.').map(Number);
+  const y = String(b || '').split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+  return 0;
+};
+
+/** Claude Code 버전 칸 (설정 → 데몬 · SPEC 14.3): 설치 버전 · 최신 · 확인 · 업데이트 · 옛 버전 세션 재시작 */
+function verCell(s) {
+  const u = s.updates;
+  const inst = (u && u.installed) || s.daemon.claudeVersion || '';
+  if (!u) return `<span class="muted num">${esc(inst)}</span>`;
+  const newer = !!(u.latest && u.installed && cmpVer(u.latest, u.installed) > 0);
+  const parts = [`<span class="num">${esc(inst)}</span>`];
+  if (u.updating) parts.push('<span class="st-pend">업데이트 중</span>');
+  else if (newer) parts.push(`<span class="st-pend">최신 <span class="num">${esc(u.latest)}</span></span>`);
+  else if (u.latest) parts.push('<span class="ver-dim">최신</span>');
+  if (u.error) parts.push(`<span class="st-bad">${esc(u.error)}</span>`);
+  let btns = '';
+  if (can()) {
+    btns += `<button type="button" class="ic" data-act="upd-check" aria-label="업데이트 확인"${u.checking || u.updating ? ' disabled' : ''}>${I('sync')}</button>`;
+    if (newer && !u.updating) btns += `<button type="button" class="btn ghost sm" data-act="upd-install">${I('download')}업데이트</button>`;
+    if (u.outdated > 0) btns += `<button type="button" class="btn ghost sm" data-act="upd-restart">${I('refresh')}세션 재시작 <span class="num">${u.outdated}</span></button>`;
+  }
+  return `<span class="ver">${parts.join('<span class="ver-dim">·</span>')}${btns}</span>`;
+}
+
+export function settingsScreen(phone) {
+  const s = data.status;
+  const pref = window.csmTheme ? window.csmTheme.pref() : 'system';
+  const theme = `<span class="seg">${[
+    ['system', '시스템'],
+    ['light', '라이트'],
+    ['dark', '다크'],
+  ]
+    .map(([k, n]) => `<button type="button" data-theme="${k}" class="${pref === k ? 'on' : ''}">${n}</button>`)
+    .join('')}</span>`;
+  const onOff = (b) => (b ? '켜짐' : '꺼짐');
+  const fr = s.settings.fableReset;
+  // 스위치 (못 바꾸는 화면에서는 글자) — 줄이 <label> 이라 글자를 눌러도 바뀐다
+  const toggle = (act, on) => (can() ? sw(on, `data-act="${act}"`) : `<span class="muted">${onOff(on)}</span>`);
+  // 이어서 진행 (SPEC 9): 데몬이 세션을 다시 띄울 때(모드가 Opus 로 · 슬롯 설정 변경 · 세션 재시작) 이어서 진행 메시지를 누구에게 보낼지
+  const rsr = RESUME_RS.some(([k]) => k === s.settings.resumeOnRestart) ? s.settings.resumeOnRestart : 'all';
+  const rsrCell = can()
+    ? `<span class="seg">${RESUME_RS.map(([k, n]) => `<button type="button" data-rsr="${k}" class="${rsr === k ? 'on' : ''}">${n}</button>`).join('')}</span>`
+    : `<span class="muted">${RESUME_RS.find(([k]) => k === rsr)[1]}</span>`;
+  const groups = [
+    ['sun', '화면', [['테마', theme]]],
+    [
+      'sync',
+      '자동',
+      [
+        ['자동 전환', toggle('auto-switch', s.mode.autoSwitch), true],
+        ['이어서 진행', rsrCell],
+        ['재부팅 후 이어서 진행', toggle('boot', s.settings.resumePromptOnBoot), true],
+        ['Fable 초기화', `<span class="muted num">${WD[fr.weekday]} ${esc(fr.time)}</span>`],
+        ['Fable 확인', `<span class="muted num">${s.settings.probeRetryMinutes}분</span>`],
+        ['대기 판정', `<span class="muted num">${s.settings.idleDebounceSec}초</span>`],
+      ],
+    ],
+    [
+      'info',
+      '데몬',
+      [
+        ['상태', s.daemon.procCheck === 'ok' ? '<span class="st-run">정상</span>' : '<span class="st-bad">확인 필요</span>'],
+        ['가동', `<span class="muted num">${span(s.now - s.daemon.startedAt)}</span>`],
+        s.daemon.workspace ? ['워크스페이스', `<span class="muted path">${esc(s.daemon.workspace)}</span>`] : null,
+        ['Claude&nbsp;Code', verCell(s)],
+        ['접속', `<span class="muted">${s.access === 'tailscale' ? 'Tailscale' : '로컬'}</span>`],
+        s.daemon.dryRun ? ['실행', '<span class="muted">dry-run</span>'] : null,
+      ].filter(Boolean),
+    ],
+  ];
+  if (phone) {
+    const rows = (r) => r.map(([k, v, label]) => (label && can() ? `<label class="row">${k}${v}</label>` : `<div class="row">${k}${v}</div>`)).join('');
+    return groups.map(([ic, n, r]) => `<div class="ph-group-h">${I(ic)}${n}</div><div class="ph-list">${rows(r)}</div>`).join('');
+  }
+  const card = ([ic, n, r]) =>
+    `<section class="card">${cardHead(ic, n)}${r.map(([k, v, label]) => (label && can() ? `<label class="set-row"><span>${k}</span>${v}</label>` : `<div class="set-row"><span>${k}</span>${v}</div>`)).join('')}</section>`;
+  return `${pageHead('settings', '설정')}<div class="set-grid">${groups.map(card).join('')}</div>`;
+}

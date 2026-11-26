@@ -1,0 +1,231 @@
+'use strict';
+/* API (SPEC 14.6)
+ * - 읽기: 상태 · 이벤트 · 폴더 후보
+ * - 바꾸기: 모두 POST · CSRF 확인 (SPEC 15). 되돌리기 어려운 동작은 본문에 confirm: true 가 있어야 한다 (SPEC 14.4 · A14)
+ *     confirm 필요: 모드 전환 · 재시작 · 지금 압축 · 끄기 · 전체 끄기 · 새 대화로 켜기 · 빼기 · 「지금」 적용(작업 중일 때) · 기존 탭 교체 · 탭 다시 만들기 · 셸 종료
+ *     confirm 없이: 자동 전환 켜기/끄기 · 설정 저장(쉴 때) · 재부팅 후 이어서 진행 · 이어서 진행 · 폴더 추가 · 켜기 · 전체 켜기 · 빠진 세션 띄우기
+ * - 내부 (127.0.0.1 · 토큰): 실행 계획 묻기 · 상태 알리기 (래퍼) · 빠진 세션 띄우기 (bin/open-tabs.js · claude-all.bat) */
+const { folderChildren, normRel, MODEL_POLICIES, EFFORT_POLICIES } = require('../slots.js');
+const { csrfOk, internalOk } = require('./security.js');
+
+const KINDS = new Set(['switch', 'restart', 'settings', 'system']);
+const intParam = (v, lo, hi, d) => {
+  const n = Number.parseInt(v, 10);
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d;
+};
+const isPid = (v) => Number.isInteger(v) && v > 0 && v < 2 ** 32;
+const ID = '[A-Za-z0-9_-]{1,40}';
+const isSlotId = (v) => typeof v === 'string' && new RegExp(`^${ID}$`).test(v);
+const SLOT_ROUTE = new RegExp(`^/api/slots/(${ID})/(settings|restart|compact|on|off|remove|shell-kill|command)$`);
+const CMD_NAMES = ['resume', 'finish', 'stop'];
+const bad = (error, status = 400) => ({ status, body: { error } });
+const out = (r) => (r && r.ok === false ? { status: r.status || 400, body: { error: r.error, ...r } } : r);
+
+function makeApi({ cfg, monitor, events, getSlots, token }) {
+  /** POST 는 모두 CSRF 확인을 거친다 */
+  const post = (fn) => async (ctx) => {
+    if (!csrfOk(ctx.req, cfg)) return bad('csrf', 403);
+    return fn({ ...ctx, body: await ctx.readBody(ctx.req) });
+  };
+  const needConfirm = (b) => b.confirm === true;
+
+  const validAc = (ac) => ac && typeof ac === 'object' && typeof ac.enabled === 'boolean' && cfg.autocompactWindows.includes(ac.window);
+
+  const slotOps = {
+    settings: async ({ id, body: b }) => {
+      if (b.model !== undefined && !MODEL_POLICIES.includes(b.model)) return bad('model');
+      if (b.effort !== undefined && !EFFORT_POLICIES.includes(b.effort)) return bad('effort');
+      if (b.autocompact !== undefined && !validAc(b.autocompact)) return bad('autocompact');
+      if (b.apply !== undefined && b.apply !== 'idle' && b.apply !== 'now') return bad('apply');
+      const v = monitor.viewById(id);
+      if (b.apply === 'now' && v && v.busy && !needConfirm(b)) return bad('confirm', 428); // 작업 중 · 지금 끊김
+      return out(monitor.updateSlotSettings(id, { model: b.model, effort: b.effort, autocompact: b.autocompact, apply: b.apply || 'idle' }));
+    },
+    restart: async ({ id, body: b }) => {
+      if (!needConfirm(b)) return bad('confirm', 428);
+      return out(monitor.requestRestart(id, { now: b.now === true }));
+    },
+    // 켜기 · 끄기 (SPEC 12.4 · 14.4): 켜기는 바로 (새 대화로는 confirm 필요 — 지난 대화를 잇지 않는다) · 끄기는 confirm 필요
+    on: async ({ id, body: b }) => {
+      if (b.newConversation !== undefined && typeof b.newConversation !== 'boolean') return bad('newConversation');
+      if (b.newConversation === true && !needConfirm(b)) return bad('confirm', 428);
+      return out(monitor.slotOn(id, { newConversation: b.newConversation === true }));
+    },
+    off: async ({ id, body: b }) => {
+      if (!needConfirm(b)) return bad('confirm', 428);
+      return out(await monitor.slotOff(id));
+    },
+    compact: async ({ id, body: b }) => {
+      if (!cfg.compactEnabled) return bad('disabled', 404);
+      if (!needConfirm(b)) return bad('confirm', 428);
+      if (b.when !== undefined && b.when !== 'idle' && b.when !== 'now') return bad('when');
+      return out(monitor.requestRestart(id, { now: b.when === 'now', compact: true }));
+    },
+    // 세션 명령 (SPEC 18.1): 재개 · 마치고 중단은 바로 · 즉시 중단은 confirm 필요
+    command: async ({ id, body: b }) => {
+      if (!CMD_NAMES.includes(b.cmd)) return bad('cmd');
+      if (b.cmd === 'stop' && !needConfirm(b)) return bad('confirm', 428);
+      return out(await monitor.sendCommand(id, b.cmd));
+    },
+    // 백그라운드 셸 종료 (SPEC 18 · 14.4): 화면에 보인 pid · 시작 시각을 그대로 받아 끄기 직전에 다시 확인
+    'shell-kill': async ({ id, body: b }) => {
+      if (!isPid(b.pid)) return bad('pid');
+      if (typeof b.start !== 'string' || !/^\d{10,20}$/.test(b.start)) return bad('start');
+      if (!needConfirm(b)) return bad('confirm', 428);
+      return out(await monitor.killShell(id, { pid: b.pid, start: b.start }));
+    },
+    remove: async ({ id, body: b }) => {
+      if (!needConfirm(b)) return bad('confirm', 428);
+      return out(await monitor.removeSlot(id, { stopSession: b.stopSession === true }));
+    },
+  };
+
+  return {
+    get: {
+      '/api/status': ({ who }) => (monitor.snap ? { ...monitor.snap, access: who.via } : { status: 503, body: { error: 'starting' } }),
+      '/api/events': ({ url }) => {
+        const q = url.searchParams;
+        const kind = q.get('kind');
+        const opts = { limit: intParam(q.get('limit'), 1, 200, 50) };
+        if (kind === 'warn') opts.level = 'warn';
+        else if (KINDS.has(kind)) opts.kind = kind;
+        const before = Number(q.get('before'));
+        if (Number.isFinite(before) && before > 0) {
+          opts.before = before;
+          const id = q.get('beforeId');
+          if (id && /^[0-9a-f]{10}$/.test(id)) opts.beforeId = id; // 같은 밀리초 것을 건너뛰지 않게
+        }
+        return { events: events.read(opts) };
+      },
+      // 폴더 (SPEC 12.1): ?parent=a/b — 그 폴더의 하위 폴더 (워크스페이스부터 눌러 들어간다 · 경로를 직접 받지 않는다 — 진짜 폴더인지 서버가 다시 본다)
+      '/api/folders': ({ url }) => {
+        const slots = getSlots();
+        const raw = url.searchParams.get('parent') || '';
+        const parent = raw === '' ? '' : normRel(raw);
+        const kids = parent === null ? null : folderChildren(cfg, slots, parent);
+        if (!kids) return { status: 400, body: { error: 'parent' } };
+        // 지난 대화가 있으면 추가 창에 「새 대화」 (관리 중인 것은 볼 필요 없다)
+        const list = kids.map((c) => ({ ...c, conversation: !c.managed && !!(monitor.hasConversation && monitor.hasConversation(c.dir)) }));
+        const children = { parent, children: list, candidates: list.filter((c) => !c.managed) };
+        return {
+          managed: slots.map((s) => ({ id: s.id, title: s.title, dir: s.dir, order: s.order, protected: s.protected })),
+          ...children,
+          max: cfg.maxSlots,
+        };
+      },
+    },
+    post: {
+      '/api/launch-missing': post(async () => monitor.launchMissing('missing')),
+      // 전체 세션 명령 (SPEC 18.1): 언제나 confirm 필요
+      '/api/command': post(async ({ body: b }) => {
+        if (!CMD_NAMES.includes(b.cmd)) return bad('cmd');
+        if (!needConfirm(b)) return bad('confirm', 428);
+        return out(await monitor.sendCommandAll(b.cmd));
+      }),
+      // Claude Code 업데이트 (SPEC 14.3): 확인은 바로 · 설치 · 옛 버전 세션 재시작은 confirm 필요
+      '/api/updates': post(async ({ body: b }) => {
+        if (b.action === 'check') return { ok: true, updates: await monitor.checkUpdates() };
+        if (b.action !== 'install' && b.action !== 'restart') return bad('action');
+        if (!needConfirm(b)) return bad('confirm', 428);
+        return out(b.action === 'install' ? monitor.startUpdate() : monitor.restartOutdated());
+      }),
+      // 기존 탭 교체 (SPEC 11 · 14.4): 예약은 confirm 필요 · 취소는 바로
+      '/api/cutover': post(async ({ body: b }) => {
+        if (b.cancel === true) return out(monitor.cancelCutover());
+        if (!needConfirm(b)) return bad('confirm', 428);
+        return out(monitor.scheduleCutover());
+      }),
+      // 탭 다시 만들기 (SPEC 11.1 · 14.4): 예약은 confirm 필요 · 취소는 바로
+      '/api/recreate': post(async ({ body: b }) => {
+        if (b.cancel === true) return out(monitor.cancelRecreate());
+        if (!needConfirm(b)) return bad('confirm', 428);
+        return out(monitor.scheduleRecreate());
+      }),
+      '/api/mode': post(async ({ body: b }) => {
+        if (b.target !== 'opus' && b.target !== 'fable') return bad('target');
+        if (!needConfirm(b)) return bad('confirm', 428);
+        return out(await monitor.mode.manual(b.target, { force: b.force === true }));
+      }),
+      '/api/auto-switch': post(async ({ body: b }) => {
+        if (typeof b.enabled !== 'boolean') return bad('enabled');
+        monitor.mode.setAutoSwitch(b.enabled);
+        if (monitor.syncSnapFlags) monitor.syncSnapFlags(); // 화면에 바로 · 전환 판단은 바로 이어지는 점검에서
+        return { ok: true, autoSwitch: monitor.state.autoSwitch };
+      }),
+      // 데몬 설정 — 한 번에 하나: 이어서 진행 (all · cut · none · SPEC 9) · 재부팅 후 이어서 진행 (켬 · 끔)
+      '/api/settings': post(async ({ body: b }) => {
+        if (b.resumeOnRestart !== undefined) {
+          if (typeof b.resumeOnRestart !== 'string') return bad('resumeOnRestart');
+          return out(monitor.setResumeOnRestart(b.resumeOnRestart)); // 값은 감시가 본다 (모르는 값은 400)
+        }
+        if (typeof b.resumePromptOnBoot !== 'boolean') return bad('resumePromptOnBoot');
+        return out(monitor.setResumeOnBoot(b.resumePromptOnBoot));
+      }),
+      '/api/slots': post(async ({ body: b }) => {
+        if (typeof b.dir !== 'string' || !b.dir) return bad('dir');
+        if (b.title !== undefined && (typeof b.title !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(b.title))) return bad('title');
+        if (b.position !== undefined && !Number.isInteger(b.position)) return bad('position');
+        if (b.model !== undefined && !MODEL_POLICIES.includes(b.model)) return bad('model');
+        if (b.effort !== undefined && !EFFORT_POLICIES.includes(b.effort)) return bad('effort');
+        if (b.autocompact !== undefined && !validAc(b.autocompact)) return bad('autocompact');
+        if (b.newConversation !== undefined && typeof b.newConversation !== 'boolean') return bad('newConversation');
+        if (b.create !== undefined && typeof b.create !== 'boolean') return bad('create');
+        // create: 새 폴더 (SPEC 12.5) — dir 은 상대 경로 (마지막 마디만 새로 · 그 위는 이미 있는 진짜 폴더 · 감시가 검사한다 · slots.js createFolder)
+        return out(await monitor.addSlot({ dir: b.dir, title: b.title, position: b.position, model: b.model, effort: b.effort, autocompact: b.autocompact, launchNow: b.launchNow !== false, newConversation: b.newConversation === true, create: b.create === true }));
+      }),
+      // 전체 모델 (SPEC 14.4): 모든 슬롯 · 쉴 때 · 언제나 confirm 필요
+      // 전체 켜기 · 끄기 (SPEC 12.4 · 14.4): 켜기는 바로 · 끄기는 confirm 필요 → { ok, done: [슬롯 id], failed: [{ id, error }] }
+      '/api/slots/on': post(async () => out(monitor.slotsOn())),
+      '/api/slots/off': post(async ({ body: b }) => {
+        if (!needConfirm(b)) return bad('confirm', 428);
+        return out(await monitor.slotsOff());
+      }),
+      // 전체 설정 (SPEC 14.4 · 14.6): 준 칸만 바꾼다 (모델 · effort · 자동 압축) · 언제나 confirm 필요 (모든 세션이 다시 뜰 수 있다)
+      '/api/slots/settings': post(async ({ body: b }) => {
+        if (b.model !== undefined && !MODEL_POLICIES.includes(b.model)) return bad('model');
+        if (b.effort !== undefined && !EFFORT_POLICIES.includes(b.effort)) return bad('effort');
+        if (b.autocompact !== undefined && !validAc(b.autocompact)) return bad('autocompact');
+        if (b.apply !== undefined && b.apply !== 'idle' && b.apply !== 'now') return bad('apply');
+        if (b.model === undefined && b.effort === undefined && b.autocompact === undefined) return bad('empty');
+        if (!needConfirm(b)) return bad('confirm', 428);
+        return out(monitor.updateAllSettings({ model: b.model, effort: b.effort, autocompact: b.autocompact, apply: b.apply || 'idle' }));
+      }),
+      // 예전 「전체 모델」 (옛 화면이 남아 있을 때) — 모델만 · 쉴 때
+      '/api/slots/model': post(async ({ body: b }) => {
+        if (!MODEL_POLICIES.includes(b.model)) return bad('model');
+        if (!needConfirm(b)) return bad('confirm', 428);
+        return out(monitor.updateAllModels(b.model));
+      }),
+    },
+    /** /api/slots/:id/(settings|restart|compact|on|off|remove|shell-kill|command) */
+    match(method, pathname) {
+      if (method !== 'POST') return null;
+      const m = SLOT_ROUTE.exec(pathname);
+      if (!m) return null;
+      const op = slotOps[m[2]];
+      return post((ctx) => op({ ...ctx, id: m[1] }));
+    },
+    /** /internal/* — 래퍼 · 탭 띄우기 (이 PC 의 프로그램만: 127.0.0.1 · 토큰) */
+    internal: async (req, res, url, { json, readBody }) => {
+      if (!internalOk(req, token)) return json(res, 403, { error: 'forbidden' });
+      if (req.method !== 'POST') return json(res, 405, { error: 'method' });
+      const b = await readBody(req);
+      // 빠진 세션 띄우기 (대시보드와 같다 · 이미 떠 있는 세션은 그대로) — 기존 탭 수를 같이 준다 (그것은 「기존 탭 교체」로)
+      if (url.pathname === '/internal/launch-missing') {
+        const r = await monitor.launchMissing('missing');
+        return json(res, 200, { ...r, legacy: (monitor.snap && monitor.snap.legacy) || 0 });
+      }
+      if (!isSlotId(b.slot)) return json(res, 400, { error: 'slot' });
+      if (b.wrapperPid !== undefined && !isPid(b.wrapperPid)) return json(res, 400, { error: 'wrapperPid' });
+      if (b.shellPid !== undefined && !isPid(b.shellPid)) return json(res, 400, { error: 'shellPid' });
+      if (url.pathname === '/internal/launch') return json(res, 200, await monitor.plan({ slot: b.slot, phase: b.phase, wrapperPid: b.wrapperPid, shellPid: b.shellPid }));
+      if (url.pathname === '/internal/report') {
+        if (b.claudePid !== undefined && !isPid(b.claudePid)) return json(res, 400, { error: 'claudePid' });
+        return json(res, 200, monitor.report(b));
+      }
+      return json(res, 404, { error: 'not found' });
+    },
+  };
+}
+
+module.exports = { makeApi };

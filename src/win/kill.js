@@ -1,0 +1,172 @@
+'use strict';
+/* 프로세스 끄기 — 이 데몬에서 프로세스를 끄는 곳은 여기 하나뿐이다 (test/safety.test.js 가 지킨다 · CLAUDE.md 절대 규칙 · SPEC 8 · 수용 기준 A8)
+ * - 끄기 전 확인: 관리 슬롯의 것인지 (세션 목록 pid · 실제 시작 시각 · cwd = 슬롯 폴더 · 이름 · 부모) — 하나라도 다르면 끄지 않는다
+ *   · verifyTarget       래퍼 탭의 claude (재시작 · 빼기)
+ *   · verifyLegacyTarget 래퍼 없이 뜬 기존 탭 (교체 · SPEC 11)
+ *   · verifyShell        세션의 백그라운드 셸 (대시보드 셸 종료 · SPEC 18)
+ * - 끄는 방법: taskkill /PID <pid> /T /F (하위 프로세스도 같이 · 의도된 동작)
+ *   예외 하나: 기존 탭 교체에서 「cmd /k claude」 탭의 cmd 는 종료 코드 0 으로 (exitZero · 탭이 닫히게 · FINDINGS 10.16) */
+const { execFile } = require('node:child_process');
+const { queryProcesses, runPowerShell } = require('./proc.js');
+const { readSessionFile } = require('../claude/registry.js');
+const { normDir } = require('../lib/paths.js');
+const { SHELL_RE } = require('../claude/shell-cmd.js');
+const { slotPath } = require('../slots.js');
+
+const isPid = (v) => Number.isInteger(v) && v > 0;
+
+/** 끌 대상 확인 — 하나라도 다르면 끄지 않는다
+ *  부모는 둘 중 하나여야 한다: 등록된 래퍼(띄우는 프로그램 · node bin/tab.js) · 또는 셸 탭의 등록된 셸(손으로 띄운 claude · SPEC 10)
+ *  셸이 부모일 때는 그 셸을 다시 본다 (실제 시작 시각 = 등록 값 · 이름 pwsh — pid 재사용 막기) */
+async function verifyTarget({ cfg, slot, st, query = queryProcesses, readSession = readSessionFile }) {
+  const pid = st && st.claudePid;
+  if (!Number.isInteger(pid) || pid <= 0) return { ok: false, why: '등록된 claude 없음' };
+  const hasShell = isPid(st.shellPid) && !!st.shellStart;
+  if (!isPid(st.wrapperPid) && !hasShell) return { ok: false, why: '래퍼 없음' };
+  const sess = readSession(cfg.claudeHome, pid);
+  if (!sess || sess.pid !== pid) return { ok: false, why: '세션 목록에 없음' };
+  if (sess.entrypoint !== 'cli') return { ok: false, why: '대화형 아님' };
+  if (normDir(sess.cwd) !== normDir(slotPath(cfg, slot))) return { ok: false, why: '폴더 다름' };
+  let real;
+  try {
+    real = (await query([pid])).get(pid);
+  } catch {
+    return { ok: false, why: '프로세스 확인 실패' };
+  }
+  if (!real) return { ok: false, why: '프로세스 없음' };
+  if (real.start !== sess.procStart) return { ok: false, why: '시작 시각 다름' };
+  if (!/^claude$/i.test(real.name)) return { ok: false, why: '이름 다름' };
+  if (isPid(st.wrapperPid) && real.ppid === st.wrapperPid) return { ok: true, pid, sessionId: sess.sessionId };
+  if (hasShell && real.ppid === st.shellPid) {
+    let sh;
+    try {
+      sh = (await query([st.shellPid])).get(st.shellPid);
+    } catch {
+      return { ok: false, why: '프로세스 확인 실패' };
+    }
+    if (!sh || sh.start !== st.shellStart || !/^(pwsh|powershell)$/i.test(sh.name)) return { ok: false, why: '셸 다름' };
+    return { ok: true, pid, sessionId: sess.sessionId, byHand: true };
+  }
+  return { ok: false, why: '부모 다름' };
+}
+
+/** 기존 탭(래퍼 없이 뜬 탭 · SPEC 11 기존 탭 교체)의 끌 대상 확인
+ *  claude: 세션 목록과 PID · cwd · 시작 시각 · entrypoint 일치 · 이름 claude
+ *  부모가 cmd.exe 이고 명령줄이 「cmd /k claude …」 → cmd 째로 끈다 (탭이 정리됨) · 부모가 PowerShell → claude 만 끈다 (탭은 사용자 것)
+ *  그 부모의 부모가 Windows Terminal 이어야 한다 (다른 곳에서 띄운 claude 는 건드리지 않는다) */
+async function verifyLegacyTarget({ cfg, slot, entry, query = queryProcesses, readSession = readSessionFile }) {
+  if (!entry || !Number.isInteger(entry.pid)) return { ok: false, why: '세션 없음' };
+  const sess = readSession(cfg.claudeHome, entry.pid);
+  if (!sess || sess.pid !== entry.pid || sess.procStart !== entry.procStart) return { ok: false, why: '세션 목록과 다름' };
+  if (sess.entrypoint !== 'cli') return { ok: false, why: '대화형 아님' };
+  if (normDir(sess.cwd) !== normDir(slotPath(cfg, slot))) return { ok: false, why: '폴더 다름' };
+  let real;
+  let parent;
+  let grand;
+  try {
+    real = (await query([entry.pid])).get(entry.pid);
+    if (!real) return { ok: false, why: '프로세스 없음' };
+    if (real.start !== sess.procStart) return { ok: false, why: '시작 시각 다름' };
+    if (!/^claude$/i.test(real.name)) return { ok: false, why: '이름 다름' };
+    parent = real.ppid ? (await query([real.ppid], { cmdline: true })).get(real.ppid) : null;
+    if (!parent) return { ok: false, why: '부모 없음' };
+    grand = parent.ppid ? (await query([parent.ppid])).get(parent.ppid) : null;
+  } catch {
+    return { ok: false, why: '프로세스 확인 실패' };
+  }
+  if (!grand || !/^WindowsTerminal$/i.test(grand.name)) return { ok: false, why: 'WT 탭 아님' };
+  if (/^cmd$/i.test(parent.name)) {
+    if (!/^\s*"?cmd(\.exe)?"?\s+\/k\s+claude\b/i.test(parent.cmdline || '')) return { ok: false, why: 'cmd 명령줄 다름' };
+    return { ok: true, killPid: real.ppid, killStart: parent.start, kind: 'cmd', claudePid: entry.pid, sessionId: sess.sessionId };
+  }
+  if (/^(powershell|pwsh)$/i.test(parent.name)) return { ok: true, killPid: entry.pid, kind: 'shell', claudePid: entry.pid, sessionId: sess.sessionId };
+  return { ok: false, why: `부모 ${parent.name}` };
+}
+
+/** 백그라운드 셸 끄기 전 확인 (대시보드 「셸 종료」 · SPEC 18 · 사용자 요청 2026-11-12)
+ *  관리 슬롯 세션의 일부만 끈다: 그 슬롯의 claude 바로 아래 셸과 그 아래
+ *  claude: 세션 목록 pid · 시작 시각(procStart) · cwd = 슬롯 폴더 · 대화형 · 이름 claude
+ *  셸: 지금 프로세스 표에서 pid 가 있고 · 실제 시작 시각 = 화면에 보낸 값(pid 재사용 막기) · 셸 프로그램 · 부모 = 그 claude */
+async function verifyShell({ cfg, slot, entry, pid, start, query = queryProcesses, readSession = readSessionFile }) {
+  if (!entry || !Number.isInteger(entry.pid)) return { ok: false, why: '세션 없음' };
+  if (!Number.isInteger(pid) || pid <= 4 || pid === entry.pid) return { ok: false, why: 'pid' };
+  if (typeof start !== 'string' || !/^\d{10,20}$/.test(start)) return { ok: false, why: '시작 시각 없음' };
+  const sess = readSession(cfg.claudeHome, entry.pid);
+  if (!sess || sess.pid !== entry.pid || sess.procStart !== entry.procStart) return { ok: false, why: '세션 목록과 다름' };
+  if (sess.entrypoint !== 'cli') return { ok: false, why: '대화형 아님' };
+  if (normDir(sess.cwd) !== normDir(slotPath(cfg, slot))) return { ok: false, why: '폴더 다름' };
+  let m;
+  try {
+    m = await query([entry.pid, pid]);
+  } catch {
+    return { ok: false, why: '프로세스 확인 실패' };
+  }
+  const c = m.get(entry.pid);
+  if (!c || c.start !== sess.procStart || !/^claude$/i.test(c.name)) return { ok: false, why: 'claude 다름' };
+  const s = m.get(pid);
+  if (!s) return { ok: false, why: '이미 끝남' };
+  if (s.start !== start) return { ok: false, why: '시작 시각 다름' };
+  if (!SHELL_RE.test(s.name)) return { ok: false, why: '셸 아님' };
+  if (s.ppid !== entry.pid) return { ok: false, why: '부모 다름' };
+  return { ok: true, pid, claudePid: entry.pid };
+}
+
+function killTree(pid) {
+  return new Promise((resolve, reject) => {
+    if (!Number.isInteger(pid) || pid <= 4) return reject(new Error(`잘못된 pid ${pid}`));
+    execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 20000 }, (err, stdout, stderr) =>
+      err ? reject(Object.assign(err, { stderr: String(stderr || '').slice(0, 200) })) : resolve(stdout),
+    );
+  });
+}
+
+/** 기존 탭 교체 전용: 「cmd /k claude」 탭의 cmd 를 종료 코드 0 으로 끝낸다.
+ *  WT 는 종료 코드 0 이면 탭을 닫고, taskkill(/F · 코드 1)이면 「프로세스 종료됨」 탭을 남긴다.
+ *  남은 탭에서 Enter 를 누르면 claude --continue 가 다시 떠 같은 대화를 두 곳에서 열게 된다 (FINDINGS 10.16)
+ *  확인 (같은 핸들로 · pid 재사용 틈 없음): 실행 파일 이름 cmd.exe · 실제 시작 시각 = 확인할 때 본 값 */
+function exitZeroScript(pid, start) {
+  if (!Number.isInteger(pid) || pid <= 4) throw new Error(`잘못된 pid ${pid}`);
+  if (!/^\d{10,20}$/.test(String(start))) throw new Error('시작 시각 없음');
+  return [
+    '$ErrorActionPreference = "Stop"',
+    "Add-Type -TypeDefinition @'",
+    'using System; using System.Text; using System.Runtime.InteropServices;',
+    'public static class CsmExitZero {',
+    '  [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);',
+    '  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, uint flags, StringBuilder name, ref uint size);',
+    '  [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetProcessTimes(IntPtr h, out long c, out long e, out long k, out long u);',
+    '  [DllImport("kernel32.dll", SetLastError = true)] static extern bool TerminateProcess(IntPtr h, uint code);',
+    '  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);',
+    '  public static string Run(uint pid, long start) {',
+    '    IntPtr h = OpenProcess(0x0001 | 0x1000, false, pid);',
+    '    if (h == IntPtr.Zero) return "open";',
+    '    try {',
+    '      var sb = new StringBuilder(1024); uint n = 1024;',
+    '      if (!QueryFullProcessImageName(h, 0, sb, ref n)) return "name";',
+    '      if (!sb.ToString().EndsWith("\\\\cmd.exe", StringComparison.OrdinalIgnoreCase)) return "name";',
+    '      long c, e, k, u;',
+    '      if (!GetProcessTimes(h, out c, out e, out k, out u)) return "times";',
+    '      if (c != start) return "start";',
+    '      return TerminateProcess(h, 0) ? "ok" : "terminate";',
+    '    } finally { CloseHandle(h); }',
+    '  }',
+    '}',
+    "'@",
+    `[CsmExitZero]::Run(${pid}, ${start})`,
+  ].join('\n');
+}
+
+function exitZero(pid, start, { run = runPowerShell } = {}) {
+  let script;
+  try {
+    script = exitZeroScript(pid, start);
+  } catch (e) {
+    return Promise.reject(e);
+  }
+  return run(script, 30000).then((out) => {
+    const r = String(out).trim();
+    if (r !== 'ok') throw Object.assign(new Error(`exitZero ${r || 'none'}`), { code: r || 'none' });
+  });
+}
+
+module.exports = { verifyTarget, verifyLegacyTarget, verifyShell, killTree, exitZero, exitZeroScript };

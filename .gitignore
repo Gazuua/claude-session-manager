@@ -1,0 +1,13 @@
+# 실행 중에 생기는 것 (SPEC 16) — 상태 · 이벤트 · 내부 토큰 · probe 폴더
+data/
+data-dev/
+data-monitor/
+# 테스트용 슬롯 폴더 (지금은 워크스페이스 밖 .workspace\.csm-sandbox 를 쓴다 · FINDINGS 10절)
+sandbox/
+node_modules/
+# 이 PC만 (공개 저장소에 넣지 않는다 · CLAUDE.md 「공개 저장소」) — 이 PC 경로 · tailnet 주소 · 슬롯 · 세션 이름 · 화면 시안
+config.json
+CLAUDE.local.md
+docs/mockup/
+*.log
+*.tmp

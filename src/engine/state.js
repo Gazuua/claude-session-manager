@@ -1,0 +1,61 @@
+'use strict';
+/* 상태 파일 data/state.json (SPEC 7.1 · 16): 모드 · 자동 전환 · 복귀 예정 · 슬롯별 실행 정보 · 기록을 읽은 위치 */
+const path = require('node:path');
+const { readJsonOrQuarantine, writeJsonAtomic } = require('../lib/store.js');
+
+const stateFile = (cfg) => path.join(cfg.dataDir, 'state.json');
+
+/** 이어서 진행 메시지 (SPEC 9 · 사용자 요청 2026-11-16): 데몬이 세션을 다시 띄울 때 누구에게 보낼까
+ *  — 모드가 Opus 로 바뀜 · 슬롯 설정 변경 · 수동 세션 재시작 · 옛 버전 세션 재시작
+ *  all = 모두 · cut = 끊긴 세션만 (한도 오류로 멈춰 있거나 작업 중에 끈 것) · none = 보내지 않음 */
+const RESUME_ON_RESTART = ['all', 'cut', 'none'];
+const resumeOnRestart = (st) => (st && RESUME_ON_RESTART.includes(st.resumeOnRestart) ? st.resumeOnRestart : 'all');
+
+function initialState(now = Date.now()) {
+  return {
+    version: 1,
+    mode: 'fable',
+    autoSwitch: true,
+    modeSince: now,
+    modeReason: 'init',
+    fableBlockedUntil: null,
+    lastLimitEvent: null,
+    lastFableOkAt: null,
+    lastProbe: null,
+    resumePromptOnBoot: false,
+    resumeOnRestart: 'all',
+    cutoverPending: false,
+    bootLogonId: null, // --boot 로 슬롯을 띄운 로그인 (SPEC 17 · 같은 로그인에서 두 번 띄우지 않음)
+    slots: {}, // id → { launchedSpec, sessionId, wrapperPid, claudePid, procStart, restartIntent, stopIntent, pendingApply, lastRestartAt }
+    transcripts: {}, // sessionId → { file, offset, summary }
+  };
+}
+
+/** @returns {{ state: object, fresh: boolean }} fresh = 처음 만듦 (첫 판단은 기록에서 · SPEC 7.5) */
+function loadState(cfg, { now = Date.now(), onWarn = () => {} } = {}) {
+  const raw = readJsonOrQuarantine(stateFile(cfg), null, onWarn);
+  if (!raw || typeof raw !== 'object') return { state: initialState(now), fresh: true };
+  const base = initialState(now);
+  const st = { ...base, ...raw, slots: { ...(raw.slots || {}) }, transcripts: { ...(raw.transcripts || {}) } };
+  if (st.mode !== 'fable' && st.mode !== 'opus') {
+    onWarn(`state.mode 값 이상: ${st.mode} → fable`);
+    st.mode = 'fable';
+  }
+  // 옛 이름 resumeOnSwitch (2026-11-16 에 잠깐 쓴 이름) 으로 저장된 값은 새 이름으로 옮긴다
+  if (raw.resumeOnRestart === undefined && RESUME_ON_RESTART.includes(raw.resumeOnSwitch)) st.resumeOnRestart = raw.resumeOnSwitch;
+  delete st.resumeOnSwitch;
+  if (!RESUME_ON_RESTART.includes(st.resumeOnRestart)) {
+    onWarn(`state.resumeOnRestart 값 이상: ${st.resumeOnRestart} → all`);
+    st.resumeOnRestart = 'all';
+  }
+  return { state: st, fresh: false };
+}
+
+const saveState = (cfg, state) => writeJsonAtomic(stateFile(cfg), state);
+
+/** 지금 Fable 이 막혀 있는가 (알고 있는 한도 · 복귀 시각 전) */
+const fableBlocked = (st, t) => !!st.fableBlockedUntil && t < st.fableBlockedUntil;
+/** 그중 한도 오류를 보고 막힌 것인가 (본 한도 뒤에 Fable 응답이 없음) — 손으로 Opus 로 바꾼 것만으로는 아니다 (그때 Fable 은 아직 쓸 수 있다) */
+const fableLimited = (st, t) => fableBlocked(st, t) && !!st.lastLimitEvent && !(st.lastFableOkAt && st.lastLimitEvent.t <= st.lastFableOkAt);
+
+module.exports = { initialState, loadState, saveState, RESUME_ON_RESTART, resumeOnRestart, fableBlocked, fableLimited };

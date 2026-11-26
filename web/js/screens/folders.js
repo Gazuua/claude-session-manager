@@ -1,0 +1,42 @@
+/* 폴더 화면 (SPEC 12 · 14.2): 관리 중인 폴더 · 추가할 폴더 고르기 (워크스페이스부터 눌러 들어간다 · 여러 단계 · 2026-11-26) · 새 폴더 (지금 보는 폴더 안에)
+ * 경로는 직접 받지 않는다 — 서버가 준 목록에서만 고르고, 서버가 진짜 폴더인지 다시 본다 (SPEC 12.1 · 15) */
+import { ui, data, can } from '../state.js';
+import { I, esc, pageHead, cardHead } from '../fmt.js';
+
+/** 화면에 보이는 경로 (.workspace\a\b) */
+export const shownDir = (dir) => `.workspace${dir ? `\\${dir.replace(/\//g, '\\')}` : ''}`;
+
+/** 지금 보는 폴더까지의 경로 — 마디를 누르면 그 폴더로 */
+function crumbs(parent) {
+  const parts = parent ? parent.split('/') : [];
+  const go = (dir, name, cur) => (cur ? `<span class="cur">${esc(name)}</span>` : `<button type="button" data-act="folder-go" data-dir="${esc(dir)}">${esc(name)}</button>`);
+  const items = [go('', '.workspace', !parts.length), ...parts.map((p, i) => go(parts.slice(0, i + 1).join('/'), p, i === parts.length - 1))];
+  return `<div class="crumbs">${items.join('<span class="sep">›</span>')}</div>`;
+}
+
+export function foldersScreen(phone) {
+  const f = data.folders;
+  if (!f) return phone ? '' : pageHead('folder', '폴더');
+  const full = f.managed.length >= f.max;
+  const managed = f.managed
+    .map((s) => {
+      const op = s.protected ? '' : can() ? `<button type="button" class="btn ghost sm" data-act="remove" data-id="${esc(s.id)}">빼기</button>` : '';
+      return `<div class="row2"><div class="row2-a"><div class="row2-t"><span class="ord num">${s.order}</span>${esc(s.title)}${s.protected ? '<span class="tg">보호</span>' : ''}</div><div class="row2-s">${esc(shownDir(s.dir))}</div></div><div></div><div class="row2-ops">${op}</div></div>`;
+    })
+    .join('');
+  const kids = f.children || f.candidates || [];
+  const rows = kids.length
+    ? kids
+        .map((c) => {
+          const add = can() && !full && !c.managed ? `<button type="button" class="btn ghost sm" data-act="add" data-dir="${esc(c.dir)}"${c.conversation ? ' data-conv="1"' : ''}>${I('plus')}추가</button>` : '';
+          const into = c.sub ? `<span class="ic go" aria-hidden="true">${I('right')}</span>` : '';
+          // 하위 폴더가 있는 줄은 누르면 들어간다
+          const go = c.sub ? ` row2-go" data-act="folder-go" data-dir="${esc(c.dir)}` : '';
+          return `<div class="row2${go}"><div class="row2-a"><div class="row2-t">${esc(c.name)}${c.managed ? '<span class="tg">관리 중</span>' : ''}</div></div><div></div><div class="row2-ops">${add}${into}</div></div>`;
+        })
+        .join('')
+    : '<div class="empty">없음</div>';
+  const newBtn = can() && !full && !(data.status && data.status.daemon.dryRun) ? `<button type="button" class="btn sm ghost" data-act="new-folder">${I('folder')}새 폴더</button>` : '';
+  const body = `<section class="card">${cardHead('folder', '관리 중', `<span class="num">${f.managed.length}</span>`)}${managed}</section><section class="card">${cardHead('plus', '추가', '', newBtn)}${crumbs(f.parent || ui.folderDir || '')}${rows}</section>`;
+  return phone ? body : `${pageHead('folder', '폴더', f.managed.length)}<div class="narrow">${body}</div>`;
+}

@@ -1,0 +1,421 @@
+'use strict';
+/* 감시 (SPEC 5 · 7.5 · 14.2): 데몬의 중심 — 점검 한 번(tick)을 차례대로 돌리고 기능 모듈을 묶는다
+ * 점검 한 번 = 세션 목록 → 생존 확인 → 슬롯 짝짓기 → 셸 · 답 대기 → 기록 새 줄 → 모드 → 화면용 상태 → 기존 탭 교체 → 재시작기
+ * 기능 모듈은 이 객체(m)의 cfg · slots · state · events 를 같이 쓴다 (데몬 하나 · 점검은 한 번에 하나 — 겹쳐 돌지 않는다)
+ *   records.js       기록 따라가기 · 한도 감지       mode.js       자동 · 수동 전환
+ *   wrappers.js      래퍼(bin/tab.js)와 주고받기     restarter.js  재시작 대기열
+ *   slot-actions.js  설정 · 재시작 · 빼기 · 추가     cutover.js    기존 탭 교체
+ *   recreate.js      탭 다시 만들기                  nudge.js      셸 탭 깨우기
+ *   shells.js        백그라운드 셸                   asks.js       답 대기
+ *   commands.js      작업 명령                       updates.js    Claude Code 업데이트
+ *   views.js         화면용 슬롯 상태
+ * 대시보드 · 래퍼 · 데몬이 부르는 것은 맨 아래 「밖에서 부르는 것」에 모아 둔다 */
+const path = require('node:path');
+const { readSessionFiles, matchSlots } = require('../claude/registry.js');
+const { launchTabs } = require('../win/launcher.js');
+const { queryProcesses, processTable } = require('../win/proc.js');
+const { sendInput } = require('../win/console-input.js');
+const { saveState, RESUME_ON_RESTART, resumeOnRestart, fableBlocked, fableLimited } = require('./state.js');
+const { Restarter } = require('./restarter.js');
+const { ModeEngine } = require('./mode.js');
+const { Records } = require('./records.js');
+const { Wrappers } = require('./wrappers.js');
+const { SlotActions } = require('./slot-actions.js');
+const { Cutover } = require('./cutover.js');
+const { Recreate } = require('./recreate.js');
+const { ShellWatch } = require('./shells.js');
+const { AskWatch, askView } = require('./asks.js');
+const { Commands, cmdsFor } = require('./commands.js');
+const { UpdateManager } = require('./updates.js');
+const { slotView } = require('./views.js');
+const { Nudger } = require('./nudge.js');
+
+class Monitor {
+  constructor({ cfg, slots, state, fresh, events, liveness, now = Date.now, persist = (st) => saveState(cfg, st), version = '0.0.0', launch = launchTabs, procQuery = queryProcesses, procTable = processTable, kill, endZero, probe, readSession, updater = null, input = sendInput }) {
+    this.cfg = cfg;
+    this.slots = slots;
+    this.state = state;
+    this.fresh = fresh; // 데몬이 뜬 뒤 첫 점검 전 — 그때는 기록만 보고 모드를 정한다
+    this.events = events;
+    this.liveness = liveness;
+    this.now = now;
+    this.persistFn = persist;
+    this.version = version;
+    // 바깥과 닿는 함수 (테스트는 가짜를 넘긴다)
+    // 탭 띄우기 (win/launcher.js) — 띄운 때를 슬롯마다 적어 둔다 (그 탭이 데몬에 닿기 전: 켜는 중 · 또 띄우지 않게 · 그 사이에 끄면 닿자마자 닫히게)
+    //   켜기 · 빠진 세션 띄우기(재부팅 · 배치) · 폴더 추가 · 기존 탭 교체 · 탭 다시 만들기 — 모두 이것을 거친다 (코드 리뷰 2026-11-26)
+    this.launchedAt = new Map(); // slot → 띄운 때 (재시작기가 뜨면 · 1분 지나면 지운다)
+    this.launch = async (c, list) => {
+      const t = this.now();
+      for (const s of list) this.launchedAt.set(s.id, t);
+      try {
+        const r = await launch(c, list);
+        if (r && r.dryRun) for (const s of list) this.launchedAt.delete(s.id); // 실제로 띄우지 않았다
+        return r;
+      } catch (e) {
+        for (const s of list) this.launchedAt.delete(s.id);
+        throw e;
+      }
+    };
+    this.convCache = new Map(); // 폴더 → { at, conv } — 꺼진 세션의 「새 대화로 켜기」를 보일지 (기록 폴더를 훑는 일이라 1분에 한 번)
+    this.procQuery = procQuery; // 프로세스 몇 개 (win/proc.js)
+    this.procTable = procTable; // 프로세스 표 전체 (셸 찾기)
+    this.sendInputFn = input; // 세션 탭에 입력 (win/console-input.js)
+    this.warned = new Set();
+    this.startedAt = now();
+    this.lastTickAt = null;
+    this.lastBySlot = null; // 마지막 점검의 슬롯 → 세션 목록 항목
+    this.regErrors = 0; // 못 읽은 세션 파일 수 (있으면 기존 탭 교체는 기다린다)
+    this.procFails = 0; // 프로세스 확인이 연달아 실패한 횟수
+    this.snap = null; // 화면이 읽는 묶음 (점검 때 만든다)
+    this.lastSaved = null;
+    this.ticking = null;
+    this.restarter = new Restarter({ monitor: this, ...(kill ? { kill } : {}), ...(endZero ? { endZero } : {}), query: procQuery, ...(readSession ? { readSession } : {}) });
+    this.mode = new ModeEngine({ monitor: this, ...(probe ? { probe } : {}) });
+    this.records = new Records(this);
+    this.wrappers = new Wrappers(this);
+    this.actions = new SlotActions(this);
+    this.cutover = new Cutover(this);
+    this.recreate = new Recreate(this);
+    this.nudger = new Nudger(this);
+    this.shells = new ShellWatch(this);
+    this.asks = new AskWatch(this);
+    this.commands = new Commands(this);
+    this.updates = new UpdateManager(this, updater); // updater = claude/releases.js 의 함수들 (데몬만 넘긴다 — 없으면 기능 꺼짐)
+  }
+
+  warnOnce(key, ev) {
+    if (this.warned.has(key)) return;
+    this.warned.add(key);
+    this.events.append({ level: 'warn', ...ev });
+  }
+
+  /** 점검 한 번 (겹쳐 부르면 진행 중인 것을 기다린다) */
+  tick() {
+    if (!this.ticking) this.ticking = this.runTick().finally(() => (this.ticking = null));
+    return this.ticking;
+  }
+
+  async runTick() {
+    const cfg = this.cfg;
+    const t = this.now();
+    if (this.lastTickAt && t - this.lastTickAt > cfg.tickSec * 1000 * 4) {
+      this.events.append({ kind: 'system', action: '깨어남', text: `공백 ${Math.round((t - this.lastTickAt) / 60000)}분` });
+    }
+    this.lastTickAt = t;
+
+    // 1. 세션 목록 → 생존 확인(래퍼도 같이) → 슬롯 짝짓기
+    const reg = readSessionFiles(cfg.claudeHome);
+    for (const e of reg.errors) this.warnOnce(`reg:${e.file}:${e.error}`, { kind: 'system', action: '세션 목록 형식', text: `${e.file} · ${e.error}` });
+    for (const n of reg.notices || []) this.warnOnce(`regst:${n.status}`, { kind: 'system', action: '세션 상태 값', text: `${n.status} → 작업 중으로 봄` });
+    this.regErrors = reg.errors.length;
+    await this.wrappers.retryAdopt();
+    const live = await this.liveness.check([...reg.entries, ...this.wrappers.liveTargets()]);
+    // 프로세스 확인(PowerShell)은 바쁜 순간 한 번씩 실패할 수 있다 → 세 번 연달아일 때만 경고 (그동안은 확인 안 된 것으로 둔다)
+    this.procFails = this.liveness.lastError ? this.procFails + 1 : 0;
+    if (this.procFails === 3) this.events.append({ kind: 'system', level: 'warn', action: '프로세스 확인 실패', text: String(this.liveness.lastError).replace(/\s+/g, ' ').slice(0, 60) });
+    const { bySlot, warnings } = matchSlots(this.slots, reg.entries, live, cfg.workspace);
+    this.lastBySlot = bySlot;
+    for (const w of warnings) this.warnOnce(`dup:${w.slot}`, { kind: 'system', action: '세션 겹침', slot: w.slot, text: w.text });
+
+    // 2. 백그라운드 셸 · 답 대기 (로그)
+    await this.shells.watch(bySlot, t);
+    this.asks.watch(bySlot, t);
+
+    // 3. 기록 새 줄 (모든 슬롯 것을 모아 시각 순으로) · 래퍼 탭 확인
+    const rows = [];
+    const seenSids = new Set();
+    this.records.begin();
+    for (const slot of this.slots) {
+      const ent = bySlot.get(slot.id) || null;
+      let rec = { cur: null, summary: null };
+      if (ent) {
+        seenSids.add(ent.sessionId);
+        rec = this.records.read(slot, ent, t, { initial: this.fresh });
+      }
+      const tab = this.wrappers.observe(slot, ent, live);
+      rows.push({ slot, ent, live: ent ? live.get(ent.pid) : null, ...rec, wrapperAlive: tab.wrapperAlive, shellAlive: tab.shellAlive });
+    }
+    this.records.apply();
+    if (this.fresh) {
+      this.records.initialMode(t);
+      this.fresh = false;
+    }
+    this.records.watchCompact(this.slots, t);
+
+    // 4. 모드: 막힘 → Opus · 복귀 시각이 지나면 probe (SPEC 7.2 · 7.3) · 업데이트 확인(기다리지 않음)
+    try {
+      this.mode.tick(t);
+    } catch (e) {
+      this.warnOnce(`mode:${e.message}`, { kind: 'switch', action: '모드 평가 오류' });
+    }
+    if (this.updates.due(t)) this.updates.check().catch(() => {});
+
+    // 5. 화면용 상태 — 모드가 정해진 뒤에 (목표 실행 사양이 모드를 따른다)
+    const views = rows.map((r) => this.viewOf(r));
+    this.persist(seenSids, t);
+    this.snap = this.buildSnapshot(views, reg.entries, t);
+
+    // 6. 기존 탭 교체 · 탭 다시 만들기 · 재시작기 · 셸 탭 깨우기 (재시작기가 남긴 의도를 같은 점검에서 전한다)
+    try {
+      await this.cutover.tick(this.snap, t);
+    } catch (e) {
+      this.warnOnce(`cut:${e.message}`, { kind: 'restart', action: '교체 오류', text: String(e.code || e.message).slice(0, 60) });
+    }
+    try {
+      await this.recreate.tick(this.snap, t);
+    } catch (e) {
+      this.warnOnce(`rec:${e.message}`, { kind: 'restart', action: '다시 만들기 오류', text: String(e.code || e.message).slice(0, 60) });
+    }
+    try {
+      await this.restarter.tick(this.snap);
+    } catch (e) {
+      this.warnOnce(`rs:${e.message}`, { kind: 'restart', action: '재시작기 오류', text: String(e.code || e.message).slice(0, 60) });
+    }
+    try {
+      await this.nudger.tick(t);
+    } catch (e) {
+      this.warnOnce(`nd:${e.message}`, { kind: 'restart', action: '탭 깨우기 오류', text: String(e.code || e.message).slice(0, 60) });
+    }
+    return this.snap;
+  }
+
+  viewOf({ slot, ent, live, cur, summary, wrapperAlive, shellAlive }) {
+    const v = slotView({
+      slot,
+      ent,
+      live,
+      cur,
+      summary,
+      wrapperAlive,
+      shellAlive,
+      st: this.state.slots[slot.id] || {},
+      mode: this.state.mode,
+      cfg: this.cfg,
+      shell: this.shells.view(slot.id, ent),
+      ask: askView(ent),
+      queued: !!this.restarter.pendingOf(slot.id),
+      starting: this.restarter.startingOf(slot.id) && !slot.parked, // 꺼 둔 슬롯은 탭이 와도 claude 가 안 뜬다
+      conv: !ent && this.convOf(slot.dir), // 꺼져 있을 때만 본다 (「새 대화로 켜기」)
+    });
+    v.cmds = cmdsFor(v); // 지금 보낼 수 있는 작업 명령
+    return v;
+  }
+
+  /** 그 폴더에서 한 대화가 있는지 — 1분 동안은 전에 본 값 (점검마다 기록 폴더를 다시 훑지 않게) */
+  convOf(dir) {
+    const t = this.now();
+    const c = this.convCache.get(dir);
+    if (c && t - c.at < 60_000) return c.conv;
+    const conv = this.actions.hasConversation(dir);
+    this.convCache.set(dir, { at: t, conv });
+    return conv;
+  }
+
+  persist(seenSids, t) {
+    this.state.transcripts = this.records.saved(seenSids, t);
+    const json = JSON.stringify(this.state);
+    if (json === this.lastSaved) return;
+    try {
+      this.persistFn(this.state);
+      this.lastSaved = json;
+    } catch (e) {
+      this.warnOnce(`save:${e.code}`, { kind: 'system', action: '상태 저장 실패', text: e.code || '' });
+    }
+  }
+
+  save() {
+    try {
+      this.persistFn(this.state);
+      this.lastSaved = JSON.stringify(this.state);
+    } catch (e) {
+      this.warnOnce(`save:${e.code}`, { kind: 'system', action: '상태 저장 실패', text: e.code || '' });
+    }
+  }
+
+  /** 사용자 동작 뒤: 다음 점검을 기다리지 않고 한 번 더 점검해 재시작기를 돌린다 */
+  kick() {
+    setImmediate(() => this.tick().catch(() => {}));
+  }
+
+  viewById(id) {
+    return this.snap ? this.snap.slots.find((v) => v.id === id) : null;
+  }
+
+  /** 화면이 읽는 묶음(snap)은 점검 때 만든다 → 켜고 끄는 값은 바로 고쳐 두고 한 번 더 점검 (자동 전환이 최대 15초 늦게 보이던 것) */
+  syncSnapFlags() {
+    if (this.snap) {
+      this.snap.mode = { ...this.snap.mode, autoSwitch: this.state.autoSwitch };
+      this.snap.settings = { ...this.snap.settings, resumePromptOnBoot: this.state.resumePromptOnBoot, resumeOnRestart: resumeOnRestart(this.state) };
+    }
+    this.kick();
+  }
+
+  buildSnapshot(views, entries, t) {
+    const cfg = this.cfg;
+    const st = this.state;
+    const versions = new Map();
+    for (const e of entries) if (e.entrypoint === 'cli' && e.version) versions.set(e.version, (versions.get(e.version) || 0) + 1);
+    const claudeVersion = [...versions.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+    const count = (s) => views.filter((v) => v.status === s).length;
+    const bufMs = cfg.fableReset.bufferMinutes * 60000;
+    return {
+      now: t,
+      tz: cfg.fableReset.tz,
+      daemon: {
+        version: this.version,
+        startedAt: this.startedAt,
+        pid: process.pid,
+        dryRun: cfg.dryRun,
+        config: path.basename(cfg.configFile || ''),
+        workspace: cfg.workspace, // 설정 화면에 보여 준다 (바꾸는 것은 설정 파일 · 데몬 재시작)
+        claudeVersion,
+        procCheck: this.procFails >= 3 ? 'fail' : 'ok',
+      },
+      updates: this.updates.view(views),
+      mode: {
+        mode: st.mode,
+        autoSwitch: st.autoSwitch,
+        since: st.modeSince,
+        reason: st.modeReason,
+        fableBlockedUntil: st.fableBlockedUntil,
+        blocked: fableBlocked(st, t),
+        limited: fableLimited(st, t), // 한도 오류를 보고 막힘 — 이때 Fable 로 떠 있는 세션은 먼저 압축하지 않는다 (SPEC 8.2)
+        returnDue: st.mode === 'opus' && !!st.fableBlockedUntil && t >= st.fableBlockedUntil + bufMs,
+        lastLimit: st.lastLimitEvent,
+        lastProbe: st.lastProbe,
+        nextProbeAt: st.nextProbeAt || null,
+        probing: !!this.mode.probing,
+      },
+      settings: {
+        resumePromptOnBoot: st.resumePromptOnBoot,
+        resumeOnRestart: resumeOnRestart(st), // 이어서 진행: all · cut · none (SPEC 9)
+        fableReset: { weekday: cfg.fableReset.weekday, time: cfg.fableReset.time },
+        probeRetryMinutes: cfg.probe.retryMinutes,
+        idleDebounceSec: cfg.idleDebounceSec,
+      },
+      slots: views,
+      counts: { ask: count('ask'), busy: count('busy'), shell: count('shell'), idle: count('idle'), pending: views.filter((v) => v.pending).length, off: count('off'), limit: count('limit') + count('glimit') },
+      legacy: views.filter((v) => v.legacy).length,
+      cutover: this.cutover.view(),
+      recreate: this.recreate.view(),
+      missing: views.filter((v) => !v.tab).length, // 탭이 없는 슬롯 (꺼 둔 것도 — 탭 자리는 지킨다 · SPEC 12.4)
+      // 할 수 있는 동작 (화면은 이것으로 단추를 보이거나 숨긴다 · SPEC 14 · DESIGN 2.1)
+      //   preCompact: Fable 로 바뀌기 전에 먼저 압축 (SPEC 8.2) — 켜져 있으면 문맥 기준 · 꺼져 있으면 null
+      //   effortDefaults: effort 「자동」이 모델마다 무엇이 되는지 (전체 설정 창이 다시 시작할 세션 수를 미리 셀 때 · SPEC 6.2)
+      caps: { actions: true, compact: cfg.compactEnabled, cutover: true, recreate: true, preCompact: cfg.compactEnabled && cfg.preSwitchCompact.enabled ? { minTokens: cfg.preSwitchCompact.minTokens } : null, effortDefaults: cfg.effortDefaults },
+    };
+  }
+
+  /* ───── 밖에서 부르는 것 (server/api.js · daemon.js) — 일은 기능 모듈이 한다 ───── */
+
+  // 래퍼 (SPEC 10)
+  plan(q) {
+    return this.wrappers.plan(q);
+  }
+  report(r) {
+    return this.wrappers.report(r);
+  }
+
+  // 슬롯 (SPEC 6.5 · 8 · 11 · 12)
+  launchMissing(reason) {
+    return this.actions.launchMissing(reason);
+  }
+  updateSlotSettings(id, o) {
+    return this.actions.updateSettings(id, o);
+  }
+  updateAllSettings(o) {
+    return this.actions.updateAllSettings(o);
+  }
+  updateAllModels(model) {
+    return this.actions.updateAllModels(model);
+  }
+  requestRestart(id, o) {
+    return this.actions.requestRestart(id, o);
+  }
+  removeSlot(id, o) {
+    return this.actions.remove(id, o);
+  }
+  // 켜기 · 끄기 (SPEC 12.4)
+  slotOn(id, o) {
+    return this.actions.on(id, o);
+  }
+  slotOff(id) {
+    return this.actions.off(id);
+  }
+  slotsOn() {
+    return this.actions.onAll();
+  }
+  slotsOff() {
+    return this.actions.offAll();
+  }
+  addSlot(o) {
+    return this.actions.add(o);
+  }
+  hasConversation(dir) {
+    return this.actions.hasConversation(dir);
+  }
+
+  // 기존 탭 교체 (SPEC 11)
+  scheduleCutover() {
+    return this.cutover.schedule();
+  }
+  cancelCutover() {
+    return this.cutover.cancel();
+  }
+
+  // 탭 다시 만들기 (SPEC 11.1)
+  scheduleRecreate() {
+    return this.recreate.schedule();
+  }
+  cancelRecreate() {
+    return this.recreate.cancel();
+  }
+
+  // 백그라운드 셸 · 작업 명령 (SPEC 18 · 18.1)
+  killShell(id, o) {
+    return this.shells.kill(id, o);
+  }
+  sendCommand(id, cmd, o) {
+    return this.commands.send(id, cmd, o);
+  }
+  sendCommandAll(cmd) {
+    return this.commands.sendAll(cmd);
+  }
+
+  // Claude Code 업데이트 (SPEC 14.2)
+  checkUpdates() {
+    return this.updates.check();
+  }
+  installUpdate() {
+    return this.updates.install();
+  }
+  startUpdate() {
+    return this.updates.start();
+  }
+  restartOutdated() {
+    return this.updates.restartOutdated();
+  }
+
+  // 데몬 설정
+  setResumeOnBoot(on) {
+    if (this.state.resumePromptOnBoot === !!on) return { ok: true, changed: false };
+    this.state.resumePromptOnBoot = !!on;
+    this.events.append({ kind: 'settings', action: on ? '재부팅 후 이어서 진행 켬' : '재부팅 후 이어서 진행 끔' });
+    this.save();
+    this.syncSnapFlags();
+    return { ok: true, changed: true };
+  }
+  /** 이어서 진행 (SPEC 9): all = 모두 · cut = 끊긴 세션만 · none = 없음 — 다음에 다시 띄울 때부터 */
+  setResumeOnRestart(v) {
+    if (!RESUME_ON_RESTART.includes(v)) return { ok: false, status: 400, error: 'resumeOnRestart' };
+    if (resumeOnRestart(this.state) === v) return { ok: true, changed: false };
+    this.state.resumeOnRestart = v;
+    this.events.append({ kind: 'settings', action: '이어서 진행', text: { all: '모두', cut: '끊긴 세션', none: '없음' }[v] });
+    this.save();
+    this.syncSnapFlags();
+    return { ok: true, changed: true };
+  }
+}
+
+module.exports = { Monitor };

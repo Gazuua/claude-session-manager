@@ -1,0 +1,116 @@
+'use strict';
+/* 웹 서버 (SPEC 14.6 · 15): 127.0.0.1 에만 묶는다 · 정해 둔 파일과 API 만 · CORS 없음 */
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const { hostOk, identify, SEC_HEADERS } = require('./security.js');
+
+const WEB = path.join(__dirname, '..', '..', 'web'); // src/server → 프로젝트 → web
+const T = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2' };
+// 나가는 파일은 이 목록뿐 (경로를 받아 파일을 찾지 않는다)
+const STATIC = new Map([
+  ['/', ['index.html', T.html]],
+  ['/index.html', ['index.html', T.html]],
+  ['/js/main.js', ['js/main.js', T.js]],
+  ['/js/state.js', ['js/state.js', T.js]],
+  ['/js/fmt.js', ['js/fmt.js', T.js]],
+  ['/js/api.js', ['js/api.js', T.js]],
+  ['/js/frame.js', ['js/frame.js', T.js]],
+  ['/js/dialogs.js', ['js/dialogs.js', T.js]],
+  ['/js/actions.js', ['js/actions.js', T.js]],
+  ['/js/actions-slots.js', ['js/actions-slots.js', T.js]],
+  ['/js/events.js', ['js/events.js', T.js]],
+  ['/js/screens/sessions.js', ['js/screens/sessions.js', T.js]],
+  ['/js/screens/folders.js', ['js/screens/folders.js', T.js]],
+  ['/js/screens/log.js', ['js/screens/log.js', T.js]],
+  ['/js/screens/settings.js', ['js/screens/settings.js', T.js]],
+  ['/theme.js', ['theme.js', T.js]],
+  ['/icons.js', ['icons.js', T.js]],
+  ['/app.css', ['app.css', T.css]],
+  ['/base.css', ['base.css', T.css]],
+  ['/tokens.css', ['tokens.css', T.css]],
+  ['/fonts/PretendardVariable.woff2', ['fonts/PretendardVariable.woff2', T.woff2]],
+]);
+
+function send(res, code, body, type, extra = {}) {
+  const buf = Buffer.isBuffer(body) ? body : Buffer.from(String(body));
+  res.writeHead(code, { ...SEC_HEADERS, 'Content-Type': type, 'Content-Length': buf.length, ...extra });
+  res.end(buf);
+}
+
+const json = (res, code, obj) => send(res, code, JSON.stringify(obj), 'application/json; charset=utf-8', { 'Cache-Control': 'no-store' });
+
+function serveStatic(res, [file, type]) {
+  let buf;
+  try {
+    buf = fs.readFileSync(path.join(WEB, file));
+  } catch {
+    return json(res, 404, { error: 'not found' });
+  }
+  const cache = type === T.woff2 ? 'public, max-age=604800' : 'no-cache';
+  return send(res, 200, buf, type, { 'Cache-Control': cache });
+}
+
+/** JSON 본문 (16KB 까지) */
+function readBody(req, limit = 16 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) {
+        reject(Object.assign(new Error('too large'), { status: 413 }));
+        req.destroy();
+      } else chunks.push(c);
+    });
+    req.on('end', () => {
+      if (!chunks.length) return resolve({});
+      try {
+        const v = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        resolve(v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+      } catch {
+        reject(Object.assign(new Error('bad json'), { status: 400 }));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+/** 처리 함수의 결과가 { status: 숫자, body } 면 그 상태 코드로 · 아니면 200 + 결과 그대로
+ *  (결과 안에 화면용 status 글자가 있어도 상태 코드로 헷갈리지 않게 — 숫자이고 body 가 있을 때만) */
+const isReply = (r) => !!r && typeof r === 'object' && Number.isInteger(r.status) && r.status >= 100 && r.status <= 599 && 'body' in r;
+
+/** api = { get: { '/api/status': (ctx) => obj, … }, post: { … }, internal: (req, res, url) => … } */
+function createServer({ cfg, api, onError = () => {} }) {
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://localhost');
+      if (req.method === 'GET' && url.pathname === '/healthz') return send(res, 200, 'ok', 'text/plain; charset=utf-8', { 'Cache-Control': 'no-store' });
+      if (req.method === 'GET' && url.pathname === '/favicon.ico') return send(res, 204, '', 'text/plain', { 'Cache-Control': 'public, max-age=86400' });
+      if (!hostOk(req, cfg)) return json(res, 421, { error: 'host' });
+      if (url.pathname.startsWith('/internal/')) return api.internal ? await api.internal(req, res, url, { json, readBody }) : json(res, 404, { error: 'not found' });
+      const who = identify(req, cfg);
+      if (!who.ok) return json(res, 403, { error: 'forbidden' });
+      if (req.method === 'GET' && STATIC.has(url.pathname)) return serveStatic(res, STATIC.get(url.pathname));
+      if (url.pathname.startsWith('/api/')) {
+        const table = req.method === 'GET' ? api.get : req.method === 'POST' ? api.post : null;
+        const h = (table && table[url.pathname]) || (api.match && api.match(req.method, url.pathname));
+        if (!h) return json(res, table ? 404 : 405, { error: table ? 'not found' : 'method' });
+        const r = await h({ req, res, url, who, readBody, json });
+        if (!res.writableEnded) json(res, isReply(r) ? r.status : 200, isReply(r) ? r.body : r);
+        return undefined;
+      }
+      return json(res, 404, { error: 'not found' });
+    } catch (e) {
+      onError(e);
+      if (!res.headersSent) json(res, e.status || 500, { error: e.status ? e.message : 'internal' });
+      else res.end();
+      return undefined;
+    }
+  });
+  server.headersTimeout = 15_000;
+  server.requestTimeout = 30_000;
+  return server;
+}
+
+module.exports = { createServer, readBody, json, STATIC };
