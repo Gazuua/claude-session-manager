@@ -40,7 +40,7 @@ Fable 주간 한도에 걸리면 자동으로 Opus(effort max)로 전환하고, 
 
 ## 공개 저장소
 - 올리지 않는 것 (`.gitignore`): `config.json`(이 PC 경로 · tailnet 주소 · 슬롯) · `data*/`(상태 · 토큰 · 로그) · `CLAUDE.local.md` · `docs/mockup/`. 새 설정 항목은 `config.example.json`에 예시 값으로 넣는다.
-- 문서 · 코드 · 시험 · 커밋 메시지에 적지 않는 것: tailnet 주소(이름 · IP) · 개인 메일 · 이 PC의 다른 프로젝트 이름 · 세션 기록 내용 · 실제 세션 · Remote Control id. 예시는 `my-pc.example.ts.net` · `100.x.y.z`처럼 쓴다.
+- 문서 · 코드 · 시험 · 커밋 메시지에 적지 않는 것: tailnet 주소(이름 · IP) · 개인 메일 · 이 PC의 다른 프로젝트 이름 · 세션 기록 내용 · 실제 세션 · Remote Control id (커밋 끝의 `Claude-Session` 줄은 예외 · 계정 주인만 열린다). 예시는 `my-pc.example.ts.net` · `100.x.y.z`처럼 쓴다.
 - 커밋 작성자는 GitHub noreply 주소다 (이 저장소의 `git config user.email`). 지우거나 `--global` 값으로 커밋하지 않는다.
 - 푸시는 사용자가 하라고 할 때만 한다. 그 전에 `git grep`으로 위 목록을 본다.
 
