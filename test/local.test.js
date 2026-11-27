@@ -46,22 +46,25 @@ test('알림: 로컬 모드는 받는 곳 = PC 트레이 — 열쇠를 만들지
   assert.deepEqual(Object.keys(n.view()).sort(), ['askDelaySec', 'channel', 'groups', 'quiet']);
   assert.equal(fs.existsSync(path.join(cfg.dataDir, 'push.json')), false, '열쇠 · 구독 파일을 만들지 않는다');
   assert.equal(n.subscribe({ endpoint: 'https://fcm.googleapis.com/fcm/send/x', keys: {} }).status, 503, '폰 · 브라우저 구독 없음');
-  assert.deepEqual(n.notices(), { seq: 0, notices: [] }, '처음은 번호만');
+  assert.deepEqual(n.notices(), { seq: 0, notices: [], asking: [] }, '처음은 번호만');
   events.append({ kind: 'restart', level: 'warn', action: '바로 끝남', slot: 'a', text: '코드 1' });
   events.append({ kind: 'system', action: '답 대기', slot: 'b', text: '선택 창' });
   n.tick({ slots: [{ id: 'b', title: 'b', ask: { reason: '선택 창' }, rc: 'https://claude.ai/code/session_abc' }] }, mon.now() + 31_000);
   const r = n.notices(0);
   assert.equal(r.seq, 2);
   assert.deepEqual(
-    r.notices.map((x) => [x.seq, x.title, x.body, x.url]),
+    r.notices.map((x) => [x.seq, x.g, x.title, x.body, x.url]),
     [
-      [1, '바로 끝남 · a', '코드 1', './#log'],
-      [2, '답 대기 · b', '선택 창', './#sessions'],
+      [1, 'warn', '바로 끝남 · a', '코드 1', './#log'],
+      [2, 'ask', '답 대기 · b', '선택 창', './#sessions'],
     ],
   );
+  assert.deepEqual(r.asking, ['ask:b'], '지금 답 대기 — 트레이는 그새 답한 답 대기 창을 닫는다');
+  n.tick({ slots: [{ id: 'b', title: 'b', ask: null }] }, mon.now() + 32_000);
+  assert.deepEqual(n.notices(2).asking, []);
   assert.deepEqual(n.notices(2).notices, [], '가져간 뒤로는 새것만');
   assert.deepEqual(await n.test(), { ok: true, tray: true });
-  assert.equal(n.notices(2).notices[0].title, '시험 알림');
+  assert.deepEqual([n.notices(2).notices[0].title, n.notices(2).notices[0].g], ['시험 알림', 'test']);
   // 묶음 · 조용한 시간은 같은 규칙
   n.setGroup('warn', false);
   setNow(mon.now() + 3_600_000);
@@ -130,7 +133,13 @@ test('트레이 · 반영 스크립트도 로컬 모드를 안다 (Tailscale 을
   assert.match(tray, /\$local = \$cfg\.access -eq 'local'/);
   assert.match(tray, /if \(\$local -or -not \$tsExe\) \{ return \$null \}/, 'tailscale CLI 를 부르지 않는다');
   assert.match(tray, /\/internal\/notices/);
-  assert.match(tray, /ShowBalloonTip/);
+  assert.doesNotMatch(tray, /ShowBalloonTip/, 'Windows 알림(풍선) 대신 알림 창 (사용자 요청 2026-11-28 · 잘 안 보인다)');
+  assert.match(tray, /\[CSMTray\.Stack\]::Add\(/);
+  assert.match(tray, /cp\.ExStyle \|= 0x08000000/, '포커스를 뺏지 않는다 (WS_EX_NOACTIVATE)');
+  assert.match(tray, /ShowWithoutActivation \{ get \{ return true; \} \}/);
+  assert.match(tray, /m\.Msg == 0x21/, '눌러도 활성화하지 않는다 (WM_MOUSEACTIVATE)');
+  assert.match(tray, /\[CSMTray\.Stack\]::Keep\('ask:'/, '그새 답한 답 대기 창은 닫는다');
+  assert.match(tray, /SHQueryUserNotificationState/, '전체 화면 · 발표 중에는 기다린다');
   const rd = fs.readFileSync(path.join(__dirname, '..', 'bin', 'restart-daemon.ps1'), 'utf8');
   assert.match(rd, /if \(\$cfg\.access -eq 'local'\) \{\s*\$statusUrl = "http:\/\/127\.0\.0\.1/);
 });

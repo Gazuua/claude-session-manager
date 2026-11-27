@@ -265,10 +265,10 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null }) {
       if (req.method !== 'POST') return json(res, 405, { error: 'method' });
       const b = await readBody(req);
       // 빠진 세션 띄우기 (대시보드와 같다 · 이미 떠 있는 세션은 그대로) — 기존 탭 수를 같이 준다 (그것은 「기존 탭 교체」로)
-      // 알림 가져가기 (PC 트레이 · 로컬 모드 · SPEC 15.1): {since} → {seq, notices} — 처음(since 없음)은 지금 번호만
+      // 알림 가져가기 (PC 트레이 · 로컬 모드 · SPEC 15.1): {since} → {seq, notices, asking} — 처음(since 없음)은 지금 번호만
       if (url.pathname === '/internal/notices') {
         const n = monitor.notify;
-        return json(res, 200, n ? n.notices(Number.isInteger(b.since) ? b.since : undefined) : { seq: 0, notices: [] });
+        return json(res, 200, n ? n.notices(Number.isInteger(b.since) ? b.since : undefined) : { seq: 0, notices: [], asking: [] });
       }
       // 데몬 끄기 (PC 트레이 · SPEC 14.7): 세션 · 탭은 그대로 · 작업 스케줄러는 「끝남」으로 본다 (다시 띄우지 않음) — 응답을 보낸 뒤에 끈다
       if (url.pathname === '/internal/quit') {

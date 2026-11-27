@@ -5,7 +5,8 @@
 #   오른쪽 클릭 메뉴: 상태(못 누름 · 실행 · 모드 · 세션 · Tailscale) · 열기 · 로그 · 데몬 재시작 · 시작 · 종료 · 아이콘 두 번 누름 = 열기
 #   상태: 5초마다 /healthz?tray=1 (모드 · 복귀 시각 · 세션 수만) · Tailscale = tailscale CLI 의 BackendState (못 읽으면 100.64/10 주소가 있는지)
 #   로컬 모드(설정 access: local · SPEC 15.1 · Tailscale · 폰을 쓰면 안 되는 PC): Tailscale 줄 · 확인 없음 · 열기 = 127.0.0.1 ·
-#     알림(답 대기 · 모드 · 사용량 · 경고 · 데몬 멈춤)을 폰 대신 Windows 알림으로 (데몬에서 /internal/notices 로 가져온다)
+#     알림(답 대기 · 모드 · 사용량 · 경고 · 데몬 멈춤)을 폰 대신 알림 창으로 (데몬에서 /internal/notices 로 가져온다)
+#     알림 창 = 화면 오른쪽 아래에 직접 그린 카드 (Windows 알림은 잘 안 보여서 · 사용자 요청 2026-11-28) — 아래 CSMTray.Stack
 #   데몬 끄기는 프로세스를 끄지 않는다 — 내부 API /internal/quit (127.0.0.1 · 내부 토큰)로 데몬이 스스로 끝난다 (세션 · 탭은 그대로)
 #   데몬이 떠 있다가 멈추면(세 번 연달아 못 읽음 · 20 ~ 30초 · 트레이가 끈 것이 아니면) 폰 알림 「데몬 멈춤」 · 다시 뜨면 「데몬 다시 뜸」 (bin/push-send.js — 데몬은 멈춰서 못 보낸다)
 #
@@ -14,6 +15,7 @@
 #   … -Config <연습 설정>                연습 데몬 (시작 = node 로 직접 · 작업 스케줄러는 안 씀 · 운영 설정은 안 됨)
 #   … -Dump [-State on,off,ts-off,opus]  메뉴를 글자로 (화면에 안 띄움 · State 가 없으면 지금 상태를 재서)
 #   … -Render 파일.png [-State …]        아이콘 · 툴팁 · 메뉴를 그림 한 장으로 (화면에 안 띄움 · State 가 없으면 네 상태를 나란히 · live = 지금 상태)
+#   … -Render 파일.png -State toast      알림 창 보기 (라이트 · 다크 나란히 · 화면에 안 띄움)
 #   … -Do restart|start|stop             메뉴의 그 동작만 하고 끝 (화면에 안 띄움 · 메뉴와 같은 길 · 연습 데몬 시험용)
 #   … -Quit                              떠 있는 트레이를 끔 (이름 붙은 신호 · 1초 안 · 데몬은 그대로) — tray.ps1 을 고친 뒤 다시 띄울 때
 # (UTF-8 BOM: Windows PowerShell 5.1 이 한글을 바르게 읽게)
@@ -35,7 +37,7 @@ $practice = $cfgPath -ne $prodConfig
 # -File 로 부르면 「on,off」가 글자 하나로 온다
 $State = @($State | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 foreach ($s in $State) {
-  if ($s -notin 'on', 'off', 'ts-off', 'opus', 'live') { Write-Host 'State: on · off · ts-off · opus · live'; exit 1 }
+  if ($s -notin 'on', 'off', 'ts-off', 'opus', 'live', 'toast') { Write-Host 'State: on · off · ts-off · opus · live · toast'; exit 1 }
 }
 $fake = $State.Count -gt 0 -and $State -notcontains 'live'
 $paperOnly = ($Dump -or $Render) -and -not $Do -and ($fake -or ($Render -and $State.Count -eq 0))
@@ -62,7 +64,7 @@ if ($Quit) {
   } catch { Write-Output "떠 있는 트레이 없음 ($Port)" }
   exit 0
 }
-$local = $cfg.access -eq 'local' # 로컬 모드: Tailscale 을 보지 않는다 · 알림은 이 트레이가 Windows 알림으로
+$local = $cfg.access -eq 'local' # 로컬 모드: Tailscale 을 보지 않는다 · 알림은 이 트레이가 알림 창으로
 $tailnet = @($cfg.hosts | Where-Object { $_ -notmatch '^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$' })[0]
 $openUrl = if ($practice -or $local -or -not $tailnet) { "http://127.0.0.1:$Port/#sessions" } else { "https://$tailnet/#sessions" }
 $healthUrl = "http://127.0.0.1:$Port/healthz?tray=1"
@@ -293,7 +295,7 @@ if ($Do) {
   exit $(if (($Do -eq 'stop') -ne $up) { 0 } else { 1 })
 }
 
-# 데몬 멈춤 · 다시 뜸 폰 알림 (bin/push-send.js · 기다리지 않음 · 결과는 tray.log) — 로컬 모드는 보내지 않고 SHOW · SKIP 만 받아 Windows 알림으로
+# 데몬 멈춤 · 다시 뜸 폰 알림 (bin/push-send.js · 기다리지 않음 · 결과는 tray.log) — 로컬 모드는 보내지 않고 SHOW · SKIP 만 받아 알림 창으로
 function Send-Push($event) {
   try {
     $psi = New-Object Diagnostics.ProcessStartInfo($node, "`"$(Join-Path $repo 'bin\push-send.js')`" --config `"$cfgPath`" --event $event")
@@ -311,9 +313,12 @@ function Send-Push($event) {
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Net.Http
 Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using Microsoft.Win32;
 namespace CSMTray {
   // 색 = 디자인 시스템 토큰 (라이트): 바탕 --paper · 올림 --s3 · 테두리 · 구분선 --rule · 글자 --ink · 흐림 --ink4
   public class Colors : ProfessionalColorTable {
@@ -363,11 +368,262 @@ namespace CSMTray {
       int v = 2;
       try { DwmSetWindowAttribute(h, 33, ref v, 4); } catch { }
     }
+    // 알림 창: Windows 11 은 둥근 모서리 + DWM 테두리 (그 밖에서는 false → 직접 그림)
+    public static bool CardFrame(IntPtr h, Color rule) {
+      int round = 2, color = rule.R | (rule.G << 8) | (rule.B << 16);
+      try { return DwmSetWindowAttribute(h, 33, ref round, 4) == 0 && DwmSetWindowAttribute(h, 34, ref color, 4) == 0; } catch { return false; }
+    }
+    // 지금 띄워도 되나 — 전체 화면(2) · D3D 전체 화면(3) · 발표 모드(4) · 스토어 앱 전체 화면(7) 이면 기다린다
+    [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+    public static bool CanShow() {
+      try {
+        int st;
+        if (SHQueryUserNotificationState(out st) != 0) return true;
+        return st != 2 && st != 3 && st != 4 && st != 7;
+      } catch { return true; }
+    }
     // 아이콘을 알림 영역처럼 그린다 (HICON 그대로 · -Render 용)
     [DllImport("user32.dll")] static extern bool DrawIconEx(IntPtr hdc, int x, int y, IntPtr h, int w, int hh, int step, IntPtr br, int flags);
     public static void DrawIcon(Graphics g, Icon i, int x, int y, int w, int h) {
       IntPtr hdc = g.GetHdc();
       try { DrawIconEx(hdc, x, y, i.Handle, w, h, 0, IntPtr.Zero, 3); } finally { g.ReleaseHdc(hdc); }
+    }
+  }
+  // ───── 알림 창 (로컬 모드 · SPEC 15.1 · 사용자 요청 2026-11-28: Windows 알림은 잘 안 보인다) ─────
+  //   화면 오른쪽 아래(작업 표시줄 위)에 직접 그린다 · 새것이 아래 · 4개까지 (넘치면 오래된 것부터 닫음) · 같은 꼬리표는 바꿔 끼움
+  //   포커스를 뺏지 않는다 (치던 글자는 그대로 · 눌러도) · 맨 위 · 작업 표시줄 · Alt+Tab 에 없음
+  //   색 = 화면 토큰 · Windows 앱 테마(라이트 · 다크)를 따른다 · 왼쪽 띠 = 답 대기 --pen · 경고 --red · 그 밖 --ink4
+  //   누르면 그 화면 + 닫힘 · ✕ = 닫기 · 답 대기 · 경고는 닫을 때까지 (답 대기는 답하면 저절로 · Keep) · 그 밖은 20초 (마우스를 올려 두면 멈춤)
+  //   전체 화면(발표 · 동영상 · 게임) 동안은 기다렸다가 끝나면 띄운다 (SHQueryUserNotificationState)
+  public class Palette {
+    public Color Float, Rule, Ink, Ink3, Ink4, Pen, Red, Hover, Paper;
+    static Color H(string s) { return ColorTranslator.FromHtml(s); }
+    public static bool DarkNow() {
+      try {
+        object v = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1);
+        return v is int && (int)v == 0;
+      } catch { return false; }
+    }
+    // 바탕 --float · 테두리 --rule (다크는 --rule2 — 바탕 화면 위라 --rule 은 안 보인다) · 글자 --ink · --ink3 · --ink4 · 올림 --s3
+    public static Palette Of(bool dark) {
+      Palette p = new Palette();
+      if (dark) {
+        p.Float = H("#34322f"); p.Rule = H("#4c4a45"); p.Ink = H("#ecebe6"); p.Ink3 = H("#a5a39b"); p.Ink4 = H("#77756e");
+        p.Pen = H("#e2895c"); p.Red = H("#f07466"); p.Hover = H("#3a3935"); p.Paper = H("#2b2a27");
+      } else {
+        p.Float = H("#ffffff"); p.Rule = H("#e7e4dc"); p.Ink = H("#1f1e1c"); p.Ink3 = H("#6a6861"); p.Ink4 = H("#918e86");
+        p.Pen = H("#a9532e"); p.Red = H("#c4302b"); p.Hover = H("#ebe9e3"); p.Paper = H("#faf9f6");
+      }
+      return p;
+    }
+  }
+  public class Card : Form {
+    public string Head, Title, Body, Url, Key;
+    public int Kind; // 0 그 밖 · 1 답 대기 · 2 경고
+    public bool Sticky;
+    public int Remain = Stack.LifeSec;
+    public bool OverX;
+    readonly Palette pal;
+    readonly float s;
+    readonly Font fHead, fTitle, fBody;
+    Rectangle rHead, rTitle, rBody, rx;
+    bool dwm;
+    public event EventHandler Picked; // ✕ 밖을 누름
+    public event EventHandler Dismissed; // ✕ · 오른쪽 단추
+    const TextFormatFlags One = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter;
+    const TextFormatFlags Two = TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.TextBoxControl;
+    public Card(string head, string title, string body, string url, string key, int kind, bool sticky, float scale, string family, Palette p) {
+      Head = head ?? ""; Title = title ?? ""; Body = body ?? ""; Url = url ?? ""; Key = key ?? ""; Kind = kind; Sticky = sticky;
+      s = scale; pal = p;
+      FormBorderStyle = FormBorderStyle.None;
+      ShowInTaskbar = false;
+      StartPosition = FormStartPosition.Manual;
+      AutoScaleMode = AutoScaleMode.None;
+      DoubleBuffered = true;
+      BackColor = p.Float;
+      Cursor = Cursors.Hand;
+      Text = "세션 매니저";
+      fHead = new Font(family, 9f);
+      fTitle = new Font(family, 11.5f, FontStyle.Bold);
+      fBody = new Font(family, 10f);
+      Measure();
+    }
+    int P(float v) { return (int)Math.Round(v * s); }
+    void Measure() {
+      int w = P(380), padL = P(20), padR = P(16);
+      int tw = w - padL - padR;
+      int hHead = TextRenderer.MeasureText("가", fHead).Height;
+      int hTitle = TextRenderer.MeasureText("가", fTitle).Height;
+      int hLine = TextRenderer.MeasureText("가", fBody).Height;
+      int hBody = 0;
+      if (Body.Length > 0) hBody = Math.Min(TextRenderer.MeasureText(Body, fBody, new Size(tw, int.MaxValue), Two).Height, hLine * 2);
+      rx = new Rectangle(w - P(8) - P(28), P(6), P(28), P(28));
+      rHead = new Rectangle(padL, P(12), rx.Left - padL - P(4), hHead);
+      rTitle = new Rectangle(padL, rHead.Bottom + P(4), tw, hTitle);
+      rBody = new Rectangle(padL, rTitle.Bottom + P(2), tw, hBody);
+      ClientSize = new Size(w, (hBody > 0 ? rBody.Bottom : rTitle.Bottom) + P(14));
+    }
+    protected override CreateParams CreateParams {
+      get {
+        CreateParams cp = base.CreateParams;
+        cp.ExStyle |= 0x08000000 | 0x80 | 0x8; // WS_EX_NOACTIVATE · TOOLWINDOW(작업 표시줄 · Alt+Tab 에 없음) · TOPMOST (TopMost 속성은 창을 활성화해서 안 씀)
+        cp.ClassStyle |= 0x20000; // CS_DROPSHADOW — 떠 있는 것만 옅은 그림자
+        return cp;
+      }
+    }
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override void WndProc(ref Message m) {
+      if (m.Msg == 0x21) { m.Result = new IntPtr(3); return; } // WM_MOUSEACTIVATE → MA_NOACTIVATE: 눌러도 포커스를 뺏지 않는다
+      base.WndProc(ref m);
+    }
+    protected override void OnHandleCreated(EventArgs e) {
+      base.OnHandleCreated(e);
+      dwm = Win.CardFrame(Handle, pal.Rule); // Windows 11: 둥근 모서리 + 테두리를 DWM 이 · 그 밖은 직접 그림
+    }
+    protected override void OnPaint(PaintEventArgs e) { Draw(e.Graphics, !dwm); }
+    public void Draw(Graphics g, bool border) {
+      g.Clear(pal.Float);
+      Color bar = Kind == 1 ? pal.Pen : Kind == 2 ? pal.Red : pal.Ink4;
+      using (SolidBrush b = new SolidBrush(bar)) g.FillRectangle(b, 0, 0, P(4), ClientSize.Height);
+      TextRenderer.DrawText(g, Head, fHead, rHead, pal.Ink4, One);
+      TextRenderer.DrawText(g, Title, fTitle, rTitle, pal.Ink, One);
+      if (rBody.Height > 0) TextRenderer.DrawText(g, Body, fBody, rBody, pal.Ink3, Two);
+      g.SmoothingMode = SmoothingMode.AntiAlias;
+      if (OverX) using (SolidBrush hb = new SolidBrush(pal.Hover)) g.FillEllipse(hb, rx);
+      using (Pen pn = new Pen(OverX ? pal.Ink : pal.Ink3, Math.Max(1f, 1.4f * s))) {
+        float c = rx.X + rx.Width / 2f, m = rx.Y + rx.Height / 2f, r = 4.5f * s;
+        pn.StartCap = LineCap.Round; pn.EndCap = LineCap.Round;
+        g.DrawLine(pn, c - r, m - r, c + r, m + r);
+        g.DrawLine(pn, c - r, m + r, c + r, m - r);
+      }
+      g.SmoothingMode = SmoothingMode.None;
+      if (border) using (Pen rp = new Pen(pal.Rule)) g.DrawRectangle(rp, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+    }
+    public bool Hovered() { return Visible && ClientRectangle.Contains(PointToClient(Cursor.Position)); }
+    protected override void OnMouseMove(MouseEventArgs e) {
+      base.OnMouseMove(e);
+      bool o = rx.Contains(e.Location);
+      if (o != OverX) { OverX = o; Invalidate(); }
+    }
+    protected override void OnMouseLeave(EventArgs e) {
+      base.OnMouseLeave(e);
+      if (OverX) { OverX = false; Invalidate(); }
+    }
+    protected override void OnMouseUp(MouseEventArgs e) {
+      base.OnMouseUp(e);
+      EventHandler h = (e.Button == MouseButtons.Left && !rx.Contains(e.Location)) ? Picked : Dismissed;
+      if (h != null) BeginInvoke(new MethodInvoker(delegate { h(this, EventArgs.Empty); })); // 닫기(Dispose)는 이 눌림을 다 처리한 뒤에
+    }
+    protected override void Dispose(bool disposing) {
+      if (disposing) { fHead.Dispose(); fTitle.Dispose(); fBody.Dispose(); }
+      base.Dispose(disposing);
+    }
+  }
+  public static class Stack {
+    static readonly List<Card> cards = new List<Card>(); // 보이는 것 · 오래된 것부터
+    static readonly List<Card> held = new List<Card>(); // 전체 화면이 끝나기를 기다림
+    static Timer timer;
+    public static float Scale = 1f;
+    public static string Family = "Segoe UI";
+    public static int LifeSec = 20; // 남지 않는 것이 떠 있는 시간
+    public static Action<string> Open; // 누르면 (그 화면 주소)
+    public const int Max = 4;
+    public static int Count { get { return cards.Count + held.Count; } }
+    static List<Card> All() { List<Card> a = new List<Card>(cards); a.AddRange(held); return a; }
+    public static void Add(string head, string title, string body, string url, string key, int kind, bool sticky) {
+      Card c = new Card(head, title, body, url, key, kind, sticky, Scale, Family, Palette.Of(Palette.DarkNow()));
+      c.Picked += delegate { string u = c.Url; Close(c); if (Open != null && u.Length > 0) Open(u); };
+      c.Dismissed += delegate { Close(c); };
+      if (c.Key.Length > 0) foreach (Card o in All()) if (o.Key == c.Key) Close(o);
+      held.Add(c);
+      if (timer == null) {
+        timer = new Timer();
+        timer.Interval = 1000;
+        timer.Tick += delegate { Tick(); };
+      }
+      timer.Start();
+      Flush();
+    }
+    // 꼬리표가 prefix 로 시작하는데 live 에 없으면 닫는다 (그새 답한 답 대기)
+    public static int Keep(string prefix, string[] live) {
+      HashSet<string> set = new HashSet<string>(live ?? new string[0]);
+      int n = 0;
+      foreach (Card c in All()) if (c.Key.StartsWith(prefix, StringComparison.Ordinal) && !set.Contains(c.Key)) { Close(c); n++; }
+      return n;
+    }
+    public static void Close(Card c) {
+      bool shown = cards.Remove(c);
+      held.Remove(c);
+      c.Close();
+      c.Dispose();
+      if (shown) Layout();
+    }
+    public static void Clear() { foreach (Card c in All()) Close(c); }
+    static void Flush() {
+      if (held.Count == 0 || !Win.CanShow()) return;
+      List<Card> fresh = new List<Card>(held);
+      held.Clear();
+      cards.AddRange(fresh);
+      while (cards.Count > Max) {
+        Card old = cards[0];
+        fresh.Remove(old);
+        Close(old);
+      }
+      Layout();
+      foreach (Card c in fresh) c.Show();
+    }
+    static void Layout() {
+      Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+      int m = (int)Math.Round(16 * Scale), gap = (int)Math.Round(8 * Scale);
+      int y = wa.Bottom - m;
+      for (int i = cards.Count - 1; i >= 0; i--) {
+        Card c = cards[i];
+        y -= c.Height;
+        c.Location = new Point(wa.Right - m - c.Width, y);
+        y -= gap;
+      }
+    }
+    static void Tick() {
+      Flush();
+      foreach (Card c in cards.ToArray()) {
+        if (c.Sticky) continue;
+        if (c.Hovered()) { if (c.Remain < 5) c.Remain = 5; continue; }
+        if (--c.Remain <= 0) Close(c);
+      }
+      if (Count == 0) timer.Stop();
+    }
+    // -Render: 화면에 띄우지 않고 그림으로 (라이트 · 다크 나란히)
+    public static Bitmap Preview(string[] heads, string[] titles, string[] bodies, int[] kinds) {
+      int m = (int)Math.Round(16 * Scale), gap = (int)Math.Round(8 * Scale);
+      List<Bitmap> cols = new List<Bitmap>();
+      foreach (bool dark in new bool[] { false, true }) {
+        Palette p = Palette.Of(dark);
+        List<Card> list = new List<Card>();
+        for (int i = 0; i < titles.Length; i++) list.Add(new Card(heads[i], titles[i], bodies[i], "", "", kinds[i], false, Scale, Family, p));
+        int w = list[0].Width + 2 * m, h = m;
+        foreach (Card c in list) h += c.Height + gap;
+        Bitmap col = new Bitmap(w, h - gap + m);
+        using (Graphics g = Graphics.FromImage(col)) {
+          g.Clear(p.Paper);
+          int y = m;
+          foreach (Card c in list) {
+            using (Bitmap b = new Bitmap(c.Width, c.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb)) { // 투명 바탕이면 ClearType 글자가 뭉개진다
+              using (Graphics cg = Graphics.FromImage(b)) c.Draw(cg, true);
+              g.DrawImage(b, m, y);
+            }
+            y += c.Height + gap;
+            c.Dispose();
+          }
+        }
+        cols.Add(col);
+      }
+      Bitmap all = new Bitmap(cols[0].Width + cols[1].Width, Math.Max(cols[0].Height, cols[1].Height));
+      using (Graphics g = Graphics.FromImage(all)) {
+        g.DrawImage(cols[0], 0, 0);
+        g.DrawImage(cols[1], cols[0].Width, 0);
+      }
+      foreach (Bitmap b in cols) b.Dispose();
+      return all;
     }
   }
 }
@@ -403,6 +659,8 @@ $icoOn = New-Object Drawing.Icon($icoOnPath, $small)
 $icoOff = New-Object Drawing.Icon($icoOffPath, $small)
 $font = New-Object Drawing.Font([Drawing.SystemFonts]::MenuFont.FontFamily, 10)
 $pad = [Math]::Round(3 * $dpi / 96)
+[CSMTray.Stack]::Scale = $dpi / 96 # 알림 창: 메뉴와 같은 시스템 글꼴 (앱 밖 Windows 창 · hyper_hq design-system 「PC 트레이」)
+[CSMTray.Stack]::Family = $font.FontFamily.Name
 
 function New-Menu($model) {
   $menu = New-Object Windows.Forms.ContextMenuStrip
@@ -437,6 +695,16 @@ function Set-Menu($items, $model) {
 }
 
 # ───── 그림으로 (-Render · 화면에 안 띄움) ─────
+if ($Render -and $State -contains 'toast') {
+  $img = [CSMTray.Stack]::Preview(
+    [string[]]@('세션 매니저 · 12:07', '세션 매니저 · 12:09', '세션 매니저 · 12:31', '세션 매니저 · 13:00'),
+    [string[]]@('답 대기 · wt2', '데몬 멈춤', 'Fable 한도 · 세션 매니저', '사용량 · 주간 80%'),
+    [string[]]@('선택 창', '12:09 · 세션은 그대로', 'Opus 로 전환 · 복귀 토 13:00 · 세션 8개를 차례로 다시 띄운다 — 압축 뒤 이어서 진행', ''),
+    [int[]]@(1, 2, 0, 0))
+  $img.Save($Render, [Drawing.Imaging.ImageFormat]::Png)
+  Write-Output "그림: $Render · $($img.Width)×$($img.Height) · 배율 $([Math]::Round($dpi / 96 * 100))% · 글꼴 $([CSMTray.Stack]::Family)"
+  exit 0
+}
 if ($Render) {
   $names = if ($State.Count) { $State } else { @('on', 'opus', 'off', 'ts-off') }
   $heads = @{ on = '데몬 켜짐 · Fable'; opus = '데몬 켜짐 · Opus'; off = '데몬 꺼짐'; 'ts-off' = 'Tailscale 꺼짐'; live = "지금 · $Port" }
@@ -507,18 +775,18 @@ function Update-Ui {
   if ($ni.Text -ne $tip) { $ni.Text = $tip }
 }
 function Open-Home { if ($script:st.up) { Start-Process $openUrl } }
-# Windows 알림 (로컬 모드 · SPEC 15.1): 알림 영역 풍선 = Windows 10 · 11 의 알림 · 누르면 그 화면 (이 PC 의 대시보드 · #탭만)
-$script:tipUrl = $openUrl
-function Show-Tip($title, $body, $hash) {
-  $script:tipUrl = if ($hash -match '^\./#[a-z]+$') { "http://127.0.0.1:$Port/$($hash.Substring(2))" } else { $openUrl }
-  $ni.BalloonTipTitle = $title
-  $ni.BalloonTipText = $(if ($body) { $body } else { ' ' })
-  $ni.BalloonTipIcon = 'None'
-  $ni.ShowBalloonTip(10000)
+# 알림 창 (로컬 모드 · SPEC 15.1 · CSMTray.Stack): 화면 오른쪽 아래 카드 · 누르면 그 화면 (이 PC 의 대시보드 · #탭만)
+#   묶음: ask = 답 대기 · warn = 경고 (닫을 때까지) · 그 밖(mode · usage · test · 데몬 다시 뜸)은 20초
+[CSMTray.Stack]::Open = [Action[string]] { param($u) try { Start-Process $u } catch { Write-Err "열기 실패: $_" } }
+function Show-Tip($title, $body, $hash, $tag = '', $g = '', $t = $null) {
+  $url = if ($hash -match '^\./#[a-z]+$') { "http://127.0.0.1:$Port/$($hash.Substring(2))" } else { $openUrl }
+  $at = if ($t) { [DateTimeOffset]::FromUnixTimeMilliseconds([int64]$t).LocalDateTime } else { Get-Date }
+  $kind = switch ($g) { 'ask' { 1 } 'warn' { 2 } default { 0 } }
+  [CSMTray.Stack]::Add("세션 매니저 · $($at.ToString('HH:mm'))", [string]$title, [string]$body, $url, [string]$tag, $kind, ($kind -gt 0))
   Write-Err "알림 표시 · $title"
 }
-$ni.add_BalloonTipClicked({ Start-Process $script:tipUrl })
-# 데몬이 쌓아 둔 알림 가져오기 (로컬 모드 · /internal/notices · 처음은 번호만 — 트레이가 뜨기 전 것은 띄우지 않는다) · 여럿이면 가장 새것 + 「외 n개」
+# 데몬이 쌓아 둔 알림 가져오기 (로컬 모드 · /internal/notices · 처음은 번호만 — 트레이가 뜨기 전 것은 띄우지 않는다) · 하나씩 창으로 (4개까지)
+#   asking = 지금 답 대기 — 그새 답한 세션의 답 대기 창은 닫는다
 $script:noteSeq = $null
 function Step-Notices {
   if (-not $local -or -not $script:st.up) { return }
@@ -530,10 +798,8 @@ function Step-Notices {
   # 데몬이 다시 떠서 번호가 처음부터면 지금 번호를 받는다
   if ($null -ne $script:noteSeq -and [int]$r.seq -lt $script:noteSeq) { $script:noteSeq = [int]$r.seq; return }
   $script:noteSeq = [int]$r.seq
-  if (-not $list.Count) { return }
-  $last = $list[$list.Count - 1]
-  $more = if ($list.Count -gt 1) { " · 외 $($list.Count - 1)개" } else { '' }
-  Show-Tip $last.title "$($last.body)$more" $last.url
+  if ($null -ne $r.asking) { [void][CSMTray.Stack]::Keep('ask:', [string[]]@($r.asking)) }
+  foreach ($n in @($list | Select-Object -Last ([CSMTray.Stack]::Max))) { Show-Tip $n.title $n.body $n.url $n.tag $n.g $n.t }
 }
 $script:clicked = $null
 $menu.add_ItemClicked({ $script:clicked = $_.ClickedItem })
@@ -610,7 +876,7 @@ $timer.add_Tick({
         $o = if ($pp.out.IsCompleted) { $pp.out.Result.Trim() } else { '' }
         if ($local -and $o -like 'SHOW*') {
           $f = $o -split "`t"
-          Show-Tip $f[1] $f[2] './#sessions'
+          Show-Tip $f[1] $f[2] './#sessions' 'daemon' $(if ($pp.event -eq 'down') { 'warn' } else { '' }) # 다시 뜸이 멈춤 창을 바꿔 낀다
         } else { Write-Err "폰 알림 $($pp.event) · $o" }
         $pp.p.Dispose()
         $script:pushProc = $null

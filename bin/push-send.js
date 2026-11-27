@@ -1,7 +1,7 @@
 'use strict';
 /* 데몬 멈춤 · 다시 뜸 폰 알림 (SPEC 14.7 · 14.8 · 사용자 승인 2026-11-28) — PC 트레이(bin/tray.ps1)가 부른다
  *   node bin/push-send.js --config <설정> --event down|up [--dry-run]
- * 로컬 모드(access: local · SPEC 15.1)는 폰으로 보내지 않는다 — 같은 규칙으로 판단만 해서 SHOW<탭>제목<탭>내용 / SKIP<탭>이유 를 찍고 트레이가 Windows 알림으로 띄운다
+ * 로컬 모드(access: local · SPEC 15.1)는 폰으로 보내지 않는다 — 같은 규칙으로 판단만 해서 SHOW<탭>제목<탭>내용 / SKIP<탭>이유 를 찍고 트레이가 알림 창으로 띄운다
  * 데몬이 멈추면 데몬은 알림을 보낼 수 없다 → 따로 도는 트레이가 데몬 대신 보낸다
  * - data/push.json 의 기기 · VAPID 열쇠로 (읽기만 — 없어진 구독은 데몬이 다음에 정리한다)
  * - 「경고」 묶음이 꺼져 있거나 조용한 시간이면 보내지 않는다 (데몬의 알림과 같은 규칙 · engine/notify.js)

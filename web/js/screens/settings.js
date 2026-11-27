@@ -53,7 +53,7 @@ function pushGroup(s) {
   else if (ui.push.permission === 'denied') dev = '<span class="st-bad">차단됨</span>';
   else if (!can()) dev = `<span class="muted">${on ? '켜짐' : '꺼짐'}</span>`;
   const group = (g) => (can() ? sw(p.groups[g], `data-act="push-group" data-v="${g}"`) : `<span class="muted">${p.groups[g] ? '켜짐' : '꺼짐'}</span>`);
-  // 로컬 모드 (SPEC 15.1): 받는 곳은 이 PC 트레이 (Windows 알림) — 폰 · 브라우저 구독 없음
+  // 로컬 모드 (SPEC 15.1): 받는 곳은 이 PC 트레이 (알림 창) — 폰 · 브라우저 구독 없음
   const tray = p.channel === 'tray';
   const trayTest = can() ? `<button type="button" class="btn ghost sm" data-act="push-test">${I('bell')}시험</button>` : '';
   const rows = [

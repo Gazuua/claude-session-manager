@@ -9,7 +9,8 @@
  * 쏟아지지 않게: 같은 일(꼬리표)마다 쉬는 시간 · 1분에 6개까지 · 알림 자신의 로그(「알림 …」)는 다시 알리지 않는다
  * 조용한 시간 (사용자 승인 2026-11-28): 정한 시간대(설정 시간대 · 시 단위)에는 답 대기만 보내거나 모두 보내지 않는다 — 그동안의 알림은 버린다 (나중에 몰아 보내지 않음)
  * 받는 곳 (SPEC 15.1): push = 알림을 켠 폰 · 브라우저 (Web Push) · tray = PC 트레이 (로컬 모드 — 바깥으로 나가지 않는다)
- *   tray 는 알릴 것을 데몬 안에 쌓아 두고(마지막 50개 · 번호) 트레이가 내부 API 로 가져가 Windows 알림으로 띄운다 (/internal/notices)
+ *   tray 는 알릴 것을 데몬 안에 쌓아 두고(마지막 50개 · 번호) 트레이가 내부 API 로 가져가 알림 창으로 띄운다 (/internal/notices)
+ *   지금 답 대기인 세션(asking)도 같이 넘긴다 — 트레이는 그새 답한 답 대기 창을 스스로 닫는다
  * 데몬이 멈추면 데몬은 보낼 수 없다 — 「데몬 멈춤」은 트레이가 직접 (bin/push-send.js · bin/tray.ps1) */
 const crypto = require('node:crypto');
 const path = require('node:path');
@@ -61,7 +62,8 @@ class Notifier {
     this.m = m;
     this.send = send;
     this.channel = send ? 'push' : m.cfg.access === 'local' ? 'tray' : null; // 받는 곳 (없으면 기능 꺼짐 · 시험 기본)
-    this.trayQ = []; // tray: 트레이가 가져갈 알림 { seq, title, body, tag, url, t } (마지막 50개)
+    this.trayQ = []; // tray: 트레이가 가져갈 알림 { seq, g, title, body, tag, url, t } (마지막 50개)
+    this.asking = []; // tray: 지금 답 대기인 세션의 꼬리표 (ask:<슬롯>) — 점검마다
     this.seq = 0;
     this.file = path.join(m.cfg.dataDir, 'push.json');
     this.data = null;
@@ -183,7 +185,7 @@ class Notifier {
   async test(id) {
     if (!this.on) return { ok: false, status: 503, error: 'push' };
     if (this.channel === 'tray') {
-      this.toTray({ title: '시험 알림', body: '세션 매니저', tag: 'test', url: './#settings', t: this.m.now() });
+      this.toTray({ title: '시험 알림', body: '세션 매니저', tag: 'test', url: './#settings', t: this.m.now() }, 'test');
       return { ok: true, tray: true };
     }
     const dev = this.load().devices.find((x) => x.id === id);
@@ -216,6 +218,7 @@ class Notifier {
 
   /** 점검마다 (화면 묶음을 만든 뒤): 기다린 답 대기 — 그새 답했거나 세션이 사라졌으면 보내지 않는다 */
   tick(snap, t) {
+    if (this.channel === 'tray') this.asking = (snap && Array.isArray(snap.slots) ? snap.slots : []).filter((x) => x.ask).map((x) => `ask:${x.id}`);
     if (!this.on || !this.asks.size) return;
     for (const [slot, a] of this.asks) {
       const v = snap && snap.slots.find((x) => x.id === slot);
@@ -240,23 +243,24 @@ class Notifier {
     if (this.sent.length >= RATE.max) return false;
     this.lastByTag.set(msg.tag, t);
     this.sent.push(t);
-    if (this.channel === 'tray') this.toTray({ ...msg, t });
+    if (this.channel === 'tray') this.toTray({ ...msg, t }, g);
     else this.deliver(this.load().devices, { ...msg, t }, g).catch(() => {});
     return true;
   }
 
   /** 트레이로 (로컬 모드): 쌓아 두면 트레이가 가져간다 — 화면을 열어 둔 Remote Control 링크는 넣지 않는다 (폰 연결 없음) */
-  toTray(msg) {
+  toTray(msg, g = '') {
     const url = /^\.\/#[a-z]+$/.test(msg.url || '') ? msg.url : './#sessions';
-    this.trayQ.push({ seq: ++this.seq, title: msg.title, body: msg.body || '', tag: msg.tag || '', url, t: msg.t });
+    this.trayQ.push({ seq: ++this.seq, g, title: msg.title, body: msg.body || '', tag: msg.tag || '', url, t: msg.t });
     if (this.trayQ.length > 50) this.trayQ.splice(0, this.trayQ.length - 50);
   }
 
-  /** 트레이가 가져갈 것 (/internal/notices): since 보다 뒤의 것 · 지금 번호 — 트레이가 처음 물으면(since 없음) 지난 것은 주지 않는다 */
+  /** 트레이가 가져갈 것 (/internal/notices): since 보다 뒤의 것 · 지금 번호 · 지금 답 대기 — 트레이가 처음 물으면(since 없음) 지난 것은 주지 않는다 */
   notices(since) {
-    if (this.channel !== 'tray') return { seq: 0, notices: [] };
-    if (!Number.isInteger(since) || since < 0) return { seq: this.seq, notices: [] };
-    return { seq: this.seq, notices: this.trayQ.filter((n) => n.seq > since) };
+    if (this.channel !== 'tray') return { seq: 0, notices: [], asking: [] };
+    const asking = [...this.asking];
+    if (!Number.isInteger(since) || since < 0) return { seq: this.seq, notices: [], asking };
+    return { seq: this.seq, notices: this.trayQ.filter((n) => n.seq > since), asking };
   }
 
   /** 기기마다 보낸다 → [{ id, status } | { id, gone } | { id, error }] — 없어진 구독(404 · 410)은 뺀다 */
