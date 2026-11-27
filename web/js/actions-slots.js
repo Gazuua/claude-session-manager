@@ -3,7 +3,8 @@
  * 보내고 알리는 일(act)은 actions.js 것을 쓴다 */
 import { ui, data, slotOf } from './state.js';
 import { esc } from './fmt.js';
-import { postJson } from './api.js';
+import { postJson, loadFolders, poll } from './api.js';
+import { moveAt } from './reorder.js';
 import { render, openLayer, toast } from './frame.js';
 import { powerTargets } from './screens/sessions.js';
 import { act, acOf } from './actions.js';
@@ -110,30 +111,53 @@ export function confirmRemove(id) {
   openLayer(L);
 }
 
-/* ───── 순서 (SPEC 12.6) — 바로 저장 (되돌리기 쉽다) · 떠 있는 탭은 다음 탭 다시 만들기 때 ───── */
+/* ───── 순서 (SPEC 12.6 · hyper_hq 편집 모드) — 관리 중 카드에서 끌어 옮김 · 놓을 때마다 바로 저장 · 떠 있는 탭은 다음 탭 다시 만들기 때 ───── */
 
-export function openOrderDialog() {
-  const ids = data.status ? data.status.slots.map((v) => v.id) : [];
-  if (ids.length < 2) return;
-  openLayer({ kind: 'order', order: [...ids], from: ids, focus: null });
+export function startOrdering() {
+  ui.ordering = true;
+  ui.orderChanged = false;
+  render(true);
 }
 
-/** 위 · 아래 한 칸 (d = -1 · 1) — 누른 단추에 머문다 (끝에 닿으면 반대쪽 단추로) */
-export function moveOrder(L, id, d) {
-  const i = L.order.indexOf(id);
-  const j = i + d;
-  if (i < 0 || j < 0 || j >= L.order.length) return;
-  [L.order[i], L.order[j]] = [L.order[j], L.order[i]];
-  const edge = j === 0 || j === L.order.length - 1;
-  L.focus = `${edge ? (d < 0 ? 'down' : 'up') : d < 0 ? 'up' : 'down'}:${id}`;
+/** ✓ 완료 — 바꾼 것이 있었으면 탭은 다시 만들 때 옮겨진다고 한 번 알린다 */
+export function finishOrdering() {
+  ui.ordering = false;
+  ui.focusGrip = null;
+  render(true);
+  if (ui.orderChanged) toast('순서 · 탭은 다시 만들 때');
+  ui.orderChanged = false;
 }
 
 const ORDER_FAIL = { order: '목록이 바뀜' };
 
-export function saveOrder(L) {
-  act(postJson('api/slots/order', { order: L.order }), '순서 · 탭은 다시 만들 때', (r) => `순서 안 바꿈 · ${ORDER_FAIL[r.body && r.body.error] || (r.body && r.body.error) || '실패'}`).then((r) => {
-    if (r.ok) data.folders = null;
-  });
+/** 놓음 (끌기 · ↑ ↓ 키): 보이는 순서를 바로 바꿔 그리고 저장한다 — 저장이 끝날 때까지는 그린 순서(ui.orderIds)를 쓴다 */
+export function dropOrder(from, to) {
+  const f = data.folders;
+  if (!f || from === to) return;
+  const next = moveAt(ui.orderIds || f.managed.map((s) => s.id), from, to);
+  ui.orderIds = next;
+  ui.orderChanged = true;
+  render(true);
+  postJson('api/slots/order', { order: next })
+    .then((r) => {
+      if (!r.ok) toast(`순서 안 바꿈 · ${ORDER_FAIL[r.body && r.body.error] || (r.body && r.body.error) || '실패'}`);
+      return loadFolders();
+    })
+    .catch(() => {})
+    .finally(() => {
+      if (ui.orderIds === next) ui.orderIds = null;
+      render(true);
+      poll();
+    });
+}
+
+/** 손잡이에서 ↑ · ↓ — 한 칸 옮기고 그 손잡이에 머문다 */
+export function keyMoveOrder(id, d) {
+  const ids = ui.orderIds || (data.folders ? data.folders.managed.map((s) => s.id) : []);
+  const i = ids.indexOf(id);
+  if (i < 0 || i + d < 0 || i + d >= ids.length) return;
+  ui.focusGrip = id; // 다시 그릴 때 이 손잡이로 (frame.js)
+  dropOrder(i, i + d);
 }
 
 /* ───── 폴더 추가 (SPEC 12.2) ───── */

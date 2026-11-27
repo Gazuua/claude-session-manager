@@ -25,6 +25,7 @@ const STATIC = new Map([
   ['/js/screens/log.js', ['js/screens/log.js', T.js]],
   ['/js/screens/settings.js', ['js/screens/settings.js', T.js]],
   ['/js/push.js', ['js/push.js', T.js]],
+  ['/js/reorder.js', ['js/reorder.js', T.js]],
   // 폰 알림 · 홈 화면에 추가 (SPEC 14.8): 서비스 워커는 맨 위에 있어야 화면 전체를 맡는다
   ['/sw.js', ['sw.js', T.js]],
   ['/manifest.webmanifest', ['manifest.webmanifest', T.manifest]],

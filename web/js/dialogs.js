@@ -7,7 +7,6 @@
 import { data, POLICY, MODELS, EFFORTS, WINDOWS, WIN, slotOf } from './state.js';
 import { I, esc, runFor, sw } from './fmt.js';
 import { menuBody, bulkMenuBody, statusTime, subLine, stOf, ALL } from './screens/sessions.js';
-import { shownDir } from './screens/folders.js';
 
 /** 전체 설정 창의 「그대로」 (칸마다 맨 앞 · 고르면 그 칸은 보내지 않는다) */
 export const KEEP = 'keep';
@@ -32,7 +31,6 @@ export function layerHtml(L) {
   if (L.kind === 'all') return allDialog(L, dis);
   if (L.kind === 'shells') return shellsDialog(L, dis);
   if (L.kind === 'add') return addDialog(L, dis);
-  if (L.kind === 'order') return orderDialog(L, dis);
   if (L.kind === 'pop') {
     return `<div class="pop-bg" data-bg="1"><div class="pop" role="dialog" aria-modal="true" tabindex="-1"><div class="pop-h">${esc(L.title)}</div>${applySeg('seg', L.apply)}<div class="pop-f"><button type="button" class="btn ghost" data-act="close"${dis}>취소</button><button type="button" class="btn" data-act="ok" data-autofocus${dis}>적용</button></div></div></div>`;
   }
@@ -145,28 +143,3 @@ ${L.conv ? switchRow('newConv', '새 대화', f.newConv) : ''}
 ${switchRow('launchNow', '바로 켜기', f.launchNow)}`;
   return editor({ icon: L.create ? 'folder' : 'plus', title: L.create ? '새 폴더' : `${esc(L.dir)} 추가`, body, saveText: L.create ? '만들기' : '추가', dis });
 }
-
-/** 순서가 연 때와 다른가 (같으면 저장 단추를 숨긴다) */
-export const orderChanged = (L) => L.order.some((id, i) => id !== L.from[i]);
-
-/** 순서 (SPEC 12.6): 줄마다 위 · 아래 — 번호가 곧 탭 순서 · 떠 있는 탭은 다음 탭 다시 만들기 때 옮겨진다
- *  L.order = 지금 고른 차례 (슬롯 id) · L.from = 연 때의 차례 · L.focus = 방금 누른 단추 (다시 그려도 그 단추에 머문다) */
-function orderDialog(L, dis) {
-  const byId = new Map((data.status ? data.status.slots : []).map((v) => [v.id, v]));
-  const last = L.order.length - 1;
-  const btn = (id, title, dir, i) => {
-    const off = dir === 'up' ? i === 0 : i === last;
-    const focus = L.focus === `${dir}:${id}` && !off ? ' data-autofocus' : '';
-    return `<button type="button" class="ic" data-act="ord-${dir}" data-id="${esc(id)}" aria-label="${esc(title)} ${dir === 'up' ? '위로' : '아래로'}"${off ? ' disabled' : dis}${focus}>${I(dir)}</button>`;
-  };
-  const rows = L.order
-    .map((id, i) => {
-      const v = byId.get(id);
-      const title = v ? v.title : id;
-      const moved = id !== L.from[i] ? ' ord-on' : '';
-      return `<div class="row2"><div class="row2-a"><div class="row2-t"><span class="ord num${moved}">${i + 1}</span>${esc(title)}</div><div class="row2-s">${esc(shownDir(v ? v.dir : ''))}</div></div><div></div><div class="row2-ops">${btn(id, title, 'up', i)}${btn(id, title, 'down', i)}</div></div>`;
-    })
-    .join('');
-  return editor({ icon: 'sort', title: '순서', body: `<div class="ord-list">${rows}</div>`, saveText: orderChanged(L) ? '저장' : '', dis });
-}
-

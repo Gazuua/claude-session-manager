@@ -99,9 +99,51 @@
   font-weight: 500;
   margin-right: 8px;
 }
-/* 순서 창: 자리가 바뀐 줄의 번호는 강조색 (PC 표의 바뀐 고르기 칸과 같은 뜻) */
-.ord.ord-on {
+/* 순서 편집 (SPEC 12.6) — 원본: hyper_hq apps/web/app/src/shared/phone/more.css · main 0298bbde (더보기 메뉴 순서)
+ * 손잡이만 끌림(touch-action none · 밖은 그냥 스크롤 · PC 는 줄 어디든) · 끄는 줄은 손가락을 따라감(펜 색 테두리 · 그림자 없음) · 놓일 자리는 --pen-soft */
+.nv-list {
+  position: relative;
+}
+.nv-list .nv-row {
+  cursor: grab;
+}
+.nv-list.nv-on .nv-row {
+  transition: transform 0.15s;
+}
+.nv-row .nv-hd {
+  margin: -10px -4px -10px 0; /* 줄 여백까지 누르는 자리 · 줄 높이는 그대로 */
+  width: 52px;
+  height: 44px;
+  display: inline-grid;
+  place-items: center;
+  color: var(--ink2);
+  border-radius: var(--r);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: grab;
+}
+.nv-list .nv-row.nv-drag {
+  position: relative;
+  z-index: 2;
+  background: var(--paper);
+  outline: 1px solid var(--pen);
+  outline-offset: -1px;
+  transition: none;
+  cursor: grabbing;
+}
+.nv-row.nv-drag .nv-hd {
+  cursor: grabbing;
   color: var(--pen);
+}
+.nv-list .nv-over {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  background: var(--pen-soft);
+  pointer-events: none;
 }
 .row2-m1.st-run,
 .row2-m1.st-idle,

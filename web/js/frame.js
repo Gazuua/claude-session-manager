@@ -66,9 +66,9 @@ export function updateTop() {
   if (t) t.textContent = TABS.find((x) => x[0] === ui.tab)[2];
 }
 
-/** 본문을 다시 그리지 않을 때: 창 · 메뉴가 열려 있거나 표의 고르기 칸을 만지는 중 */
+/** 본문을 다시 그리지 않을 때: 창 · 메뉴가 열려 있거나 · 순서를 끄는 중이거나 · 표의 고르기 칸을 만지는 중 */
 function frozen() {
-  if (ui.layer || ui.menu) return true;
+  if (ui.layer || ui.menu || ui.dragging) return true;
   const a = document.activeElement;
   return !!(a && a.tagName === 'SELECT' && a.closest('#scr'));
 }
@@ -84,6 +84,9 @@ export function render(force = false) {
   const html = data.status ? screen(phone) : '';
   if (html !== lastHtml) {
     document.getElementById('scr').innerHTML = html;
+    // 순서 편집에서 키로 옮기던 손잡이는 다시 그려도 그 손잡이에 머문다
+    const g = ui.focusGrip && [...document.querySelectorAll('[data-grip]')].find((x) => x.dataset.grip === ui.focusGrip);
+    if (g) g.focus();
     lastHtml = html;
   }
 }

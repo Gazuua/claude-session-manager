@@ -10,6 +10,7 @@
  *   api.js     서버 · 새로 읽기   actions.js  동작 (보내기 · 확인 창)
  *   actions-slots.js  슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작 (actions.js 에서 나눔)
  *   push.js    폰 알림 (서비스 워커 · 이 기기 구독)
+ *   reorder.js 순서 끌기 (hyper_hq 편집 모드 · 놓을 자리 계산 · 자동 스크롤)
  *   events.js  누름 · 키 · 주소   main.js     시작 */
 import { POLL_MS } from './state.js';
 import { poll } from './api.js';

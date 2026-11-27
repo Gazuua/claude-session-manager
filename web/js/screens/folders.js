@@ -18,10 +18,19 @@ export function foldersScreen(phone) {
   const f = data.folders;
   if (!f) return phone ? '' : pageHead('folder', '폴더');
   const full = f.managed.length >= f.max;
-  const managed = f.managed
-    .map((s) => {
-      const op = s.protected ? '' : can() ? `<button type="button" class="btn ghost sm" data-act="remove" data-id="${esc(s.id)}">빼기</button>` : '';
-      return `<div class="row2"><div class="row2-a"><div class="row2-t"><span class="ord num">${s.order}</span>${esc(s.title)}${s.protected ? '<span class="tg">보호</span>' : ''}</div><div class="row2-s">${esc(shownDir(s.dir))}</div></div><div></div><div class="row2-ops">${op}</div></div>`;
+  // 순서 편집 (SPEC 12.6 · hyper_hq 편집 모드): 줄 끝 빼기 대신 손잡이 ⠿ · 저장이 끝날 때까지는 그린 순서(ui.orderIds)
+  const ordering = ui.ordering && can() && f.managed.length > 1;
+  let list = f.managed;
+  if (ui.orderIds) {
+    const byId = new Map(list.map((s) => [s.id, s]));
+    const mine = ui.orderIds.map((id) => byId.get(id)).filter(Boolean);
+    if (mine.length === list.length) list = mine;
+  }
+  const managed = list
+    .map((s, i) => {
+      const remove = s.protected ? '' : can() ? `<button type="button" class="btn ghost sm" data-act="remove" data-id="${esc(s.id)}">빼기</button>` : '';
+      const op = ordering ? `<button type="button" class="nv-hd" data-grip="${esc(s.id)}" aria-label="${esc(s.title)} 옮기기">${I('grip')}</button>` : remove;
+      return `<div class="row2${ordering ? ' nv-row' : ''}"><div class="row2-a"><div class="row2-t"><span class="ord num">${i + 1}</span>${esc(s.title)}${s.protected ? '<span class="tg">보호</span>' : ''}</div><div class="row2-s">${esc(shownDir(s.dir))}</div></div><div></div><div class="row2-ops">${op}</div></div>`;
     })
     .join('');
   const kids = f.children || f.candidates || [];
@@ -37,8 +46,8 @@ export function foldersScreen(phone) {
         .join('')
     : '<div class="empty">없음</div>';
   const newBtn = can() && !full && !(data.status && data.status.daemon.dryRun) ? `<button type="button" class="btn sm ghost" data-act="new-folder">${I('folder')}새 폴더</button>` : '';
-  // 순서 (SPEC 12.6): 둘 이상일 때 · 목록 번호 = 탭 순서 (떠 있는 탭은 다음 탭 다시 만들기 때 옮겨진다)
-  const orderBtn = can() && f.managed.length > 1 ? `<button type="button" class="btn sm ghost" data-act="order">${I('sort')}순서</button>` : '';
-  const body = `<section class="card">${cardHead('folder', '관리 중', `<span class="num">${f.managed.length}</span>`, orderBtn)}${managed}</section><section class="card">${cardHead('plus', '추가', '', newBtn)}${crumbs(f.parent || ui.folderDir || '')}${rows}</section>`;
+  // 순서 (SPEC 12.6): 둘 이상일 때 · 목록 번호 = 탭 순서 (떠 있는 탭은 다음 탭 다시 만들기 때 옮겨진다) · 편집 중이면 ✓ 완료
+  const orderBtn = !can() || f.managed.length < 2 ? '' : ordering ? `<button type="button" class="btn sm" data-act="order-done">${I('check')}완료</button>` : `<button type="button" class="btn sm ghost" data-act="order">${I('grip')}순서</button>`;
+  const body = `<section class="card">${cardHead('folder', '관리 중', `<span class="num">${f.managed.length}</span>`, orderBtn)}<div${ordering ? ' class="nv-list"' : ''}>${managed}</div></section><section class="card">${cardHead('plus', '추가', '', newBtn)}${crumbs(f.parent || ui.folderDir || '')}${rows}</section>`;
   return phone ? body : `${pageHead('folder', '폴더', f.managed.length)}<div class="narrow">${body}</div>`;
 }

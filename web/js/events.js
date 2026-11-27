@@ -31,14 +31,16 @@ import {
   confirmRecreate,
   cancelRecreate,
 } from './actions.js';
-import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd, openOrderDialog, moveOrder, saveOrder } from './actions-slots.js';
-import { orderChanged } from './dialogs.js';
+import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd, startOrdering, finishOrdering, dropOrder, keyMoveOrder } from './actions-slots.js';
+import { dragTarget, startDrag } from './reorder.js';
 import { togglePush, setPushGroup, testPush, removePushDevice } from './push.js';
 
 function setTab(t) {
   if (!TABS.some((x) => x[0] === t)) return;
   ui.tab = t;
   ui.menu = null;
+  ui.ordering = false; // 순서 편집은 그 화면에서만
+  ui.focusGrip = null;
   if (location.hash !== `#${t}`) history.replaceState(null, '', `#${t}`);
   const scr = document.getElementById('scr');
   if (scr && frameKind() === 'phone') scr.scrollTop = 0;
@@ -47,12 +49,11 @@ function setTab(t) {
   poll();
 }
 
-/** 편집 창(세션 하나 · 전체 · 폴더 추가 · 순서)의 저장 */
+/** 편집 창(세션 하나 · 전체 · 폴더 추가)의 저장 */
 function saveLayer(L) {
   if (L.kind === 'slot') saveSlot(L.id, L.form);
   else if (L.kind === 'all') saveAll(L);
   else if (L.kind === 'add') saveAdd(L);
-  else if (L.kind === 'order' && orderChanged(L)) saveOrder(L);
 }
 
 /** 창(시트 · 확인 · 설정 · 셸 · 추가 · 팝업) 안의 누름 */
@@ -72,10 +73,7 @@ function onLayerClick(L, el, a, id) {
     else if (n) L.form[n] = v;
     renderLayer();
   } else if (a === 'save') saveLayer(L);
-  else if (L.kind === 'order' && (a === 'ord-up' || a === 'ord-down')) {
-    moveOrder(L, id, a === 'ord-up' ? -1 : 1);
-    renderLayer();
-  } else if (L.kind === 'shells' && a === 'shell-kill') {
+  else if (L.kind === 'shells' && a === 'shell-kill') {
     confirmShellKill(L.id, Number(el.dataset.pid), el.dataset.start);
   } else if (L.kind === 'sheet') {
     // 아래 시트의 줄: 시트를 닫고 본문의 같은 동작
@@ -196,7 +194,10 @@ function onPageClick(el, a, id) {
       openNewFolderDialog();
       break;
     case 'order':
-      openOrderDialog();
+      startOrdering();
+      break;
+    case 'order-done':
+      finishOrdering();
       break;
     case 'folder-go':
       // 폴더 화면: 그 폴더로 들어가거나 위로 (서버가 준 경로만)
@@ -270,6 +271,16 @@ function onInput(e) {
 
 function onKey(e) {
   const L = ui.layer;
+  // 순서 편집: 손잡이에서 ↑ · ↓ = 한 칸 · Esc = 완료
+  if (ui.ordering && !L && e.target.dataset && e.target.dataset.grip && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    e.preventDefault();
+    keyMoveOrder(e.target.dataset.grip, e.key === 'ArrowUp' ? -1 : 1);
+    return;
+  }
+  if (e.key === 'Escape' && ui.ordering && !L) {
+    finishOrdering();
+    return;
+  }
   if (e.key === 'Escape') {
     if (L && !L.busy) {
       e.preventDefault();
@@ -283,7 +294,7 @@ function onKey(e) {
   if (e.key === 'Enter' && L && !L.busy && !e.isComposing) {
     const t = e.target;
     if (t.tagName === 'BUTTON' || t.tagName === 'TEXTAREA') return; // 단추(스위치도)는 제 일을 한다
-    if (L.kind === 'slot' || L.kind === 'add' || L.kind === 'order' || (L.kind === 'all' && !(L.off && L.off(L)))) {
+    if (L.kind === 'slot' || L.kind === 'add' || (L.kind === 'all' && !(L.off && L.off(L)))) {
       e.preventDefault();
       saveLayer(L);
     }
@@ -310,6 +321,11 @@ export function bindEvents() {
   document.addEventListener('change', onChange);
   document.addEventListener('input', onInput);
   document.addEventListener('keydown', onKey);
+  // 순서 끌기 (PC = 줄 어디든 · 폰 = 손잡이만 · reorder.js)
+  document.addEventListener('pointerdown', (e) => {
+    const row = dragTarget(e);
+    if (row) startDrag(e, row, dropOrder);
+  });
   window.addEventListener('hashchange', () => setTab(tabFromHash()));
   window.matchMedia('(max-width: 700px)').addEventListener('change', () => {
     resetFrame();
