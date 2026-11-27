@@ -330,6 +330,19 @@ class SlotActions {
     return { ok: true, id, launched };
   }
 
+  /** 순서 바꾸기 (SPEC 12.6 · 사용자 승인 2026-11-28): order = 모든 슬롯 id 를 새 차례대로 (빠지거나 · 겹치거나 · 모르는 id 면 거절)
+   *  목록 · 화면 번호만 바뀐다. 떠 있는 탭은 옮기지 않는다 (WT 명령줄로는 탭을 옮길 수 없다 · v0.26) — 탭 순서는 다음 탭 다시 만들기 · 재부팅 · 교체 때 */
+  reorder(order) {
+    const m = this.m;
+    const byId = new Map(m.slots.map((s) => [s.id, s]));
+    if (!Array.isArray(order) || order.length !== m.slots.length || new Set(order).size !== order.length || !order.every((id) => byId.has(id))) return { ok: false, status: 400, error: 'order' };
+    if (order.every((id, i) => m.slots[i].id === id)) return { ok: true, changed: false };
+    m.slots = saveSlots(m.cfg, order.map((id, i) => ({ ...byId.get(id), order: i + 1 })));
+    m.events.append({ kind: 'settings', action: '순서', text: m.slots.map((s) => s.title).join(' ') });
+    m.kick();
+    return { ok: true, changed: true };
+  }
+
   /** 탭이 없는 슬롯을 띄운다 (SPEC 11 「빠진 세션 띄우기」 · 기동 때) — 이미 떠 있는 것(세션 · 래퍼)은 다시 띄우지 않는다 */
   async launchMissing(reason = 'missing') {
     const m = this.m;

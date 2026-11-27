@@ -31,7 +31,8 @@ import {
   confirmRecreate,
   cancelRecreate,
 } from './actions.js';
-import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd } from './actions-slots.js';
+import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd, openOrderDialog, moveOrder, saveOrder } from './actions-slots.js';
+import { orderChanged } from './dialogs.js';
 
 function setTab(t) {
   if (!TABS.some((x) => x[0] === t)) return;
@@ -45,11 +46,12 @@ function setTab(t) {
   poll();
 }
 
-/** 설정 창 셋(세션 하나 · 전체 · 폴더 추가)의 저장 */
+/** 편집 창(세션 하나 · 전체 · 폴더 추가 · 순서)의 저장 */
 function saveLayer(L) {
   if (L.kind === 'slot') saveSlot(L.id, L.form);
   else if (L.kind === 'all') saveAll(L);
   else if (L.kind === 'add') saveAdd(L);
+  else if (L.kind === 'order' && orderChanged(L)) saveOrder(L);
 }
 
 /** 창(시트 · 확인 · 설정 · 셸 · 추가 · 팝업) 안의 누름 */
@@ -69,7 +71,10 @@ function onLayerClick(L, el, a, id) {
     else if (n) L.form[n] = v;
     renderLayer();
   } else if (a === 'save') saveLayer(L);
-  else if (L.kind === 'shells' && a === 'shell-kill') {
+  else if (L.kind === 'order' && (a === 'ord-up' || a === 'ord-down')) {
+    moveOrder(L, id, a === 'ord-up' ? -1 : 1);
+    renderLayer();
+  } else if (L.kind === 'shells' && a === 'shell-kill') {
     confirmShellKill(L.id, Number(el.dataset.pid), el.dataset.start);
   } else if (L.kind === 'sheet') {
     // 아래 시트의 줄: 시트를 닫고 본문의 같은 동작
@@ -176,6 +181,9 @@ function onPageClick(el, a, id) {
     case 'new-folder':
       openNewFolderDialog();
       break;
+    case 'order':
+      openOrderDialog();
+      break;
     case 'folder-go':
       // 폴더 화면: 그 폴더로 들어가거나 위로 (서버가 준 경로만)
       ui.folderDir = el.dataset.dir || '';
@@ -261,7 +269,7 @@ function onKey(e) {
   if (e.key === 'Enter' && L && !L.busy && !e.isComposing) {
     const t = e.target;
     if (t.tagName === 'BUTTON' || t.tagName === 'TEXTAREA') return; // 단추(스위치도)는 제 일을 한다
-    if (L.kind === 'slot' || L.kind === 'add' || (L.kind === 'all' && !(L.off && L.off(L)))) {
+    if (L.kind === 'slot' || L.kind === 'add' || L.kind === 'order' || (L.kind === 'all' && !(L.off && L.off(L)))) {
       e.preventDefault();
       saveLayer(L);
     }

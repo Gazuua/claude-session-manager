@@ -3,7 +3,7 @@
  * - 읽기: 상태 · 이벤트 · 폴더 후보
  * - 바꾸기: 모두 POST · CSRF 확인 (SPEC 15). 되돌리기 어려운 동작은 본문에 confirm: true 가 있어야 한다 (SPEC 14.4 · A14)
  *     confirm 필요: 모드 전환 · 재시작 · 지금 압축 · 끄기 · 전체 끄기 · 새 대화로 켜기 · 빼기 · 「지금」 적용(작업 중일 때) · 기존 탭 교체 · 탭 다시 만들기 · 셸 종료
- *     confirm 없이: 자동 전환 켜기/끄기 · 설정 저장(쉴 때) · 재부팅 후 이어서 진행 · 이어서 진행 · 폴더 추가 · 켜기 · 전체 켜기 · 빠진 세션 띄우기
+ *     confirm 없이: 자동 전환 켜기/끄기 · 설정 저장(쉴 때) · 재부팅 후 이어서 진행 · 이어서 진행 · 폴더 추가 · 순서 · 켜기 · 전체 켜기 · 빠진 세션 띄우기
  * - 내부 (127.0.0.1 · 토큰): 실행 계획 묻기 · 상태 알리기 (래퍼) · 빠진 세션 띄우기 (bin/open-tabs.js · claude-all.bat) */
 const { folderChildren, normRel, MODEL_POLICIES, EFFORT_POLICIES } = require('../slots.js');
 const { csrfOk, internalOk } = require('./security.js');
@@ -173,7 +173,11 @@ function makeApi({ cfg, monitor, events, getSlots, token }) {
         // create: 새 폴더 (SPEC 12.5) — dir 은 상대 경로 (마지막 마디만 새로 · 그 위는 이미 있는 진짜 폴더 · 감시가 검사한다 · slots.js createFolder)
         return out(await monitor.addSlot({ dir: b.dir, title: b.title, position: b.position, model: b.model, effort: b.effort, autocompact: b.autocompact, launchNow: b.launchNow !== false, newConversation: b.newConversation === true, create: b.create === true }));
       }),
-      // 전체 모델 (SPEC 14.4): 모든 슬롯 · 쉴 때 · 언제나 confirm 필요
+      // 순서 (SPEC 12.6): 모든 슬롯 id 를 새 차례대로 · 바로 (되돌리기 쉽다 · 떠 있는 탭은 그대로)
+      '/api/slots/order': post(async ({ body: b }) => {
+        if (!Array.isArray(b.order) || b.order.length > cfg.maxSlots || !b.order.every(isSlotId)) return bad('order');
+        return out(monitor.reorderSlots(b.order));
+      }),
       // 전체 켜기 · 끄기 (SPEC 12.4 · 14.4): 켜기는 바로 · 끄기는 confirm 필요 → { ok, done: [슬롯 id], failed: [{ id, error }] }
       '/api/slots/on': post(async () => out(monitor.slotsOn())),
       '/api/slots/off': post(async ({ body: b }) => {

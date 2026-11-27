@@ -31,6 +31,7 @@ function fakeMonitor() {
     slotsOn: rec('on-all', { ok: true, done: ['a'], failed: [] }),
     slotsOff: rec('off-all', { ok: true, done: ['a'], failed: [] }),
     addSlot: rec('add', { ok: true, id: 'x' }),
+    reorderSlots: rec('order', { ok: true, changed: true }),
     setResumeOnBoot: rec('boot'),
     setResumeOnRestart: (v) => {
       calls.push(['rsr', v]);
@@ -351,3 +352,13 @@ test('폴더 목록 · 여러 단계 (SPEC 12.1): ?parent= 로 그 폴더의 하
   assert.equal((await get('/api/folders?parent=x%5Cb')).body.parent, 'x/b', '\\ 도 받아 / 로');
   for (const bad of ['..', '..%2Fx', 'C%3A%2Fx', 'missing', 'x%2F..%2Fy']) assert.equal((await get('/api/folders?parent=' + bad)).status, 400, bad);
 });
+
+test('순서: confirm 없이 · 슬롯 id 배열만 (모양이 틀리면 400 · 감시에 닿지 않음)', async (t) => {
+  const mon = await withServer(t);
+  for (const bad of [{}, { order: 'a,b' }, { order: ['a', 'b/c'] }, { order: [1, 2] }, { order: Array.from({ length: 13 }, (_, i) => `s${i}`) }]) assert.equal((await call('/api/slots/order', bad)).status, 400, JSON.stringify(bad));
+  assert.equal(mon.calls.length, 0);
+  const r = await call('/api/slots/order', { order: ['b', 'a'] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(mon.calls[0], ['order', ['b', 'a']]);
+});
+

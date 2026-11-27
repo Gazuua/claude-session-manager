@@ -1,5 +1,5 @@
 /* 슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작 (SPEC 12 · 14.4) — actions.js 에서 나눴다 (파일 하나 500줄까지)
- * 켜기 · 끄기 · 전체 켜기 · 끄기 (12.4) · 빼기 (12.3) · 폴더 추가 (12.2) · 새 폴더 (12.5)
+ * 켜기 · 끄기 · 전체 켜기 · 끄기 (12.4) · 빼기 (12.3) · 순서 (12.6) · 폴더 추가 (12.2) · 새 폴더 (12.5)
  * 보내고 알리는 일(act)은 actions.js 것을 쓴다 */
 import { ui, data, slotOf } from './state.js';
 import { esc } from './fmt.js';
@@ -108,6 +108,32 @@ export function confirmRemove(id) {
     run: () => act(postJson(`api/slots/${encodeURIComponent(id)}/remove`, { confirm: true, stopSession: !!(L.seg && L.seg.value === 'stop') }), `빼기 · ${v.title}`, `빼기 실패 · ${v.title}`),
   };
   openLayer(L);
+}
+
+/* ───── 순서 (SPEC 12.6) — 바로 저장 (되돌리기 쉽다) · 떠 있는 탭은 다음 탭 다시 만들기 때 ───── */
+
+export function openOrderDialog() {
+  const ids = data.status ? data.status.slots.map((v) => v.id) : [];
+  if (ids.length < 2) return;
+  openLayer({ kind: 'order', order: [...ids], from: ids, focus: null });
+}
+
+/** 위 · 아래 한 칸 (d = -1 · 1) — 누른 단추에 머문다 (끝에 닿으면 반대쪽 단추로) */
+export function moveOrder(L, id, d) {
+  const i = L.order.indexOf(id);
+  const j = i + d;
+  if (i < 0 || j < 0 || j >= L.order.length) return;
+  [L.order[i], L.order[j]] = [L.order[j], L.order[i]];
+  const edge = j === 0 || j === L.order.length - 1;
+  L.focus = `${edge ? (d < 0 ? 'down' : 'up') : d < 0 ? 'up' : 'down'}:${id}`;
+}
+
+const ORDER_FAIL = { order: '목록이 바뀜' };
+
+export function saveOrder(L) {
+  act(postJson('api/slots/order', { order: L.order }), '순서 · 탭은 다시 만들 때', (r) => `순서 안 바꿈 · ${ORDER_FAIL[r.body && r.body.error] || (r.body && r.body.error) || '실패'}`).then((r) => {
+    if (r.ok) data.folders = null;
+  });
 }
 
 /* ───── 폴더 추가 (SPEC 12.2) ───── */

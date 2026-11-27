@@ -309,3 +309,20 @@ test('여러 단계 폴더: 중간에 링크 · 정션이 끼면 넣지 않는�
   assert.equal(fs.existsSync(path.join(outside, 'new1')), false);
   assert.equal((await w.mon.addSlot({ dir: 'tools/real', launchNow: false })).ok, true);
 });
+
+test('순서 (SPEC 12.6): 모든 슬롯을 새 차례로 · slots.json · 화면 번호 · 로그 · 같으면 그대로 · 빠지거나 겹치거나 모르는 id 는 거절 · 탭은 옮기지 않는다', async (t) => {
+  const w = world(t);
+  await w.mon.tick();
+  assert.deepEqual(w.mon.reorderSlots(['p', 'a', 'b']), { ok: true, changed: true });
+  assert.deepEqual(saved(w).map((s) => [s.id, s.order]), [['p', 1], ['a', 2], ['b', 3]]);
+  assert.deepEqual(w.mon.slots.map((s) => s.id), ['p', 'a', 'b']);
+  assert.deepEqual(evs(w).filter((e) => e[0] === '순서'), [['순서', null, 'p a b']]);
+  await w.mon.tick();
+  assert.deepEqual(w.mon.snap.slots.map((v) => [v.id, v.order]), [['p', 1], ['a', 2], ['b', 3]], '화면 번호');
+  assert.equal(saved(w)[1].model, 'auto', '다른 값은 그대로');
+  assert.deepEqual(w.mon.reorderSlots(['p', 'a', 'b']), { ok: true, changed: false });
+  for (const bad of [['p', 'a'], ['p', 'a', 'a'], ['p', 'a', 'x'], ['p', 'a', 'b', 'x'], 'p,a,b', null]) assert.equal(w.mon.reorderSlots(bad).error, 'order', JSON.stringify(bad));
+  assert.equal(evs(w).filter((e) => e[0] === '순서').length, 1);
+  assert.deepEqual(w.calls.launches, [], '탭을 띄우지 않는다');
+  assert.deepEqual(w.calls.kills, [], '아무것도 끄지 않는다');
+});

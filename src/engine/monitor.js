@@ -356,6 +356,9 @@ class Monitor {
   addSlot(o) {
     return this.actions.add(o);
   }
+  reorderSlots(order) {
+    return this.actions.reorder(order);
+  }
   hasConversation(dir) {
     return this.actions.hasConversation(dir);
   }

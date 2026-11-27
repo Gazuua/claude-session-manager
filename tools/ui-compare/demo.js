@@ -43,6 +43,7 @@ function status() {
     ...base,
     daemon: { ...base.daemon, claudeVersion: '2.1.332', workspace: 'C:\\Users\\dev\\.workspace' },
     updates: { channel: 'latest', installed: '2.1.332', latest: '2.1.332', checkedAt: NOW - 5 * MIN, error: null, checking: false, updating: false, outdated: 0 },
+    login: { loggedIn: true, expiresAt: NOW + 25 * 86400e3, checkedAt: NOW - 5 * MIN, error: null, checking: false, level: null },
     mode: { ...base.mode, since: NOW - 2 * 3600e3, lastLimit: { ...base.mode.lastLimit, slot: 'web', t: NOW - 2 * 3600e3 } },
     slots: list,
     counts: { ask: count('ask'), busy: count('busy'), shell: count('shell'), idle: count('idle'), pending: list.filter((v) => v.pending).length, off: count('off'), limit: 0 },

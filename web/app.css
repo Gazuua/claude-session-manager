@@ -99,6 +99,10 @@
   font-weight: 500;
   margin-right: 8px;
 }
+/* 순서 창: 자리가 바뀐 줄의 번호는 강조색 (PC 표의 바뀐 고르기 칸과 같은 뜻) */
+.ord.ord-on {
+  color: var(--pen);
+}
 .row2-m1.st-run,
 .row2-m1.st-idle,
 .row2-m1.st-pend,
@@ -327,9 +331,15 @@ a.btn {
 .tbl.ses td.ops {
   overflow: visible;
 }
-.btn:disabled {
+.btn:disabled,
+.ic:disabled {
   opacity: 0.5;
   cursor: default;
+}
+/* 누를 수 없는 아이콘 단추는 올려도 바뀌지 않는다 (순서 창의 맨 위 · 맨 아래) */
+.ic:disabled:hover {
+  background: none;
+  color: var(--ink2);
 }
 /* Claude Code 버전 칸 (설정 → 데몬): 버전 · 최신 · 단추가 오른쪽에 모여 줄바꿈 */
 .ver {

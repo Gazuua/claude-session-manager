@@ -1,6 +1,6 @@
 /* 선 아이콘 — 원본: hyper_hq apps/web/app/src/shared/icons.js · main 0478f5cf (2026-11-12) 에서 쓰는 것만 옮김 (DESIGN.md 1절)
  * 16×16 · 선 1.4px · 둥근 끝 · 채움 없음 · 색은 currentColor. 사용: hqIcon('list') → <svg class="hqi">…</svg>
- * folder · compact 는 원본 세트에 없어 같은 규칙으로 새로 그림 (DESIGN.md 5절) */
+ * folder · compact · up · sort 는 원본 세트에 없어 같은 규칙으로 새로 그림 (DESIGN.md 5절) */
 window.HQI = {
   // 원본 그대로
   list: '<path d="M5.5 4.5h8M5.5 8h8M5.5 11.5h8M2.6 4.5h.4M2.6 8h.4M2.6 11.5h.4"/>',
@@ -33,5 +33,7 @@ window.HQI = {
   stop: '<rect x="4" y="4" width="8" height="8" rx="1.2"/>', // 즉시 중단 · 네모
   folder: '<path d="M2.5 4.5a1 1 0 0 1 1-1h2.8l1.4 1.5h4.8a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z"/><path d="M2.5 7h11"/>',
   compact: '<path d="M5.5 2.5v3h-3M10.5 2.5v3h3M5.5 13.5v-3h-3M10.5 13.5v-3h3"/>', // 지금 압축 · 안쪽을 향한 네 모서리
+  up: '<path d="M3.5 10 8 5.5 12.5 10"/>', // 위로 (순서 · down 을 뒤집은 것)
+  sort: '<path d="M5.5 13V3M3 5.5 5.5 3 8 5.5M10.5 3v10M8 10.5l2.5 2.5 2.5-2.5"/>', // 순서 · 위아래 화살표 둘
 };
 window.hqIcon = (name, cls = '') => `<svg class="hqi ${cls}" viewBox="0 0 16 16" aria-hidden="true">${window.HQI[name] || ''}</svg>`;
