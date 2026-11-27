@@ -4,7 +4,8 @@
  * - 바꾸기: 모두 POST · CSRF 확인 (SPEC 15). 되돌리기 어려운 동작은 본문에 confirm: true 가 있어야 한다 (SPEC 14.4 · A14)
  *     confirm 필요: 모드 전환 · 재시작 · 지금 압축 · 끄기 · 전체 끄기 · 새 대화로 켜기 · 빼기 · 「지금」 적용(작업 중일 때) · 기존 탭 교체 · 탭 다시 만들기 · 셸 종료
  *     confirm 없이: 자동 전환 켜기/끄기 · 설정 저장(쉴 때) · 재부팅 후 이어서 진행 · 이어서 진행 · 폴더 추가 · 순서 · 폰 알림 · 켜기 · 전체 켜기 · 빠진 세션 띄우기
- * - 내부 (127.0.0.1 · 토큰): 실행 계획 묻기 · 상태 알리기 (래퍼) · 빠진 세션 띄우기 (bin/open-tabs.js · claude-all.bat) */
+ * - 내부 (127.0.0.1 · 토큰): 실행 계획 묻기 · 상태 알리기 (래퍼) · 빠진 세션 띄우기 (bin/open-tabs.js · claude-all.bat) · 데몬 끄기 (PC 트레이 · bin/tray.ps1)
+ * - /healthz?tray=1 요약 (health · PC 트레이) */
 const { folderChildren, normRel, MODEL_POLICIES, EFFORT_POLICIES } = require('../slots.js');
 const { csrfOk, internalOk } = require('./security.js');
 
@@ -23,7 +24,7 @@ const bad = (error, status = 400) => ({ status, body: { error } });
 const groupOf = (b) => (b.group === undefined || b.group === null ? undefined : typeof b.group === 'string' && b.group.length <= 40 ? b.group : false);
 const out = (r) => (r && r.ok === false ? { status: r.status || 400, body: { error: r.error, ...r } } : r);
 
-function makeApi({ cfg, monitor, events, getSlots, token }) {
+function makeApi({ cfg, monitor, events, getSlots, token, quit = null }) {
   /** POST 는 모두 CSRF 확인을 거친다 */
   const post = (fn) => async (ctx) => {
     if (!csrfOk(ctx.req, cfg)) return bad('csrf', 403);
@@ -83,6 +84,24 @@ function makeApi({ cfg, monitor, events, getSlots, token }) {
   };
 
   return {
+    /** PC 트레이용 짧은 요약 (SPEC 14.7): 모드 · 복귀 시각 · 세션 수 · 상태별 수 · 로그인 · 사용량 단계만 — 이름 · 경로 · 세션 ID 없음 */
+    health() {
+      const s = monitor.snap;
+      if (!s) return { ok: true, starting: true };
+      const c = s.counts || {};
+      return {
+        ok: true,
+        version: s.daemon.version,
+        dryRun: !!s.daemon.dryRun,
+        mode: s.mode.mode,
+        returnAt: s.mode.mode === 'opus' ? s.mode.fableBlockedUntil || null : null,
+        slots: s.slots.length,
+        ask: c.ask || 0,
+        busy: c.busy || 0,
+        shell: c.shell || 0,
+        login: s.login ? s.login.level || null : null,
+      };
+    },
     get: {
       '/api/status': ({ who }) => (monitor.snap ? { ...monitor.snap, access: who.via } : { status: 503, body: { error: 'starting' } }),
       '/api/events': ({ url }) => {
@@ -245,6 +264,13 @@ function makeApi({ cfg, monitor, events, getSlots, token }) {
       if (req.method !== 'POST') return json(res, 405, { error: 'method' });
       const b = await readBody(req);
       // 빠진 세션 띄우기 (대시보드와 같다 · 이미 떠 있는 세션은 그대로) — 기존 탭 수를 같이 준다 (그것은 「기존 탭 교체」로)
+      // 데몬 끄기 (PC 트레이 · SPEC 14.7): 세션 · 탭은 그대로 · 작업 스케줄러는 「끝남」으로 본다 (다시 띄우지 않음) — 응답을 보낸 뒤에 끈다
+      if (url.pathname === '/internal/quit') {
+        if (!quit) return json(res, 404, { error: 'not found' });
+        json(res, 200, { ok: true });
+        setTimeout(() => quit('트레이'), 100);
+        return undefined;
+      }
       if (url.pathname === '/internal/launch-missing') {
         const r = await monitor.launchMissing('missing');
         return json(res, 200, { ...r, legacy: (monitor.snap && monitor.snap.legacy) || 0 });

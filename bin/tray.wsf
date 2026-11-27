@@ -1,0 +1,13 @@
+<job>
+<script language="JScript">
+// Session manager tray: run bin\tray.ps1 with no window (SPEC 14.7). The task claude-session-manager-tray (bin\install-task.ps1, at logon) runs this file:
+//   wscript.exe //B bin\tray.wsf   ->   powershell.exe -STA -File bin\tray.ps1   (one tray only: tray.ps1 holds a mutex)
+// Same as hyper_hq tools\tray.wsf (main 5de5fcc9). powershell.exe started directly by the task would flash a console window; wscript starts it hidden.
+// This script ends at once; the tray keeps running until logoff. The folder is taken from where this file is. ASCII only.
+var sh = new ActiveXObject("WScript.Shell");
+var fso = new ActiveXObject("Scripting.FileSystemObject");
+var root = fso.GetParentFolderName(fso.GetParentFolderName(WScript.ScriptFullName));
+sh.CurrentDirectory = root;
+sh.Run('powershell.exe -NoProfile -NonInteractive -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + root + '\\bin\\tray.ps1"', 0, false);
+</script>
+</job>

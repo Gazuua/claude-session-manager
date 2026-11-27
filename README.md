@@ -15,6 +15,7 @@ Windows Terminal 탭에 띄워 둔 Claude Code 세션 여러 개를 데몬 하�
 - **탭 순서 유지**: 끌 때 claude만 끄고 탭은 남겨 두어, 다시 켜도 순서가 그대로입니다. 재부팅 뒤에는 슬롯 순서대로 탭을 엽니다.
 - **사용량**: statusline 처럼 세션 한도(5시간) · 주간 한도를 막대로 보고, 많이 쓰면 폰으로 알립니다.
 - **폰 알림**: 답 대기 · 모드 전환 · 경고를 폰 알림으로 받습니다. 답 대기 알림을 누르면 그 세션의 Remote Control이 열립니다. 앱 없이 Web Push(PWA)로, 암호화와 서명을 npm 없이 `node:crypto`로 직접 구현했습니다.
+- **PC 트레이**: 알림 영역 아이콘으로 데몬 상태를 보고 시작 · 재시작 · 종료합니다. 데몬이 멈추면 트레이가 대신 폰 알림을 보냅니다.
 - **Claude Code 업데이트**: 새 버전을 확인해 설치하고, 옛 버전으로 도는 세션을 다시 띄웁니다. 로그인이 끝나기 7일 전부터 알려 줍니다.
 - **폰 우선**: 폰 화면을 먼저 맞췄습니다. 밖에서는 Tailscale로 tailnet 안에서만 엽니다. 라이트 · 다크.
 
@@ -151,6 +152,7 @@ node tools/ui-compare/run.js <옛 web 폴더>        # 화면 코드를 크게 �
 ## 운영
 
 - 작업 스케줄러 `claude-session-manager`: 로그인 30초 뒤, 창 없이(`conhost --headless`), `--boot`. 등록 · 해제는 `bin/install-task.ps1`.
+- PC 트레이 `claude-session-manager-tray` (`bin/tray.ps1`): 알림 영역 아이콘으로 데몬 상태 · 모드 · 세션 수를 보고 데몬을 시작 · 재시작 · 종료합니다. 데몬이 멈추면 트레이가 대신 폰 알림을 보냅니다. 등록은 `bin/install-task.ps1 -Tray`, 확인은 `-Dump` · `-Render <png>`.
 - 코드를 바꾼 뒤 반영: `powershell -ExecutionPolicy Bypass -File bin\restart-daemon.ps1` (관리자 · `-CheckOnly`는 확인만 하고 바꾸지 않습니다)
   1. 상태를 읽어 진행 중인 재시작 · 압축 · 교체 · 다시 만들기 · 업데이트가 없는지 봅니다. 있거나 상태를 못 읽으면 멈춥니다.
   2. 작업을 멈추고, 옛 데몬이 끝난 것을 확인한 뒤에만 다시 시작합니다. 손으로 할 때도 이 순서를 지킵니다. 옛 데몬이 살아 있을 때 시작하면 새 데몬이 잠금에 막혀 끝나고 데몬이 빕니다 (FINDINGS 10.30).

@@ -133,7 +133,8 @@ async function start(cfg, { boot = false } = {}) {
   const monitor = new Monitor({ cfg, slots, state, fresh, events, liveness: new Liveness(), version: VERSION, persist: (st) => saveState(cfg, st), updater, auth: authStatus, pushSend: sendPush });
   await monitor.tick();
 
-  const api = makeApi({ cfg, monitor, events, getSlots: () => monitor.slots, token });
+  let stopRef = null; // 아래에서 정한다 (트레이의 데몬 끄기 · /internal/quit)
+  const api = makeApi({ cfg, monitor, events, getSlots: () => monitor.slots, token, quit: (why) => stopRef && stopRef(why) });
   const server = createServer({ cfg, api, onError: (e) => console.error('[http]', e && e.stack ? e.stack : e) });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -165,6 +166,7 @@ async function start(cfg, { boot = false } = {}) {
     release();
     setTimeout(() => process.exit(0), 300).unref();
   };
+  stopRef = stop;
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) process.on(sig, () => stop(sig));
   parentWatch = watchParent((ppid) => stop(`부모 ${ppid} 끝남`));
   return { server, monitor, events, stop };

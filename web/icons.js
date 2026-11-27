@@ -28,6 +28,8 @@ window.HQI = {
   bell: '<path d="M4 11.2V7.3a4 4 0 0 1 8 0v3.9l1.2 1.3H2.8z"/><path d="M6.6 14h2.8"/>',
   // 원본 그대로 · main 5de5fcc9 (시작 · 오른쪽 세모): 작업 재개
   play: '<path d="M5.3 3.4v9.2l7.3-4.6z"/>',
+  // 원본 그대로 · shared/icons.js bc8cc0c6 (집): PC 트레이 「열기」 (SPEC 14.7 · tools/make-icons.js 가 bin/tray 로 그린다)
+  home: '<path d="M2.5 7.2 8 2.8l5.5 4.4V13a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5z"/><path d="M6.3 13.5V9.6h3.4v3.9"/>',
   // 원본 그대로 · shared/icons.js bc8cc0c6 (끌기 손잡이 ⠿): 순서 편집 (SPEC 12.6)
   grip: '<path d="M6 4h.01M10 4h.01M6 8h.01M10 8h.01M6 12h.01M10 12h.01" stroke-width="2.2"/>',
   // 이 프로젝트에서 새로 그림 (같은 규칙)

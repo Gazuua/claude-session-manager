@@ -579,3 +579,11 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
 - statusline 명령의 입력(JSON)에 `rate_limits`가 있다: `five_hour` · `seven_day` 마다 `used_percentage`(0 ~ 100) · `resets_at`(초). 사용자의 statusline(`~/.claude/statusline.py`)이 이것으로 `세션 한도` · `주간 한도` 줄을 그린다
 - 데몬이 이 값을 받는 길: 세션 기록에는 한도 오류 때만 `rate_limit_info`가 남는다 (평소에는 없음). 사용량 API 는 로그인 자격 증명을 읽어야 해서 쓰지 않는다 → statusline 이 받은 `rate_limits`를 `~/.claude/csm-rate-limits.json`에 남기게 했다 (사용자 승인 · 실패해도 statusline 출력은 그대로 · 임시 파일 → 이름 바꾸기)
 - 고친 뒤 몇 초 만에 실제 세션이 파일을 썼다. 11-28 00:49 이 PC 의 값은 `seven_day`만 (64% · 초기화 11-28 13:00 KST = Fable 주간 초기화와 같은 때) · `five_hour`는 없었다 — statusline 도 그때 `세션 한도 : N/A`. 언제 `five_hour`가 오는지는 더 봐야 한다 (데몬은 처음 보는 이름을 `keys`로 남긴다)
+
+### 10.40 PC 트레이 만들며 본 것 (2026-11-28)
+- hyper_hq `tools/tray.ps1`(main 5de5fcc9)을 옮겼다. 메뉴 · 그림(`-Render`) · 글자(`-Dump`)는 hyper_hq 와 같은 모양으로 나온다 (배율 100% · 줄 아이콘 16px · 알림 영역 16px)
+- 데몬은 부모가 끝나면 같이 끝난다 (FINDINGS 10.18 · 작업 스케줄러의 「끝내기」 대응) → 트레이 `-Do start` 로 node 를 바로 띄우면 그 PowerShell 이 끝나자 데몬도 끝났다 (`종료 · 부모 … 끝남`). 작업처럼 `conhost --headless` 아래에서 띄워 해결
+- 그 conhost 를 `UseShellExecute = false`로 띄우면 부른 쪽의 입출력 핸들을 물려받는다 → `-Do start | Out-String`처럼 출력을 받는 쪽이 데몬이 끝날 때까지 기다렸다. 셸 실행(창 숨김)으로 바꿔 해결
+- 데몬 끄기는 `/internal/quit`: 연습 데몬으로 재시작 1.6초 · 종료 0.7초 · 프로세스를 끄는 코드는 없다 (`test/tray.test.js`가 `Stop-Process` · `taskkill`을 막는다)
+- 끈 포트로 연결하면 거절이 바로 오지 않고 2초쯤 뒤에 실패한다 → 5초 간격 + 실패까지 2초라 세 번 연달아 못 읽는 데 25 ~ 35초 걸린다 (처음 적은 15초보다 길다 · SPEC 14.7 고침)
+- 끝에서 끝까지 (연습 설정 · Edge 구독 · WNS): 트레이 밖에서 데몬을 끔 → 34초 뒤 `데몬 응답 없음` → `폰 알림 down · 보냄 · 1/1` → 다시 띄움 → `데몬 다시 뜸` → `폰 알림 up · 보냄 · 1/1`

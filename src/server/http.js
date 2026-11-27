@@ -94,7 +94,11 @@ function createServer({ cfg, api, onError = () => {} }) {
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
-      if (req.method === 'GET' && url.pathname === '/healthz') return send(res, 200, 'ok', 'text/plain; charset=utf-8', { 'Cache-Control': 'no-store' });
+      // 생존 확인 — ?tray=1 이면 PC 트레이용 짧은 요약 (SPEC 14.7 · 이 PC 의 어느 프로세스나 읽으므로 대화 · 경로 · 세션 ID 는 넣지 않는다)
+      if (req.method === 'GET' && url.pathname === '/healthz') {
+        const h = url.searchParams.get('tray') === '1' && api.health ? api.health() : null;
+        return h ? json(res, 200, h) : send(res, 200, 'ok', 'text/plain; charset=utf-8', { 'Cache-Control': 'no-store' });
+      }
       if (req.method === 'GET' && url.pathname === '/favicon.ico') return send(res, 204, '', 'text/plain', { 'Cache-Control': 'public, max-age=86400' });
       if (!hostOk(req, cfg)) return json(res, 421, { error: 'host' });
       if (url.pathname.startsWith('/internal/')) return api.internal ? await api.internal(req, res, url, { json, readBody }) : json(res, 404, { error: 'not found' });
