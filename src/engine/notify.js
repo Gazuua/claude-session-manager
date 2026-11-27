@@ -3,6 +3,7 @@
  * 무엇을: 로그에 남는 일 가운데 세 묶음 (설정 화면에서 묶음마다 켜고 끈다)
  *   ask  답 대기 — askDelaySec 뒤에도 그대로 기다리면 (PC 에서 바로 답한 것까지 울리지 않게) · 누르면 그 세션의 Remote Control
  *   mode Fable 한도 · 모드 전환 (손으로 바꾼 전환은 빼고)
+ *   usage 사용량 — 세션 한도(5시간) 90% · 주간 한도 80% 를 넘으면 (engine/usage.js 가 남기는 로그 · SPEC 14.9)
  *   warn 그 밖의 경고 (바로 끝남 · 한도 · 재시작 보류 · 로그인 만료 …)
  * 어디로: 알림을 켠 기기마다 — data/push.json (기기 구독 · VAPID 열쇠 · 묶음 설정) · 암호화 · 보내기는 lib/webpush.js
  * 쏟아지지 않게: 같은 일(꼬리표)마다 쉬는 시간 · 1분에 6개까지 · 알림 자신의 로그(「알림 …」)는 다시 알리지 않는다
@@ -12,12 +13,12 @@ const path = require('node:path');
 const { readJson, writeJsonAtomic } = require('../lib/store.js');
 const { endpointOk, keysOk, makeVapidKeys, vapidOk } = require('../lib/webpush.js');
 
-const GROUPS = ['ask', 'mode', 'warn'];
-const GROUP_LABEL = { ask: '답 대기', mode: '모드 전환', warn: '경고' };
+const GROUPS = ['ask', 'mode', 'usage', 'warn'];
+const GROUP_LABEL = { ask: '답 대기', mode: '모드 전환', usage: '사용량', warn: '경고' };
 const MAX_DEVICES = 10;
 const RATE = { windowMs: 60_000, max: 6 };
-const COOLDOWN = { ask: 60_000, mode: 0, 'fable-limit': 30 * 60_000, warn: 30 * 60_000 }; // 한도는 계정 단위라 여러 세션이 몇 분 사이에 잇달아 걸린다
-const SEND = { ask: { ttl: 6 * 3600, urgency: 'high' }, mode: { ttl: 24 * 3600, urgency: 'high' }, warn: { ttl: 24 * 3600, urgency: 'normal' }, test: { ttl: 600, urgency: 'high' } };
+const COOLDOWN = { ask: 60_000, mode: 0, usage: 0, 'fable-limit': 30 * 60_000, warn: 30 * 60_000 }; // 한도는 계정 단위라 여러 세션이 몇 분 사이에 잇달아 걸린다
+const SEND = { ask: { ttl: 6 * 3600, urgency: 'high' }, mode: { ttl: 24 * 3600, urgency: 'high' }, usage: { ttl: 6 * 3600, urgency: 'high' }, warn: { ttl: 24 * 3600, urgency: 'normal' }, test: { ttl: 600, urgency: 'high' } };
 const RC_RE = /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+$/;
 const SELF_RE = /^알림/;
 
@@ -30,6 +31,7 @@ function groupOf(rec) {
   const a = rec && typeof rec.action === 'string' ? rec.action : '';
   if (!a || SELF_RE.test(a)) return null;
   if (a === '답 대기') return 'ask';
+  if (a.startsWith('사용량 · ')) return 'usage';
   if (rec.kind === 'switch') {
     if (a === 'Fable 한도') return 'mode';
     if (a.startsWith('전환') && !/^수동/.test(rec.text || '')) return 'mode';
@@ -160,7 +162,7 @@ class Notifier {
     }
     const slot = rec.slot ? this.m.slots.find((s) => s.id === rec.slot) : null;
     const name = slot ? slot.title : rec.slot || '';
-    const tag = g === 'mode' ? (rec.action === 'Fable 한도' ? 'fable-limit' : 'mode') : `warn:${rec.action}:${rec.slot || ''}`;
+    const tag = g === 'mode' ? (rec.action === 'Fable 한도' ? 'fable-limit' : 'mode') : g === 'usage' ? `usage:${rec.action}` : `warn:${rec.action}:${rec.slot || ''}`;
     this.notify({ title: name ? `${rec.action} · ${name}` : rec.action, body: rec.text || '', tag, url: g === 'warn' ? './#log' : './#sessions' }, g);
   }
 

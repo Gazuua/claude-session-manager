@@ -17,6 +17,7 @@ const DEFAULTS = {
   host: '127.0.0.1',
   claudePath: path.join(os.homedir(), '.local', 'bin', 'claude.exe'),
   claudeHome: null, // null = ~/.claude
+  usageFile: null, // 사용량 파일 (statusline 이 남김 · SPEC 14.9) · null = <claudeHome>/csm-rate-limits.json
   workspace: path.join(os.homedir(), '.workspace'),
   dataDir: 'data',
   windowName: 'csm-workers',
@@ -100,6 +101,7 @@ function validate(c) {
   need(c.host === '127.0.0.1', 'host: 127.0.0.1 만 (SPEC 15 · 0.0.0.0 금지)');
   need(typeof c.claudePath === 'string' && path.isAbsolute(c.claudePath), 'claudePath: 절대경로');
   need(c.claudeHome === null || (typeof c.claudeHome === 'string' && path.isAbsolute(c.claudeHome)), 'claudeHome: null 또는 절대경로');
+  need(c.usageFile === null || (typeof c.usageFile === 'string' && path.isAbsolute(c.usageFile)), 'usageFile: null 또는 절대경로');
   need(typeof c.workspace === 'string' && path.isAbsolute(c.workspace), 'workspace: 절대경로 (~ · %환경변수% 가능)');
   need(typeof c.dataDir === 'string' && c.dataDir.length > 0, 'dataDir: 비어 있지 않은 문자열');
   need(typeof c.windowName === 'string' && ID_RE.test(c.windowName), 'windowName: 영문 · 숫자 · _ · - (40자까지)');
@@ -214,7 +216,7 @@ function readRaw(file, depth = 0, seen = new Set()) {
 
 /** 경로 값의 ~ (홈 폴더) · %이름% (환경 변수) 를 푼다 — 집 · 회사 PC 에서 같은 설정 파일을 쓰게 (2026-11-26)
  *  모르는 환경 변수는 그대로 둔다 → 절대경로가 아니라서 검사에서 걸린다 */
-const PATH_KEYS = ['claudePath', 'claudeHome', 'workspace', 'dataDir', 'tabShell', 'wtPath'];
+const PATH_KEYS = ['claudePath', 'claudeHome', 'usageFile', 'workspace', 'dataDir', 'tabShell', 'wtPath'];
 function expandPath(v, env = process.env) {
   if (typeof v !== 'string') return v;
   const s = v.replace(/%([A-Za-z_][A-Za-z0-9_]*)%/g, (m, n) => (env[n] !== undefined ? env[n] : m));

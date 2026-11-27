@@ -13,6 +13,7 @@ Windows Terminal 탭에 띄워 둔 Claude Code 세션 여러 개를 데몬 하�
 - **세션 설정**: 세션마다 모델(자동 · Fable · Opus · Sonnet), effort, 자동 압축을 정합니다. 세션이 쉴 때 적용하거나 지금 적용합니다.
 - **폴더**: 워크스페이스 아래 폴더를 눌러 들어가며 골라 세션으로 넣고 뺍니다(6단계까지). 새 폴더도 만들고, 순서(= 탭 순서)도 바꿉니다.
 - **탭 순서 유지**: 끌 때 claude만 끄고 탭은 남겨 두어, 다시 켜도 순서가 그대로입니다. 재부팅 뒤에는 슬롯 순서대로 탭을 엽니다.
+- **사용량**: statusline 처럼 세션 한도(5시간) · 주간 한도를 막대로 보고, 많이 쓰면 폰으로 알립니다.
 - **폰 알림**: 답 대기 · 모드 전환 · 경고를 폰 알림으로 받습니다. 답 대기 알림을 누르면 그 세션의 Remote Control이 열립니다. 앱 없이 Web Push(PWA)로, 암호화와 서명을 npm 없이 `node:crypto`로 직접 구현했습니다.
 - **Claude Code 업데이트**: 새 버전을 확인해 설치하고, 옛 버전으로 도는 세션을 다시 띄웁니다. 로그인이 끝나기 7일 전부터 알려 줍니다.
 - **폰 우선**: 폰 화면을 먼저 맞췄습니다. 밖에서는 Tailscale로 tailnet 안에서만 엽니다. 라이트 · 다크.
@@ -102,10 +103,32 @@ node src/daemon.js                          # 예시 설정은 dry-run: 할 일�
 | `defaultSlots` | 처음 띄울 때 `data/slots.json`을 만드는 데만 씁니다. 그 뒤로는 대시보드에서 넣고 뺍니다 |
 | `allowedLogins` · `allowedHosts` | 들어올 수 있는 Tailscale 로그인(`tailscale status --json`)과 이 PC의 주소 |
 | `fableReset` | Fable 주간 한도가 풀리는 요일과 시각 (계정마다 다릅니다) |
+| `usageFile` | 사용량 파일. 비우면 `~/.claude/csm-rate-limits.json` (아래 「사용량」) |
 | `push` | 폰 알림. `askDelaySec`는 답 대기가 이만큼 이어지면 알림, `subject`는 푸시 서버에 보이는 연락처(VAPID) |
 | `dryRun` | `true`면 끄기, 띄우기, 확인을 실제로 하지 않고 로그만 남깁니다 |
 
 전체 항목은 [`docs/SPEC.md`](docs/SPEC.md) 16절에 있습니다. 바꾼 뒤에는 데몬을 다시 띄웁니다.
+
+### 사용량
+
+Claude Code는 5시간 · 주간 한도 사용률을 statusline 스크립트에만 넘깁니다. statusline 스크립트가 받은 `rate_limits`를 파일로 남기면 대시보드가 읽습니다. Python statusline이라면:
+
+```python
+LIMITS_FILE = os.path.join(os.path.expanduser("~"), ".claude", "csm-rate-limits.json")
+
+def save_limits(limits):
+    if not limits:
+        return
+    try:
+        tmp = f"{LIMITS_FILE}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"rate_limits": limits, "at": time.time()}, f)
+        os.replace(tmp, LIMITS_FILE)
+    except (OSError, TypeError, ValueError):
+        pass
+
+# main() 안에서: save_limits(data.get("rate_limits") or {})
+```
 
 ## 개발
 

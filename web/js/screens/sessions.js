@@ -32,7 +32,23 @@ function modelCard(pc) {
   if ((m.mode === 'opus' || m.blocked) && m.lastLimit) lines.push(`<div class="kv muted">감지 <span class="num nobr">${stamp(m.lastLimit.t)}</span> · ${esc(slotTitle(m.lastLimit.slot))}</div>`);
   const act = can() ? autoSwitchCtl() + (pc ? modeButton('sm') : '') : '';
   const bottom = can() && !pc ? modeButton('full') : '';
-  return `<section class="card">${cardHead('sync', '모델', '', act)}<div class="mode-big"><b>${m.mode === 'opus' ? 'Opus' : 'Fable'}</b>${st}</div>${lines.join('')}${bottom}</section>`;
+  return `<section class="card">${cardHead('sync', '모델', '', act)}<div class="mode-big"><b>${m.mode === 'opus' ? 'Opus' : 'Fable'}</b>${st}</div>${lines.join('')}${usageRows()}${bottom}</section>`;
+}
+
+/** 사용량 (SPEC 14.9 · statusline 의 세션 한도 · 주간 한도와 같은 값): 막대 · 사용률(50% 강조색 · 80% 빨강) / 초기화까지 · 시각
+ *  값이 없는 한도는 — · 그 주기가 끝났으면 초기화됨 · 10분 넘게 새 값이 없으면(도는 세션 없음) 언제 값인지 */
+function usageRows() {
+  const s = data.status;
+  const u = s.usage;
+  if (!u) return '';
+  const row = (label, x) => {
+    if (!x || x.pct == null) return `<div class="use-r"><div class="use-a"><span class="use-k">${label}</span><span class="muted">${x && x.reset ? '초기화됨' : '—'}</span></div></div>`;
+    const lv = x.pct >= 80 ? 'bad' : x.pct >= 50 ? 'warn' : 'ok';
+    const when = x.resetsAt ? `<div class="use-s">${left(x.resetsAt - s.now)} · <span class="num nobr">${stamp(x.resetsAt)}</span></div>` : '';
+    return `<div class="use-r"><div class="use-a"><span class="use-k">${label}</span><progress class="use-bar use-${lv}" max="100" value="${Math.min(100, Math.max(0, x.pct))}"></progress><span class="use-p num use-${lv}">${Math.round(x.pct)}%</span></div>${when}</div>`;
+  };
+  const old = s.now - u.at > 10 * 60_000 ? `<div class="use-s">값 <span class="num">${ago(s.now - u.at)}</span> 전</div>` : '';
+  return `<div class="use">${row('세션 한도', u.fiveHour)}${row('주간 한도', u.sevenDay)}${old}</div>`;
 }
 
 /** 상태 글자 · 색: 켜는 중 · 꺼 둠(대시보드에서 끈 것 — 켜기 전까지 스스로 뜨지 않는다 · SPEC 12.4)은 여기서 덧씌운다 */

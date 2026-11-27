@@ -6,7 +6,7 @@ import { postJson, poll } from './api.js';
 import { render, toast } from './frame.js';
 import { act } from './actions.js';
 
-const GROUP = { ask: '답 대기', mode: '모드 전환', warn: '경고' };
+const GROUP = { ask: '답 대기', mode: '모드 전환', usage: '사용량', warn: '경고' };
 const FAIL = { endpoint: '지원 안 하는 푸시 서버', keys: '구독 열쇠', max: '기기 가득 참', push: '꺼져 있음', gone: '구독 없어짐', device: '기기 없음' };
 const failText = (head) => (r) => `${head} · ${FAIL[r.body && r.body.error] || (r.body && r.body.error) || '실패'}`;
 

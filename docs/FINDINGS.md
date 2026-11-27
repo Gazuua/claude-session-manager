@@ -574,3 +574,8 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
 - 암호화(RFC 8291 aes128gcm)는 RFC 8291 5절 예제의 키 · salt로 돌려 중간 값(IKM · CEK · NONCE)과 최종 암호문이 바이트까지 같다. VAPID(RFC 8292)는 ES256 서명(`dsaEncoding: ieee-p1363`)을 그 공개 열쇠로 다시 풀어 확인 (`test/webpush.test.js`)
 - 끝에서 끝까지 (Edge headless · dry-run 시험 설정 · 별도 데이터 폴더 · 탭 · 세션은 건드리지 않음): 설정 `이 기기` 켬 → 구독 주소 `wns2-….notify.windows.com` (Edge = Microsoft WNS) → `시험` → 데몬이 WNS로 보냄 → 2xx → 서비스 워커가 풀어 `시험 알림 / 세션 매니저`를 띄움 (`getNotifications`로 확인). 같은 화면에서 설치 조건 오류 없음(`Page.getInstallabilityErrors` 빈 목록) · 서비스 워커 활성 · CSP 오류 없음
 - 폰(안드로이드 크롬 · FCM)은 아직 못 봤다 — 운영 반영 뒤 사용자 폰에서 `시험`으로 본다. 크롬은 홈 화면에 추가할 때 WebAPK를 만들려고 Google 서버가 아이콘을 받으러 올 수 있는데, tailnet 주소라 닿지 않으면 바로가기로 깔릴 수 있다 (알림은 그래도 온다 · 확인 필요)
+
+### 10.39 5시간 · 주간 한도는 statusline 에만 온다 (2026-11-28 · Claude Code 2.1.332)
+- statusline 명령의 입력(JSON)에 `rate_limits`가 있다: `five_hour` · `seven_day` 마다 `used_percentage`(0 ~ 100) · `resets_at`(초). 사용자의 statusline(`~/.claude/statusline.py`)이 이것으로 `세션 한도` · `주간 한도` 줄을 그린다
+- 데몬이 이 값을 받는 길: 세션 기록에는 한도 오류 때만 `rate_limit_info`가 남는다 (평소에는 없음). 사용량 API 는 로그인 자격 증명을 읽어야 해서 쓰지 않는다 → statusline 이 받은 `rate_limits`를 `~/.claude/csm-rate-limits.json`에 남기게 했다 (사용자 승인 · 실패해도 statusline 출력은 그대로 · 임시 파일 → 이름 바꾸기)
+- 고친 뒤 몇 초 만에 실제 세션이 파일을 썼다. 11-28 00:49 이 PC 의 값은 `seven_day`만 (64% · 초기화 11-28 13:00 KST = Fable 주간 초기화와 같은 때) · `five_hour`는 없었다 — statusline 도 그때 `세션 한도 : N/A`. 언제 `five_hour`가 오는지는 더 봐야 한다 (데몬은 처음 보는 이름을 `keys`로 남긴다)

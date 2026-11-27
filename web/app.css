@@ -488,6 +488,81 @@ label.set-row {
   color: var(--ink3);
   pointer-events: none;
 }
+/* 사용량 (모델 카드 · SPEC 14.9): 이름 · 막대 · 사용률 / 초기화까지 — statusline 과 같은 색 단계 (50% 강조색 · 80% 빨강)
+ * 막대는 <progress> (CSP 가 style= 를 막아서 폭을 글자로 줄 수 없다) */
+.use {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+  display: grid;
+  gap: 8px;
+}
+.use-a {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 10px;
+}
+.use-k {
+  color: var(--ink2);
+  font-size: 13px;
+}
+.use-p {
+  text-align: right;
+  font-size: 13px;
+  font-weight: 600;
+}
+.use-s {
+  margin: 2px 0 0 74px;
+  color: var(--ink3);
+  font-size: 12px;
+}
+.use > .use-s {
+  margin-left: 0;
+}
+.use-bar {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--s3);
+  overflow: hidden;
+}
+.use-bar::-webkit-progress-bar {
+  background: var(--s3);
+  border-radius: 4px;
+}
+.use-bar::-webkit-progress-value {
+  border-radius: 4px;
+  background: var(--green);
+}
+.use-bar::-moz-progress-bar {
+  border-radius: 4px;
+  background: var(--green);
+}
+.use-bar.use-warn::-webkit-progress-value {
+  background: var(--pen);
+}
+.use-bar.use-warn::-moz-progress-bar {
+  background: var(--pen);
+}
+.use-bar.use-bad::-webkit-progress-value {
+  background: var(--red);
+}
+.use-bar.use-bad::-moz-progress-bar {
+  background: var(--red);
+}
+.use-p.use-ok {
+  color: var(--green);
+}
+.use-p.use-warn {
+  color: var(--pen);
+}
+.use-p.use-bad {
+  color: var(--red);
+}
 /* 알림 기기 줄의 단추 (시험 · 빼기): 줄 끝에 모은다 */
 .push-ops {
   margin-left: auto;

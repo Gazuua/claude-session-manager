@@ -41,7 +41,7 @@ function loginCell(s) {
   return `<span class="${cls}"><span class="num">${stamp(l.expiresAt)}</span>${l.level === 'expired' ? ' · 끝남' : '까지'}</span>`;
 }
 
-/** 알림 묶음 (SPEC 14.8 · 2026-11-28): 이 기기 · 묶음 셋(답 대기 · 모드 전환 · 경고) · 알림을 켠 기기 (이 기기면 시험 · 빼기)
+/** 알림 묶음 (SPEC 14.8 · 2026-11-28): 이 기기 · 묶음 넷(답 대기 · 모드 전환 · 사용량 · 경고) · 알림을 켠 기기 (이 기기면 시험 · 빼기)
  *  이 기기는 브라우저가 알림을 못 받으면 글자(지원 안 함 · 차단됨) — 켤 수 없는 것은 스위치를 숨긴다 */
 function pushGroup(s) {
   const p = s.push;
@@ -57,6 +57,7 @@ function pushGroup(s) {
     ['이 기기', dev, usable],
     ['답 대기', group('ask'), can()],
     ['모드 전환', group('mode'), can()],
+    ['사용량', group('usage'), can()],
     ['경고', group('warn'), can()],
   ];
   for (const d of p.devices) {

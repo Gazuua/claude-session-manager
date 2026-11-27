@@ -9,7 +9,7 @@
  *   shells.js        백그라운드 셸                   asks.js       답 대기
  *   commands.js      작업 명령                       updates.js    Claude Code 업데이트
  *   views.js         화면용 슬롯 상태                login.js      로그인 만료
- *   notify.js        폰 알림 (Web Push)
+ *   notify.js        폰 알림 (Web Push)              usage.js      5시간 · 주간 한도
  * 대시보드 · 래퍼 · 데몬이 부르는 것은 맨 아래 「밖에서 부르는 것」에 모아 둔다 */
 const path = require('node:path');
 const { readSessionFiles, matchSlots } = require('../claude/registry.js');
@@ -30,6 +30,7 @@ const { Commands, cmdsFor } = require('./commands.js');
 const { UpdateManager } = require('./updates.js');
 const { LoginWatch } = require('./login.js');
 const { Notifier } = require('./notify.js');
+const { UsageWatch } = require('./usage.js');
 const { slotView } = require('./views.js');
 const { Nudger } = require('./nudge.js');
 
@@ -86,6 +87,7 @@ class Monitor {
     this.commands = new Commands(this);
     this.updates = new UpdateManager(this, updater); // updater = claude/releases.js 의 함수들 (데몬만 넘긴다 — 없으면 기능 꺼짐)
     this.login = new LoginWatch(this, auth); // auth = claude/auth.js 의 authStatus (데몬만 넘긴다 — 없으면 기능 꺼짐)
+    this.usage = new UsageWatch(this); // 5시간 · 주간 한도 (statusline 이 남긴 파일 · SPEC 14.9)
     this.notify = new Notifier(this, pushSend); // pushSend = lib/webpush.js 의 sendPush (데몬만 넘긴다 — 없으면 기능 꺼짐)
     if (events && typeof events.onAppend === 'function') events.onAppend((r) => this.notify.onEvent(r)); // 로그에 남는 일이 알림의 재료
   }
@@ -157,6 +159,11 @@ class Monitor {
     }
     if (this.updates.due(t)) this.updates.check().catch(() => {});
     if (this.login.due(t)) this.login.check().catch(() => {});
+    try {
+      this.usage.tick(t);
+    } catch (e) {
+      this.warnOnce(`us:${e.message}`, { kind: 'system', action: '사용량 오류', text: String(e.code || e.message).slice(0, 60) });
+    }
 
     // 5. 화면용 상태 — 모드가 정해진 뒤에 (목표 실행 사양이 모드를 따른다)
     const views = rows.map((r) => this.viewOf(r));
@@ -287,6 +294,7 @@ class Monitor {
       updates: this.updates.view(views),
       login: this.login.view(t), // 로그인 만료 (SPEC 14.2)
       push: this.notify.view(), // 폰 알림 (SPEC 14.8)
+      usage: this.usage.view(t), // 5시간 · 주간 한도 (SPEC 14.9)
       mode: {
         mode: st.mode,
         autoSwitch: st.autoSwitch,
