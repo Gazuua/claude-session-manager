@@ -53,7 +53,7 @@ test('기기: 처음 열면 VAPID 열쇠를 만들어 data/push.json · 구독 �
   const w = world(t);
   const v0 = w.n.view();
   assert.match(v0.publicKey, /^[\w-]{87}$/);
-  assert.deepEqual(v0.groups, { ask: true, mode: true, warn: true });
+  assert.deepEqual(v0.groups, { ask: true, mode: true, usage: true, warn: true });
   assert.deepEqual(v0.devices, []);
   const file = JSON.parse(fs.readFileSync(path.join(w.cfg.dataDir, 'push.json'), 'utf8'));
   assert.equal(file.vapid.publicKey, v0.publicKey);
