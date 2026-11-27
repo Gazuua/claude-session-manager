@@ -135,7 +135,10 @@ test('트레이 · 반영 스크립트도 로컬 모드를 안다 (Tailscale 을
   assert.match(tray, /\/internal\/notices/);
   assert.doesNotMatch(tray, /ShowBalloonTip/, 'Windows 알림(풍선) 대신 알림 창 (사용자 요청 2026-11-28 · 잘 안 보인다)');
   assert.match(tray, /\[CSMTray\.Stack\]::Add\(/);
-  assert.match(tray, /cp\.ExStyle \|= 0x08000000/, '포커스를 뺏지 않는다 (WS_EX_NOACTIVATE)');
+  assert.match(tray, /cp\.ExStyle \|= 0x80000 \| 0x08000000/, '픽셀마다 투명도(그림자 · 둥근 모서리) · 포커스를 뺏지 않는다 (WS_EX_LAYERED · NOACTIVATE)');
+  assert.match(tray, /UpdateLayeredWindow/);
+  assert.match(tray, /tray-font\.js/, '알림 창 글꼴 = 화면 글꼴 Pretendard (WOFF2 를 풀어서)');
+  assert.match(tray, /"Pretendard Variable SemiBold"/);
   assert.match(tray, /ShowWithoutActivation \{ get \{ return true; \} \}/);
   assert.match(tray, /m\.Msg == 0x21/, '눌러도 활성화하지 않는다 (WM_MOUSEACTIVATE)');
   assert.match(tray, /\[CSMTray\.Stack\]::Keep\('ask:'/, '그새 답한 답 대기 창은 닫는다');

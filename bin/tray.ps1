@@ -6,7 +6,7 @@
 #   상태: 5초마다 /healthz?tray=1 (모드 · 복귀 시각 · 세션 수만) · Tailscale = tailscale CLI 의 BackendState (못 읽으면 100.64/10 주소가 있는지)
 #   로컬 모드(설정 access: local · SPEC 15.1 · Tailscale · 폰을 쓰면 안 되는 PC): Tailscale 줄 · 확인 없음 · 열기 = 127.0.0.1 ·
 #     알림(답 대기 · 모드 · 사용량 · 경고 · 데몬 멈춤)을 폰 대신 알림 창으로 (데몬에서 /internal/notices 로 가져온다)
-#     알림 창 = 화면 오른쪽 아래에 직접 그린 카드 (Windows 알림은 잘 안 보여서 · 사용자 요청 2026-11-28) — 아래 CSMTray.Stack
+#     알림 창 = 화면과 같은 디자인의 카드가 슬랙처럼 오른쪽 아래에 미끄러져 들어온다 (Windows 알림은 잘 안 보여서 · 사용자 요청 2026-11-28) — 아래 CSMTray.Stack
 #   데몬 끄기는 프로세스를 끄지 않는다 — 내부 API /internal/quit (127.0.0.1 · 내부 토큰)로 데몬이 스스로 끝난다 (세션 · 탭은 그대로)
 #   데몬이 떠 있다가 멈추면(세 번 연달아 못 읽음 · 20 ~ 30초 · 트레이가 끈 것이 아니면) 폰 알림 「데몬 멈춤」 · 다시 뜨면 「데몬 다시 뜸」 (bin/push-send.js — 데몬은 멈춰서 못 보낸다)
 #
@@ -368,11 +368,6 @@ namespace CSMTray {
       int v = 2;
       try { DwmSetWindowAttribute(h, 33, ref v, 4); } catch { }
     }
-    // 알림 창: Windows 11 은 둥근 모서리 + DWM 테두리 (그 밖에서는 false → 직접 그림)
-    public static bool CardFrame(IntPtr h, Color rule) {
-      int round = 2, color = rule.R | (rule.G << 8) | (rule.B << 16);
-      try { return DwmSetWindowAttribute(h, 33, ref round, 4) == 0 && DwmSetWindowAttribute(h, 34, ref color, 4) == 0; } catch { return false; }
-    }
     // 지금 띄워도 되나 — 전체 화면(2) · D3D 전체 화면(3) · 발표 모드(4) · 스토어 앱 전체 화면(7) 이면 기다린다
     [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
     public static bool CanShow() {
@@ -389,14 +384,17 @@ namespace CSMTray {
       try { DrawIconEx(hdc, x, y, i.Handle, w, h, 0, IntPtr.Zero, 3); } finally { g.ReleaseHdc(hdc); }
     }
   }
-  // ───── 알림 창 (로컬 모드 · SPEC 15.1 · 사용자 요청 2026-11-28: Windows 알림은 잘 안 보인다) ─────
-  //   화면 오른쪽 아래(작업 표시줄 위)에 직접 그린다 · 새것이 아래 · 4개까지 (넘치면 오래된 것부터 닫음) · 같은 꼬리표는 바꿔 끼움
-  //   포커스를 뺏지 않는다 (치던 글자는 그대로 · 눌러도) · 맨 위 · 작업 표시줄 · Alt+Tab 에 없음
-  //   색 = 화면 토큰 · Windows 앱 테마(라이트 · 다크)를 따른다 · 왼쪽 띠 = 답 대기 --pen · 경고 --red · 그 밖 --ink4
-  //   누르면 그 화면 + 닫힘 · ✕ = 닫기 · 답 대기 · 경고는 닫을 때까지 (답 대기는 답하면 저절로 · Keep) · 그 밖은 20초 (마우스를 올려 두면 멈춤)
-  //   전체 화면(발표 · 동영상 · 게임) 동안은 기다렸다가 끝나면 띄운다 (SHQueryUserNotificationState)
+  // ───── 알림 창 (로컬 모드 · SPEC 15.1 · 사용자 요청 2026-11-28) ─────
+  //   Windows 알림은 잘 안 보인다 → 화면과 같은 디자인 언어의 카드가 슬랙처럼 오른쪽 아래에 미끄러져 들어온다
+  //   카드: 바탕 --float · 테두리 --rule · 모서리 12px · 그림자 --sh-pop (창 하나에 픽셀마다 투명도 · UpdateLayeredWindow)
+  //     글꼴 = 화면 글꼴 Pretendard (bin/tray-font.js 가 WOFF2 를 풀어 둔 것 · 없으면 맑은 고딕) — 제목 SemiBold 15 · 내용 14 (두 줄까지) · 시각 12
+  //     왼쪽 36px 아이콘 = 화면 선 아이콘 (bin/tray/toast): 답 대기 --pen-soft + --pen · 경고 --red-soft + --red · 그 밖 --s3 + --ink2
+  //   올리면 시각 자리에 ✕ · 누르면 그 화면 + 닫힘 · 들어올 때 오른쪽에서 미끄러지며 · 닫힐 때 흐려지며 · 쌓인 것은 부드럽게 자리를 옮긴다
+  //   새것이 아래 · 4개까지 · 같은 꼬리표는 바꿔 낌 · 답 대기 · 경고는 닫을 때까지 (답 대기는 답하면 Keep 이 닫음) · 그 밖은 20초 (올려 두면 멈춤)
+  //   포커스를 뺏지 않는다 (떠도 · 눌러도) · 맨 위 · 작업 표시줄 · Alt+Tab 에 없음 · 전체 화면 동안은 기다림 (Win.CanShow)
   public class Palette {
-    public Color Float, Rule, Ink, Ink3, Ink4, Pen, Red, Hover, Paper;
+    public Color Float, Rule, Ink, Ink2, Ink4, Pen, PenSoft, Red, RedSoft, Neutral, Hover, Bg, Shadow;
+    public float Sh1, Sh2; // --sh-pop 두 겹의 진하기
     static Color H(string s) { return ColorTranslator.FromHtml(s); }
     public static bool DarkNow() {
       try {
@@ -404,70 +402,165 @@ namespace CSMTray {
         return v is int && (int)v == 0;
       } catch { return false; }
     }
-    // 바탕 --float · 테두리 --rule (다크는 --rule2 — 바탕 화면 위라 --rule 은 안 보인다) · 글자 --ink · --ink3 · --ink4 · 올림 --s3
     public static Palette Of(bool dark) {
       Palette p = new Palette();
       if (dark) {
-        p.Float = H("#34322f"); p.Rule = H("#4c4a45"); p.Ink = H("#ecebe6"); p.Ink3 = H("#a5a39b"); p.Ink4 = H("#77756e");
-        p.Pen = H("#e2895c"); p.Red = H("#f07466"); p.Hover = H("#3a3935"); p.Paper = H("#2b2a27");
+        p.Float = H("#34322f"); p.Rule = H("#3b3a36"); p.Ink = H("#ecebe6"); p.Ink2 = H("#c4c2ba"); p.Ink4 = H("#77756e");
+        p.Pen = H("#e2895c"); p.PenSoft = H("#3e2c22"); p.Red = H("#f07466"); p.RedSoft = H("#3f2422"); p.Neutral = H("#3a3935");
+        p.Hover = H("#3a3935"); p.Bg = H("#232220"); p.Shadow = Color.FromArgb(0, 0, 0); p.Sh1 = 0.45f; p.Sh2 = 0.30f;
       } else {
-        p.Float = H("#ffffff"); p.Rule = H("#e7e4dc"); p.Ink = H("#1f1e1c"); p.Ink3 = H("#6a6861"); p.Ink4 = H("#918e86");
-        p.Pen = H("#a9532e"); p.Red = H("#c4302b"); p.Hover = H("#ebe9e3"); p.Paper = H("#faf9f6");
+        p.Float = H("#ffffff"); p.Rule = H("#e7e4dc"); p.Ink = H("#1f1e1c"); p.Ink2 = H("#55534d"); p.Ink4 = H("#918e86");
+        p.Pen = H("#a9532e"); p.PenSoft = H("#f7ebe4"); p.Red = H("#c4302b"); p.RedSoft = H("#fbe9e7"); p.Neutral = H("#ebe9e3");
+        p.Hover = H("#ebe9e3"); p.Bg = H("#faf9f6"); p.Shadow = Color.FromArgb(31, 30, 28); p.Sh1 = 0.12f; p.Sh2 = 0.06f;
       }
       return p;
     }
   }
+  // 글자 = GDI (회색조 · 굵기마다 이름이 붙은 글꼴 — 가변 글꼴의 SemiBold 를 GDI 는 「Pretendard Variable SemiBold」로 본다)
+  public static class Gdi {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public class LOGFONT {
+      public int lfHeight, lfWidth, lfEscapement, lfOrientation, lfWeight;
+      public byte lfItalic, lfUnderline, lfStrikeOut, lfCharSet, lfOutPrecision, lfClipPrecision, lfQuality, lfPitchAndFamily;
+      [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string lfFaceName;
+    }
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential)] public struct SIZE { public int W, H; public SIZE(int w, int h) { W = w; H = h; } }
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; public POINT(int x, int y) { X = x; Y = y; } }
+    [StructLayout(LayoutKind.Sequential)] public struct BLEND { public byte Op, Flags, Alpha, Format; }
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateFontIndirect(LOGFONT lf);
+    [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+    [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr o);
+    [DllImport("gdi32.dll")] static extern int SetTextColor(IntPtr dc, int c);
+    [DllImport("gdi32.dll")] static extern int SetBkMode(IntPtr dc, int m);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int DrawText(IntPtr dc, string s, int n, ref RECT r, uint f);
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern bool GetTextExtentExPoint(IntPtr dc, string s, int n, int max, out int fit, int[] dx, out SIZE sz);
+    [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr dc);
+    [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("user32.dll")] public static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref POINT at, ref SIZE size, IntPtr src, ref POINT from, int key, ref BLEND blend, int flags);
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern int AddFontResourceEx(string f, uint fl, IntPtr r);
+    public static string Face = "Malgun Gothic", FaceBold = "Malgun Gothic";
+    public static int WeightBold = 700;
+    public static bool Pretendard;
+    // 이 프로세스에만 (FR_PRIVATE) — 설치하지 않는다
+    public static bool LoadFont(string ttf) {
+      try {
+        if (string.IsNullOrEmpty(ttf) || !System.IO.File.Exists(ttf) || AddFontResourceEx(ttf, 0x10, IntPtr.Zero) <= 0) return false;
+      } catch { return false; }
+      Face = "Pretendard Variable"; FaceBold = "Pretendard Variable SemiBold"; WeightBold = 600; Pretendard = true;
+      return true;
+    }
+    public static IntPtr Font(bool bold, int px) {
+      LOGFONT lf = new LOGFONT();
+      lf.lfHeight = -px; lf.lfWeight = bold ? WeightBold : 400; lf.lfCharSet = 1; lf.lfQuality = 4; lf.lfFaceName = bold ? FaceBold : Face; // 회색조 (화면 base.css 의 -webkit-font-smoothing: antialiased 와 같다 · ClearType 은 메모리 그림에서 글자 색이 틀어진다)
+      return CreateFontIndirect(lf);
+    }
+    public static int Width(IntPtr dc, IntPtr font, string s) {
+      if (s.Length == 0) return 0;
+      IntPtr old = SelectObject(dc, font);
+      int fit; SIZE sz;
+      GetTextExtentExPoint(dc, s, s.Length, 0, out fit, null, out sz);
+      SelectObject(dc, old);
+      return sz.W;
+    }
+    public static int Fit(IntPtr dc, IntPtr font, string s, int max) {
+      IntPtr old = SelectObject(dc, font);
+      int fit; SIZE sz;
+      GetTextExtentExPoint(dc, s, s.Length, max, out fit, null, out sz);
+      SelectObject(dc, old);
+      return fit;
+    }
+    // 한 줄 · 넘치면 … · 세로 가운데
+    public static void Draw(IntPtr dc, IntPtr font, string s, Rectangle r, Color c, bool right) {
+      IntPtr old = SelectObject(dc, font);
+      SetBkMode(dc, 1);
+      SetTextColor(dc, c.R | (c.G << 8) | (c.B << 16));
+      RECT rc; rc.L = r.Left; rc.T = r.Top; rc.R = r.Right; rc.B = r.Bottom;
+      DrawText(dc, s, -1, ref rc, 0x20u | 0x04u | 0x800u | 0x8000u | (right ? 0x02u : 0u)); // SINGLELINE · VCENTER · NOPREFIX · END_ELLIPSIS
+      SelectObject(dc, old);
+    }
+    // 두 줄까지: 띄어쓰기에서 끊고 (없으면 글자에서) 마지막 줄은 …
+    public static string[] Lines(IntPtr dc, IntPtr font, string text, int width, int max) {
+      List<string> res = new List<string>();
+      string rest = (text ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+      while (rest.Length > 0 && res.Count < max) {
+        if (res.Count == max - 1) { res.Add(rest); break; }
+        int fit = Fit(dc, font, rest, width);
+        if (fit >= rest.Length) { res.Add(rest); break; }
+        if (fit < 1) fit = 1;
+        int sp = rest.LastIndexOf(' ', fit);
+        int cut = sp > fit / 2 ? sp : fit;
+        res.Add(rest.Substring(0, cut).TrimEnd());
+        rest = rest.Substring(cut).TrimStart();
+      }
+      return res.ToArray();
+    }
+  }
   public class Card : Form {
-    public string Head, Title, Body, Url, Key;
+    public string Title, Body, Time, Url, Key, IconName;
     public int Kind; // 0 그 밖 · 1 답 대기 · 2 경고
-    public bool Sticky;
+    public bool Sticky, Hover, OverX, Leaving, Out;
     public int Remain = Stack.LifeSec;
-    public bool OverX;
+    public readonly int M; // 그림자 자리 (카드 둘레)
+    public Rectangle Box { get; private set; } // 카드 (창 안 · 속성 — Form 은 참조로 마샬링해서 구조체 필드를 밖에서 읽으면 경고)
     readonly Palette pal;
     readonly float s;
-    readonly Font fHead, fTitle, fBody;
-    Rectangle rHead, rTitle, rBody, rx;
-    bool dwm;
-    public event EventHandler Picked; // ✕ 밖을 누름
+    Rectangle rAv, rText, rTitle, rTime, rX;
+    Rectangle[] rLines;
+    string[] lines;
+    Bitmap bmp;
+    IntPtr hbmp = IntPtr.Zero;
+    // 움직임 (창 왼쪽 위 · 투명도 0 ~ 255)
+    public double X, Y, A;
+    double fx, fy, fa, tx, ty, ta;
+    long t0;
+    int dur;
+    public bool Moving;
+    public event EventHandler Picked; // 카드를 누름 (✕ 밖)
     public event EventHandler Dismissed; // ✕ · 오른쪽 단추
-    const TextFormatFlags One = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter;
-    const TextFormatFlags Two = TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.TextBoxControl;
-    public Card(string head, string title, string body, string url, string key, int kind, bool sticky, float scale, string family, Palette p) {
-      Head = head ?? ""; Title = title ?? ""; Body = body ?? ""; Url = url ?? ""; Key = key ?? ""; Kind = kind; Sticky = sticky;
+    int P(float v) { return (int)Math.Round(v * s); }
+    public Card(string title, string body, string time, string url, string key, int kind, bool sticky, string icon, float scale, Palette p) {
+      Title = title ?? ""; Body = body ?? ""; Time = time ?? ""; Url = url ?? ""; Key = key ?? ""; Kind = kind; Sticky = sticky; IconName = icon ?? "bell";
       s = scale; pal = p;
+      M = P(40);
       FormBorderStyle = FormBorderStyle.None;
       ShowInTaskbar = false;
       StartPosition = FormStartPosition.Manual;
       AutoScaleMode = AutoScaleMode.None;
-      DoubleBuffered = true;
-      BackColor = p.Float;
-      Cursor = Cursors.Hand;
       Text = "세션 매니저";
-      fHead = new Font(family, 9f);
-      fTitle = new Font(family, 11.5f, FontStyle.Bold);
-      fBody = new Font(family, 10f);
+      Cursor = Cursors.Hand;
       Measure();
+      Size = new Size(Box.Width + 2 * M, Box.Height + 2 * M);
     }
-    int P(float v) { return (int)Math.Round(v * s); }
     void Measure() {
-      int w = P(380), padL = P(20), padR = P(16);
-      int tw = w - padL - padR;
-      int hHead = TextRenderer.MeasureText("가", fHead).Height;
-      int hTitle = TextRenderer.MeasureText("가", fTitle).Height;
-      int hLine = TextRenderer.MeasureText("가", fBody).Height;
-      int hBody = 0;
-      if (Body.Length > 0) hBody = Math.Min(TextRenderer.MeasureText(Body, fBody, new Size(tw, int.MaxValue), Two).Height, hLine * 2);
-      rx = new Rectangle(w - P(8) - P(28), P(6), P(28), P(28));
-      rHead = new Rectangle(padL, P(12), rx.Left - padL - P(4), hHead);
-      rTitle = new Rectangle(padL, rHead.Bottom + P(4), tw, hTitle);
-      rBody = new Rectangle(padL, rTitle.Bottom + P(2), tw, hBody);
-      ClientSize = new Size(w, (hBody > 0 ? rBody.Bottom : rTitle.Bottom) + P(14));
+      int W = P(360), pad = P(14), av = P(36), gap = P(12);
+      IntPtr dc = Gdi.CreateCompatibleDC(IntPtr.Zero);
+      try {
+        Stack.Fonts(s);
+        int tw = W - pad - av - gap - pad;
+        int timeW = Math.Max(Gdi.Width(dc, Stack.FSmall, Time), P(24));
+        lines = Body.Length > 0 ? Gdi.Lines(dc, Stack.FBody, Body, tw, 2) : new string[0];
+        int titleH = P(22), lineH = P(20);
+        int textH = titleH + (lines.Length > 0 ? P(1) + lineH * lines.Length : 0);
+        int H = Math.Max(pad + av + pad, pad + textH + pad);
+        Box = new Rectangle(M, M, W, H);
+        rAv = new Rectangle(M + pad, M + pad, av, av);
+        int ty0 = lines.Length > 0 ? M + pad : M + (H - titleH) / 2;
+        rText = new Rectangle(rAv.Right + gap, ty0, tw, textH);
+        rTitle = new Rectangle(0, 0, tw - timeW - P(8), titleH); // rText 안
+        rTime = new Rectangle(tw - timeW, 0, timeW, titleH);
+        rLines = new Rectangle[lines.Length];
+        for (int i = 0; i < lines.Length; i++) rLines[i] = new Rectangle(0, titleH + P(1) + lineH * i, tw, lineH);
+        int xs = P(24);
+        rX = new Rectangle(rText.Right - xs + P(4), rText.Top + (titleH - xs) / 2, xs, xs);
+      } finally { Gdi.DeleteDC(dc); }
     }
     protected override CreateParams CreateParams {
       get {
         CreateParams cp = base.CreateParams;
-        cp.ExStyle |= 0x08000000 | 0x80 | 0x8; // WS_EX_NOACTIVATE · TOOLWINDOW(작업 표시줄 · Alt+Tab 에 없음) · TOPMOST (TopMost 속성은 창을 활성화해서 안 씀)
-        cp.ClassStyle |= 0x20000; // CS_DROPSHADOW — 떠 있는 것만 옅은 그림자
+        cp.ExStyle |= 0x80000 | 0x08000000 | 0x80 | 0x8; // LAYERED · NOACTIVATE · TOOLWINDOW(작업 표시줄 · Alt+Tab 에 없음) · TOPMOST (TopMost 속성은 창을 활성화해서 안 씀)
         return cp;
       }
     }
@@ -476,72 +569,269 @@ namespace CSMTray {
       if (m.Msg == 0x21) { m.Result = new IntPtr(3); return; } // WM_MOUSEACTIVATE → MA_NOACTIVATE: 눌러도 포커스를 뺏지 않는다
       base.WndProc(ref m);
     }
-    protected override void OnHandleCreated(EventArgs e) {
-      base.OnHandleCreated(e);
-      dwm = Win.CardFrame(Handle, pal.Rule); // Windows 11: 둥근 모서리 + 테두리를 DWM 이 · 그 밖은 직접 그림
+    protected override void OnPaintBackground(PaintEventArgs e) { }
+    protected override void OnPaint(PaintEventArgs e) { }
+
+    // ── 그리기 (창 전체 = 그림자 + 카드 · 픽셀마다 투명도) ──
+    static float[] BoxSizes(float sigma) {
+      // 가우스 ≈ 상자 흐림 세 번
+      double wIdeal = Math.Sqrt(12 * sigma * sigma / 3 + 1);
+      int wl = (int)Math.Floor(wIdeal); if (wl % 2 == 0) wl--;
+      int wu = wl + 2;
+      double mIdeal = (12 * sigma * sigma - 3 * wl * wl - 12 * wl - 9) / (-4.0 * wl - 4);
+      int m = (int)Math.Round(mIdeal);
+      float[] r = new float[3];
+      for (int i = 0; i < 3; i++) r[i] = ((i < m ? wl : wu) - 1) / 2f;
+      return r;
     }
-    protected override void OnPaint(PaintEventArgs e) { Draw(e.Graphics, !dwm); }
-    public void Draw(Graphics g, bool border) {
-      g.Clear(pal.Float);
-      Color bar = Kind == 1 ? pal.Pen : Kind == 2 ? pal.Red : pal.Ink4;
-      using (SolidBrush b = new SolidBrush(bar)) g.FillRectangle(b, 0, 0, P(4), ClientSize.Height);
-      TextRenderer.DrawText(g, Head, fHead, rHead, pal.Ink4, One);
-      TextRenderer.DrawText(g, Title, fTitle, rTitle, pal.Ink, One);
-      if (rBody.Height > 0) TextRenderer.DrawText(g, Body, fBody, rBody, pal.Ink3, Two);
-      g.SmoothingMode = SmoothingMode.AntiAlias;
-      if (OverX) using (SolidBrush hb = new SolidBrush(pal.Hover)) g.FillEllipse(hb, rx);
-      using (Pen pn = new Pen(OverX ? pal.Ink : pal.Ink3, Math.Max(1f, 1.4f * s))) {
-        float c = rx.X + rx.Width / 2f, m = rx.Y + rx.Height / 2f, r = 4.5f * s;
-        pn.StartCap = LineCap.Round; pn.EndCap = LineCap.Round;
-        g.DrawLine(pn, c - r, m - r, c + r, m + r);
-        g.DrawLine(pn, c - r, m + r, c + r, m - r);
+    static void BlurH(float[] src, float[] dst, int w, int h, int r) {
+      float k = 1f / (2 * r + 1);
+      for (int y = 0; y < h; y++) {
+        int row = y * w; float acc = 0;
+        for (int x = -r; x <= r; x++) if (x >= 0 && x < w) acc += src[row + x];
+        for (int x = 0; x < w; x++) {
+          dst[row + x] = acc * k;
+          int a = x + r + 1, b = x - r;
+          if (a < w) acc += src[row + a];
+          if (b >= 0) acc -= src[row + b];
+        }
       }
-      g.SmoothingMode = SmoothingMode.None;
-      if (border) using (Pen rp = new Pen(pal.Rule)) g.DrawRectangle(rp, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
     }
-    public bool Hovered() { return Visible && ClientRectangle.Contains(PointToClient(Cursor.Position)); }
+    static void BlurV(float[] src, float[] dst, int w, int h, int r) {
+      float k = 1f / (2 * r + 1);
+      for (int x = 0; x < w; x++) {
+        float acc = 0;
+        for (int y = -r; y <= r; y++) if (y >= 0 && y < h) acc += src[y * w + x];
+        for (int y = 0; y < h; y++) {
+          dst[y * w + x] = acc * k;
+          int a = y + r + 1, b = y - r;
+          if (a < h) acc += src[a * w + x];
+          if (b >= 0) acc -= src[b * w + x];
+        }
+      }
+    }
+    static float[] Gauss(float[] mask, int w, int h, float sigma) {
+      float[] a = (float[])mask.Clone(), b = new float[mask.Length];
+      foreach (float r in BoxSizes(sigma)) {
+        int ri = Math.Max(0, (int)Math.Round(r));
+        if (ri == 0) continue;
+        BlurH(a, b, w, h, ri);
+        BlurV(b, a, w, h, ri);
+      }
+      return a;
+    }
+    // 둥근 네모의 덮임 (0 ~ 1 · 가장자리 부드럽게)
+    static float[] RoundMask(int w, int h, Rectangle r, float rad) {
+      float[] m = new float[w * h];
+      float cx = r.Left + r.Width / 2f, cy = r.Top + r.Height / 2f, hx = r.Width / 2f - rad, hy = r.Height / 2f - rad;
+      for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+        float qx = Math.Abs(x + 0.5f - cx) - hx, qy = Math.Abs(y + 0.5f - cy) - hy;
+        float ox = Math.Max(qx, 0), oy = Math.Max(qy, 0);
+        float d = (float)Math.Sqrt(ox * ox + oy * oy) + Math.Min(Math.Max(qx, qy), 0) - rad;
+        m[y * w + x] = Math.Min(1f, Math.Max(0f, 0.5f - d));
+      }
+      return m;
+    }
+    static GraphicsPath RoundPath(RectangleF r, float rad) {
+      GraphicsPath p = new GraphicsPath();
+      float d = rad * 2;
+      p.AddArc(r.Left, r.Top, d, d, 180, 90);
+      p.AddArc(r.Right - d, r.Top, d, d, 270, 90);
+      p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+      p.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
+      p.CloseFigure();
+      return p;
+    }
+    public Bitmap Compose() {
+      int W = Box.Width + 2 * M, H = Box.Height + 2 * M;
+      float rad = P(12);
+      // 그림자 --sh-pop: 0 12px 32px · 0 2px 6px (CSS 흐림 = 시그마 × 2)
+      float[] mask = RoundMask(W, H, Box, rad);
+      float[] g1 = Gauss(mask, W, H, 16 * s), g2 = Gauss(mask, W, H, 3 * s);
+      int o1 = P(12), o2 = P(2);
+      int[] px = new int[W * H];
+      Color sc = pal.Shadow;
+      for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+        int y1 = y - o1, y2 = y - o2;
+        float a1 = y1 >= 0 ? g1[y1 * W + x] * pal.Sh1 : 0, a2 = y2 >= 0 ? g2[y2 * W + x] * pal.Sh2 : 0;
+        float a = a1 + a2 * (1 - a1);
+        int ai = (int)Math.Round(a * 255);
+        if (ai < 4) ai = 0; // 아주 옅은 끝은 버린다 — 투명한 곳은 눌림이 뒤 창으로 간다
+        px[y * W + x] = (ai << 24) | (sc.R << 16) | (sc.G << 8) | sc.B;
+      }
+      Bitmap b = new Bitmap(W, H, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+      System.Drawing.Imaging.BitmapData bd = b.LockBits(new Rectangle(0, 0, W, H), System.Drawing.Imaging.ImageLockMode.WriteOnly, b.PixelFormat);
+      for (int y = 0; y < H; y++) Marshal.Copy(px, y * W, new IntPtr(bd.Scan0.ToInt64() + (long)y * bd.Stride), W);
+      b.UnlockBits(bd);
+      using (Graphics g = Graphics.FromImage(b)) {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        using (GraphicsPath cp = RoundPath(new RectangleF(Box.X, Box.Y, Box.Width, Box.Height), rad))
+        using (SolidBrush fb = new SolidBrush(pal.Float)) g.FillPath(fb, cp);
+        using (GraphicsPath bp = RoundPath(new RectangleF(Box.X + 0.5f, Box.Y + 0.5f, Box.Width - 1, Box.Height - 1), rad - 0.5f))
+        using (Pen rp = new Pen(pal.Rule, 1f)) g.DrawPath(rp, bp);
+        // 아이콘 칸
+        Color avBg = Kind == 1 ? pal.PenSoft : Kind == 2 ? pal.RedSoft : pal.Neutral;
+        Color avInk = Kind == 1 ? pal.Pen : Kind == 2 ? pal.Red : pal.Ink2;
+        using (GraphicsPath ap = RoundPath(new RectangleF(rAv.X, rAv.Y, rAv.Width, rAv.Height), P(10)))
+        using (SolidBrush ab = new SolidBrush(avBg)) g.FillPath(ab, ap);
+        Bitmap ic = Stack.IconFor(IconName, P(20));
+        if (ic != null) {
+          int isz = P(20);
+          Rectangle ir = new Rectangle(rAv.X + (rAv.Width - isz) / 2, rAv.Y + (rAv.Height - isz) / 2, isz, isz);
+          using (System.Drawing.Imaging.ImageAttributes ia = new System.Drawing.Imaging.ImageAttributes()) {
+            System.Drawing.Imaging.ColorMatrix cm = new System.Drawing.Imaging.ColorMatrix(new float[][] {
+              new float[] { 0, 0, 0, 0, 0 }, new float[] { 0, 0, 0, 0, 0 }, new float[] { 0, 0, 0, 0, 0 }, new float[] { 0, 0, 0, 1, 0 },
+              new float[] { avInk.R / 255f, avInk.G / 255f, avInk.B / 255f, 0, 1 } });
+            ia.SetColorMatrix(cm);
+            g.DrawImage(ic, ir, 0, 0, ic.Width, ic.Height, GraphicsUnit.Pixel, ia);
+          }
+        }
+        // 글자 칸: 카드 바탕 위라 불투명 → GDI 로 그려서 붙인다
+        using (Bitmap tb = new Bitmap(rText.Width, rText.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb)) {
+          using (Graphics tg = Graphics.FromImage(tb)) {
+            tg.Clear(pal.Float);
+            IntPtr dc = tg.GetHdc();
+            try {
+              Gdi.Draw(dc, Stack.FTitle, Title, rTitle, pal.Ink, false);
+              if (!Hover) Gdi.Draw(dc, Stack.FSmall, Time, rTime, pal.Ink4, true);
+              for (int i = 0; i < lines.Length; i++) Gdi.Draw(dc, Stack.FBody, lines[i], rLines[i], pal.Ink2, false);
+            } finally { tg.ReleaseHdc(dc); }
+          }
+          g.DrawImageUnscaled(tb, rText.X, rText.Y);
+        }
+        // ✕ (올렸을 때 · 시각 자리)
+        if (Hover) {
+          if (OverX) using (SolidBrush hb = new SolidBrush(pal.Hover)) g.FillEllipse(hb, rX);
+          using (Pen pn = new Pen(OverX ? pal.Ink : pal.Ink4, Math.Max(1f, 1.4f * s))) {
+            pn.StartCap = LineCap.Round; pn.EndCap = LineCap.Round;
+            float c = rX.X + rX.Width / 2f, m = rX.Y + rX.Height / 2f, r = 4.5f * s;
+            g.DrawLine(pn, c - r, m - r, c + r, m + r);
+            g.DrawLine(pn, c - r, m + r, c + r, m - r);
+          }
+        }
+      }
+      return b;
+    }
+    // 그린 것을 창에 (투명도 · 자리) — 다시 그리지 않고 자리 · 투명도만 바꿀 때도
+    void Render() {
+      if (bmp != null) bmp.Dispose();
+      if (hbmp != IntPtr.Zero) Gdi.DeleteObject(hbmp);
+      bmp = Compose();
+      hbmp = bmp.GetHbitmap(Color.FromArgb(0));
+    }
+    public void Push() {
+      if (hbmp == IntPtr.Zero || !IsHandleCreated) return;
+      IntPtr screen = Gdi.GetDC(IntPtr.Zero), mem = Gdi.CreateCompatibleDC(screen);
+      IntPtr old = Gdi.SelectObject(mem, hbmp);
+      Gdi.POINT at = new Gdi.POINT((int)Math.Round(X), (int)Math.Round(Y)), from = new Gdi.POINT(0, 0);
+      Gdi.SIZE size = new Gdi.SIZE(bmp.Width, bmp.Height);
+      Gdi.BLEND bl; bl.Op = 0; bl.Flags = 0; bl.Alpha = (byte)Math.Max(0, Math.Min(255, Math.Round(A))); bl.Format = 1;
+      Gdi.UpdateLayeredWindow(Handle, screen, ref at, ref size, mem, ref from, 0, ref bl, 2);
+      Gdi.SelectObject(mem, old);
+      Gdi.DeleteDC(mem);
+      Gdi.ReleaseDC(IntPtr.Zero, screen);
+    }
+    public void Redraw() { Render(); Push(); }
+    public void Open(int x, int y) {
+      X = x + P(28); Y = y; A = 0;
+      Render();
+      Bounds = new Rectangle((int)X, (int)Y, bmp.Width, bmp.Height);
+      IntPtr made = Handle; // 창을 만든다 (아직 안 보임)
+      Push();
+      Show();
+      Out = true;
+      MoveTo(x, y, 255, 260);
+    }
+    public void MoveTo(double x, double y, double a, int ms) {
+      fx = X; fy = Y; fa = A; tx = x; ty = y; ta = a;
+      t0 = Stack.Now(); dur = Math.Max(1, ms); Moving = true;
+      Stack.Animate();
+    }
+    // 한 번 움직임 → 끝났나
+    public bool Step(long now) {
+      double p = Math.Min(1.0, (now - t0) / (double)dur), e = 1 - Math.Pow(1 - p, 3); // ease-out
+      X = fx + (tx - fx) * e; Y = fy + (ty - fy) * e; A = fa + (ta - fa) * e;
+      Push();
+      if (p >= 1) Moving = false;
+      return !Moving;
+    }
+    public bool Over() { return Out && new Rectangle((int)X + Box.X, (int)Y + Box.Y, Box.Width, Box.Height).Contains(Cursor.Position); }
     protected override void OnMouseMove(MouseEventArgs e) {
       base.OnMouseMove(e);
-      bool o = rx.Contains(e.Location);
-      if (o != OverX) { OverX = o; Invalidate(); }
+      if (Leaving) return;
+      bool h = Box.Contains(e.Location), o = h && rX.Contains(e.Location);
+      if (h != Hover || o != OverX) { Hover = h; OverX = o; Redraw(); }
     }
     protected override void OnMouseLeave(EventArgs e) {
       base.OnMouseLeave(e);
-      if (OverX) { OverX = false; Invalidate(); }
+      if (Hover && !Leaving) { Hover = false; OverX = false; Redraw(); }
     }
     protected override void OnMouseUp(MouseEventArgs e) {
       base.OnMouseUp(e);
-      EventHandler h = (e.Button == MouseButtons.Left && !rx.Contains(e.Location)) ? Picked : Dismissed;
-      if (h != null) BeginInvoke(new MethodInvoker(delegate { h(this, EventArgs.Empty); })); // 닫기(Dispose)는 이 눌림을 다 처리한 뒤에
+      if (Leaving || !Box.Contains(e.Location)) return;
+      EventHandler h = (e.Button == MouseButtons.Left && !rX.Contains(e.Location)) ? Picked : Dismissed;
+      if (h != null) BeginInvoke(new MethodInvoker(delegate { h(this, EventArgs.Empty); })); // 닫기는 이 눌림을 다 처리한 뒤에
     }
     protected override void Dispose(bool disposing) {
-      if (disposing) { fHead.Dispose(); fTitle.Dispose(); fBody.Dispose(); }
+      if (disposing && bmp != null) { bmp.Dispose(); bmp = null; }
+      if (hbmp != IntPtr.Zero) { Gdi.DeleteObject(hbmp); hbmp = IntPtr.Zero; }
       base.Dispose(disposing);
     }
   }
   public static class Stack {
     static readonly List<Card> cards = new List<Card>(); // 보이는 것 · 오래된 것부터
     static readonly List<Card> held = new List<Card>(); // 전체 화면이 끝나기를 기다림
-    static Timer timer;
+    static readonly List<Card> leaving = new List<Card>(); // 사라지는 중
+    static Timer life, anim;
+    static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
     public static float Scale = 1f;
-    public static string Family = "Segoe UI";
+    public static string IconDir = "";
     public static int LifeSec = 20; // 남지 않는 것이 떠 있는 시간
     public static Action<string> Open; // 누르면 (그 화면 주소)
     public const int Max = 4;
+    public static IntPtr FTitle, FBody, FSmall;
+    static float fontScale;
+    static readonly Dictionary<string, Bitmap> icons = new Dictionary<string, Bitmap>();
+    public static long Now() { return clock.ElapsedMilliseconds; }
     public static int Count { get { return cards.Count + held.Count; } }
+    public static void Fonts(float s) {
+      if (FTitle != IntPtr.Zero && fontScale == s) return;
+      foreach (IntPtr f in new IntPtr[] { FTitle, FBody, FSmall }) if (f != IntPtr.Zero) Gdi.DeleteObject(f);
+      FTitle = Gdi.Font(true, (int)Math.Round(15 * s));
+      FBody = Gdi.Font(false, (int)Math.Round(14 * s));
+      FSmall = Gdi.Font(false, (int)Math.Round(12 * s));
+      fontScale = s;
+    }
+    // 아이콘 = 흰 선 PNG (tools/make-icons.js) · 그 크기 이상 중 가장 작은 것
+    public static Bitmap IconFor(string name, int px) {
+      int[] sizes = { 20, 25, 30, 35, 40 };
+      int pick = 40;
+      foreach (int n in sizes) if (n >= px) { pick = n; break; }
+      string k = name + "-" + pick;
+      Bitmap b;
+      if (icons.TryGetValue(k, out b)) return b;
+      try {
+        string f = System.IO.Path.Combine(IconDir, k + ".png");
+        b = System.IO.File.Exists(f) ? new Bitmap(new System.IO.MemoryStream(System.IO.File.ReadAllBytes(f))) : null;
+      } catch { b = null; }
+      icons[k] = b;
+      return b;
+    }
     static List<Card> All() { List<Card> a = new List<Card>(cards); a.AddRange(held); return a; }
-    public static void Add(string head, string title, string body, string url, string key, int kind, bool sticky) {
-      Card c = new Card(head, title, body, url, key, kind, sticky, Scale, Family, Palette.Of(Palette.DarkNow()));
+    public static void Add(string title, string body, string time, string url, string key, int kind, bool sticky, string icon) {
+      Card c = new Card(title, body, time, url, key, kind, sticky, icon, Scale, Palette.Of(Palette.DarkNow()));
       c.Picked += delegate { string u = c.Url; Close(c); if (Open != null && u.Length > 0) Open(u); };
       c.Dismissed += delegate { Close(c); };
-      if (c.Key.Length > 0) foreach (Card o in All()) if (o.Key == c.Key) Close(o);
+      if (c.Key.Length > 0) foreach (Card o in All()) if (o.Key == c.Key) Close(o, true);
       held.Add(c);
-      if (timer == null) {
-        timer = new Timer();
-        timer.Interval = 1000;
-        timer.Tick += delegate { Tick(); };
+      if (life == null) {
+        life = new Timer();
+        life.Interval = 1000;
+        life.Tick += delegate { Tick(); };
       }
-      timer.Start();
+      life.Start();
       Flush();
     }
     // 꼬리표가 prefix 로 시작하는데 live 에 없으면 닫는다 (그새 답한 답 대기)
@@ -551,14 +841,23 @@ namespace CSMTray {
       foreach (Card c in All()) if (c.Key.StartsWith(prefix, StringComparison.Ordinal) && !set.Contains(c.Key)) { Close(c); n++; }
       return n;
     }
-    public static void Close(Card c) {
+    // 닫기: 보이던 것은 흐려지며 (now = 바로) · 남은 것은 자리를 옮긴다
+    public static void Close(Card c) { Close(c, false); }
+    public static void Close(Card c, bool now) {
       bool shown = cards.Remove(c);
       held.Remove(c);
-      c.Close();
-      c.Dispose();
+      if (shown && c.Out && !now) {
+        c.Leaving = true;
+        leaving.Add(c);
+        c.MoveTo(c.X + 16 * Scale, c.Y, 0, 180);
+      } else Dispose(c);
       if (shown) Layout();
     }
-    public static void Clear() { foreach (Card c in All()) Close(c); }
+    static void Dispose(Card c) {
+      leaving.Remove(c);
+      try { c.Close(); c.Dispose(); } catch { }
+    }
+    public static void Clear() { foreach (Card c in All()) Close(c, true); foreach (Card c in leaving.ToArray()) Dispose(c); }
     static void Flush() {
       if (held.Count == 0 || !Win.CanShow()) return;
       List<Card> fresh = new List<Card>(held);
@@ -570,57 +869,80 @@ namespace CSMTray {
         Close(old);
       }
       Layout();
-      foreach (Card c in fresh) c.Show();
     }
+    // 새것이 아래 · 카드 사이 8px · 작업 표시줄 위 16px
     static void Layout() {
       Rectangle wa = Screen.PrimaryScreen.WorkingArea;
       int m = (int)Math.Round(16 * Scale), gap = (int)Math.Round(8 * Scale);
-      int y = wa.Bottom - m;
+      int bottom = wa.Bottom - m;
       for (int i = cards.Count - 1; i >= 0; i--) {
         Card c = cards[i];
-        y -= c.Height;
-        c.Location = new Point(wa.Right - m - c.Width, y);
-        y -= gap;
+        int x = wa.Right - m - c.Box.Width - c.Box.X, y = bottom - c.Box.Height - c.Box.Y;
+        if (!c.Out) c.Open(x, y);
+        else if (Math.Abs(c.Y - y) > 0.5 || Math.Abs(c.X - x) > 0.5 || c.A < 255) c.MoveTo(x, y, 255, 220);
+        bottom -= c.Box.Height + gap;
       }
+    }
+    public static void Animate() {
+      if (anim == null) {
+        anim = new Timer();
+        anim.Interval = 15;
+        anim.Tick += delegate { Frame(); };
+      }
+      if (!anim.Enabled) anim.Start();
+    }
+    static void Frame() {
+      long now = Now();
+      bool any = false;
+      foreach (Card c in cards.ToArray()) if (c.Moving) { c.Step(now); any |= c.Moving; }
+      foreach (Card c in leaving.ToArray()) {
+        if (c.Step(now)) Dispose(c);
+        else any = true;
+      }
+      if (!any) anim.Stop();
     }
     static void Tick() {
       Flush();
       foreach (Card c in cards.ToArray()) {
         if (c.Sticky) continue;
-        if (c.Hovered()) { if (c.Remain < 5) c.Remain = 5; continue; }
+        if (c.Over()) { if (c.Remain < 5) c.Remain = 5; continue; }
         if (--c.Remain <= 0) Close(c);
       }
-      if (Count == 0) timer.Stop();
+      if (Count == 0) life.Stop();
     }
-    // -Render: 화면에 띄우지 않고 그림으로 (라이트 · 다크 나란히)
-    public static Bitmap Preview(string[] heads, string[] titles, string[] bodies, int[] kinds) {
-      int m = (int)Math.Round(16 * Scale), gap = (int)Math.Round(8 * Scale);
+    // -Render: 화면에 띄우지 않고 그림으로 (라이트 · 다크 나란히 · 바탕 = --bg · 첫 카드는 올린 모양)
+    public static Bitmap Preview(string[] titles, string[] bodies, string[] times, int[] kinds, string[] iconNames) {
       List<Bitmap> cols = new List<Bitmap>();
       foreach (bool dark in new bool[] { false, true }) {
         Palette p = Palette.Of(dark);
-        List<Card> list = new List<Card>();
-        for (int i = 0; i < titles.Length; i++) list.Add(new Card(heads[i], titles[i], bodies[i], "", "", kinds[i], false, Scale, Family, p));
-        int w = list[0].Width + 2 * m, h = m;
-        foreach (Card c in list) h += c.Height + gap;
-        Bitmap col = new Bitmap(w, h - gap + m);
+        List<Bitmap> imgs = new List<Bitmap>();
+        int w = 0, h = 0, gap = (int)Math.Round(8 * Scale), pad = (int)Math.Round(16 * Scale);
+        for (int i = 0; i < titles.Length; i++) {
+          using (Card c = new Card(titles[i], bodies[i], times[i], "", "", kinds[i], false, iconNames[i], Scale, p)) {
+            if (i == 0) { c.Hover = true; c.OverX = false; }
+            Bitmap b = c.Compose();
+            imgs.Add(b);
+            w = Math.Max(w, c.Box.Width);
+            h += c.Box.Height + gap;
+          }
+        }
+        int M = (imgs[0].Width - w) / 2;
+        Bitmap col = new Bitmap(w + 2 * pad + 2 * M, h - gap + 2 * pad + 2 * M);
         using (Graphics g = Graphics.FromImage(col)) {
-          g.Clear(p.Paper);
-          int y = m;
-          foreach (Card c in list) {
-            using (Bitmap b = new Bitmap(c.Width, c.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb)) { // 투명 바탕이면 ClearType 글자가 뭉개진다
-              using (Graphics cg = Graphics.FromImage(b)) c.Draw(cg, true);
-              g.DrawImage(b, m, y);
-            }
-            y += c.Height + gap;
-            c.Dispose();
+          g.Clear(p.Bg);
+          int y = pad;
+          foreach (Bitmap b in imgs) {
+            g.DrawImageUnscaled(b, pad, y);
+            y += b.Height - 2 * M + gap;
+            b.Dispose();
           }
         }
         cols.Add(col);
       }
       Bitmap all = new Bitmap(cols[0].Width + cols[1].Width, Math.Max(cols[0].Height, cols[1].Height));
       using (Graphics g = Graphics.FromImage(all)) {
-        g.DrawImage(cols[0], 0, 0);
-        g.DrawImage(cols[1], cols[0].Width, 0);
+        g.DrawImageUnscaled(cols[0], 0, 0);
+        g.DrawImageUnscaled(cols[1], cols[0].Width, 0);
       }
       foreach (Bitmap b in cols) b.Dispose();
       return all;
@@ -659,8 +981,12 @@ $icoOn = New-Object Drawing.Icon($icoOnPath, $small)
 $icoOff = New-Object Drawing.Icon($icoOffPath, $small)
 $font = New-Object Drawing.Font([Drawing.SystemFonts]::MenuFont.FontFamily, 10)
 $pad = [Math]::Round(3 * $dpi / 96)
-[CSMTray.Stack]::Scale = $dpi / 96 # 알림 창: 메뉴와 같은 시스템 글꼴 (앱 밖 Windows 창 · hyper_hq design-system 「PC 트레이」)
-[CSMTray.Stack]::Family = $font.FontFamily.Name
+# 알림 창 (SPEC 15.1): 배율 · 아이콘(bin/tray/toast) · 글꼴 = 화면 글꼴 Pretendard — bin/tray-font.js 가 WOFF2 를 TrueType 으로 풀어 둔다 (처음 한 번 · 이 프로세스에만 올림 · 못 하면 맑은 고딕)
+[CSMTray.Stack]::Scale = $dpi / 96
+[CSMTray.Stack]::IconDir = Join-Path $PSScriptRoot 'tray\toast'
+$fontTtf = Join-Path $cfg.dataDir 'fonts\PretendardVariable.ttf'
+try { $fontTtf = [string](& $node (Join-Path $PSScriptRoot 'tray-font.js') $fontTtf 2>$null | Select-Object -Last 1) } catch { $fontTtf = '' }
+[void][CSMTray.Gdi]::LoadFont($fontTtf)
 
 function New-Menu($model) {
   $menu = New-Object Windows.Forms.ContextMenuStrip
@@ -697,12 +1023,13 @@ function Set-Menu($items, $model) {
 # ───── 그림으로 (-Render · 화면에 안 띄움) ─────
 if ($Render -and $State -contains 'toast') {
   $img = [CSMTray.Stack]::Preview(
-    [string[]]@('세션 매니저 · 12:07', '세션 매니저 · 12:09', '세션 매니저 · 12:31', '세션 매니저 · 13:00'),
-    [string[]]@('답 대기 · wt2', '데몬 멈춤', 'Fable 한도 · 세션 매니저', '사용량 · 주간 80%'),
-    [string[]]@('선택 창', '12:09 · 세션은 그대로', 'Opus 로 전환 · 복귀 토 13:00 · 세션 8개를 차례로 다시 띄운다 — 압축 뒤 이어서 진행', ''),
-    [int[]]@(1, 2, 0, 0))
+    [string[]]@('답 대기 · wt2', '답 대기 · app_b', '데몬 멈춤', 'Fable 한도', '사용량 · 주간 80%'),
+    [string[]]@('선택 창', '권한 확인 · Bash 명령을 실행해도 될지 묻는 중이다 — 터미널에서 답하거나 대시보드에서 열기', '12:09 · 세션은 그대로', 'Opus 로 전환 · 복귀 토 13:00', ''),
+    [string[]]@('12:07', '12:08', '12:09', '12:31', '13:00'),
+    [int[]]@(1, 1, 2, 0, 0),
+    [string[]]@('bell', 'bell', 'power', 'sync', 'clock'))
   $img.Save($Render, [Drawing.Imaging.ImageFormat]::Png)
-  Write-Output "그림: $Render · $($img.Width)×$($img.Height) · 배율 $([Math]::Round($dpi / 96 * 100))% · 글꼴 $([CSMTray.Stack]::Family)"
+  Write-Output "그림: $Render · $($img.Width)×$($img.Height) · 배율 $([Math]::Round($dpi / 96 * 100))% · 글꼴 $(if ([CSMTray.Gdi]::Pretendard) { 'Pretendard' } else { '맑은 고딕 (Pretendard 못 올림)' })"
   exit 0
 }
 if ($Render) {
@@ -760,7 +1087,7 @@ $quitEv = New-Object Threading.EventWaitHandle($false, 'AutoReset', $quitName)
 [Windows.Forms.Application]::add_ThreadException({ Write-Err $_.Exception })
 
 $script:st = Get-StateNow
-Write-Err "트레이 시작 ($Port · 데몬 $(if ($script:st.up) { '실행 중' } else { '멈춤' }))"
+Write-Err "트레이 시작 ($Port · 데몬 $(if ($script:st.up) { '실행 중' } else { '멈춤' }))$(if ($local -and -not [CSMTray.Gdi]::Pretendard) { ' · 알림 글꼴 Pretendard 못 올림 (맑은 고딕)' })"
 $menu, $items = New-Menu (Get-Model $script:st)
 $ni = New-Object Windows.Forms.NotifyIcon
 $ni.ContextMenuStrip = $menu
@@ -777,12 +1104,14 @@ function Update-Ui {
 function Open-Home { if ($script:st.up) { Start-Process $openUrl } }
 # 알림 창 (로컬 모드 · SPEC 15.1 · CSMTray.Stack): 화면 오른쪽 아래 카드 · 누르면 그 화면 (이 PC 의 대시보드 · #탭만)
 #   묶음: ask = 답 대기 · warn = 경고 (닫을 때까지) · 그 밖(mode · usage · test · 데몬 다시 뜸)은 20초
+#   아이콘: 답 대기 bell · 경고 info · 데몬 power · 모드 sync · 사용량 clock · 시험 check
 [CSMTray.Stack]::Open = [Action[string]] { param($u) try { Start-Process $u } catch { Write-Err "열기 실패: $_" } }
 function Show-Tip($title, $body, $hash, $tag = '', $g = '', $t = $null) {
   $url = if ($hash -match '^\./#[a-z]+$') { "http://127.0.0.1:$Port/$($hash.Substring(2))" } else { $openUrl }
   $at = if ($t) { [DateTimeOffset]::FromUnixTimeMilliseconds([int64]$t).LocalDateTime } else { Get-Date }
   $kind = switch ($g) { 'ask' { 1 } 'warn' { 2 } default { 0 } }
-  [CSMTray.Stack]::Add("세션 매니저 · $($at.ToString('HH:mm'))", [string]$title, [string]$body, $url, [string]$tag, $kind, ($kind -gt 0))
+  $icon = if ($tag -eq 'daemon') { 'power' } else { switch ($g) { 'ask' { 'bell' } 'warn' { 'info' } 'mode' { 'sync' } 'usage' { 'clock' } 'test' { 'check' } default { 'bell' } } }
+  [CSMTray.Stack]::Add([string]$title, [string]$body, $at.ToString('HH:mm'), $url, [string]$tag, $kind, ($kind -gt 0), $icon)
   Write-Err "알림 표시 · $title"
 }
 # 데몬이 쌓아 둔 알림 가져오기 (로컬 모드 · /internal/notices · 처음은 번호만 — 트레이가 뜨기 전 것은 띄우지 않는다) · 하나씩 창으로 (4개까지)

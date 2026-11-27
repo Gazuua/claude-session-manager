@@ -7,6 +7,8 @@
  *   web/badge-96                   흰 선 아이콘만 · 투명 바탕 (안드로이드 알림 줄의 작은 아이콘 — 모양만 쓴다)
  *   bin/tray/csm-tray.ico · csm-tray-off.ico   PC 트레이 알림 영역 (켜짐 · 멈춤 = --ink4 회색) · 배율마다 크기를 따로 (흐리지 않게)
  *   bin/tray/<이름>-<16|20|24|32>.png          트레이 메뉴 줄 아이콘 = 화면 선 아이콘 그대로 (--ink2 · 선 1.4)
+ *   bin/tray/toast/<이름>-<20 … 40>.png       알림 창 카드의 아이콘 = 화면 선 아이콘 · 흰색 (트레이가 묶음 · 테마 색으로 칠한다 · SPEC 15.1)
+ *     node tools/make-icons.js --toast        이것만 다시
  * 트레이 방식은 hyper_hq docs/brand/make.mjs (main 0298bbde) 와 같다 — ICO 는 PNG 를 그대로 담는다 (Vista 이후) */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -32,6 +34,8 @@ function tile({ size, scale, bg, stroke, color = PEN }) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 16 16">${back}<g transform="translate(8 8) scale(${scale}) translate(-8.05 -8)" fill="none" stroke="#ffffff" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round">${HQI.list}</g></svg>`;
 }
 /** 메뉴 줄 아이콘: 화면 선 아이콘 그대로 */
+/** 알림 창 아이콘: 흰 선 (모양만 · 색은 트레이가) */
+const mask = (name, size) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" color="#ffffff">${HQI[name]}</svg>`;
 const line = (name, size) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="${INK2}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" color="${INK2}">${HQI[name]}</svg>`;
 
 /** Windows .ico (PNG 를 그대로 담음 · hyper_hq make.mjs 와 같다) */
@@ -64,6 +68,9 @@ const TRAY_ICO = [16, 20, 24, 28, 32, 40, 48];
 const trayTile = (size, color) => tile({ size, scale: size <= 20 ? 0.8 : 0.74, bg: 'round', stroke: size <= 20 ? 2 : size <= 28 ? 1.8 : 1.6, color });
 const TRAY_LINES = ['home', 'clock', 'refresh', 'play', 'power', 'sync', 'list'];
 const TRAY_LINE_SIZES = [16, 20, 24, 32];
+// 알림 창: 카드 아이콘 20px × 배율 100 · 125 · 150 · 175 · 200%
+const TOAST_ICONS = ["bell", "info", "sync", "power", "clock", "check"];
+const TOAST_SIZES = [20, 25, 30, 35, 40];
 
 async function main() {
   fs.mkdirSync(TRAY, { recursive: true });
@@ -80,6 +87,10 @@ async function main() {
     return Buffer.from(r.data, 'base64');
   };
   try {
+    fs.mkdirSync(path.join(TRAY, "toast"), { recursive: true });
+    for (const name of TOAST_ICONS) for (const n of TOAST_SIZES) fs.writeFileSync(path.join(TRAY, "toast", `${name}-${n}.png`), await shot(mask(name, n), n));
+    console.log(`bin/tray/toast/<이름>-<크기>.png (${TOAST_ICONS.join(" · ")} × ${TOAST_SIZES.join(" · ")})`);
+    if (process.argv.includes("--toast")) return;
     for (const [name, o] of WEB_OUT) {
       fs.writeFileSync(path.join(WEB, name), await shot(tile(o), o.size));
       console.log(`web/${name}`);

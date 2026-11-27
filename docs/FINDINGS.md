@@ -600,3 +600,11 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
 - 쌓임: 같은 꼬리표는 바꿔 낌 · 다섯째가 오면 가장 오래된 것을 닫음 · 지금 답 대기에 없는 `ask:` 창 닫힘 · 누르면 그 화면 주소로 열고 닫힘 · 남지 않는 것(여기선 3초)은 저절로
 - 연습 설정 (로컬 모드 · 8769): 설정 `시험` → 7초 안에 카드 (`알림 표시 · 시험 알림`) · 20초 뒤 닫힘 → 트레이 밖에서 데몬을 끔 → 42초 뒤 `데몬 멈춤` 카드(빨간 띠 · 남음) → 다시 띄움 → 같은 자리에 `데몬 다시 뜸` · 모두 앞 창 그대로 · 운영 트레이 · 데몬은 그대로
 - `-Render … -State toast`: 투명 바탕 그림에 ClearType 글자를 그리면 뭉개진다 → 카드는 24비트 그림에 그린 뒤 붙임
+
+### 10.43 알림 창 2판 — 화면 글꼴 · 픽셀마다 투명도 (2026-11-28)
+- 사용자: 첫 판 카드는 디자인이 별로다 → 화면 디자인 언어 · 슬랙 같은 느낌으로 (SPEC 15.1 · v0.40)
+- 글꼴: 저장소에는 `PretendardVariable.woff2`(2.0MB)뿐이고 GDI · GDI+ 는 WOFF2 를 못 읽는다 · 이 PC 에 fontTools 없음 → `src/lib/woff2.js`(Brotli 는 node:zlib · glyf/loca 변환 되돌리기)로 TrueType 6.8MB · 96ms · 글꼴 전체 검사합 0xB1B0AFBA 맞음 · 표 16개 (fvar · gvar 그대로)
+- 가변 글꼴의 굵기: `AddFontResourceEx(FR_PRIVATE)`로 올리면 GDI 가 이름 붙은 굵기를 따로 본다 (`Pretendard Variable SemiBold` w600 · Medium · Bold …) — `Pretendard Variable` + lfWeight 600 은 가짜 굵게(넓게 번짐)라 쓰지 않는다
+- GDI ClearType(lfQuality 5)를 메모리 그림(GDI+ `GetHdc` · 24비트)에 그리면 글자 색이 무시된다: 회색 #918e86 이 가장 진한 화소 (13, 11, 13) — 맑은 고딕도 같다 · 회색조(lfQuality 4)는 (145, 142, 134) 로 맞음 → 회색조 (화면의 `-webkit-font-smoothing: antialiased`와도 같다)
+- 창: `WS_EX_LAYERED` + `UpdateLayeredWindow` (그림자 `--sh-pop` 두 겹은 상자 흐림 세 번으로 가우스 근사 · 둥근 모서리는 거리 함수) · 투명도 4/255 아래는 0 으로 — 그 위 눌림은 뒤 창으로
+- 실제 창 (이 PC · 100%): 들어올 때 60ms 에 투명도 141 · 오른쪽에서 13px → 560ms 에 제자리 255 · 다섯째가 오면 가장 오래된 것이 흐려지며 빠지고 남은 것이 자리를 옮김 · 답한 답 대기 닫힘 · 누르면 그 화면 · 3초짜리 저절로 · 앞 창(GetForegroundWindow) 그대로 · `ActiveForm` 없음
