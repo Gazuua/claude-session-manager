@@ -14,7 +14,7 @@ const { fakeHome, tmp } = require('./helpers.js');
 
 const T_DEFAULT = Date.parse('2026-11-12T00:00:00Z');
 // 바깥과 닿는 Monitor 인자 — 여기서 모두 가짜로 채운다 (safety.test.js 가 이 목록을 확인한다)
-const OUTWARD = ['kill', 'endZero', 'input', 'launch', 'procQuery', 'procTable', 'probe', 'updater'];
+const OUTWARD = ['kill', 'endZero', 'input', 'launch', 'procQuery', 'procTable', 'probe', 'updater', 'auth'];
 
 /**
  * @param t          node:test 의 t (임시 폴더 정리)
@@ -72,6 +72,7 @@ function makeMonitor(
       return { result: 'unknown', detail: 'test', ms: 0, at: clock() };
     },
     updater: null,
+    auth: null,
     ...over,
   });
   mon.kick = () => {}; // 시험에서는 점검을 직접 부른다

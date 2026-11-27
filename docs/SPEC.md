@@ -1,6 +1,6 @@
 # claude_session_manager 상세 기획사양
 
-- 버전: v0.29 (초안)
+- 버전: v0.30 (초안)
 - 작성: 2026-11-12, workspace 총괄 세션 · v0.4부터 구현 세션
 - 상태: 구현 세션이 검증하면서 고쳐 나가는 문서다. 근거 데이터는 `FINDINGS.md`에 있다.
 - 변경 이력
@@ -10,6 +10,7 @@
   - v0.4 (Phase 0): 새 폴더 첫 실행은 `--session-id`로 ID를 정해서 시작(6.4), print 모드 세션 거르기(18), 설정 키 추가(16), 실제 effort는 기록에서 읽음(6.1), haiku 별칭 확인(4.2)
   - v0.5 (Phase 1): 처음 뜰 때 기록을 끝에서 거꾸로 읽음(7.5), 실제 모델은 마지막 응답 뒤의 `/model`까지 봄(6.1), 문맥 크기와 압축(6.1), 로그 종류(14.2), 응답 헤더 · 개발용 로컬 화면 · 남은 위험(15), `extends` · `config.monitor.json`(16)
   - v0.16 (사용자 요청 2026-11-18): 셸 탭 — 탭의 첫 프로세스를 보통 PowerShell 7로 · claude는 그 안의 명령 · 끝내면 평소 프롬프트 · 프롬프트에 있는 탭은 키 하나로 깨움 · 손으로 띄운 claude도 그 슬롯의 세션(10 · 8 · 11 · 11.1 · 12.3 · 14.6 · 16 · 18.1)
+  - v0.30 (2026-11-28 · 사용자 승인): 로그인 만료 — `claude auth status`로 한 시간마다 확인 · 끝나기 7일 전부터 세션 화면 맨 위 카드 · 설정 데몬 `로그인` 줄 · 로그 한 번 (14.2 · 14.6 · 15 · 16)
   - v0.29 (2026-11-26 · 사용자 승인): 공개 저장소 — `config.json`은 저장소에 없고 새 PC는 `config.example.json`을 복사해 쓴다 (dry-run으로 시작 · 16)
   - v0.28 (2026-11-26 · 사용자 요청): 설정의 경로 값에 `~` · `%환경변수%` (16) · 설정 화면 데몬에 워크스페이스 경로 (14.2) — 대시보드에서 바꾸지는 않는다
   - v0.27 (2026-11-26 · 사용자 승인): 워크스페이스 아래 여러 단계 폴더도 슬롯으로 (회사에서도 쓰려고 · 하위 2단계 이상 세션이 많다) — 폴더 값은 상대 경로 `a/b` (4.2 · 12.1) · 폴더 화면은 눌러 들어가는 고르기 (14.2) · 새 폴더는 보고 있는 폴더 안에 (12.5) · `/api/folders?parent=` (14.6)
@@ -612,6 +613,9 @@ Fable을 다시 쓸 수 있게 되면(자동 복귀의 probe 성공 또는 수�
   - **답 대기 카드** (사용자 요청 2026-11-12 · 답을 기다리는 세션이 있을 때만 맨 위 · PC도 맨 위 전체 폭): 머리 `답 대기 2` (아이콘 `bell` · 강조색) · 줄마다 이름 / 이유 · 시간(`선택 창 · 4분`) · 끝에 `열기` (Remote Control로 그 세션 · 새 탭). 세션을 일일이 열지 않고 질문 중인 세션을 찾아 바로 답하러 간다
     - 답 대기 = 세션 목록 `status: "waiting"` (Claude Code가 사용자 입력을 기다릴 때 씀 · FINDINGS 10.23). 이유(`waitingFor`) 이름표: `dialog open` → `선택 창`(질문 창 · 권한 · 선택) · `input needed` → `입력 요청` · `goal proposal` → `목표 제안` · `sandbox request` → `샌드박스 허용` · `worker request` → `작업자 요청`
     - 글로 묻고 턴을 끝낸 경우(질문 창 없이)는 `대기`와 같아 구분하지 못한다 (대화 내용을 읽지 않으므로)
+  - **로그인 카드** (사용자 승인 2026-11-28 · 답 대기 카드 다음 · 있을 때만): Claude Code 로그인이 7일 안에 끝나거나 · 끝났거나 · 로그아웃이면. 머리 `로그인` + `5일 4시간 남음`(강조색) · `끝남` · `로그아웃`(빨강) / 끝나는 시각 · `claude auth login`. 로그인이 끝나면 모든 세션과 Fable 확인이 한꺼번에 막힌다. 로그인은 PC에서 사람이 한다 (브라우저 로그인이라 데몬이 하지 않는다)
+    - 확인: `claude auth status --json`(data/probe · 세션 환경 변수 없이)의 `loggedIn` · `loginExpiresAt`만 읽는다 (FINDINGS 10.37) · 한 시간마다 · 설정 화면 Claude Code 줄의 확인 단추 · 세션 기록에 인증 쪽 API 오류가 보이면 5분 뒤
+    - 로그: 단계(`로그인 만료 예정` · `로그인 끝남` · `로그아웃됨` — 경고)와 끝나는 시각이 바뀔 때 한 번 · 다시 로그인해 시각이 늦어지면 `로그인 갱신`. 데몬을 다시 띄워도 되풀이하지 않는다 (`state.loginWarned`)
   - 모델 카드
     - 큰 글자로 지금 모델(`Opus`)과 상태 글자(`Fable 한도`)
     - `복귀 2026-11-14 (토) 13:00 · 2일 12시간 남음`, `감지 2026-11-11 (수) 11:14 · main`
@@ -652,6 +656,7 @@ Fable을 다시 쓸 수 있게 되면(자동 복귀의 probe 성공 또는 수�
     - 설치 버전: `claude --version`. 업데이트: `claude update` — 둘 다 `data/probe`에서 · 세션 환경 변수를 뺀 채로. 업데이트는 내려받기라 몇 분 걸릴 수 있어 시작만 하고(화면 `업데이트 중`) 결과는 로그(`업데이트 · 2.1.322 → 2.1.330` · `업데이트 · 이미 최신` · `업데이트 실패 · claude.exe 잠김`). 결과는 출력이 아니라 다시 읽은 설치 버전으로 판단한다. 떠 있는 세션은 그대로 옛 버전이고, 다시 띄울 때 새 버전이 된다
     - 세션 재시작: 세션 목록의 `version`이 설치 버전보다 낮은 래퍼 세션만 · 쉴 때부터 · 이유 `Claude Code 업데이트` · 이어서 진행 메시지는 설정대로 (9절)
     - Claude Code는 `autoUpdatesChannel`대로 스스로도 업데이트한다 → 그때는 `세션 재시작`만 뜬다
+    - **로그인 줄** (2026-11-28): 끝나는 시각 `2026-12-03 (목) 20:06까지` (7일 안이면 강조색 · 끝났으면 `· 끝남` 빨강) · `로그아웃` · `확인 실패 · 이유`. 확인 단추는 Claude Code 줄의 것 하나 (버전과 로그인을 같이 본다)
 
 ### 14.3 PC 화면
 - 틀: 위 줄(연결 상태) + 사이드바(`세션` `폴더` `로그` `설정`) + 본문
@@ -719,7 +724,7 @@ Fable을 다시 쓸 수 있게 되면(자동 복귀의 probe 성공 또는 수�
 | POST | `/api/recreate` | 탭 다시 만들기 예약 `{confirm: true}` · 취소 `{cancel: true}` (11.1) |
 | POST | `/api/slots/:id/command` | 세션 명령 `{cmd: "resume"\|"finish"\|"stop", confirm?}` — `stop`은 `confirm: true` 필수 · 지금 상태에서 보낼 수 없으면 409 (18.1) |
 | POST | `/api/command` | 전체 세션 명령 `{cmd, confirm: true}` → `{done, failed}` |
-| POST | `/api/updates` | `{action: "check"}` · `{action: "install", confirm: true}` (시작만) · `{action: "restart", confirm: true}` (14.2 설정 · 데몬) |
+| POST | `/api/updates` | `{action: "check"}`(로그인도 같이 확인 · 14.2) · `{action: "install", confirm: true}` (시작만) · `{action: "restart", confirm: true}` (14.2 설정 · 데몬) |
 | POST | `/api/slots/:id/shell-kill` | 백그라운드 셸 종료 `{pid, start, confirm: true}` — 화면에 보인 pid · 시작 시각(FILETIME)을 그대로. 끄기 직전에 다시 확인하고 안 맞으면 409 + 이유 |
 | GET | `/healthz` | 생존 확인 |
 | POST | `/internal/launch` | 래퍼 전용: `{slot, phase, wrapperPid, shellPid?}` → 실행 계획 · 기다림 · 종료 · 관리 끝 (재시작 · 종료 의도를 여기서 넘기고 지운다 · `shellPid` = 셸 탭의 셸 — PowerShell일 때만 받아 둔다) |
@@ -770,6 +775,7 @@ Fable을 다시 쓸 수 있게 되면(자동 복귀의 probe 성공 또는 수�
 - **노출 금지**: `.key` 파일, `messagingSocketPath`, 토큰, 대화 내용. 세션 기록에서는 타입, 모델, 타임스탬프, 오류 종류, 사용자가 친 `/model`·`/effort` 명령 여부만 쓴다.
   - 세션 목록의 `bridgeSessionId`는 형식(`session_` + 영문 · 숫자)이 맞을 때만 `열기` 링크(`https://claude.ai/code/<id>`)로 화면에 준다 (사용자 요청 2026-11-12). 링크는 claude.ai 로그인이 있어야 열리고, 화면은 Tailscale 로그인 확인을 거친다. 로그에는 남기지 않는다
   - `waitingFor`는 Claude Code가 정한 이름표(`dialog open` 등)라 대화 내용이 아니다. 질문 글 자체는 읽지 않는다
+  - `claude auth status`는 로그인했는지 · 끝나는 시각만 꺼낸다. 함께 나오는 메일 · 조직 · 요금제는 남기지 않는다 (2026-11-28)
 - **로그**: 개인정보나 대화 내용을 남기지 않는다.
 - **응답 헤더**: `Content-Security-Policy`(스크립트 · 스타일 · 글꼴은 이 서버의 파일만 · 인라인 금지), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`. 화면은 인라인 스크립트와 `style=` 속성을 쓰지 않는다.
 - **파일**: 내보내는 파일은 정해 둔 목록(`index.html` · 화면 모듈 `js/*.js` · `js/screens/*.js` · `theme.js` · `icons.js` · `app.css` · `base.css` · `tokens.css` · 글꼴)뿐이다 (`src/server/http.js` `STATIC`). 경로를 받아 파일을 찾지 않는다. 화면 모듈이 부르는 파일이 모두 목록에 있는지는 `test/http.test.js`가 본다.
@@ -782,7 +788,7 @@ Fable을 다시 쓸 수 있게 되면(자동 복귀의 probe 성공 또는 수�
 |---|---|---|
 | `config.json` | 추적 | 아래 예시 참고 |
 | `data/slots.json` | 제외 | 슬롯 목록 (4.2). 없으면 `config.defaultSlots`로 만든다 |
-| `data/state.json` | 제외 | 7.1의 상태, 슬롯별 실행 정보(launchedSpec, sessionId, wrapperPid, claudePid, procStart, restartIntent, stopIntent, pendingApply, lastRestartAt), 세션 기록을 읽은 위치 |
+| `data/state.json` | 제외 | 7.1의 상태, 슬롯별 실행 정보(launchedSpec, sessionId, wrapperPid, claudePid, procStart, restartIntent, stopIntent, pendingApply, lastRestartAt), 세션 기록을 읽은 위치, 알린 로그인 만료 단계(`loginWarned` · 14.2) |
 | `data/events.jsonl` | 제외 | 이벤트 로그 (크기 제한, 회전) |
 | `data/internal-token` | 제외 | 내부 토큰 (래퍼 · 탭 띄우기) |
 | `data/probe/` | 제외 | probe 전용 빈 폴더 |

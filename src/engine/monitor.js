@@ -8,7 +8,7 @@
  *   recreate.js      탭 다시 만들기                  nudge.js      셸 탭 깨우기
  *   shells.js        백그라운드 셸                   asks.js       답 대기
  *   commands.js      작업 명령                       updates.js    Claude Code 업데이트
- *   views.js         화면용 슬롯 상태
+ *   views.js         화면용 슬롯 상태                login.js      로그인 만료
  * 대시보드 · 래퍼 · 데몬이 부르는 것은 맨 아래 「밖에서 부르는 것」에 모아 둔다 */
 const path = require('node:path');
 const { readSessionFiles, matchSlots } = require('../claude/registry.js');
@@ -27,11 +27,12 @@ const { ShellWatch } = require('./shells.js');
 const { AskWatch, askView } = require('./asks.js');
 const { Commands, cmdsFor } = require('./commands.js');
 const { UpdateManager } = require('./updates.js');
+const { LoginWatch } = require('./login.js');
 const { slotView } = require('./views.js');
 const { Nudger } = require('./nudge.js');
 
 class Monitor {
-  constructor({ cfg, slots, state, fresh, events, liveness, now = Date.now, persist = (st) => saveState(cfg, st), version = '0.0.0', launch = launchTabs, procQuery = queryProcesses, procTable = processTable, kill, endZero, probe, readSession, updater = null, input = sendInput }) {
+  constructor({ cfg, slots, state, fresh, events, liveness, now = Date.now, persist = (st) => saveState(cfg, st), version = '0.0.0', launch = launchTabs, procQuery = queryProcesses, procTable = processTable, kill, endZero, probe, readSession, updater = null, auth = null, input = sendInput }) {
     this.cfg = cfg;
     this.slots = slots;
     this.state = state;
@@ -82,6 +83,7 @@ class Monitor {
     this.asks = new AskWatch(this);
     this.commands = new Commands(this);
     this.updates = new UpdateManager(this, updater); // updater = claude/releases.js 의 함수들 (데몬만 넘긴다 — 없으면 기능 꺼짐)
+    this.login = new LoginWatch(this, auth); // auth = claude/auth.js 의 authStatus (데몬만 넘긴다 — 없으면 기능 꺼짐)
   }
 
   warnOnce(key, ev) {
@@ -150,6 +152,7 @@ class Monitor {
       this.warnOnce(`mode:${e.message}`, { kind: 'switch', action: '모드 평가 오류' });
     }
     if (this.updates.due(t)) this.updates.check().catch(() => {});
+    if (this.login.due(t)) this.login.check().catch(() => {});
 
     // 5. 화면용 상태 — 모드가 정해진 뒤에 (목표 실행 사양이 모드를 따른다)
     const views = rows.map((r) => this.viewOf(r));
@@ -273,6 +276,7 @@ class Monitor {
         procCheck: this.procFails >= 3 ? 'fail' : 'ok',
       },
       updates: this.updates.view(views),
+      login: this.login.view(t), // 로그인 만료 (SPEC 14.2)
       mode: {
         mode: st.mode,
         autoSwitch: st.autoSwitch,
@@ -383,9 +387,10 @@ class Monitor {
     return this.commands.sendAll(cmd);
   }
 
-  // Claude Code 업데이트 (SPEC 14.2)
-  checkUpdates() {
-    return this.updates.check();
+  // Claude Code 업데이트 · 로그인 (SPEC 14.2): 설정 화면의 확인 단추 하나가 둘 다 본다
+  async checkUpdates() {
+    const [u] = await Promise.all([this.updates.check(), this.login.check()]);
+    return u;
   }
   installUpdate() {
     return this.updates.install();

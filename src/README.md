@@ -61,6 +61,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `claude/launchplan.js` | 래퍼가 무엇을 실행할지 (이어서 · 새 대화 · 첫 입력) |
 | `claude/probe.js` | Fable 이 풀렸는지 확인 (`claude -p` · `data/probe/`) |
 | `claude/releases.js` | 최신 버전 확인 · `claude update` |
+| `claude/auth.js` | 로그인 상태 `claude auth status` (로그인했는지 · 끝나는 시각만) |
 | `claude/shell-cmd.js` | 백그라운드 셸 명령줄 읽기 · 비밀 가리기 |
 
 ### win/ — Windows 를 아는 곳
@@ -90,6 +91,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/asks.js` | 답 대기 (질문 · 선택 창) |
 | `engine/commands.js` | 작업 명령 (작업 재개 · 마치고 중단 · 즉시 중단) |
 | `engine/updates.js` | Claude Code 업데이트 확인 · 설치 · 옛 버전 세션 재시작 |
+| `engine/login.js` | 로그인 만료: 한 시간마다 확인 · 7일 전부터 알림 · 로그는 단계가 바뀔 때 한 번 |
 | `engine/views.js` | 화면용 슬롯 상태 · 상태 이름 우선순위 (값만 받아 값만 돌려줌) |
 | `engine/state.js` | 데몬 상태 파일 `data/state.json` |
 

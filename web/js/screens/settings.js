@@ -1,7 +1,7 @@
-/* 설정 화면 (SPEC 14.2 · 14.3): 화면(테마) · 자동 · 데몬(Claude Code 버전 · 업데이트)
+/* 설정 화면 (SPEC 14.2 · 14.3): 화면(테마) · 자동 · 데몬(Claude Code 버전 · 업데이트 · 로그인)
  * 켜고 끄는 칸은 스위치 (hyper_hq 6.4.1 · 줄 글자를 눌러도 바뀐다) · 세션을 한꺼번에 하는 일(기존 탭 교체 · 탭 다시 만들기)은 세션 카드의 「전체」 메뉴 (2026-11-26) */
 import { data, WD, RESUME_RS, can } from '../state.js';
-import { I, esc, span, pageHead, cardHead, sw } from '../fmt.js';
+import { I, esc, span, stamp, pageHead, cardHead, sw } from '../fmt.js';
 
 /** 버전 비교 (서버 claude/releases.js cmpVer 와 같은 규칙) */
 const cmpVer = (a, b) => {
@@ -24,11 +24,21 @@ function verCell(s) {
   if (u.error) parts.push(`<span class="st-bad">${esc(u.error)}</span>`);
   let btns = '';
   if (can()) {
-    btns += `<button type="button" class="ic" data-act="upd-check" aria-label="업데이트 확인"${u.checking || u.updating ? ' disabled' : ''}>${I('sync')}</button>`;
+    btns += `<button type="button" class="ic" data-act="upd-check" aria-label="Claude Code 확인"${u.checking || u.updating ? ' disabled' : ''}>${I('sync')}</button>`;
     if (newer && !u.updating) btns += `<button type="button" class="btn ghost sm" data-act="upd-install">${I('download')}업데이트</button>`;
     if (u.outdated > 0) btns += `<button type="button" class="btn ghost sm" data-act="upd-restart">${I('refresh')}세션 재시작 <span class="num">${u.outdated}</span></button>`;
   }
   return `<span class="ver">${parts.join('<span class="ver-dim">·</span>')}${btns}</span>`;
+}
+
+/** 로그인 칸 (설정 → 데몬 · 2026-11-28): 끝나는 시각 · 7일 안이면 강조 · 끝남 · 로그아웃 — 확인은 Claude Code 줄의 확인 단추 */
+function loginCell(s) {
+  const l = s.login;
+  if (!l) return null;
+  if (l.loggedIn === false) return '<span class="st-bad">로그아웃</span>';
+  if (!l.expiresAt) return l.error ? `<span class="st-bad">${esc(l.error)}</span>` : `<span class="muted">${l.loggedIn ? '로그인' : '확인 중'}</span>`;
+  const cls = l.level === 'expired' ? 'st-bad' : l.level === 'soon' ? 'st-pend' : 'muted';
+  return `<span class="${cls}"><span class="num">${stamp(l.expiresAt)}</span>${l.level === 'expired' ? ' · 끝남' : '까지'}</span>`;
 }
 
 export function settingsScreen(phone) {
@@ -72,6 +82,7 @@ export function settingsScreen(phone) {
         ['가동', `<span class="muted num">${span(s.now - s.daemon.startedAt)}</span>`],
         s.daemon.workspace ? ['워크스페이스', `<span class="muted path">${esc(s.daemon.workspace)}</span>`] : null,
         ['Claude&nbsp;Code', verCell(s)],
+        s.login ? ['로그인', loginCell(s)] : null,
         ['접속', `<span class="muted">${s.access === 'tailscale' ? 'Tailscale' : '로컬'}</span>`],
         s.daemon.dryRun ? ['실행', '<span class="muted">dry-run</span>'] : null,
       ].filter(Boolean),

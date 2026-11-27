@@ -9,6 +9,7 @@ const { findTranscript } = require('../claude/projects.js');
 const { TranscriptTracker } = require('../claude/transcripts.js');
 const { blockedUntil, fmtStamp } = require('../lib/schedule.js');
 const { kTok } = require('../lib/format.js');
+const { authError } = require('./login.js');
 
 const KEEP_TRANSCRIPT_STATE_MS = 14 * 24 * 3600 * 1000; // 끝난 세션의 읽은 자리를 기억해 두는 기간
 
@@ -116,6 +117,8 @@ class Records {
       m.events.append({ kind: 'settings', action: '탭에서 모델', slot: slot.id, text: r.label });
     } else if (r.k === 'effort') {
       m.events.append({ kind: 'settings', action: '탭에서 effort', slot: slot.id, text: r.level });
+    } else if (authError(r)) {
+      m.login.soon(m.now()); // 인증 오류 → 로그인을 곧 다시 확인 (판단은 claude auth status · SPEC 14.2)
     }
   }
 

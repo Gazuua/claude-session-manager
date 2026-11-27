@@ -25,6 +25,7 @@ function initialState(now = Date.now()) {
     resumePromptOnBoot: false,
     resumeOnRestart: 'all',
     cutoverPending: false,
+    loginWarned: null, // 로그인 만료를 알린 단계 · 시각 (engine/login.js · 같은 것을 다시 알리지 않게)
     bootLogonId: null, // --boot 로 슬롯을 띄운 로그인 (SPEC 17 · 같은 로그인에서 두 번 띄우지 않음)
     slots: {}, // id → { launchedSpec, sessionId, wrapperPid, claudePid, procStart, restartIntent, stopIntent, pendingApply, lastRestartAt }
     transcripts: {}, // sessionId → { file, offset, summary }

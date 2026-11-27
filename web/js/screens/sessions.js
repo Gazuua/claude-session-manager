@@ -1,4 +1,4 @@
-/* 세션 화면 (SPEC 14.2): 답 대기 · 모델 · 세션 목록(폰 = 두 줄 줄 · PC = 표) · 최근 로그(PC)
+/* 세션 화면 (SPEC 14.2): 답 대기 · 로그인 만료 · 모델 · 세션 목록(폰 = 두 줄 줄 · PC = 표) · 최근 로그(PC)
  * 줄마다 전원 스위치 (SPEC 12.4 · DESIGN 6.4.1) — 켜기는 바로 · 끄기는 확인 창 · 기존 탭(데몬이 다룰 수 없음)은 숨김
  * ⋯ 메뉴는 두 가지가 같은 모양이다 (SPEC 14.2 · 2026-11-26 사용성 정리)
  *   세션 하나 (줄 끝 ⋯) = 작업 · 세션 · 빼기
@@ -249,13 +249,22 @@ function askCard() {
   return `<section class="card ask-card">${cardHead('bell', '답 대기', `<span class="num">${list.length}</span>`)}${list.map(row).join('')}</section>`;
 }
 
+/** 로그인 만료 (SPEC 14.2 · 2026-11-28): 끝나기 7일 전부터 · 끝났거나 로그아웃이면 — 있을 때만 맨 위 · 하는 일은 PC 에서 claude auth login */
+function loginCard() {
+  const l = data.status.login;
+  if (!l || !l.level) return '';
+  const st = l.level === 'out' ? '<span class="st-bad">로그아웃</span>' : l.level === 'expired' ? '<span class="st-bad">끝남</span>' : `<span class="st-pend">${left(l.expiresAt - data.status.now)}</span>`;
+  const when = l.level !== 'out' && l.expiresAt ? `<span class="num nobr">${stamp(l.expiresAt)}</span>` : 'Claude Code';
+  return `<section class="card ask-card">${cardHead('info', '로그인', st)}<div class="row2"><div class="row2-a"><div class="row2-t">${when}</div><div class="row2-s num">claude auth login</div></div></div></section>`;
+}
+
 export function sessionsScreen(phone) {
   const s = data.status;
   if (phone) {
     const meta = [`<span class="num">${s.slots.length}</span>`, ...reservations().map((r) => `<span class="st-pend">${r}</span>`)].join(' · ');
-    return `${askCard()}${modelCard(false)}<section class="card">${cardHead('list', '세션', meta, bulkButton(true))}${s.slots.map(sessionRow).join('')}</section>`;
+    return `${askCard()}${loginCard()}${modelCard(false)}<section class="card">${cardHead('list', '세션', meta, bulkButton(true))}${s.slots.map(sessionRow).join('')}</section>`;
   }
   const recent = data.recent || [];
   const log = `<section class="card">${cardHead('clock', '로그', '', '<a class="lnk" href="#log" data-tab="log">전체</a>')}${recent.length ? recent.map(evRow).join('') : '<div class="empty">없음</div>'}</section>`;
-  return `${pageHead('list', '세션', s.slots.length)}${askCard()}<div class="grid2">${modelCard(true)}${log}</div>${sessionsTable()}`;
+  return `${pageHead('list', '세션', s.slots.length)}${askCard()}${loginCard()}<div class="grid2">${modelCard(true)}${log}</div>${sessionsTable()}`;
 }

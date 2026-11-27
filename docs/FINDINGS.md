@@ -564,3 +564,8 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
 ### 10.36 CLAUDE.local.md 는 저절로 읽힌다 · 로그인 만료 경고 (2026-11-26 · Claude Code 2.1.332)
 - 공개 저장소로 바꾸면서 이 PC만의 규칙을 `CLAUDE.local.md`(`.gitignore`)로 옮겼다. 저절로 읽히는지 확인: 워크스페이스 밖 빈 폴더에 `CLAUDE.md` + `CLAUDE.local.md`(암호 단어)를 두고 `claude -p --no-session-persistence --model haiku` → 암호 단어를 답함 (가져오기 줄 `@` 없이)
 - 같은 실행에서 경고: 「이 로그인은 2026-11-30 ~ 12-03 사이에 끝난다 · 그 전에 `claude auth login` · 사람 없이 돌리려면 `claude setup-token`」. 끝나면 세션과 Fable 확인(`claude -p`)이 모두 막힌다 → 사용자에게 알림. probe 가 로그인 오류를 따로 알아보는지는 아직 확인하지 않았다
+
+### 10.37 로그인 상태는 `claude auth status`로 읽는다 (2026-11-28 · Claude Code 2.1.332)
+- `claude auth status --json` (`--json`이 기본 · `--text`도 있음) · data/probe에서 세션 환경 변수 없이 → 1초 안팎. 필드: `loggedIn` · `authMethod`(`claude.ai`) · `apiProvider` · `loginExpiresAt`(ISO 시각 · 이 PC는 2026-12-03 20:06 KST — 10.36의 경고 「11-30 ~ 12-03」의 끝) · `subscriptionType` · `planTier` · `email` · `orgId` · `orgName` · `storedClaudeAiLogin` 등
+- 데몬은 `loggedIn` · `loginExpiresAt`만 꺼낸다 (메일 · 조직은 남기지 않음 · SPEC 15). 확인할 때 값 이름만 보고 메일 · 조직 값은 찍지 않았다
+- 아직 못 본 것: 로그아웃했을 때의 출력과 끝 코드 · 로그인이 끝난 뒤 세션 기록에 남는 API 오류 모양. 그래서 기록의 인증 쪽 오류(`auth` · `oauth` · `401` 같은 글자)는 판단에 쓰지 않고 `claude auth status`를 5분 뒤 다시 부르는 데만 쓴다 (SPEC 14.2)

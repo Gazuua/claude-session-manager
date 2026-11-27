@@ -17,6 +17,7 @@ const { Monitor } = require('./engine/monitor.js');
 const { createServer } = require('./server/http.js');
 const { makeApi } = require('./server/api.js');
 const updater = require('./claude/releases.js');
+const { authStatus } = require('./claude/auth.js');
 
 const VERSION = require('../package.json').version;
 
@@ -128,7 +129,7 @@ async function start(cfg, { boot = false } = {}) {
   // 셸 탭으로 정했는데 PowerShell 7 이 없으면 새 탭은 래퍼 탭으로 뜬다 — 알려 둔다
   if (cfg.tabHost === 'shell' && !resolveTabShell(cfg)) events.append({ kind: 'system', level: 'warn', action: '탭 방식', text: 'PowerShell 7 없음 · 래퍼 탭으로 띄움' });
 
-  const monitor = new Monitor({ cfg, slots, state, fresh, events, liveness: new Liveness(), version: VERSION, persist: (st) => saveState(cfg, st), updater });
+  const monitor = new Monitor({ cfg, slots, state, fresh, events, liveness: new Liveness(), version: VERSION, persist: (st) => saveState(cfg, st), updater, auth: authStatus });
   await monitor.tick();
 
   const api = makeApi({ cfg, monitor, events, getSlots: () => monitor.slots, token });
