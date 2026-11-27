@@ -41,7 +41,7 @@ function loginCell(s) {
   return `<span class="${cls}"><span class="num">${stamp(l.expiresAt)}</span>${l.level === 'expired' ? ' · 끝남' : '까지'}</span>`;
 }
 
-/** 알림 묶음 (SPEC 14.8 · 2026-11-28): 이 기기 · 묶음 넷(답 대기 · 모드 전환 · 사용량 · 경고) · 알림을 켠 기기 (이 기기면 시험 · 빼기)
+/** 알림 묶음 (SPEC 14.8 · 2026-11-28 · 로컬 모드는 받는 곳 = PC 트레이 · 15.1): 이 기기 · 묶음 넷(답 대기 · 모드 전환 · 사용량 · 경고) · 알림을 켠 기기 (이 기기면 시험 · 빼기)
  *  이 기기는 브라우저가 알림을 못 받으면 글자(지원 안 함 · 차단됨) — 켤 수 없는 것은 스위치를 숨긴다 */
 function pushGroup(s) {
   const p = s.push;
@@ -53,8 +53,11 @@ function pushGroup(s) {
   else if (ui.push.permission === 'denied') dev = '<span class="st-bad">차단됨</span>';
   else if (!can()) dev = `<span class="muted">${on ? '켜짐' : '꺼짐'}</span>`;
   const group = (g) => (can() ? sw(p.groups[g], `data-act="push-group" data-v="${g}"`) : `<span class="muted">${p.groups[g] ? '켜짐' : '꺼짐'}</span>`);
+  // 로컬 모드 (SPEC 15.1): 받는 곳은 이 PC 트레이 (Windows 알림) — 폰 · 브라우저 구독 없음
+  const tray = p.channel === 'tray';
+  const trayTest = can() ? `<button type="button" class="btn ghost sm" data-act="push-test">${I('bell')}시험</button>` : '';
   const rows = [
-    ['이 기기', dev, usable],
+    tray ? ['받는 곳', `<span class="push-ops"><span class="muted">PC 트레이</span>${trayTest}</span>`] : ['이 기기', dev, usable],
     ['답 대기', group('ask'), can()],
     ['모드 전환', group('mode'), can()],
     ['사용량', group('usage'), can()],
@@ -74,7 +77,7 @@ function pushGroup(s) {
       rows.push(['그동안', keep]);
     }
   }
-  for (const d of p.devices) {
+  for (const d of p.devices || []) {
     const mine = d.id === ui.push.id;
     const ops = can() ? `${mine ? `<button type="button" class="btn ghost sm" data-act="push-test">${I('bell')}시험</button>` : ''}<button type="button" class="btn ghost sm" data-act="push-remove" data-id="${esc(d.id)}">빼기</button>` : '';
     rows.push([`${esc(d.name)}${mine ? '<span class="tg">이 기기</span>' : ''}`, `<span class="push-ops">${ops}</span>`]);

@@ -609,6 +609,7 @@ label.set-row {
 .push-ops {
   margin-left: auto;
   display: inline-flex;
+  align-items: center;
   gap: 6px;
   flex: none;
 }

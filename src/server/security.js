@@ -3,6 +3,7 @@
  * - Host: allowedHosts 에 있을 때만 (DNS 리바인딩)
  * - 신원: tailscale serve 가 붙이는 Tailscale-User-Login 이 allowedLogins 에 있을 때만
  *         (개발 설정 allowLocalUi 만 헤더 없는 127.0.0.1 요청을 받는다)
+ *         로컬 모드(access: local · SPEC 15.1): 이 PC 브라우저 — 127.0.0.1 의 Tailscale 헤더 없는 요청만 · Tailscale 헤더가 오면 거절 (tailnet 을 거쳐 온 것)
  * - CSRF: 상태를 바꾸는 요청은 POST · JSON · X-CSM-Request: 1 · Origin 이 이 주소 · CORS 없음
  * - 내부 API(/internal/*): 127.0.0.1 · Tailscale 헤더 없음 · 내부 토큰 */
 const crypto = require('node:crypto');
@@ -19,6 +20,7 @@ function hostOk(req, cfg) {
 /** @returns {{ok: true, via: 'tailscale'|'local', login: string|null} | {ok: false, why: string}} */
 function identify(req, cfg) {
   if (!isLoopback(req.socket && req.socket.remoteAddress)) return { ok: false, why: 'remote' };
+  if (cfg.access === 'local') return hasTailscaleHeaders(req) ? { ok: false, why: 'tailscale' } : { ok: true, via: 'local', login: null };
   const login = req.headers['tailscale-user-login'];
   if (typeof login === 'string' && login) return cfg.allowedLogins.includes(login) ? { ok: true, via: 'tailscale', login } : { ok: false, why: 'login' };
   if (hasTailscaleHeaders(req)) return { ok: false, why: 'partial' };

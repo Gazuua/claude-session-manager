@@ -37,8 +37,12 @@ const DEFAULTS = {
   restartGapSec: 5,
   restartLimits: { minIntervalMin: 10, maxPerHour: 3 },
   tickSec: 15,
+  // 접속 (SPEC 15.1 · 사용자 승인 2026-11-28): tailscale = tailnet 신원(tailscale serve)으로만 · local = 이 PC 브라우저(127.0.0.1)만 — Tailscale · 폰을 쓰면 안 되는 PC (회사)
+  //   local 이면 폰 알림(Web Push)을 끄고 알림은 PC 트레이로 · allowedHosts 는 127.0.0.1 · localhost 만
+  access: 'tailscale',
   allowedLogins: [],
   allowedHosts: [],
+  updateCheck: true, // Claude Code 최신 버전 확인 (downloads.claude.ai · Claude Code 가 쓰는 주소) — 끄면 설치 버전만 본다
   extraClaudeArgs: [], // 개발용 (샌드박스 세션을 plan 모드로 띄우는 것 등) — 운영은 비워 둔다
   claudePrefixArgs: [], // 테스트용: claudePath 바로 뒤에 넣는 인자 (claudePath = node.exe · 가짜 claude 스크립트) — 운영은 비워 둔다
   compactEnabled: false, // 지금 압축: 첫 입력 /compact 가 명령으로 실행되는지 확인한 뒤에만 켠다 (SPEC 8.1 · FINDINGS 8-17)
@@ -157,6 +161,9 @@ function validate(c) {
     'restartLimits: minIntervalMin 0 ~ 1440 · maxPerHour 1 ~ 100',
   );
   need(intIn(c.tickSec, 1, 600), 'tickSec: 1 ~ 600');
+  need(c.access === 'tailscale' || c.access === 'local', 'access: tailscale · local');
+  need(c.access !== 'local' || (Array.isArray(c.allowedHosts) && c.allowedHosts.every((x) => /^(127\.0\.0\.1|localhost)(:\d{1,5})?$/i.test(x))), 'access local: allowedHosts 는 127.0.0.1 · localhost 만 (tailnet 주소 안 됨)');
+  need(typeof c.updateCheck === 'boolean', 'updateCheck: true/false');
   need(Array.isArray(c.allowedLogins) && c.allowedLogins.every((x) => typeof x === 'string' && x.length > 0), 'allowedLogins: 문자열 배열');
   need(
     Array.isArray(c.allowedHosts) && c.allowedHosts.every((x) => typeof x === 'string' && /^[A-Za-z0-9.-]+(:\d{1,5})?$/.test(x)),

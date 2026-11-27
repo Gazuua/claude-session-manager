@@ -1,6 +1,7 @@
 'use strict';
 /* 데몬 멈춤 · 다시 뜸 폰 알림 (SPEC 14.7 · 14.8 · 사용자 승인 2026-11-28) — PC 트레이(bin/tray.ps1)가 부른다
  *   node bin/push-send.js --config <설정> --event down|up [--dry-run]
+ * 로컬 모드(access: local · SPEC 15.1)는 폰으로 보내지 않는다 — 같은 규칙으로 판단만 해서 SHOW<탭>제목<탭>내용 / SKIP<탭>이유 를 찍고 트레이가 Windows 알림으로 띄운다
  * 데몬이 멈추면 데몬은 알림을 보낼 수 없다 → 따로 도는 트레이가 데몬 대신 보낸다
  * - data/push.json 의 기기 · VAPID 열쇠로 (읽기만 — 없어진 구독은 데몬이 다음에 정리한다)
  * - 「경고」 묶음이 꺼져 있거나 조용한 시간이면 보내지 않는다 (데몬의 알림과 같은 규칙 · engine/notify.js)
@@ -14,11 +15,12 @@ const { inQuiet } = require('../src/engine/notify.js');
 
 const pad = (n) => String(n).padStart(2, '0');
 
-/** 보낼지 · 무엇을 → { skip } 또는 { payload, devices, opts } (보내기 없이 판단만 · 시험) */
-function plan(cfg, data, event, now = Date.now()) {
-  if (!data || !vapidOk(data.vapid)) return { skip: '알림 설정 없음' };
-  const devices = (Array.isArray(data.devices) ? data.devices : []).filter((d) => d && endpointOk(d.endpoint) && keysOk(d.keys));
-  if (!devices.length) return { skip: '기기 없음' };
+/** 보낼지 · 무엇을 → { skip } 또는 { payload, devices, opts } (보내기 없이 판단만 · 시험) — local = 트레이가 띄움 (기기 · 열쇠는 안 본다) */
+function plan(cfg, data, event, now = Date.now(), { local = false } = {}) {
+  data = data || {};
+  const devices = local ? [] : (Array.isArray(data.devices) ? data.devices : []).filter((d) => d && endpointOk(d.endpoint) && keysOk(d.keys));
+  if (!local && !vapidOk(data.vapid)) return { skip: '알림 설정 없음' };
+  if (!local && !devices.length) return { skip: '기기 없음' };
   if (data.groups && data.groups.warn === false) return { skip: '경고 묶음 꺼짐' };
   const p = tzParts(now, cfg.fableReset.tz);
   const q = data.quiet || {};
@@ -28,7 +30,7 @@ function plan(cfg, data, event, now = Date.now()) {
   return {
     devices,
     payload: { title: down ? '데몬 멈춤' : '데몬 다시 뜸', body: down ? `${at} · 세션은 그대로` : at, tag: 'daemon', url: './#sessions', t: now },
-    opts: { vapid: data.vapid, subject: cfg.push.subject, ttl: 6 * 3600, urgency: down ? 'high' : 'normal', tag: 'daemon', now },
+    opts: local ? null : { vapid: data.vapid, subject: cfg.push.subject, ttl: 6 * 3600, urgency: down ? 'high' : 'normal', tag: 'daemon', now },
   };
 }
 
@@ -40,7 +42,12 @@ async function main(argv = process.argv) {
     return 2;
   }
   const cfg = loadConfig(resolveConfigPath(argv));
-  const p = plan(cfg, readJson(path.join(cfg.dataDir, 'push.json'), null), event);
+  const local = cfg.access === 'local';
+  const p = plan(cfg, readJson(path.join(cfg.dataDir, 'push.json'), null), event, Date.now(), { local });
+  if (local) {
+    console.log(p.skip ? `SKIP\t${p.skip}` : `SHOW\t${p.payload.title}\t${p.payload.body}`);
+    return 0;
+  }
   if (p.skip) {
     console.log(`안 보냄 · ${p.skip}`);
     return 0;

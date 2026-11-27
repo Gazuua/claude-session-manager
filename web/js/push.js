@@ -142,8 +142,10 @@ export function setPushQuiet(change) {
 }
 
 export function testPush() {
-  if (!ui.push.id) return;
-  act(postJson('api/push', { action: 'test', id: ui.push.id }), '시험 알림 · 보냄', failText('시험 알림 안 감'));
+  const p = data.status && data.status.push;
+  if (p && p.channel === 'tray') return act(postJson('api/push', { action: 'test' }), '시험 알림 · PC 트레이', failText('시험 알림 안 감')); // 로컬 모드 (SPEC 15.1)
+  if (!ui.push.id) return undefined;
+  return act(postJson('api/push', { action: 'test', id: ui.push.id }), '시험 알림 · 보냄', failText('시험 알림 안 감'));
 }
 
 /** 기기 빼기 (다른 기기 · 잃어버린 폰) — 이 기기면 끄기와 같다 */

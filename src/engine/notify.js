@@ -8,7 +8,9 @@
  * 어디로: 알림을 켠 기기마다 — data/push.json (기기 구독 · VAPID 열쇠 · 묶음 설정) · 암호화 · 보내기는 lib/webpush.js
  * 쏟아지지 않게: 같은 일(꼬리표)마다 쉬는 시간 · 1분에 6개까지 · 알림 자신의 로그(「알림 …」)는 다시 알리지 않는다
  * 조용한 시간 (사용자 승인 2026-11-28): 정한 시간대(설정 시간대 · 시 단위)에는 답 대기만 보내거나 모두 보내지 않는다 — 그동안의 알림은 버린다 (나중에 몰아 보내지 않음)
- * 데몬이 멈추면 보낼 쪽이 없다 — 그 알림은 없다 */
+ * 받는 곳 (SPEC 15.1): push = 알림을 켠 폰 · 브라우저 (Web Push) · tray = PC 트레이 (로컬 모드 — 바깥으로 나가지 않는다)
+ *   tray 는 알릴 것을 데몬 안에 쌓아 두고(마지막 50개 · 번호) 트레이가 내부 API 로 가져가 Windows 알림으로 띄운다 (/internal/notices)
+ * 데몬이 멈추면 데몬은 보낼 수 없다 — 「데몬 멈춤」은 트레이가 직접 (bin/push-send.js · bin/tray.ps1) */
 const crypto = require('node:crypto');
 const path = require('node:path');
 const { readJson, writeJsonAtomic } = require('../lib/store.js');
@@ -58,6 +60,9 @@ class Notifier {
   constructor(m, send) {
     this.m = m;
     this.send = send;
+    this.channel = send ? 'push' : m.cfg.access === 'local' ? 'tray' : null; // 받는 곳 (없으면 기능 꺼짐 · 시험 기본)
+    this.trayQ = []; // tray: 트레이가 가져갈 알림 { seq, title, body, tag, url, t } (마지막 50개)
+    this.seq = 0;
     this.file = path.join(m.cfg.dataDir, 'push.json');
     this.data = null;
     this.asks = new Map(); // slot → { due, reason } — 답 대기가 이어지면 알릴 때
@@ -67,7 +72,7 @@ class Notifier {
   }
 
   get on() {
-    return !!this.send;
+    return !!this.channel;
   }
 
   /** data/push.json (없거나 깨졌으면 새로 · 열쇠를 새로 만들면 옛 구독은 쓸 수 없어 비운다) */
@@ -80,16 +85,17 @@ class Notifier {
       raw = null;
     }
     raw = raw && typeof raw === 'object' ? raw : {};
+    const push = this.channel === 'push';
     const keep = vapidOk(raw.vapid);
-    const list = keep && Array.isArray(raw.devices) ? raw.devices.filter((d) => d && endpointOk(d.endpoint) && keysOk(d.keys)) : [];
+    const list = push && keep && Array.isArray(raw.devices) ? raw.devices.filter((d) => d && endpointOk(d.endpoint) && keysOk(d.keys)) : [];
     this.data = {
       version: 1,
-      vapid: keep ? raw.vapid : makeVapidKeys(),
+      vapid: !push ? null : keep ? raw.vapid : makeVapidKeys(), // 트레이로만 받으면 열쇠를 만들지 않는다
       devices: list.slice(0, MAX_DEVICES).map((d) => ({ id: deviceId(d.endpoint), endpoint: d.endpoint, keys: { p256dh: d.keys.p256dh, auth: d.keys.auth }, name: cleanName(d.name), at: Number(d.at) || 0 })),
       groups: Object.fromEntries(GROUPS.map((g) => [g, !(raw.groups && raw.groups[g] === false)])),
       quiet: quietOf(raw.quiet),
     };
-    if (!keep) this.save();
+    if (push && !keep) this.save();
     return this.data;
   }
 
@@ -106,13 +112,14 @@ class Notifier {
   view() {
     if (!this.on) return null;
     const d = this.load();
-    return { publicKey: d.vapid.publicKey, groups: { ...d.groups }, quiet: { ...d.quiet, now: this.quietNow() }, devices: d.devices.map(({ id, name, at }) => ({ id, name, at })), askDelaySec: this.m.cfg.push.askDelaySec };
+    const common = { channel: this.channel, groups: { ...d.groups }, quiet: { ...d.quiet, now: this.quietNow() }, askDelaySec: this.m.cfg.push.askDelaySec };
+    return this.channel === 'push' ? { ...common, publicKey: d.vapid.publicKey, devices: d.devices.map(({ id, name, at }) => ({ id, name, at })) } : common;
   }
 
   /* ───── 기기 · 묶음 (화면에서 · 모두 바로 — 되돌리기 쉽다) ───── */
 
   subscribe({ endpoint, keys, name }) {
-    if (!this.on) return { ok: false, status: 503, error: 'push' };
+    if (this.channel !== 'push') return { ok: false, status: 503, error: 'push' };
     if (!endpointOk(endpoint)) return { ok: false, status: 400, error: 'endpoint' };
     if (!keysOk(keys)) return { ok: false, status: 400, error: 'keys' };
     const d = this.load();
@@ -128,7 +135,7 @@ class Notifier {
   }
 
   unsubscribe(id) {
-    if (!this.on) return { ok: false, status: 503, error: 'push' };
+    if (this.channel !== 'push') return { ok: false, status: 503, error: 'push' };
     const d = this.load();
     const dev = d.devices.find((x) => x.id === id);
     if (!dev) return { ok: true, changed: false };
@@ -172,9 +179,13 @@ class Notifier {
     return q.enabled && inQuiet(q, tzParts(t, this.m.cfg.fableReset.tz).h);
   }
 
-  /** 시험 알림 (그 기기 하나) */
+  /** 시험 알림 (그 기기 하나 · 트레이면 트레이로) */
   async test(id) {
     if (!this.on) return { ok: false, status: 503, error: 'push' };
+    if (this.channel === 'tray') {
+      this.toTray({ title: '시험 알림', body: '세션 매니저', tag: 'test', url: './#settings', t: this.m.now() });
+      return { ok: true, tray: true };
+    }
     const dev = this.load().devices.find((x) => x.id === id);
     if (!dev) return { ok: false, status: 404, error: 'device' };
     const [r] = await this.deliver([dev], { title: '시험 알림', body: '세션 매니저', tag: 'test', url: './#settings', t: this.m.now() }, 'test');
@@ -191,7 +202,7 @@ class Notifier {
     const g = groupOf(rec);
     if (!g) return;
     const d = this.load();
-    if (!d.groups[g] || !d.devices.length) return;
+    if (!d.groups[g] || (this.channel === 'push' && !d.devices.length)) return;
     if (g === 'ask') {
       // 바로 보내지 않는다 — 점검(tick)이 기다린 뒤에도 답 대기면 보낸다
       if (rec.slot) this.asks.set(rec.slot, { due: rec.t + this.m.cfg.push.askDelaySec * 1000, reason: rec.text || '' });
@@ -229,8 +240,23 @@ class Notifier {
     if (this.sent.length >= RATE.max) return false;
     this.lastByTag.set(msg.tag, t);
     this.sent.push(t);
-    this.deliver(this.load().devices, { ...msg, t }, g).catch(() => {});
+    if (this.channel === 'tray') this.toTray({ ...msg, t });
+    else this.deliver(this.load().devices, { ...msg, t }, g).catch(() => {});
     return true;
+  }
+
+  /** 트레이로 (로컬 모드): 쌓아 두면 트레이가 가져간다 — 화면을 열어 둔 Remote Control 링크는 넣지 않는다 (폰 연결 없음) */
+  toTray(msg) {
+    const url = /^\.\/#[a-z]+$/.test(msg.url || '') ? msg.url : './#sessions';
+    this.trayQ.push({ seq: ++this.seq, title: msg.title, body: msg.body || '', tag: msg.tag || '', url, t: msg.t });
+    if (this.trayQ.length > 50) this.trayQ.splice(0, this.trayQ.length - 50);
+  }
+
+  /** 트레이가 가져갈 것 (/internal/notices): since 보다 뒤의 것 · 지금 번호 — 트레이가 처음 물으면(since 없음) 지난 것은 주지 않는다 */
+  notices(since) {
+    if (this.channel !== 'tray') return { seq: 0, notices: [] };
+    if (!Number.isInteger(since) || since < 0) return { seq: this.seq, notices: [] };
+    return { seq: this.seq, notices: this.trayQ.filter((n) => n.seq > since) };
   }
 
   /** 기기마다 보낸다 → [{ id, status } | { id, gone } | { id, error }] — 없어진 구독(404 · 410)은 뺀다 */

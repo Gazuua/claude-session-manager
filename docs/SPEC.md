@@ -1,6 +1,6 @@
 # claude_session_manager 상세 기획사양
 
-- 버전: v0.37 (초안)
+- 버전: v0.38 (초안)
 - 작성: 2026-11-12, workspace 총괄 세션 · v0.4부터 구현 세션
 - 상태: 구현 세션이 검증하면서 고쳐 나가는 문서다. 근거 데이터는 `FINDINGS.md`에 있다.
 - 변경 이력
@@ -10,6 +10,7 @@
   - v0.4 (Phase 0): 새 폴더 첫 실행은 `--session-id`로 ID를 정해서 시작(6.4), print 모드 세션 거르기(18), 설정 키 추가(16), 실제 effort는 기록에서 읽음(6.1), haiku 별칭 확인(4.2)
   - v0.5 (Phase 1): 처음 뜰 때 기록을 끝에서 거꾸로 읽음(7.5), 실제 모델은 마지막 응답 뒤의 `/model`까지 봄(6.1), 문맥 크기와 압축(6.1), 로그 종류(14.2), 응답 헤더 · 개발용 로컬 화면 · 남은 위험(15), `extends` · `config.monitor.json`(16)
   - v0.16 (사용자 요청 2026-11-18): 셸 탭 — 탭의 첫 프로세스를 보통 PowerShell 7로 · claude는 그 안의 명령 · 끝내면 평소 프롬프트 · 프롬프트에 있는 탭은 키 하나로 깨움 · 손으로 띄운 claude도 그 슬롯의 세션(10 · 8 · 11 · 11.1 · 12.3 · 14.6 · 16 · 18.1)
+  - v0.38 (2026-11-28 · 사용자 승인): 로컬 모드 (`access: local`) — Tailscale · 폰을 쓰면 안 되는 PC (회사): 이 PC 브라우저만 · 폰 알림 없음 · 알림은 PC 트레이 Windows 알림 · Claude Code 최신 확인을 끌 수 있음 (15.1 · 14.7 · 14.8 · 16)
   - v0.37 (2026-11-28 · 사용자 승인): PC 트레이 만듦 (Phase 9 · 작업 등록은 따로 승인) — 데몬 끄기는 /internal/quit (프로세스를 끄지 않음) · 데몬이 멈추면 트레이가 폰 알림 `데몬 멈춤` · `데몬 다시 뜸` · /healthz?tray=1 요약 (14.7 · 14.6 · 15 · 20)
   - v0.36 (2026-11-28 · 사용자 승인): 세션 묶음 — 같이 움직이는 세션을 묶어 세션 카드에서 걸러 보고 · `전체` 메뉴가 그 묶음만 (켜기 · 끄기 · 설정 · 작업 명령) · 묶기 · 고치기 · 풀기 (12.7 · 4.2 · 14.2 · 14.6)
   - v0.35 (2026-11-28 · 사용자 승인): 알림 조용한 시간 — 정한 시간대에는 답 대기만 · 모두 끔 (14.8 · 14.6)
@@ -769,6 +770,7 @@ wt1 ~ wt4 처럼 같이 움직이는 세션을 묶어 한꺼번에 다룬다. �
 | POST | `/internal/launch` | 래퍼 전용: `{slot, phase, wrapperPid, shellPid?}` → 실행 계획 · 기다림 · 종료 · 관리 끝 (재시작 · 종료 의도를 여기서 넘기고 지운다 · `shellPid` = 셸 탭의 셸 — PowerShell일 때만 받아 둔다) |
 | POST | `/internal/report` | 래퍼 전용: `{slot, event, wrapperPid, claudePid?, code?, ms?, launchId}` — claude 시작 · 끝 · 래퍼 끝 |
 | GET | `/healthz?tray=1` | PC 트레이용 짧은 요약 (14.7 · 이름 · 경로 · 세션 ID 없음 · 그냥 `/healthz`는 `ok` 글자) |
+| POST | `/internal/notices` | PC 트레이 · 로컬 모드: `{since?}` → `{seq, notices: [{seq, title, body, tag, url, t}]}` — since 없으면 번호만 (15.1) |
 | POST | `/internal/quit` | PC 트레이: 데몬 끄기 (응답을 보낸 뒤 스스로 끝남 · 세션 · 탭은 그대로 · 14.7) |
 | POST | `/internal/launch-missing` | 탭 띄우기(`bin/open-tabs.js` · `claude-all.bat`): `{}` → 대시보드 `빠진 세션 띄우기`와 같다 · `{launched, legacy}` (기존 탭 수 — 그것은 `기존 탭 교체`로) |
 
@@ -787,6 +789,7 @@ wt1 ~ wt4 처럼 같이 움직이는 세션을 묶어 한꺼번에 다룬다. �
     - 시작: 작업 `claude-session-manager`를 시작 (가장 높은 권한 그대로 · 작업이 없으면 흐림). 재시작 = 종료 → 포트가 비고 작업이 끝나면 → 시작
     - 연습 데몬(`-Config <연습 설정>` · 8765 는 안 됨): 시작 = `conhost --headless node src/daemon.js` 직접 (작업처럼 — 데몬은 부모가 끝나면 같이 끝나서 · 셸 실행으로 핸들을 물려주지 않는다)
 - **상태 읽기**: 5초마다 `http://127.0.0.1:8765/healthz?tray=1` → `{ok, version, dryRun, mode, returnAt, slots, ask, busy, shell, login}` (그냥 `/healthz`는 전처럼 `ok` 글자 — 반영 스크립트). 이 주소는 PC의 어느 프로세스나 읽을 수 있으므로 이름 · 대화 내용 · 경로 · 세션 ID · 명령은 넣지 않는다 (`test/tray.test.js`). Tailscale은 `tailscale status --json`의 `BackendState` (못 읽으면 100.64/10 주소가 있는지)
+- **로컬 모드** (15.1): Tailscale 줄 · 확인 없음 · `열기` = 127.0.0.1 · 알림(데몬이 쌓아 둔 것 · 데몬 멈춤)을 폰 대신 Windows 알림으로
 - **데몬 멈춤 폰 알림** (사용자 승인 2026-11-28 · 14.8): 데몬이 멈추면 데몬은 알림을 보낼 수 없다 → 트레이가 대신 보낸다. 떠 있는 것을 본 뒤 세 번 연달아(20 ~ 30초) 못 읽고 · 트레이가 끈 것이 아니고 · 동작 중이 아니면 `데몬 멈춤 / 12:07 · 세션은 그대로` · 다시 뜨면 `데몬 다시 뜸` (`bin/push-send.js` — `data/push.json`의 기기 · 열쇠로 · 「경고」 묶음이 꺼졌거나 조용한 시간이면 안 보냄). 로그인 직후 데몬이 뜨기 전(30초 늦게 뜬다)에는 알리지 않는다. 결과 · 감지는 `data/tray.log`
 - **디자인**: 시스템 메뉴 글꼴 10pt · 바탕 `--paper` · 올림 `--s3` · 테두리 · 구분선 `--rule` · 못 누르는 글자 `--ink4` · 줄 아이콘은 선 아이콘 PNG (16 · 20 · 24 · 32 · `--ink2`) · 라이트 값만 (Windows 메뉴는 다크를 따르지 않음) · 화면 문구 규칙 같음 (DESIGN.md 2.1)
 - **시험**: `-Dump [-State on,opus,off,ts-off]` (메뉴를 글자로) · `-Render <png>` (아이콘 · 툴팁 · 메뉴를 그림으로) · `-Do restart|start|stop` (연습 데몬) · `-Quit` — 화면에 띄우지 않고 확인한다
@@ -867,6 +870,22 @@ statusline 에 그려 둔 `세션 한도`(5시간) · `주간 한도`(7일)를 �
 - **남은 위험 (Phase 5에서 정함)**: 이 PC의 다른 프로세스는 127.0.0.1로 직접 붙어 `Tailscale-User-Login` 헤더를 꾸밀 수 있다. 관리자 권한이 아닌 프로세스가 워크스페이스에 폴더를 만들고 그 폴더를 추가하게 하면, 관리자 권한 claude가 그 폴더의 CLAUDE.md를 읽게 된다. serve가 붙이는 헤더 외의 확인 수단(예: serve 대상 경로에 비밀 값)을 Phase 5에서 검토한다.
   - 검토 (2026-11-12 · 사용자가 받아들임): serve 대상 경로의 비밀 값은 같은 사용자 권한의 프로세스가 `tailscale serve status`나 `data/`에서 읽을 수 있어 막지 못한다. 또 관리자 권한 claude는 이미 그런 프로세스가 고칠 수 있는 파일(작업 폴더의 CLAUDE.md, `~/.claude/settings.json`의 hooks)을 읽으므로, 이 위험이 새 길을 여는 것은 아니다. 더 막으려면 연결마다 상대 프로세스가 `tailscaled`인지 TCP 표의 소유 PID로 확인할 수 있다. 기본안은 받아들이고 문서로 남기는 것이다
 
+### 15.1 로컬 모드 — Tailscale · 폰 없이 (사용자 승인 2026-11-28)
+회사 PC 처럼 Tailscale 망을 쓰면 안 되고 폰과 이어져서도 안 되는 곳에서 쓴다. 코드는 같고 그 PC 의 `config.json`만 `"access": "local"` (기본 `tailscale` = 지금까지).
+
+- **화면**: 그 PC 브라우저의 `http://127.0.0.1:<포트>`만 — 127.0.0.1 에서 온 `Tailscale-*` 헤더 없는 요청만 받는다 (헤더가 오면 tailnet 을 거쳐 온 것이라 거절 · `src/server/security.js`). Host 확인 · CSRF(POST · JSON · `X-CSM-Request` · 같은 Origin) · 127.0.0.1 에만 묶기는 그대로. 설정 화면 `접속` = `로컬`
+  - 설정 검사: 로컬 모드의 `allowedHosts`는 `127.0.0.1` · `localhost`만 — tailnet 주소를 넣으면 데몬이 뜨지 않는다. `allowedLogins`는 쓰지 않는다
+  - 개발용 `allowLocalUi`(dry-run · plan 모드만)와 다르다 — 실제 모드에서 쓰는 접속 방식이다
+  - 남는 위험: 이 PC 의 다른 프로그램(같은 사용자)도 127.0.0.1 로 화면 · API 를 부를 수 있다. 15절 「남은 위험」(헤더를 꾸민 로컬 요청)과 같은 크기 — 그런 프로그램은 이미 사용자 권한으로 작업 폴더 · `~/.claude`를 고칠 수 있다
+- **폰 연결 없음**: 폰 알림(Web Push)을 끈다 — VAPID 열쇠 · 구독을 만들지 않고 푸시 서버로 나가지 않는다 (`pushSend` 없음). 화면의 `이 기기` · 기기 줄도 없다
+- **알림은 PC 트레이로**: 받는 곳 = PC 트레이 (`channel: tray`). 데몬이 알릴 것(답 대기 · 모드 전환 · 사용량 · 경고 — 14.8 과 같은 규칙 · 묶음 · 조용한 시간)을 데몬 안에 쌓아 두고(마지막 50개 · 번호) 트레이가 5초마다 내부 API `POST /internal/notices {since}`(127.0.0.1 · 내부 토큰)로 가져가 Windows 알림(알림 영역 풍선)으로 띄운다 — 여럿이면 가장 새것 + `외 n개` · 누르면 이 PC 대시보드의 그 화면. 트레이가 처음 물을 때는 번호만 받는다 (뜨기 전 것은 띄우지 않음) · 데몬이 다시 떠 번호가 줄면 다시 받는다
+  - Remote Control 링크는 넣지 않는다 (누르면 이 PC 대시보드)
+  - 설정 화면 알림 묶음: `받는 곳 PC 트레이` + `시험` · 묶음 넷 · 조용한 시간
+  - 데몬 멈춤 · 다시 뜸: 트레이가 `bin/push-send.js`로 같은 규칙(경고 묶음 · 조용한 시간)만 판단해(`SHOW` · `SKIP` · 보내지 않음) Windows 알림으로
+- **트레이**: Tailscale 줄을 숨기고 `tailscale` CLI 도 부르지 않는다 · `열기`는 `http://127.0.0.1:<포트>` · 반영 스크립트(`restart-daemon.ps1`)는 127.0.0.1 로 상태를 읽는다
+- **바깥 연결**: 남는 것은 Claude Code 최신 버전 확인(`downloads.claude.ai` · Claude Code 가 쓰는 주소)뿐이다 — `"updateCheck": false`면 그것도 하지 않고 설치 버전만 본다 (화면의 `최신`이 없어진다)
+- 이 프로젝트 밖: Claude Code 의 Remote Control(폰 앱이 세션에 붙는 것)은 그 PC 에서 켜지 않는다 — 세션에 Remote Control 이 없으면 대시보드의 `열기`도 없다
+
 ## 16. 설정과 상태 파일
 | 파일 | git | 내용 |
 |---|---|---|
@@ -929,6 +948,8 @@ config 예시:
   - `preSwitchCompact`: 전환 전 압축 (8.2). `{ "enabled": true, "minTokens": 200000, "timeoutSec": 600 }`가 기본값이다. 일부만 적으면 나머지는 기본값. `compactEnabled`가 꺼져 있으면 하지 않는다
   - `extraClaudeArgs`: claude를 띄울 때 끝에 붙이는 옵션. **개발 설정 전용**(샌드박스 세션을 `--permission-mode plan`으로). 운영은 비워 둔다
   - `allowLocalUi`: 신원 헤더 없는 127.0.0.1 요청도 받는다. **개발 전용**이고, `dryRun`이거나 `extraClaudeArgs`에 `--permission-mode plan`이 있을 때만 켤 수 있다 (15절)
+  - `access`: 접속 (15.1). `tailscale`(기본 · tailnet 신원) · `local`(이 PC 브라우저만 · 폰 알림 없음 · 알림은 PC 트레이)
+  - `updateCheck`: Claude Code 최신 버전 확인 (14.2 · 기본 `true`). `false`면 바깥 주소를 묻지 않고 설치 버전만 (15.1)
   - `usageFile`: 사용량 파일 (14.9). `null`(기본)이면 `<claudeHome>/csm-rate-limits.json` · `~` · `%환경변수%` 가능
   - `push`: 폰 알림 (14.8). `{ "askDelaySec": 30, "subject": "mailto:push@localhost" }`가 기본값이다
   - `extends`: 다른 설정 파일을 바탕으로 몇 개만 바꾼다 (경로는 그 파일 기준 · 3단계까지)

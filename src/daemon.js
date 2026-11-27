@@ -25,7 +25,7 @@ const VERSION = require('../package.json').version;
 function summary(cfg) {
   return [
     `설정: ${cfg.configFile}`,
-    `포트: ${cfg.host}:${cfg.port} · dry-run: ${cfg.dryRun}${cfg.allowLocalUi ? ' · 로컬 화면 허용(개발)' : ''}`,
+    `포트: ${cfg.host}:${cfg.port} · dry-run: ${cfg.dryRun}${cfg.allowLocalUi ? ' · 로컬 화면 허용(개발)' : ''} · 접속: ${cfg.access === 'local' ? '로컬 (이 PC 브라우저만 · 폰 알림 없음 · 알림은 PC 트레이)' : 'Tailscale'}`,
     `워크스페이스: ${cfg.workspace}`,
     `데이터: ${cfg.dataDir}`,
     `claude: ${cfg.claudePath} · 홈: ${cfg.claudeHome}`,
@@ -130,7 +130,7 @@ async function start(cfg, { boot = false } = {}) {
   // 셸 탭으로 정했는데 PowerShell 7 이 없으면 새 탭은 래퍼 탭으로 뜬다 — 알려 둔다
   if (cfg.tabHost === 'shell' && !resolveTabShell(cfg)) events.append({ kind: 'system', level: 'warn', action: '탭 방식', text: 'PowerShell 7 없음 · 래퍼 탭으로 띄움' });
 
-  const monitor = new Monitor({ cfg, slots, state, fresh, events, liveness: new Liveness(), version: VERSION, persist: (st) => saveState(cfg, st), updater, auth: authStatus, pushSend: sendPush });
+  const monitor = new Monitor({ cfg, slots, state, fresh, events, liveness: new Liveness(), version: VERSION, persist: (st) => saveState(cfg, st), updater, auth: authStatus, pushSend: cfg.access === 'local' ? null : sendPush }); // 로컬 모드는 폰 알림 없이 — 알림은 PC 트레이로 (SPEC 15.1)
   await monitor.tick();
 
   let stopRef = null; // 아래에서 정한다 (트레이의 데몬 끄기 · /internal/quit)

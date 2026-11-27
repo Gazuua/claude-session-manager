@@ -104,11 +104,26 @@ node src/daemon.js                          # 예시 설정은 dry-run: 할 일�
 | `defaultSlots` | 처음 띄울 때 `data/slots.json`을 만드는 데만 씁니다. 그 뒤로는 대시보드에서 넣고 뺍니다 |
 | `allowedLogins` · `allowedHosts` | 들어올 수 있는 Tailscale 로그인(`tailscale status --json`)과 이 PC의 주소 |
 | `fableReset` | Fable 주간 한도가 풀리는 요일과 시각 (계정마다 다릅니다) |
+| `access` | `tailscale`(기본) · `local`(이 PC 브라우저만 · 폰 알림 없음 · 아래 「회사 PC」) |
 | `usageFile` | 사용량 파일. 비우면 `~/.claude/csm-rate-limits.json` (아래 「사용량」) |
 | `push` | 폰 알림. `askDelaySec`는 답 대기가 이만큼 이어지면 알림, `subject`는 푸시 서버에 보이는 연락처(VAPID) |
 | `dryRun` | `true`면 끄기, 띄우기, 확인을 실제로 하지 않고 로그만 남깁니다 |
 
 전체 항목은 [`docs/SPEC.md`](docs/SPEC.md) 16절에 있습니다. 바꾼 뒤에는 데몬을 다시 띄웁니다.
+
+### 회사 PC (Tailscale · 폰 없이)
+
+Tailscale을 쓰면 안 되고 폰과도 이어지면 안 되는 PC는 `config.json`에 로컬 모드를 켭니다. 그 PC 브라우저(`http://127.0.0.1:8765`)에서만 열리고, 폰 알림은 꺼지고, 알림은 PC 트레이가 Windows 알림으로 띄웁니다.
+
+```json
+{
+  "access": "local",
+  "allowedHosts": ["127.0.0.1:8765"],
+  "updateCheck": false
+}
+```
+
+`updateCheck: false`는 Claude Code 최신 버전 확인(바깥 주소)까지 끕니다. Claude Code의 Remote Control은 그 PC에서 켜지 않습니다.
 
 ### 사용량
 

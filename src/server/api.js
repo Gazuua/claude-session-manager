@@ -205,6 +205,7 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null }) {
           if (b.name !== undefined && typeof b.name !== 'string') return bad('name');
           return out(n.subscribe({ endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth }, name: b.name }));
         }
+        if (b.action === 'test' && n.channel === 'tray') return out(await n.test()); // 로컬 모드: PC 트레이로 (SPEC 15.1)
         if (b.action === 'unsubscribe' || b.action === 'test') {
           if (typeof b.id !== 'string' || !/^[0-9a-f]{12}$/.test(b.id)) return bad('id');
           return out(b.action === 'test' ? await n.test(b.id) : n.unsubscribe(b.id));
@@ -264,6 +265,11 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null }) {
       if (req.method !== 'POST') return json(res, 405, { error: 'method' });
       const b = await readBody(req);
       // 빠진 세션 띄우기 (대시보드와 같다 · 이미 떠 있는 세션은 그대로) — 기존 탭 수를 같이 준다 (그것은 「기존 탭 교체」로)
+      // 알림 가져가기 (PC 트레이 · 로컬 모드 · SPEC 15.1): {since} → {seq, notices} — 처음(since 없음)은 지금 번호만
+      if (url.pathname === '/internal/notices') {
+        const n = monitor.notify;
+        return json(res, 200, n ? n.notices(Number.isInteger(b.since) ? b.since : undefined) : { seq: 0, notices: [] });
+      }
       // 데몬 끄기 (PC 트레이 · SPEC 14.7): 세션 · 탭은 그대로 · 작업 스케줄러는 「끝남」으로 본다 (다시 띄우지 않음) — 응답을 보낸 뒤에 끈다
       if (url.pathname === '/internal/quit') {
         if (!quit) return json(res, 404, { error: 'not found' });

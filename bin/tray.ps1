@@ -4,6 +4,8 @@
 #     올리면 「세션 매니저 · Opus · 복귀 토 13:00」 / 「세션 매니저 · Fable」 / 「세션 매니저 · 멈춤」
 #   오른쪽 클릭 메뉴: 상태(못 누름 · 실행 · 모드 · 세션 · Tailscale) · 열기 · 로그 · 데몬 재시작 · 시작 · 종료 · 아이콘 두 번 누름 = 열기
 #   상태: 5초마다 /healthz?tray=1 (모드 · 복귀 시각 · 세션 수만) · Tailscale = tailscale CLI 의 BackendState (못 읽으면 100.64/10 주소가 있는지)
+#   로컬 모드(설정 access: local · SPEC 15.1 · Tailscale · 폰을 쓰면 안 되는 PC): Tailscale 줄 · 확인 없음 · 열기 = 127.0.0.1 ·
+#     알림(답 대기 · 모드 · 사용량 · 경고 · 데몬 멈춤)을 폰 대신 Windows 알림으로 (데몬에서 /internal/notices 로 가져온다)
 #   데몬 끄기는 프로세스를 끄지 않는다 — 내부 API /internal/quit (127.0.0.1 · 내부 토큰)로 데몬이 스스로 끝난다 (세션 · 탭은 그대로)
 #   데몬이 떠 있다가 멈추면(세 번 연달아 못 읽음 · 20 ~ 30초 · 트레이가 끈 것이 아니면) 폰 알림 「데몬 멈춤」 · 다시 뜨면 「데몬 다시 뜸」 (bin/push-send.js — 데몬은 멈춰서 못 보낸다)
 #
@@ -41,12 +43,12 @@ $paperOnly = ($Dump -or $Render) -and -not $Do -and ($fake -or ($Render -and $St
 # 설정 (데몬과 같은 코드로 읽는다 — extends · 기본값 · ~ · 상대 경로 · restart-daemon.ps1 과 같다)
 $cfg = $null
 if (-not $paperOnly -or -not $Quit) {
-  $js = "const c = require(process.argv[1]).loadConfig(process.argv[2]); console.log(JSON.stringify({ port: c.port, dataDir: c.dataDir, hosts: c.allowedHosts, dryRun: c.dryRun }))"
+  $js = "const c = require(process.argv[1]).loadConfig(process.argv[2]); console.log(JSON.stringify({ port: c.port, dataDir: c.dataDir, hosts: c.allowedHosts, dryRun: c.dryRun, access: c.access }))"
   try { $cfg = (& node -e $js (Join-Path $repo 'src\config.js') $cfgPath) | ConvertFrom-Json } catch { $cfg = $null }
 }
 if (-not $cfg) {
   if (-not $paperOnly) { Write-Host "설정을 읽지 못함: $cfgPath"; exit 1 }
-  $cfg = [pscustomobject]@{ port = 8765; dataDir = (Join-Path $repo 'data'); hosts = @(); dryRun = $false }
+  $cfg = [pscustomobject]@{ port = 8765; dataDir = (Join-Path $repo 'data'); hosts = @(); dryRun = $false; access = 'tailscale' }
 }
 $Port = [int]$cfg.port
 if ($practice -and $Port -eq 8765) { Write-Host '연습 데몬은 8765 를 쓰지 않는다 (운영)'; exit 1 }
@@ -60,10 +62,12 @@ if ($Quit) {
   } catch { Write-Output "떠 있는 트레이 없음 ($Port)" }
   exit 0
 }
+$local = $cfg.access -eq 'local' # 로컬 모드: Tailscale 을 보지 않는다 · 알림은 이 트레이가 Windows 알림으로
 $tailnet = @($cfg.hosts | Where-Object { $_ -notmatch '^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$' })[0]
-$openUrl = if ($practice -or -not $tailnet) { "http://127.0.0.1:$Port/#sessions" } else { "https://$tailnet/#sessions" }
+$openUrl = if ($practice -or $local -or -not $tailnet) { "http://127.0.0.1:$Port/#sessions" } else { "https://$tailnet/#sessions" }
 $healthUrl = "http://127.0.0.1:$Port/healthz?tray=1"
 $quitUrl = "http://127.0.0.1:$Port/internal/quit"
+$noticesUrl = "http://127.0.0.1:$Port/internal/notices"
 $Log = Join-Path $cfg.dataDir 'daemon.log'
 $errLog = Join-Path $cfg.dataDir 'tray.log'
 $node = Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
@@ -86,7 +90,7 @@ function Get-Model($st) {
     [pscustomobject]@{ id = 'run'; dot = $(if ($st.up) { 'green' } else { 'red' }); icon = ''; text = $run; on = $true; status = $true; vis = $true }
     [pscustomobject]@{ id = 'mode'; dot = ''; icon = 'sync'; text = $mode; on = $true; status = $true; vis = [bool]($st.up -and $st.mode) }
     [pscustomobject]@{ id = 'ses'; dot = ''; icon = 'list'; text = $(if ($st.ses) { $st.ses } else { '세션' }); on = $true; status = $true; vis = [bool]($st.up -and $st.ses) }
-    [pscustomobject]@{ id = 'ts'; dot = $(if ($st.ts) { 'green' } else { 'red' }); icon = ''; text = $(if ($st.ts) { 'Tailscale 켜짐' } else { 'Tailscale 꺼짐' }); on = $true; status = $true; vis = $true }
+    [pscustomobject]@{ id = 'ts'; dot = $(if ($st.ts) { 'green' } else { 'red' }); icon = ''; text = $(if ($st.ts) { 'Tailscale 켜짐' } else { 'Tailscale 꺼짐' }); on = $true; status = $true; vis = -not $local }
     [pscustomobject]@{ id = '-' }
     [pscustomobject]@{ id = 'open'; dot = ''; icon = 'home'; text = '열기'; on = [bool]$st.up; status = $false; vis = $true }
     [pscustomobject]@{ id = 'log'; dot = ''; icon = 'clock'; text = '로그'; on = [bool]$st.log; status = $false; vis = $true }
@@ -144,13 +148,14 @@ function Test-TsAddr {
   $false
 }
 function Read-Ts($out) {
+  if ($local) { return $false }
   if ($out -and $out -match '"BackendState"') {
     try { return (($out | ConvertFrom-Json).BackendState -eq 'Running') } catch { }
   }
   Test-TsAddr
 }
 function Start-TsProbe {
-  if (-not $tsExe) { return $null }
+  if ($local -or -not $tsExe) { return $null } # 로컬 모드는 Tailscale 을 보지 않는다
   $psi = New-Object Diagnostics.ProcessStartInfo($tsExe, 'status --json --peers=false')
   $psi.UseShellExecute = $false
   $psi.CreateNoWindow = $true
@@ -211,25 +216,28 @@ function Test-Listen { [bool]([Net.NetworkInformation.IPGlobalProperties]::GetIP
 function Test-TaskRunning {
   try { (Get-ScheduledTask -TaskName $Task -ErrorAction Stop).State -eq 'Running' } catch { $false }
 }
-# 끄기: 데몬에게 끝내라고 한다 (내부 토큰 · 127.0.0.1) — 프로세스를 끄지 않는다 · 세션 · 탭은 그대로
-function Invoke-Stop {
+# 내부 API (127.0.0.1 · 내부 토큰 data/internal-token) — POST · JSON · 짧게 기다림 → 응답 글자 (실패하면 $null)
+function Invoke-Internal($url, $json, [int]$ms = 3000) {
   $tok = ''
-  try { $tok = (Get-Content -LiteralPath (Join-Path $cfg.dataDir 'internal-token') -Raw).Trim() } catch { Write-Err "토큰 없음: $_"; return }
+  try { $tok = (Get-Content -LiteralPath (Join-Path $cfg.dataDir 'internal-token') -Raw).Trim() } catch { Write-Err "토큰 없음: $_"; return $null }
   try {
-    $req = [Net.HttpWebRequest]::Create($quitUrl)
+    $req = [Net.HttpWebRequest]::Create($url)
     $req.Method = 'POST'
     $req.Proxy = $null
-    $req.Timeout = 3000
+    $req.Timeout = $ms
     $req.ContentType = 'application/json'
     $req.Headers.Add('x-csm-token', $tok)
-    $b = [Text.Encoding]::UTF8.GetBytes('{}')
+    $b = [Text.Encoding]::UTF8.GetBytes($json)
     $req.ContentLength = $b.Length
     $s = $req.GetRequestStream()
     $s.Write($b, 0, $b.Length)
     $s.Close()
-    $req.GetResponse().Close()
-  } catch { Write-Err "끄기 실패: $_" }
+    $res = $req.GetResponse()
+    try { (New-Object IO.StreamReader($res.GetResponseStream(), [Text.Encoding]::UTF8)).ReadToEnd() } finally { $res.Close() }
+  } catch { $null }
 }
+# 끄기: 데몬에게 끝내라고 한다 — 프로세스를 끄지 않는다 · 세션 · 탭은 그대로
+function Invoke-Stop { if ($null -eq (Invoke-Internal $quitUrl '{}')) { Write-Err '끄기 실패' } }
 # 시작: 운영 = 작업 claude-session-manager (가장 높은 권한 · 창 없이 · 작업이 하는 그대로) · 연습 = conhost --headless 로 node 직접 (창 없이)
 function Invoke-Start {
   if ($practice) {
@@ -285,7 +293,7 @@ if ($Do) {
   exit $(if (($Do -eq 'stop') -ne $up) { 0 } else { 1 })
 }
 
-# 데몬 멈춤 · 다시 뜸 폰 알림 (bin/push-send.js · 기다리지 않음 · 결과는 tray.log)
+# 데몬 멈춤 · 다시 뜸 폰 알림 (bin/push-send.js · 기다리지 않음 · 결과는 tray.log) — 로컬 모드는 보내지 않고 SHOW · SKIP 만 받아 Windows 알림으로
 function Send-Push($event) {
   try {
     $psi = New-Object Diagnostics.ProcessStartInfo($node, "`"$(Join-Path $repo 'bin\push-send.js')`" --config `"$cfgPath`" --event $event")
@@ -499,6 +507,34 @@ function Update-Ui {
   if ($ni.Text -ne $tip) { $ni.Text = $tip }
 }
 function Open-Home { if ($script:st.up) { Start-Process $openUrl } }
+# Windows 알림 (로컬 모드 · SPEC 15.1): 알림 영역 풍선 = Windows 10 · 11 의 알림 · 누르면 그 화면 (이 PC 의 대시보드 · #탭만)
+$script:tipUrl = $openUrl
+function Show-Tip($title, $body, $hash) {
+  $script:tipUrl = if ($hash -match '^\./#[a-z]+$') { "http://127.0.0.1:$Port/$($hash.Substring(2))" } else { $openUrl }
+  $ni.BalloonTipTitle = $title
+  $ni.BalloonTipText = $(if ($body) { $body } else { ' ' })
+  $ni.BalloonTipIcon = 'None'
+  $ni.ShowBalloonTip(10000)
+  Write-Err "알림 표시 · $title"
+}
+$ni.add_BalloonTipClicked({ Start-Process $script:tipUrl })
+# 데몬이 쌓아 둔 알림 가져오기 (로컬 모드 · /internal/notices · 처음은 번호만 — 트레이가 뜨기 전 것은 띄우지 않는다) · 여럿이면 가장 새것 + 「외 n개」
+$script:noteSeq = $null
+function Step-Notices {
+  if (-not $local -or -not $script:st.up) { return }
+  $body = if ($null -eq $script:noteSeq) { '{}' } else { "{`"since`":$($script:noteSeq)}" }
+  $text = Invoke-Internal $noticesUrl $body 1500
+  if (-not $text) { return }
+  try { $r = $text | ConvertFrom-Json } catch { return }
+  $list = @($r.notices)
+  # 데몬이 다시 떠서 번호가 처음부터면 지금 번호를 받는다
+  if ($null -ne $script:noteSeq -and [int]$r.seq -lt $script:noteSeq) { $script:noteSeq = [int]$r.seq; return }
+  $script:noteSeq = [int]$r.seq
+  if (-not $list.Count) { return }
+  $last = $list[$list.Count - 1]
+  $more = if ($list.Count -gt 1) { " · 외 $($list.Count - 1)개" } else { '' }
+  Show-Tip $last.title "$($last.body)$more" $last.url
+}
 $script:clicked = $null
 $menu.add_ItemClicked({ $script:clicked = $_.ClickedItem })
 $menu.add_Closing({ if ($_.CloseReason -eq 'ItemClicked' -and $script:clicked -and $script:clicked.Tag -eq 'status') { $_.Cancel = $true } }) # 상태 줄은 눌러도 그대로
@@ -539,6 +575,7 @@ function Step-Probe {
   $script:st = New-State (Read-Health $text) (Read-Ts (Stop-TsProbe $p.ts))
   $script:probe = $null
   $script:next = (Get-Date).AddSeconds(5)
+  try { Step-Notices } catch { Write-Err "알림 가져오기: $_" }
   # 데몬 멈춤 · 다시 뜸 폰 알림 — 세 번 연달아(20 ~ 30초) 못 읽고 · 트레이가 끈 것이 아니고 · 동작 중이 아닐 때
   if ($script:st.up) {
     if ($script:fails -ge 3) { Write-Err "데몬 다시 뜸 ($Port)" }
@@ -570,7 +607,11 @@ $timer.add_Tick({
       Step-Probe
       $pp = $script:pushProc
       if ($pp -and $pp.p.HasExited) {
-        Write-Err "폰 알림 $($pp.event) · $(if ($pp.out.IsCompleted) { $pp.out.Result.Trim() })"
+        $o = if ($pp.out.IsCompleted) { $pp.out.Result.Trim() } else { '' }
+        if ($local -and $o -like 'SHOW*') {
+          $f = $o -split "`t"
+          Show-Tip $f[1] $f[2] './#sessions'
+        } else { Write-Err "폰 알림 $($pp.event) · $o" }
         $pp.p.Dispose()
         $script:pushProc = $null
       }

@@ -26,13 +26,18 @@ function Test-Same($id, $start) {
 }
 
 # 1. 설정 (데몬과 같은 코드로 읽는다 — extends · 기본값 · 상대 경로)
-$js = "const c = require(process.argv[1]).loadConfig(process.argv[2]); console.log(JSON.stringify({ port: c.port, dataDir: c.dataDir, hosts: c.allowedHosts }))"
+$js = "const c = require(process.argv[1]).loadConfig(process.argv[2]); console.log(JSON.stringify({ port: c.port, dataDir: c.dataDir, hosts: c.allowedHosts, access: c.access }))"
 $raw = & node -e $js (Join-Path $root 'src\config.js') (Join-Path $root $Config)
 if ($LASTEXITCODE -ne 0 -or -not $raw) { Stop-Here "설정을 읽지 못함: $Config" }
 $cfg = $raw | ConvertFrom-Json
-$tailnet = @($cfg.hosts | Where-Object { $_ -notmatch '^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$' })[0]
-if (-not $tailnet) { Stop-Here 'allowedHosts 에 tailnet 주소가 없음 (상태를 읽을 수 없다)' }
-$statusUrl = "https://$tailnet/api/status"
+# 상태는 운영에서는 tailnet 주소로만 읽힌다 (127.0.0.1 의 /api 는 신원 헤더가 없어 거부) · 로컬 모드(access: local · SPEC 15.1)는 127.0.0.1 로
+if ($cfg.access -eq 'local') {
+  $statusUrl = "http://127.0.0.1:$($cfg.port)/api/status"
+} else {
+  $tailnet = @($cfg.hosts | Where-Object { $_ -notmatch '^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$' })[0]
+  if (-not $tailnet) { Stop-Here 'allowedHosts 에 tailnet 주소가 없음 (상태를 읽을 수 없다)' }
+  $statusUrl = "https://$tailnet/api/status"
+}
 $healthUrl = "http://127.0.0.1:$($cfg.port)/healthz"
 $lockFile = Join-Path $cfg.dataDir 'daemon.lock'
 

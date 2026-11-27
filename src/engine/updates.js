@@ -26,9 +26,11 @@ class UpdateManager {
     u.checking = true;
     try {
       u.channel = this.fns.updateChannel(this.m.cfg.claudeHome);
-      const [latest, installed] = await Promise.allSettled([this.fns.fetchLatest(u.channel), this.fns.installedVersion(this.m.cfg)]);
+      // 최신 확인은 바깥 주소(downloads.claude.ai)라 updateCheck 로 끌 수 있다 (SPEC 15.1 · 로컬 모드 PC) — 꺼져 있으면 설치 버전만
+      const wantLatest = this.m.cfg.updateCheck !== false;
+      const [latest, installed] = await Promise.allSettled([wantLatest ? this.fns.fetchLatest(u.channel) : Promise.resolve(null), this.fns.installedVersion(this.m.cfg)]);
       const prev = u.latest;
-      if (latest.status === 'fulfilled') u.latest = latest.value;
+      if (latest.status === 'fulfilled' && latest.value) u.latest = latest.value;
       if (installed.status === 'fulfilled') u.installed = installed.value;
       u.error = latest.status === 'rejected' ? `최신 확인 실패 · ${latest.reason.code || 'error'}` : installed.status === 'rejected' ? `설치 버전 확인 실패 · ${installed.reason.code || 'error'}` : null;
       u.checkedAt = this.m.now();
