@@ -1,6 +1,6 @@
 # claude_session_manager 상세 기획사양
 
-- 버전: v0.35 (초안)
+- 버전: v0.36 (초안)
 - 작성: 2026-11-12, workspace 총괄 세션 · v0.4부터 구현 세션
 - 상태: 구현 세션이 검증하면서 고쳐 나가는 문서다. 근거 데이터는 `FINDINGS.md`에 있다.
 - 변경 이력
@@ -10,6 +10,7 @@
   - v0.4 (Phase 0): 새 폴더 첫 실행은 `--session-id`로 ID를 정해서 시작(6.4), print 모드 세션 거르기(18), 설정 키 추가(16), 실제 effort는 기록에서 읽음(6.1), haiku 별칭 확인(4.2)
   - v0.5 (Phase 1): 처음 뜰 때 기록을 끝에서 거꾸로 읽음(7.5), 실제 모델은 마지막 응답 뒤의 `/model`까지 봄(6.1), 문맥 크기와 압축(6.1), 로그 종류(14.2), 응답 헤더 · 개발용 로컬 화면 · 남은 위험(15), `extends` · `config.monitor.json`(16)
   - v0.16 (사용자 요청 2026-11-18): 셸 탭 — 탭의 첫 프로세스를 보통 PowerShell 7로 · claude는 그 안의 명령 · 끝내면 평소 프롬프트 · 프롬프트에 있는 탭은 키 하나로 깨움 · 손으로 띄운 claude도 그 슬롯의 세션(10 · 8 · 11 · 11.1 · 12.3 · 14.6 · 16 · 18.1)
+  - v0.36 (2026-11-28 · 사용자 승인): 세션 묶음 — 같이 움직이는 세션을 묶어 세션 카드에서 걸러 보고 · `전체` 메뉴가 그 묶음만 (켜기 · 끄기 · 설정 · 작업 명령) · 묶기 · 고치기 · 풀기 (12.7 · 4.2 · 14.2 · 14.6)
   - v0.35 (2026-11-28 · 사용자 승인): 알림 조용한 시간 — 정한 시간대에는 답 대기만 · 모두 끔 (14.8 · 14.6)
   - v0.34 (2026-11-28 · 사용자 요청): 사용량 — 세션 한도(5시간) · 주간 한도를 statusline 처럼 모델 카드에 (statusline 이 남긴 파일을 읽음 · 14.9) · 넘으면(90% · 80%) 로그 → 폰 알림 묶음 `사용량` (14.8 · 16)
   - v0.33 (2026-11-28 · 사용자 지적): 순서는 hyper_hq 편집 모드 그대로 — 관리 중 카드에서 끌어 옮김 (PC 줄 어디든 · 폰 손잡이 ⠿ · 놓을 때마다 바로 저장 · `✓ 완료`) · v0.31의 위로 · 아래로 창은 없앰 (12.6)
@@ -141,6 +142,7 @@
 - `autocompact.enabled`: `true` | `false`
 - `autocompact.window`: `auto` | `200k` | `500k` | `1m` (값 형식은 확인 필요, 6.3절)
 - `dir`: 워크스페이스 기준 상대 경로 — `hyper_hq-wt2` · `company/svc/api` (마디는 `/` · 6단계까지 · 2026-11-26 전에는 바로 아래 폴더 이름만)
+- `group` (없거나 이름): 묶음 (12.7) — 글자 · 숫자로 시작 · 글자 숫자 띄어쓰기 `_` `-` · 20자까지 · `전체`는 안 됨. 풀면 키를 뺀다
 - `parked` (없거나 `true`): 꺼 둠 — 대시보드에서 끈 세션 · 바로 띄우지 않고 넣은 폴더. 켜기 전까지 데몬이 스스로 띄우지 않는다 (12.4). 풀면 키를 뺀다
 
 ## 5. 전체 구조
@@ -605,6 +607,18 @@ Fable을 다시 쓸 수 있게 되면(자동 복귀의 probe 성공 또는 수�
 - 서버 검사: 모든 슬롯 id가 한 번씩 (빠지거나 · 겹치거나 · 모르는 id면 400 `order` — 그 사이에 슬롯이 늘거나 줄었다)
 - API: `POST /api/slots/order {order: [슬롯 id …]}` (14.6)
 
+### 12.7 묶음 (사용자 승인 2026-11-28)
+wt1 ~ wt4 처럼 같이 움직이는 세션을 묶어 한꺼번에 다룬다. 한꺼번에 하는 일은 `전체` 메뉴 하나라는 규칙(14.2)을 지키려고, 메뉴를 늘리지 않고 그 메뉴의 대상을 묶음 하나로 좁힌다.
+
+- **묶음은 슬롯마다 하나** (`data/slots.json` 슬롯의 `group` · 4.2). 탭 · 세션 · 순서는 그대로 — 목록 값만
+- **걸러 보기**: 세션 카드 머리 아래 세그먼트 `전체` · 묶음 이름들 (묶음이 하나라도 있을 때만 · 폰은 넘치면 옆으로 굴림 · PC 표도 같은 줄). 고른 묶음의 세션만 보이고 머리의 수 · 상태별 수도 그 묶음만. 고른 것은 기기마다 기억 (localStorage `csm.group` · 묶음이 없어지면 전체)
+- **`전체` 메뉴가 그 묶음만**: 단추 이름이 묶음 이름이 된다 (`⋯ hq`). 작업(재개 · 마치고 중단 · 즉시 중단) · 세션(설정 · 켜기 · 끄기)의 대상과 확인 창 · 토스트 · 로그 이름이 그 묶음 (`hq 켜기` · `hq 설정`). 탭(기존 탭 교체 · 탭 다시 만들기)은 창 전체의 일이라 `전체`를 볼 때만
+- **묶음 묶음** (메뉴의 마지막 묶음): `전체`를 볼 때 `새 묶음` · 묶음을 볼 때 `묶음 고치기` · `묶음 풀기`
+  - 묶음 창 (편집 창 · 같은 칸): `이름` + 세션마다 스위치 (다른 묶음에 있는 세션은 그 이름이 태그 — 켜면 이 묶음으로 옮겨진다) · `저장` → 그 묶음을 보게 된다
+  - 고치기는 이름을 바꾸거나 세션을 빼거나 더한다 · 풀기는 묶음 이름만 지운다 (세션은 그대로 · 확인 창 없음 — 다시 묶으면 된다)
+  - 로그 `묶음 · hq · a b c` (이름을 바꾸면 `hq (옛 이름)`) · `묶음 풀기 · hq`
+- 서버: `POST /api/groups` · 전체 동작 API 는 `group`을 받으면 그 묶음만 (없는 묶음 404 · 14.6)
+
 ## 13. Fable 가용성 확인 (probe)
 - 명령 (실행 폴더는 비어 있는 전용 폴더 `data/probe/`):
   ```
@@ -660,6 +674,7 @@ Fable을 다시 쓸 수 있게 되면(자동 복귀의 probe 성공 또는 수�
   - 적용: `쉴 때` / `지금` (세그먼트). `지금`인데 세션이 작업 중이면 저장할 때 확인 창
   - 바닥: `취소` · `✓ 저장`
 - **폴더**
+  - (세션 카드) 묶음이 있으면 머리 아래 걸러 보기 `전체` · 묶음 이름들 — 고른 묶음만 보이고 `전체` 메뉴도 그 묶음만 (12.7)
   - 관리 중 카드: 번호(= 탭 순서) · 이름 / 폴더, 줄 끝 `빼기` (보호 슬롯은 `보호` 태그만) · 카드 머리 `⠿ 순서` (둘 이상일 때 · 끌어 옮기는 편집 모드 · 12.6)
   - 추가 카드: 맨 위에 지금 보는 폴더까지의 경로(`.workspace › a › b` · 누르면 그 단계로) · 하위 폴더 줄 (하위 폴더가 있으면 누르면 들어감 `›` · 관리 중이면 `관리 중` 태그) · 줄 끝 `+ 추가` → 폴더 추가 창 (탭 이름 · 위치 + 설정 칸(세션 설정 창과 같은 것) + `새 대화`(지난 대화가 있을 때) · `바로 켜기` — 둘 다 스위치). 카드 머리 `새 폴더` → 같은 창에서 탭 이름 대신 `폴더 이름` · 바닥 `만들기` (12.5)
 - **로그**: 걸러 보기 세그먼트(`전체` `전환` `재시작` `설정` `경고`), 줄 = `동작 · 이름` / 날짜 · 내용, `더 보기`
@@ -730,9 +745,9 @@ Fable을 다시 쓸 수 있게 되면(자동 복귀의 probe 성공 또는 수�
 | GET | `/api/folders?parent=a/b` | 그 폴더의 하위 폴더 `{managed, parent, children: [{name, dir, managed, sub, conversation}], candidates, max}` (`parent` 없으면 워크스페이스 · 진짜 폴더가 아니면 400 `parent` · 12.1) |
 | POST | `/api/push` | 폰 알림 (14.8): `{action: "subscribe", subscription: {endpoint, keys: {p256dh, auth}}, name?}` → `{ok, id}` · `{action: "unsubscribe" \| "test", id}` · `{action: "group", group: "ask" \| "mode" \| "usage" \| "warn", enabled}` · `{action: "quiet", enabled?, from?, to?, keep?: "ask" \| "none"}` (준 칸만 · 시는 0 ~ 23) — confirm 없이 · 기능이 없으면 503 · 정해 둔 푸시 서버가 아닌 주소 · 틀린 열쇠는 400 |
 | POST | `/api/slots/order` | 순서 `{order: [슬롯 id …]}` — 모든 슬롯 id 를 새 차례로 · confirm 없이 · 틀리면 400 `order` (12.6) |
-| POST | `/api/slots/on` | 전체 켜기 `{}` → `{ok, done: [슬롯 id], failed: [{id, error}]}` — 꺼진 세션 모두 (꺼 둔 것도 · 12.4) |
-| POST | `/api/slots/off` | 전체 끄기 `{confirm: true}` → 같은 모양 — 보호 슬롯 · 기존 탭 · 이미 꺼 둔 것은 빼고 (12.4) |
-| POST | `/api/slots/settings` | 전체 설정 `{model?, effort?, autocompact?, apply?: "idle"\|"now", confirm: true}` → `{ok, changed: [슬롯 id]}` — 준 칸만 바꾼다 (하나도 없으면 400 `empty`) · 바뀐 슬롯만 (14.4) |
+| POST | `/api/slots/on` | 전체 켜기 `{group?}` (묶음 하나만 · 12.7) → `{ok, done: [슬롯 id], failed: [{id, error}]}` — 꺼진 세션 모두 (꺼 둔 것도 · 12.4) |
+| POST | `/api/slots/off` | 전체 끄기 `{confirm: true, group?}` → 같은 모양 — 보호 슬롯 · 기존 탭 · 이미 꺼 둔 것은 빼고 (12.4) |
+| POST | `/api/slots/settings` | 전체 설정 `{model?, effort?, autocompact?, apply?: "idle"\|"now", group?, confirm: true}` → `{ok, changed: [슬롯 id]}` — 준 칸만 바꾼다 (하나도 없으면 400 `empty`) · 바뀐 슬롯만 (14.4) |
 | POST | `/api/slots/model` | 예전 전체 모델 `{model, confirm: true}` — 옛 화면이 남아 있을 때만 (모델만 · 쉴 때 · `/api/slots/settings`와 같다) |
 | POST | `/api/slots` | 슬롯 추가 `{dir, title, position, model, effort, autocompact, launchNow, newConversation?, create?}` (`newConversation: true` = 지난 대화를 잇지 않음 · 12.2 · `create: true` = 새 폴더 — `dir`은 이름만 · 이름이 틀리면 400 `name` · 이미 있으면 409 `exists` · 12.5) |
 | POST | `/api/slots/:id/settings` | 슬롯 설정 변경 `{model, effort, autocompact, apply: "idle"\|"now", confirm?}`. `now`이고 작업 중이면 `confirm: true` 필수 |
@@ -745,7 +760,8 @@ Fable을 다시 쓸 수 있게 되면(자동 복귀의 probe 성공 또는 수�
 | POST | `/api/cutover` | 기존 탭 교체 예약 `{confirm: true}` · 취소 `{cancel: true}` |
 | POST | `/api/recreate` | 탭 다시 만들기 예약 `{confirm: true}` · 취소 `{cancel: true}` (11.1) |
 | POST | `/api/slots/:id/command` | 세션 명령 `{cmd: "resume"\|"finish"\|"stop", confirm?}` — `stop`은 `confirm: true` 필수 · 지금 상태에서 보낼 수 없으면 409 (18.1) |
-| POST | `/api/command` | 전체 세션 명령 `{cmd, confirm: true}` → `{done, failed}` |
+| POST | `/api/command` | 전체 세션 명령 `{cmd, confirm: true, group?}` → `{done, failed}` |
+| POST | `/api/groups` | 묶음 (12.7): `{name, slots: [슬롯 id], old?}` = 묶기 · 고치기 (old = 고치는 묶음) · `{name: null, slots: [], old}` = 풀기 — confirm 없이 · 이름이 틀리면 400 `name` · 겹치면 409 `exists` · 없는 묶음 404 `group` |
 | POST | `/api/updates` | `{action: "check"}`(로그인도 같이 확인 · 14.2) · `{action: "install", confirm: true}` (시작만) · `{action: "restart", confirm: true}` (14.2 설정 · 데몬) |
 | POST | `/api/slots/:id/shell-kill` | 백그라운드 셸 종료 `{pid, start, confirm: true}` — 화면에 보인 pid · 시작 시각(FILETIME)을 그대로. 끄기 직전에 다시 확인하고 안 맞으면 409 + 이유 |
 | GET | `/healthz` | 생존 확인 |

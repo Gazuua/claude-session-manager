@@ -42,6 +42,15 @@ export const RESUME_RS = [
 export const WD = ['일', '월', '화', '수', '목', '금', '토'];
 export const WD_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+/** 세션 화면에서 보던 묶음 (기기마다 · localStorage csm.group · 막혀 있으면 이번만) */
+function savedGroup() {
+  try {
+    return localStorage.getItem('csm.group') || null;
+  } catch {
+    return null;
+  }
+}
+
 export function tabFromHash() {
   const h = location.hash.replace('#', '');
   return TABS.some((t) => t[0] === h) ? h : 'sessions';
@@ -50,7 +59,7 @@ export function tabFromHash() {
 // folderDir = 폴더 화면에서 보고 있는 폴더 (워크스페이스 기준 · '' = 워크스페이스)
 // push = 이 브라우저의 알림 (SPEC 14.8 · push.js 가 채운다): 되는지 · 권한 · 이 기기 번호 · 바꾸는 중
 // ordering = 순서 편집 중 (SPEC 12.6) · dragging = 줄을 끄는 중 · orderIds = 저장이 끝날 때까지 그릴 순서 · orderChanged = 이번 편집에서 바꿈 · focusGrip = 키로 옮기던 손잡이
-export const ui = { tab: tabFromHash(), logKind: 'all', layer: null, menu: null, lastFocus: null, folderDir: '', push: { supported: false, permission: 'default', id: null, busy: false }, ordering: false, dragging: false, orderIds: null, orderChanged: false, focusGrip: null };
+export const ui = { tab: tabFromHash(), logKind: 'all', layer: null, menu: null, lastFocus: null, folderDir: '', push: { supported: false, permission: 'default', id: null, busy: false }, ordering: false, dragging: false, orderIds: null, orderChanged: false, focusGrip: null, group: savedGroup() }; // group = 세션 화면에서 보는 묶음 (SPEC 12.7 · null = 전체)
 export const data = { status: null, events: null, eventsMore: [], eventsEnd: false, recent: null, folders: null };
 export const net = { ok: 0, fail: 0, inflight: false };
 
@@ -62,5 +71,15 @@ export const slotTitle = (id) => {
 };
 /** 이 기기 알림이 켜져 있나 (이 브라우저의 구독이 데몬의 기기 목록에 있다) */
 export const pushOn = () => !!(ui.push.id && data.status && data.status.push && data.status.push.devices.some((d) => d.id === ui.push.id));
+/** 묶음 이름들 (슬롯 순서대로 · SPEC 12.7) */
+export const groupNames = () => [...new Set((data.status ? data.status.slots : []).map((v) => v.group).filter(Boolean))];
+/** 지금 보는 묶음 — 없어진 묶음이면 전체(null) */
+export const scopeName = () => (ui.group && groupNames().includes(ui.group) ? ui.group : null);
+/** 지금 보는 세션들 (묶음 하나 또는 전체) — 세션 목록 · 「전체」 메뉴가 이것을 대상으로 한다 */
+export const scopeSlots = () => {
+  const g = scopeName();
+  const all = data.status ? data.status.slots : [];
+  return g ? all.filter((v) => v.group === g) : all;
+};
 /** 동작 단추를 보일지 (서버가 정한다 · SPEC 14 · DESIGN 2.1) */
 export const can = () => !!(data.status && data.status.caps && data.status.caps.actions);

@@ -365,11 +365,14 @@ class Monitor {
   slotOff(id) {
     return this.actions.off(id);
   }
-  slotsOn() {
-    return this.actions.onAll();
+  slotsOn(o) {
+    return this.actions.onAll(o);
   }
-  slotsOff() {
-    return this.actions.offAll();
+  slotsOff(o) {
+    return this.actions.offAll(o);
+  }
+  setGroup(o) {
+    return this.actions.setGroup(o);
   }
   addSlot(o) {
     return this.actions.add(o);
@@ -404,8 +407,8 @@ class Monitor {
   sendCommand(id, cmd, o) {
     return this.commands.send(id, cmd, o);
   }
-  sendCommandAll(cmd) {
-    return this.commands.sendAll(cmd);
+  sendCommandAll(cmd, o) {
+    return this.commands.sendAll(cmd, o);
   }
 
   // Claude Code 업데이트 · 로그인 (SPEC 14.2): 설정 화면의 확인 단추 하나가 둘 다 본다

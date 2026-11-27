@@ -4,7 +4,7 @@
  * 켜고 끄는 것은 스위치 (hyper_hq 6.4.1 · fmt.js sw) — 폴더 추가의 「새 대화」 · 「바로 켜기」
  * ui.layer = { kind, …, busy } — busy 동안은 단추를 막는다 · 여닫기는 frame.js · 누름은 events.js
  * 창이 보여 줄 계산(전체 설정의 바뀌는 세션 수 등)은 여는 쪽(actions.js)이 함수로 넘긴다 — 여기는 그리기만 */
-import { data, POLICY, MODELS, EFFORTS, WINDOWS, WIN, slotOf } from './state.js';
+import { data, POLICY, MODELS, EFFORTS, WINDOWS, WIN, slotOf, scopeName } from './state.js';
 import { I, esc, runFor, sw } from './fmt.js';
 import { menuBody, bulkMenuBody, statusTime, subLine, stOf, ALL } from './screens/sessions.js';
 
@@ -23,7 +23,7 @@ export function layerHtml(L) {
     return `<div class="modal-bg" data-bg="1"><div class="modal" role="alertdialog" aria-modal="true" tabindex="-1"><h4>${esc(L.title)}</h4>${seg}${detail ? `<p>${detail}</p>` : ''}<div class="mbtn"><button type="button" class="btn ghost" data-act="close"${dis}>취소</button>${okBtn}</div></div></div>`;
   }
   if (L.kind === 'sheet') {
-    if (L.id === ALL) return sheet('전체 세션', bulkMenuBody());
+    if (L.id === ALL) return sheet(scopeName() ? `${scopeName()} 세션` : '전체 세션', bulkMenuBody());
     const v = slotOf(L.id);
     return v ? sheet(v.title, menuBody(v, true)) : '';
   }
@@ -31,6 +31,7 @@ export function layerHtml(L) {
   if (L.kind === 'all') return allDialog(L, dis);
   if (L.kind === 'shells') return shellsDialog(L, dis);
   if (L.kind === 'add') return addDialog(L, dis);
+  if (L.kind === 'group') return groupDialog(L, dis);
   if (L.kind === 'pop') {
     return `<div class="pop-bg" data-bg="1"><div class="pop" role="dialog" aria-modal="true" tabindex="-1"><div class="pop-h">${esc(L.title)}</div>${applySeg('seg', L.apply)}<div class="pop-f"><button type="button" class="btn ghost" data-act="close"${dis}>취소</button><button type="button" class="btn" data-act="ok" data-autofocus${dis}>적용</button></div></div></div>`;
   }
@@ -98,7 +99,7 @@ function allDialog(L, dis) {
   const body = `${settingRows(f, true)}
 <div class="fr"><span>적용</span>${applySeg('pick', f.apply)}</div>
 ${sum ? `<div class="kv edm-sum">${sum}</div>` : ''}`;
-  return editor({ icon: 'settings', title: '전체 설정', body, saveText: L.off && L.off(L) ? '' : '저장', dis });
+  return editor({ icon: 'settings', title: `${esc(scopeName() || '전체')} 설정`, body, saveText: L.off && L.off(L) ? '' : '저장', dis });
 }
 
 /** 백그라운드 셸 목록 (SPEC 18): 무엇 · 얼마나 · 종료 — 실행 시간을 보고 사용자가 직접 끈다 */
@@ -142,4 +143,18 @@ ${settingRows(f)}
 ${L.conv ? switchRow('newConv', '새 대화', f.newConv) : ''}
 ${switchRow('launchNow', '바로 켜기', f.launchNow)}`;
   return editor({ icon: L.create ? 'folder' : 'plus', title: L.create ? '새 폴더' : `${esc(L.dir)} 추가`, body, saveText: L.create ? '만들기' : '추가', dis });
+}
+
+/** 묶음 (SPEC 12.7): 이름 · 세션마다 스위치 (묶음에 넣음) — 다른 묶음에 있는 세션은 그 이름이 태그로 (넣으면 옮겨진다) */
+function groupDialog(L, dis) {
+  const slots = data.status ? data.status.slots : [];
+  const rows = slots
+    .map((v) => {
+      const other = v.group && v.group !== L.old ? `<span class="tg">${esc(v.group)}</span>` : '';
+      const on = L.form.members.includes(v.id);
+      return `<div class="fr grp-m"><span>${esc(v.title)}${other}</span>${sw(on, `data-act="pick" data-name="member" data-v="${esc(v.id)}" aria-label="${esc(v.title)}"`)}</div>`;
+    })
+    .join('');
+  const body = `<div class="fr"><span>이름</span><input class="inp" data-name="gname" value="${esc(L.form.name)}" placeholder="묶음 이름" maxlength="20" autocomplete="off" data-autofocus></div>${rows}`;
+  return editor({ icon: 'list', title: L.old ? `${esc(L.old)} 묶음` : '새 묶음', body, saveText: '저장', dis });
 }

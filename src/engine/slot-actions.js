@@ -11,7 +11,7 @@ const { pidExists } = require('../win/proc.js');
 const { hasConversation } = require('../claude/projects.js');
 const { newSessionId } = require('../claude/launchspec.js');
 const { verifyTarget } = require('../win/kill.js');
-const { saveSlots, addableDir, dirParts, normRel, newSlot, withParked, validFolderName, createFolder, MODEL_POLICIES, EFFORT_POLICIES } = require('../slots.js');
+const { saveSlots, validGroupName, addableDir, dirParts, normRel, newSlot, withParked, validFolderName, createFolder, MODEL_POLICIES, EFFORT_POLICIES } = require('../slots.js');
 
 /** 탭 이름 기본값: 폴더의 마지막 마디 · 이미 있으면 「위 마디-마지막 마디」 (여러 단계 폴더에서 같은 이름이 흔하다 · 예: app) */
 function defaultTitle(dir, slots) {
@@ -60,19 +60,28 @@ class SlotActions {
 
   /** 전체 설정 (SPEC 6.5 · 14.4 · 2026-11-23 모델 · 11-26 effort · 자동 압축까지): 모든 슬롯을 한 번에 — 준 칸만 바꾸고 안 준 칸은 그대로
    *  적용은 슬롯 하나와 같다 (쉴 때 · 지금) · 문맥이 크면 먼저 압축 (8.2 · 재시작기) · 로그는 한 줄 */
-  updateAllSettings({ model, effort, autocompact, apply = 'idle' } = {}) {
+  /** 묶음 하나(group) 또는 전체(없으면)의 슬롯 — 없는 묶음이면 null (SPEC 12.7) */
+  scoped(group) {
+    if (group === undefined || group === null) return this.m.slots;
+    const list = this.m.slots.filter((s) => s.group === group);
+    return list.length ? list : null;
+  }
+
+  updateAllSettings({ model, effort, autocompact, apply = 'idle', group } = {}) {
     const m = this.m;
+    const pool = this.scoped(group);
+    if (!pool) return { ok: false, status: 404, error: 'group' };
     if (model !== undefined && !MODEL_POLICIES.includes(model)) return { ok: false, status: 400, error: 'model' };
     if (effort !== undefined && !EFFORT_POLICIES.includes(effort)) return { ok: false, status: 400, error: 'effort' };
     if (autocompact !== undefined && !(autocompact && typeof autocompact.enabled === 'boolean' && m.cfg.autocompactWindows.includes(autocompact.window || 'auto'))) return { ok: false, status: 400, error: 'autocompact' };
     if (model === undefined && effort === undefined && autocompact === undefined) return { ok: false, status: 400, error: 'empty' };
     const ac = autocompact ? { enabled: autocompact.enabled, window: autocompact.window || 'auto' } : undefined;
     const differs = (s) => (model !== undefined && s.model !== model) || (effort !== undefined && s.effort !== effort) || (ac && acText(s.autocompact) !== acText(ac));
-    const ids = m.slots.filter(differs).map((s) => s.id);
+    const ids = pool.filter(differs).map((s) => s.id);
     for (const id of ids) this.updateSettings(id, { model, effort, autocompact: ac, apply, log: false });
     if (ids.length) {
       const what = [model !== undefined && `모델 ${POLICY_LABEL[model]}`, effort !== undefined && `effort ${effort === 'auto' ? '자동' : effort}`, ac && `자동 압축 ${acText(ac)}`].filter(Boolean).join(' · ');
-      m.events.append({ kind: 'settings', action: '전체 설정', text: `${what} · 세션 ${ids.length}개 · ${apply === 'now' ? '지금' : '쉴 때'}` });
+      m.events.append({ kind: 'settings', action: `${group || '전체'} 설정`, text: `${what} · 세션 ${ids.length}개 · ${apply === 'now' ? '지금' : '쉴 때'}` });
       m.save();
     }
     return { ok: true, changed: ids };
@@ -194,33 +203,37 @@ class SlotActions {
 
   /** 전체 끄기 (SPEC 12.4): 끌 수 있는 세션을 모두 끈다 — 보호 슬롯 · 기존 탭 · 이미 꺼 둔 것(닫을 탭도 없음)은 빼고 · 작업 중이어도 끈다 (확인 창이 알린다)
    *  한꺼번에 한다 (대상 확인 · 끄기가 세션마다 1초쯤이라 하나씩 하면 오래 걸린다) · 로그는 한 줄 · 안 된 것은 슬롯마다 경고 */
-  async offAll() {
+  async offAll({ group } = {}) {
     const m = this.m;
-    const targets = m.slots.filter((s) => {
+    const pool = this.scoped(group);
+    if (!pool) return { ok: false, status: 404, error: 'group' };
+    const targets = pool.filter((s) => {
       const v = m.viewById(s.id);
       return v && !s.protected && !(v.running && !v.wrapper) && (v.running || !s.parked); // 떠 있는 것 · 꺼졌는데 꺼 둔 것은 아닌 것 (오는 중인 탭 포함)
     });
     const results = await Promise.all(targets.map((s) => this.off(s.id, { log: false }).catch((e) => ({ ok: false, error: String((e && e.code) || 'error') }))));
     const done = targets.filter((_, i) => results[i].ok);
     const failed = targets.map((s, i) => ({ id: s.id, error: results[i].error })).filter((_, i) => !results[i].ok);
-    if (done.length) m.events.append({ kind: 'restart', action: '전체 끄기', text: `${done.map((s) => s.title).join(' ')}${m.cfg.dryRun ? ' · dry-run' : ''}` });
+    if (done.length) m.events.append({ kind: 'restart', action: `${group || '전체'} 끄기`, text: `${done.map((s) => s.title).join(' ')}${m.cfg.dryRun ? ' · dry-run' : ''}` });
     for (const f of failed) m.events.append({ kind: 'restart', level: 'warn', action: '끄기 안 됨', slot: f.id, text: String(f.error || '').slice(0, 40) });
     return { ok: true, done: done.map((s) => s.id), failed };
   }
 
   /** 전체 켜기 (SPEC 12.4): 꺼진 세션을 모두 켠다 (꺼 둔 것도 푼다) · 같은 대화로 — 탭이 없는 것들은 재시작기가 슬롯 순서대로 한 번에 띄운다 · 로그는 한 줄 */
-  onAll() {
+  onAll({ group } = {}) {
     const m = this.m;
+    const pool = this.scoped(group);
+    if (!pool) return { ok: false, status: 404, error: 'group' };
     const done = [];
     const failed = [];
-    for (const s of m.slots) {
+    for (const s of pool) {
       const v = m.viewById(s.id);
       if (!v || v.running || m.restarter.startingOf(s.id)) continue;
       const r = this.on(s.id, { log: false });
       if (r.ok) done.push(s);
       else failed.push({ id: s.id, error: r.error });
     }
-    if (done.length) m.events.append({ kind: 'restart', action: '전체 켜기', text: done.map((s) => s.title).join(' ') });
+    if (done.length) m.events.append({ kind: 'restart', action: `${group || '전체'} 켜기`, text: done.map((s) => s.title).join(' ') });
     for (const f of failed) m.events.append({ kind: 'restart', level: 'warn', action: '켜기 안 됨', slot: f.id, text: String(f.error || '').slice(0, 40) });
     return { ok: true, done: done.map((s) => s.id), failed };
   }
@@ -328,6 +341,34 @@ class SlotActions {
       m.events.append({ kind: 'restart', action: '띄우기', slot: id, text: r.dryRun ? 'dry-run' : '' });
     }
     return { ok: true, id, launched };
+  }
+
+  /** 묶음 (SPEC 12.7 · 사용자 승인 2026-11-28): name 으로 slots 를 묶는다 — 묶음은 슬롯마다 하나 (다른 묶음에 있던 것은 옮겨진다)
+   *  old = 고치는 묶음 (이름을 바꾸거나 · 빠진 세션을 뺀다) · name null = old 를 푼다 · 세션 · 탭은 건드리지 않는다 (목록 값만) */
+  setGroup({ name, slots: ids, old = null }) {
+    const m = this.m;
+    if (name !== null && !validGroupName(name)) return { ok: false, status: 400, error: 'name' };
+    if (old !== null && !m.slots.some((s) => s.group === old)) return { ok: false, status: 404, error: 'group' };
+    if (name === null && old === null) return { ok: false, status: 400, error: 'name' };
+    const known = new Set(m.slots.map((s) => s.id));
+    if (!Array.isArray(ids) || new Set(ids).size !== ids.length || !ids.every((id) => known.has(id)) || (name !== null && !ids.length)) return { ok: false, status: 400, error: 'slots' };
+    if (name !== null && name !== old && m.slots.some((s) => s.group === name)) return { ok: false, status: 409, error: 'exists' };
+    const drop = (s) => {
+      const { group: _was, ...rest } = s;
+      return rest;
+    };
+    m.slots = saveSlots(
+      m.cfg,
+      m.slots.map((s) => {
+        if (name !== null && ids.includes(s.id)) return { ...s, group: name };
+        if (s.group !== undefined && (s.group === old || s.group === name)) return drop(s);
+        return s;
+      }),
+    );
+    if (name === null) m.events.append({ kind: 'settings', action: '묶음 풀기', text: old });
+    else m.events.append({ kind: 'settings', action: '묶음', text: `${name}${old && old !== name ? ` (${old})` : ''} · ${m.slots.filter((s) => s.group === name).map((s) => s.title).join(' ')}` });
+    m.kick();
+    return { ok: true };
   }
 
   /** 순서 바꾸기 (SPEC 12.6 · 사용자 승인 2026-11-28): order = 모든 슬롯 id 를 새 차례대로 (빠지거나 · 겹치거나 · 모르는 id 면 거절)

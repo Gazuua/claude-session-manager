@@ -84,6 +84,7 @@ function slotView({ slot, ent = null, live = null, cur = null, summary = null, w
     model: slot.model,
     effort: slot.effort,
     autocompact: slot.autocompact,
+    group: slot.group || null, // 묶음 (SPEC 12.7)
     running,
     wrapper,
     tab: running || wrapperAlive || shellAlive, // 탭이 있다 (claude 가 꺼져 있어도 래퍼가 「세션 종료됨」으로 기다리는 중 · 셸 탭은 평소 프롬프트)

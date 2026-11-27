@@ -1,5 +1,6 @@
 'use strict';
 /* 슬롯 목록 (SPEC 4 · 12): data/slots.json — 없으면 config.defaultSlots 로 만든다. 순서(order)가 곧 탭 순서
+ * group = 묶음 이름 (SPEC 12.7 · 없으면 키 없음): 같이 움직이는 세션들 — 대시보드 「전체」 메뉴가 묶음 하나만 대상으로 할 수 있다
  * parked = 꺼 둠 (SPEC 12.4): 대시보드에서 끈 세션 — 켜기 전까지 재부팅 · 배치 · 빠진 세션 띄우기로도 띄우지 않는다 (없으면 false)
  * 폴더: 워크스페이스 기준 상대 경로 (`a` · `a/b/c` · 저장은 / · 2026-11-26 전에는 바로 아래만) · 실제 경로(realpath)로 다시 검사 (SPEC 12.1 · 15)
  *   진짜 폴더 = 실제 경로가 글자 그대로의 경로와 같다 — 중간 어디에도 링크 · 정션이 없고 워크스페이스 밖으로 나가지 않는다 */
@@ -12,6 +13,9 @@ const MODEL_POLICIES = ['auto', 'fable', 'opus', 'sonnet'];
 const EFFORT_POLICIES = ['auto', ...EFFORTS];
 const lower = (p) => p.toLowerCase();
 const slotsFile = (cfg) => path.join(cfg.dataDir, 'slots.json');
+// 묶음 이름: 글자 · 숫자로 시작 · 글자 숫자 띄어쓰기 _ - · 20자까지 · 「전체」는 화면이 쓰는 이름이라 안 됨
+const GROUP_RE = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,19}$/u;
+const validGroupName = (g) => typeof g === 'string' && GROUP_RE.test(g) && g.trim() === g && g !== '전체';
 
 function newSlot({ id, title, dir, order, protected: prot = false, model = 'auto', effort = 'auto', autocompact = { enabled: true, window: 'auto' }, parked = false }, now = Date.now()) {
   return { id, title, dir, order, protected: !!prot, model, effort, autocompact: { enabled: autocompact.enabled !== false, window: autocompact.window || 'auto' }, ...(parked ? { parked: true } : {}), addedAt: new Date(now).toISOString() };
@@ -36,6 +40,7 @@ function validateSlot(s, cfg) {
   if (!Number.isInteger(s.order) || s.order < 1) p.push('order');
   if (typeof s.protected !== 'boolean') p.push('protected');
   if (s.parked !== undefined && typeof s.parked !== 'boolean') p.push('parked');
+  if (s.group !== undefined && !validGroupName(s.group)) p.push('group');
   if (!MODEL_POLICIES.includes(s.model)) p.push('model');
   if (!EFFORT_POLICIES.includes(s.effort)) p.push('effort');
   const ac = s.autocompact;
@@ -210,4 +215,4 @@ function folderCandidates(cfg, slots) {
   return (folderChildren(cfg, slots, '') || []).filter((c) => !c.managed).map((c) => ({ name: c.name, dir: c.dir }));
 }
 
-module.exports = { MODEL_POLICIES, EFFORT_POLICIES, MAX_DEPTH, newSlot, withParked, initSlots, validateSlot, loadSlots, saveSlots, slotPath, dirParts, normRel, realFolder, folderChildren, folderCandidates, addableDir, validFolderName, createFolder };
+module.exports = { MODEL_POLICIES, EFFORT_POLICIES, MAX_DEPTH, validGroupName, newSlot, withParked, initSlots, validateSlot, loadSlots, saveSlots, slotPath, dirParts, normRel, realFolder, folderChildren, folderCandidates, addableDir, validFolderName, createFolder };

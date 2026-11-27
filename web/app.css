@@ -441,6 +441,22 @@ a.btn {
 .edm-b .fr:has(> .tgl) > span:first-child {
   padding-top: 0;
 }
+/* 묶음 창의 세션 줄: 이름(다른 묶음이면 태그) 왼쪽 · 스위치 오른쪽 끝 · 줄 사이 선 */
+html .edm .fr.grp-m {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--rule);
+}
+html .edm .fr.grp-m > span:first-child {
+  color: var(--ink);
+  padding-top: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 /* 전체 설정 창: 바뀌는 세션 · 다시 시작 · 먼저 압축 */
 .edm-b .edm-sum {
   margin-top: 6px;
@@ -487,6 +503,21 @@ label.set-row {
 .row2-ops .ic.go {
   color: var(--ink3);
   pointer-events: none;
+}
+/* 묶음 걸러 보기 (세션 카드 머리 아래 · SPEC 12.7): 묶음이 많으면 옆으로 굴린다 */
+.grp-row {
+  margin: 2px 0 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.grp-row::-webkit-scrollbar {
+  display: none;
+}
+.grp-row .grp-seg {
+  flex-wrap: nowrap;
+}
+.grp-row .grp-seg button {
+  white-space: nowrap;
 }
 /* 사용량 (모델 카드 · SPEC 14.9): 이름 · 막대 · 사용률 / 초기화까지 — statusline 과 같은 색 단계 (50% 강조색 · 80% 빨강)
  * 막대는 <progress> (CSP 가 style= 를 막아서 폭을 글자로 줄 수 없다) */

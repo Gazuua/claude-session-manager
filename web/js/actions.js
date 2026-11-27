@@ -1,7 +1,7 @@
 /* 동작 (SPEC 14.4 · 18.1): 서버에 보내고 토스트 · 되돌리기 어려운 것은 먼저 확인 창
  * 확인 창의 경고만 문장 예외 (DESIGN 2.1) · 보내고 나면 바로 다시 읽는다 (poll)
  * 슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작은 actions-slots.js (파일 하나 500줄까지) */
-import { ui, data, POLICY, WIN, RESUME_RS, slotOf } from './state.js';
+import { ui, data, POLICY, WIN, RESUME_RS, slotOf, scopeName, scopeSlots } from './state.js';
 import { esc, tokens, runFor } from './fmt.js';
 import { postJson, poll, loadEvents } from './api.js';
 import { render, openLayer, closeLayer, renderLayer, toast } from './frame.js';
@@ -101,13 +101,15 @@ export function confirmBulkCmd(k) {
     toast('보낼 세션 없음');
     return;
   }
+  const g = scopeName(); // 묶음을 보고 있으면 그 묶음만 (SPEC 12.7)
+  const head = g || '전체';
   openLayer({
     kind: 'confirm',
-    title: `전체 ${CMD_LABEL[k]}`,
+    title: `${head} ${CMD_LABEL[k]}`,
     detail: `${list.map((v) => esc(v.title)).join(' · ')}${k === 'stop' ? `<br>${STOP_WARN}` : ''}`,
     ok: k === 'resume' ? '재개' : '중단',
     danger: k === 'stop',
-    run: () => act(postJson('api/command', { cmd: k, confirm: true }), `전체 ${CMD_LABEL[k]}`, (r) => `전체 ${CMD_LABEL[k]} 안 함 · ${(r.body && r.body.error) || '실패'}`),
+    run: () => act(postJson('api/command', { cmd: k, confirm: true, ...(g ? { group: g } : {}) }), `${head} ${CMD_LABEL[k]}`, (r) => `${head} ${CMD_LABEL[k]} 안 함 · ${(r.body && r.body.error) || '실패'}`),
   });
 }
 
@@ -245,7 +247,7 @@ function afterOf(v, f) {
   const ac = f.ac === KEEP ? v.autocompact : acOf(f.ac);
   return { fam, effort: effortOf(f.effort === KEEP ? v.effort : f.effort, fam), ac };
 }
-const allChanged = (f) => data.status.slots.filter((v) => (f.model !== KEEP && v.model !== f.model) || (f.effort !== KEEP && v.effort !== f.effort) || (f.ac !== KEEP && acKey(v.autocompact) !== f.ac));
+const allChanged = (f) => scopeSlots().filter((v) => (f.model !== KEEP && v.model !== f.model) || (f.effort !== KEEP && v.effort !== f.effort) || (f.ac !== KEEP && acKey(v.autocompact) !== f.ac));
 /** 다시 뜰 세션: 관리 탭으로 떠 있고 · 띄운 사양과 바뀐 뒤의 목표가 다르다 (서버 sameSpec 과 같은 비교) */
 function relaunches(v, a) {
   const l = v.launched;
@@ -268,14 +270,16 @@ export function saveAll(L) {
   const f = L.form;
   const ch = allChanged(f);
   if (!ch.length) return;
-  const body = { apply: f.apply, confirm: true };
+  const g = scopeName(); // 묶음을 보고 있으면 그 묶음만 (SPEC 12.7)
+  const head = g || '전체';
+  const body = { apply: f.apply, confirm: true, ...(g ? { group: g } : {}) };
   if (f.model !== KEEP) body.model = f.model;
   if (f.effort !== KEEP) body.effort = f.effort;
   if (f.ac !== KEEP) body.autocompact = acOf(f.ac);
-  const send = () => act(postJson('api/slots/settings', body), `전체 설정 · 세션 ${ch.length}개`, (r) => `전체 설정 안 함 · ${(r.body && r.body.error) || '실패'}`);
+  const send = () => act(postJson('api/slots/settings', body), `${head} 설정 · 세션 ${ch.length}개`, (r) => `${head} 설정 안 함 · ${(r.body && r.body.error) || '실패'}`);
   const busy = f.apply === 'now' ? ch.filter((v) => v.busy && relaunches(v, afterOf(v, f))).length : 0;
   if (busy) {
-    openLayer({ kind: 'confirm', title: '전체 지금 적용', detail: `<span class="st-bad">작업 중 <span class="num">${busy}</span>개 · 지금 끊김</span>`, ok: '적용', danger: true, run: send });
+    openLayer({ kind: 'confirm', title: `${head} 지금 적용`, detail: `<span class="st-bad">작업 중 <span class="num">${busy}</span>개 · 지금 끊김</span>`, ok: '적용', danger: true, run: send });
     return;
   }
   send();

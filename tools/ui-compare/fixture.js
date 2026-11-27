@@ -47,9 +47,9 @@ function slot(order, id, title, over = {}) {
 function status() {
   const slots = [
     slot(1, 'sm', 'manager', { protected: true, status: 'busy', busy: true, since: NOW - 12 * MIN }),
-    slot(2, 'ask1', 'proj-ask', { status: 'ask', busy: true, since: NOW - 4 * MIN, ask: { reason: '선택 창' } }),
-    slot(3, 'lim', 'proj-limit', { status: 'limit', model: 'fable', target: FABLE, launched: FABLE, stopped: { fable: true, t: NOW - 30 * MIN }, actual: { model: 'Fable 5.2', family: 'fable', effort: null, ctx: 229000, lastAt: NOW - 31 * MIN } }),
-    slot(4, 'pend', 'proj-pending', { status: 'pending', busy: true, pending: true, launched: FABLE, since: NOW - 2 * MIN }),
+    slot(2, 'ask1', 'proj-ask', { group: 'hq', status: 'ask', busy: true, since: NOW - 4 * MIN, ask: { reason: '선택 창' } }),
+    slot(3, 'lim', 'proj-limit', { group: 'hq', status: 'limit', model: 'fable', target: FABLE, launched: FABLE, stopped: { fable: true, t: NOW - 30 * MIN }, actual: { model: 'Fable 5.2', family: 'fable', effort: null, ctx: 229000, lastAt: NOW - 31 * MIN } }),
+    slot(4, 'pend', 'proj-pending', { group: 'hq', status: 'pending', busy: true, pending: true, launched: FABLE, since: NOW - 2 * MIN }),
     slot(5, 'sh', 'proj-shell', {
       status: 'shell',
       busy: true,
@@ -62,7 +62,7 @@ function status() {
     }),
     slot(6, 'off', 'proj-off', { status: 'off', running: false, wrapper: false, tab: false, since: null, actual: null, rc: null, version: null, effort: 'high', autocompact: { enabled: false, window: 'auto' } }),
     slot(7, 'leg', 'proj-legacy', { wrapper: false, legacy: true, manual: true, model: 'sonnet', target: { model: 'sonnet', effort: null, autocompact: AC }, launched: null }),
-    slot(8, 'ask2', 'proj-input', { status: 'ask', busy: true, since: NOW - 40e3, ask: { reason: '입력 요청' }, rc: null }),
+    slot(8, 'ask2', 'proj-input', { group: '앱', status: 'ask', busy: true, since: NOW - 40e3, ask: { reason: '입력 요청' }, rc: null }),
   ];
   const cmdsOf = (x) => (!x.running || !x.wrapper || ['limit', 'glimit', 'check', 'off'].includes(x.status) ? [] : x.status === 'ask' ? ['stop'] : x.busy && x.status !== 'shell' ? ['finish', 'stop'] : ['resume']);
   for (const x of slots) x.cmds = cmdsOf(x);

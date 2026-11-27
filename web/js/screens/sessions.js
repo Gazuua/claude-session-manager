@@ -2,9 +2,10 @@
  * 줄마다 전원 스위치 (SPEC 12.4 · DESIGN 6.4.1) — 켜기는 바로 · 끄기는 확인 창 · 기존 탭(데몬이 다룰 수 없음)은 숨김
  * ⋯ 메뉴는 두 가지가 같은 모양이다 (SPEC 14.2 · 2026-11-26 사용성 정리)
  *   세션 하나 (줄 끝 ⋯) = 작업 · 세션 · 빼기
- *   전체 (세션 카드 머리 「전체」) = 작업 · 세션 · 탭 — 같은 이름에 대상 수만 붙는다 · 한꺼번에 하는 것은 모두 여기
+ *   전체 (세션 카드 머리 「전체」) = 작업 · 세션 · 탭 · 묶음 — 같은 이름에 대상 수만 붙는다 · 한꺼번에 하는 것은 모두 여기
+ * 묶음 (SPEC 12.7): 카드 머리 아래 걸러 보기(전체 · 묶음 이름들) — 고른 묶음의 세션만 보이고 「전체」 메뉴도 그 묶음만 (단추 이름 = 묶음 이름)
  * 폰은 아래 시트(dialogs.js) · PC 는 펼침 메뉴 — 줄은 여기서 정한다 */
-import { ui, data, ST, POLICY, FAMILY, MODELS, EFFORTS, WINDOWS, WIN, slotTitle, can } from '../state.js';
+import { ui, data, ST, POLICY, FAMILY, MODELS, EFFORTS, WINDOWS, WIN, slotTitle, can, groupNames, scopeName, scopeSlots } from '../state.js';
 import { I, esc, stamp, left, ago, tokens, acLabel, pageHead, cardHead, sw } from '../fmt.js';
 import { evRow } from './log.js';
 
@@ -102,10 +103,16 @@ function sessionRow(v) {
   return `<div class="row2${can() ? ' row2-go' : ''}" ${can() ? `data-act="edit" data-id="${esc(v.id)}"` : ''}><div class="row2-a"><div class="row2-t">${esc(v.title)}${tagsOf(v)}</div><div class="row2-s">${subLine(v)}</div></div><div class="row2-m"><div class="row2-m1 ${cls}">${label}</div><div class="row2-m2">${statusTime(v)}</div></div>${ops}</div>`;
 }
 
+/** 상태별 수 (묶음을 보면 그 묶음만 · 서버 counts 와 같은 셈) */
+function countsOf(list) {
+  const n = (st) => list.filter((v) => v.status === st).length;
+  return { ask: n('ask'), busy: n('busy'), shell: n('shell'), idle: n('idle'), pending: list.filter((v) => v.pending).length, off: n('off'), limit: n('limit') + n('glimit') };
+}
+
 /** 카드 머리 글: 상태별 수 · 예약해 둔 탭 작업 (기존 탭 교체 · 탭 다시 만들기 — 취소는 전체 메뉴) */
 function countsMeta() {
   const s = data.status;
-  const c = s.counts;
+  const c = scopeName() ? countsOf(scopeSlots()) : s.counts;
   const parts = [c.ask && `답 대기 ${c.ask}`, c.busy && `작업 중 ${c.busy}`, c.shell && `셸 ${c.shell}`, c.idle && `대기 ${c.idle}`, c.pending && `적용 대기 ${c.pending}`, c.limit && `한도 ${c.limit}`, c.off && `꺼짐 ${c.off}`].filter(Boolean).map(esc);
   return parts.concat(reservations().map((r) => `<span class="st-pend">${r}</span>`)).join(' · ');
 }
@@ -166,14 +173,14 @@ function slotMenuGroups(v) {
 /** 전체 켜기 · 끄기의 대상 (SPEC 12.4 · 서버 slot-actions.js 의 onAll · offAll 과 같다)
  *  켜기 = 꺼져 있고 켜는 중이 아닌 것 (꺼 둔 것도) · 끄기 = 떠 있는 것 · 꺼졌는데 꺼 둔 것은 아닌 것 (보호 슬롯 · 기존 탭은 빼고) */
 export const powerTargets = () => ({
-  on: data.status.slots.filter(canOn),
-  off: data.status.slots.filter((v) => !v.protected && !(v.running && !v.wrapper) && (v.running || !v.parked)),
+  on: scopeSlots().filter(canOn),
+  off: scopeSlots().filter((v) => !v.protected && !(v.running && !v.wrapper) && (v.running || !v.parked)),
 });
 
 /** 전체 작업 명령을 보낼 세션 (서버가 정한 슬롯마다의 cmds) */
-export const cmdTargets = (k) => data.status.slots.filter((v) => (v.cmds || []).includes(k));
+export const cmdTargets = (k) => scopeSlots().filter((v) => (v.cmds || []).includes(k));
 
-/** 전체: 세션 하나의 메뉴와 같은 묶음 · 같은 이름 (대상 수가 붙는다) + 탭 (기존 탭 교체 · 탭 다시 만들기 — 예약 중이면 취소) */
+/** 전체: 세션 하나의 메뉴와 같은 묶음 · 같은 이름 (대상 수가 붙는다) + 탭 (기존 탭 교체 · 탭 다시 만들기 — 예약 중이면 취소 · 전체를 볼 때만) + 묶음 (새 묶음 · 고치기 · 풀기) */
 function bulkMenuGroups() {
   const s = data.status;
   const work = [];
@@ -187,21 +194,25 @@ function bulkMenuGroups() {
   }
   const p = powerTargets();
   const ses = [];
-  if (s.slots.length) ses.push(['settings', '설정', 'all-edit']);
+  if (scopeSlots().length) ses.push(['settings', '설정', 'all-edit']);
   if (p.on.length) ses.push(['power', '켜기', 'all-on', false, p.on.length]);
   if (p.off.length) ses.push(['power', '끄기', 'all-off', false, p.off.length]);
   // 탭 (SPEC 11 · 11.1): 기존 탭이 있으면 교체 · 없고 탭이 하나라도 있으면 다시 만들기 (교체를 예약해 두었으면 그 뒤에) · 예약 중이면 취소
   const tabs = [];
   const cut = s.cutover || {};
   const rec = s.recreate || {};
-  if (s.caps.cutover && s.legacy > 0 && !cut.pending) tabs.push(['swap', '기존 탭 교체', 'cutover', false, s.legacy]);
-  if (cut.pending) tabs.push(['x', '교체 취소', 'cutover-cancel']);
-  if (s.caps.recreate && (!s.legacy || cut.pending) && !rec.pending && !rec.running && !cut.running && s.slots.some((v) => v.tab)) tabs.push(['refresh', '탭 다시 만들기', 'recreate']);
-  if (rec.pending) tabs.push(['x', '다시 만들기 취소', 'recreate-cancel']);
+  const g = scopeName();
+  if (!g && s.caps.cutover && s.legacy > 0 && !cut.pending) tabs.push(['swap', '기존 탭 교체', 'cutover', false, s.legacy]);
+  if (!g && cut.pending) tabs.push(['x', '교체 취소', 'cutover-cancel']);
+  if (!g && s.caps.recreate && (!s.legacy || cut.pending) && !rec.pending && !rec.running && !cut.running && s.slots.some((v) => v.tab)) tabs.push(['refresh', '탭 다시 만들기', 'recreate']);
+  if (!g && rec.pending) tabs.push(['x', '다시 만들기 취소', 'recreate-cancel']);
+  // 묶음 (SPEC 12.7): 전체를 볼 때 새 묶음 · 묶음을 볼 때 그 묶음 고치기 · 풀기
+  const grp = g ? [['settings', '묶음 고치기', 'group-edit'], ['x', '묶음 풀기', 'group-del']] : s.slots.length > 1 ? [['plus', '새 묶음', 'group-new']] : [];
   return [
     ['작업', work],
     ['세션', ses],
     ['탭', tabs],
+    ['묶음', grp],
   ];
 }
 
@@ -233,14 +244,23 @@ const rowMenu = (v) =>
 /** 세션 카드 머리의 「전체」 — 폰은 아래 시트 · PC 는 펼침 메뉴 */
 function bulkButton(phone) {
   if (!can() || !data.status.slots.length) return '';
-  const label = `${I('more')}전체`;
+  const label = `${I('more')}${esc(scopeName() || '전체')}`;
   if (phone) return `<button type="button" class="btn sm ghost" data-act="sheet" data-id="${ALL}">${label}</button>`;
   return pcMenu(ALL, bulkMenuBody(), (open) => `<button type="button" class="btn sm ghost" data-act="menu" data-id="${ALL}" aria-haspopup="menu" aria-expanded="${open}">${label}</button>`);
 }
 
+/** 묶음 걸러 보기 (SPEC 12.7): 묶음이 있을 때만 · 전체 · 묶음 이름들 */
+function groupSeg() {
+  const names = groupNames();
+  if (!names.length) return '';
+  const cur = scopeName();
+  const btn = (v, n) => `<button type="button" data-act="group-pick" data-v="${esc(v)}" class="${(cur || '') === v ? 'on' : ''}">${esc(n)}</button>`;
+  return `<span class="seg grp-seg">${btn('', '전체')}${names.map((n) => btn(n, n)).join('')}</span>`;
+}
+
 function sessionsTable() {
   const actions = can();
-  const rows = data.status.slots
+  const rows = scopeSlots()
     .map((v) => {
       const [label, cls] = stOf(v);
       const time = statusTime(v);
@@ -251,7 +271,8 @@ function sessionsTable() {
     })
     .join('');
   const head = `<th class="n h-n">#</th><th class="h-name">세션</th><th class="h-dir">폴더</th><th class="h-st">상태</th><th class="h-model">모델</th><th class="h-eff">effort</th><th class="h-ac">자동 압축</th><th class="n h-ctx">문맥</th>${actions ? '<th class="h-ops"></th>' : ''}`;
-  return `<section class="card ses-card">${cardHead('list', '세션', countsMeta(), bulkButton(false))}<table class="tbl ses"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></section>`;
+  const seg = groupSeg();
+  return `<section class="card ses-card">${cardHead('list', '세션', countsMeta(), bulkButton(false))}${seg ? `<div class="grp-row">${seg}</div>` : ''}<table class="tbl ses"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></section>`;
 }
 
 /** 답 대기 (질문 · 선택 창 · 입력 요청): 있을 때만 맨 위에 · 열기 = Remote Control 로 그 세션 (SPEC 14.2) */
@@ -277,8 +298,10 @@ function loginCard() {
 export function sessionsScreen(phone) {
   const s = data.status;
   if (phone) {
-    const meta = [`<span class="num">${s.slots.length}</span>`, ...reservations().map((r) => `<span class="st-pend">${r}</span>`)].join(' · ');
-    return `${askCard()}${loginCard()}${modelCard(false)}<section class="card">${cardHead('list', '세션', meta, bulkButton(true))}${s.slots.map(sessionRow).join('')}</section>`;
+    const list = scopeSlots();
+    const meta = [`<span class="num">${list.length}</span>`, ...reservations().map((r) => `<span class="st-pend">${r}</span>`)].join(' · ');
+    const seg = groupSeg();
+    return `${askCard()}${loginCard()}${modelCard(false)}<section class="card">${cardHead('list', '세션', meta, bulkButton(true))}${seg ? `<div class="grp-row">${seg}</div>` : ''}${list.map(sessionRow).join('')}</section>`;
   }
   const recent = data.recent || [];
   const log = `<section class="card">${cardHead('clock', '로그', '', '<a class="lnk" href="#log" data-tab="log">전체</a>')}${recent.length ? recent.map(evRow).join('') : '<div class="empty">없음</div>'}</section>`;

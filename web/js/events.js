@@ -31,7 +31,7 @@ import {
   confirmRecreate,
   cancelRecreate,
 } from './actions.js';
-import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd, startOrdering, finishOrdering, dropOrder, keyMoveOrder } from './actions-slots.js';
+import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd, startOrdering, finishOrdering, dropOrder, keyMoveOrder, setGroupFilter, openGroupDialog, toggleMember, saveGroup, ungroup } from './actions-slots.js';
 import { dragTarget, startDrag } from './reorder.js';
 import { togglePush, setPushGroup, setPushQuiet, testPush, removePushDevice } from './push.js';
 
@@ -49,11 +49,12 @@ function setTab(t) {
   poll();
 }
 
-/** 편집 창(세션 하나 · 전체 · 폴더 추가)의 저장 */
+/** 편집 창(세션 하나 · 전체 · 폴더 추가 · 묶음)의 저장 */
 function saveLayer(L) {
   if (L.kind === 'slot') saveSlot(L.id, L.form);
   else if (L.kind === 'all') saveAll(L);
   else if (L.kind === 'add') saveAdd(L);
+  else if (L.kind === 'group') saveGroup(L);
 }
 
 /** 창(시트 · 확인 · 설정 · 셸 · 추가 · 팝업) 안의 누름 */
@@ -69,7 +70,8 @@ function onLayerClick(L, el, a, id) {
     // 고르기 칸 · 스위치 (data-v = 고른 값 · 스위치는 누르면 될 값 on · off)
     const v = el.dataset.v;
     const n = el.dataset.name;
-    if (n === 'launchNow' || n === 'newConv') L.form[n] = v === 'on';
+    if (n === 'member') toggleMember(L, v);
+    else if (n === 'launchNow' || n === 'newConv') L.form[n] = v === 'on';
     else if (n) L.form[n] = v;
     renderLayer();
   } else if (a === 'save') saveLayer(L);
@@ -141,6 +143,19 @@ function onPageClick(el, a, id) {
     case 'all-cmd-finish':
     case 'all-cmd-stop':
       confirmBulkCmd(a.slice(8));
+      break;
+    // 묶음 (SPEC 12.7): 걸러 보기 · 새 묶음 · 고치기 · 풀기
+    case 'group-pick':
+      setGroupFilter(el.dataset.v);
+      break;
+    case 'group-new':
+      openGroupDialog(false);
+      break;
+    case 'group-edit':
+      openGroupDialog(true);
+      break;
+    case 'group-del':
+      ungroup();
       break;
     case 'cutover':
       confirmCutover();
@@ -275,6 +290,7 @@ function onChange(e) {
 function onInput(e) {
   const L = ui.layer;
   if (L && L.kind === 'add' && (e.target.dataset.name === 'title' || e.target.dataset.name === 'dir')) L.form[e.target.dataset.name] = e.target.value.trim();
+  if (L && L.kind === 'group' && e.target.dataset.name === 'gname') L.form.name = e.target.value;
 }
 
 function onKey(e) {
@@ -302,7 +318,7 @@ function onKey(e) {
   if (e.key === 'Enter' && L && !L.busy && !e.isComposing) {
     const t = e.target;
     if (t.tagName === 'BUTTON' || t.tagName === 'TEXTAREA') return; // 단추(스위치도)는 제 일을 한다
-    if (L.kind === 'slot' || L.kind === 'add' || (L.kind === 'all' && !(L.off && L.off(L)))) {
+    if (L.kind === 'slot' || L.kind === 'add' || L.kind === 'group' || (L.kind === 'all' && !(L.off && L.off(L)))) {
       e.preventDefault();
       saveLayer(L);
     }

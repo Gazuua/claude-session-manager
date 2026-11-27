@@ -19,6 +19,8 @@ const isSlotId = (v) => typeof v === 'string' && new RegExp(`^${ID}$`).test(v);
 const SLOT_ROUTE = new RegExp(`^/api/slots/(${ID})/(settings|restart|compact|on|off|remove|shell-kill|command)$`);
 const CMD_NAMES = ['resume', 'finish', 'stop'];
 const bad = (error, status = 400) => ({ status, body: { error } });
+/** 묶음 하나만 (SPEC 12.7): 없으면 전체 · 글자가 아니면 400 (이름 검사 · 있는지는 감시가) */
+const groupOf = (b) => (b.group === undefined || b.group === null ? undefined : typeof b.group === 'string' && b.group.length <= 40 ? b.group : false);
 const out = (r) => (r && r.ok === false ? { status: r.status || 400, body: { error: r.error, ...r } } : r);
 
 function makeApi({ cfg, monitor, events, getSlots, token }) {
@@ -119,8 +121,9 @@ function makeApi({ cfg, monitor, events, getSlots, token }) {
       // 전체 세션 명령 (SPEC 18.1): 언제나 confirm 필요
       '/api/command': post(async ({ body: b }) => {
         if (!CMD_NAMES.includes(b.cmd)) return bad('cmd');
+        if (groupOf(b) === false) return bad('group');
         if (!needConfirm(b)) return bad('confirm', 428);
-        return out(await monitor.sendCommandAll(b.cmd));
+        return out(await monitor.sendCommandAll(b.cmd, { group: groupOf(b) }));
       }),
       // Claude Code 업데이트 (SPEC 14.3): 확인은 바로 · 설치 · 옛 버전 세션 재시작은 confirm 필요
       '/api/updates': post(async ({ body: b }) => {
@@ -197,10 +200,18 @@ function makeApi({ cfg, monitor, events, getSlots, token }) {
         return out(monitor.reorderSlots(b.order));
       }),
       // 전체 켜기 · 끄기 (SPEC 12.4 · 14.4): 켜기는 바로 · 끄기는 confirm 필요 → { ok, done: [슬롯 id], failed: [{ id, error }] }
-      '/api/slots/on': post(async () => out(monitor.slotsOn())),
+      '/api/slots/on': post(async ({ body: b }) => (groupOf(b) === false ? bad('group') : out(monitor.slotsOn({ group: groupOf(b) })))),
       '/api/slots/off': post(async ({ body: b }) => {
+        if (groupOf(b) === false) return bad('group');
         if (!needConfirm(b)) return bad('confirm', 428);
-        return out(await monitor.slotsOff());
+        return out(await monitor.slotsOff({ group: groupOf(b) }));
+      }),
+      // 묶음 (SPEC 12.7): {name, slots: [슬롯 id], old?} = 묶기 · 고치기 · {name: null, old} = 풀기 — 바로 (목록 값만 · 되돌리기 쉽다)
+      '/api/groups': post(async ({ body: b }) => {
+        if (b.name !== null && typeof b.name !== 'string') return bad('name');
+        if (b.old !== undefined && b.old !== null && typeof b.old !== 'string') return bad('old');
+        if (!Array.isArray(b.slots) || b.slots.length > cfg.maxSlots || !b.slots.every(isSlotId)) return bad('slots');
+        return out(monitor.setGroup({ name: b.name, slots: b.slots, old: b.old ?? null }));
       }),
       // 전체 설정 (SPEC 14.4 · 14.6): 준 칸만 바꾼다 (모델 · effort · 자동 압축) · 언제나 confirm 필요 (모든 세션이 다시 뜰 수 있다)
       '/api/slots/settings': post(async ({ body: b }) => {
@@ -209,8 +220,9 @@ function makeApi({ cfg, monitor, events, getSlots, token }) {
         if (b.autocompact !== undefined && !validAc(b.autocompact)) return bad('autocompact');
         if (b.apply !== undefined && b.apply !== 'idle' && b.apply !== 'now') return bad('apply');
         if (b.model === undefined && b.effort === undefined && b.autocompact === undefined) return bad('empty');
+        if (groupOf(b) === false) return bad('group');
         if (!needConfirm(b)) return bad('confirm', 428);
-        return out(monitor.updateAllSettings({ model: b.model, effort: b.effort, autocompact: b.autocompact, apply: b.apply || 'idle' }));
+        return out(monitor.updateAllSettings({ model: b.model, effort: b.effort, autocompact: b.autocompact, apply: b.apply || 'idle', group: groupOf(b) }));
       }),
       // 예전 「전체 모델」 (옛 화면이 남아 있을 때) — 모델만 · 쉴 때
       '/api/slots/model': post(async ({ body: b }) => {

@@ -1,7 +1,7 @@
 /* 슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작 (SPEC 12 · 14.4) — actions.js 에서 나눴다 (파일 하나 500줄까지)
- * 켜기 · 끄기 · 전체 켜기 · 끄기 (12.4) · 빼기 (12.3) · 순서 (12.6) · 폴더 추가 (12.2) · 새 폴더 (12.5)
+ * 켜기 · 끄기 · 전체 켜기 · 끄기 (12.4) · 빼기 (12.3) · 순서 (12.6) · 묶음 (12.7) · 폴더 추가 (12.2) · 새 폴더 (12.5)
  * 보내고 알리는 일(act)은 actions.js 것을 쓴다 */
-import { ui, data, slotOf } from './state.js';
+import { ui, data, slotOf, scopeName } from './state.js';
 import { esc } from './fmt.js';
 import { postJson, loadFolders, poll } from './api.js';
 import { moveAt } from './reorder.js';
@@ -67,20 +67,22 @@ export function confirmPowerAll(k) {
     return;
   }
   const name = k === 'on' ? '켜기' : '끄기';
+  const g = scopeName(); // 묶음을 보고 있으면 그 묶음만 (SPEC 12.7)
+  const head = g || '전체';
   const names = list.map((v) => esc(v.title)).join(' · ');
   const busy = k === 'off' ? list.filter((v) => v.busy).length : 0;
   openLayer({
     kind: 'confirm',
-    title: `전체 ${name}`,
+    title: `${head} ${name}`,
     detail: k === 'on' ? names : `${names}<br>띄운 프로그램도 종료${busy ? `<br><span class="st-bad">작업 중 <span class="num">${busy}</span>개 · 지금 끊김</span>` : ''}`,
     ok: name,
     danger: !!busy,
     run: () =>
-      act(postJson(`api/slots/${k}`, k === 'off' ? { confirm: true } : {}), null, `전체 ${name} 실패`).then((r) => {
+      act(postJson(`api/slots/${k}`, { ...(k === 'off' ? { confirm: true } : {}), ...(g ? { group: g } : {}) }), null, `${head} ${name} 실패`).then((r) => {
         if (!r.ok) return;
         const b = r.body || {};
         const bad = (b.failed || []).length;
-        toast(`전체 ${name} · ${(b.done || []).length}${bad ? ` · 안 됨 ${bad}` : ''}`);
+        toast(`${head} ${name} · ${(b.done || []).length}${bad ? ` · 안 됨 ${bad}` : ''}`);
       }),
   });
 }
@@ -158,6 +160,61 @@ export function keyMoveOrder(id, d) {
   if (i < 0 || i + d < 0 || i + d >= ids.length) return;
   ui.focusGrip = id; // 다시 그릴 때 이 손잡이로 (frame.js)
   dropOrder(i, i + d);
+}
+
+/* ───── 묶음 (SPEC 12.7) — 걸러 보기는 기기마다 · 묶기 · 고치기 · 풀기는 바로 (목록 값만) ───── */
+
+/** 걸러 보기: 전체('') · 묶음 이름 — 그 기기에 기억 */
+export function setGroupFilter(name) {
+  ui.group = name || null;
+  try {
+    if (ui.group) localStorage.setItem('csm.group', ui.group);
+    else localStorage.removeItem('csm.group');
+  } catch {
+    // 기억이 막혀도 이번에는 바뀜
+  }
+  render(true);
+}
+
+/** 새 묶음 (전체를 볼 때) · 고치기 (그 묶음을 볼 때) */
+export function openGroupDialog(edit) {
+  const old = edit ? scopeName() : null;
+  const members = old ? data.status.slots.filter((v) => v.group === old).map((v) => v.id) : [];
+  openLayer({ kind: 'group', old, form: { name: old || '', members } });
+}
+
+/** 스위치: 묶음에 넣고 빼기 */
+export function toggleMember(L, id) {
+  const m = L.form.members;
+  L.form.members = m.includes(id) ? m.filter((x) => x !== id) : [...m, id];
+}
+
+const GROUP_RE = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,19}$/u; // 서버 slots.js validGroupName 과 같다
+const GROUP_FAIL = { name: '이름 · 20자까지', exists: '이미 있는 이름', slots: '세션 없음', group: '묶음 없음' };
+const groupFail = (head) => (r) => `${head} · ${GROUP_FAIL[r.body && r.body.error] || (r.body && r.body.error) || '실패'}`;
+
+export function saveGroup(L) {
+  const name = (L.form.name || '').trim();
+  if (!GROUP_RE.test(name) || name === '전체') {
+    toast('묶음 이름 · 20자까지');
+    return;
+  }
+  if (!L.form.members.length) {
+    toast('세션 없음');
+    return;
+  }
+  act(postJson('api/groups', { name, slots: L.form.members, ...(L.old ? { old: L.old } : {}) }), `묶음 · ${name}`, groupFail('묶음 안 함')).then((r) => {
+    if (r.ok) setGroupFilter(name);
+  });
+}
+
+/** 묶음 풀기 — 세션은 그대로 (묶음 이름만 지운다) */
+export function ungroup() {
+  const g = scopeName();
+  if (!g) return;
+  act(postJson('api/groups', { name: null, slots: [], old: g }), `묶음 풀기 · ${g}`, groupFail('묶음 풀기 안 함')).then((r) => {
+    if (r.ok) setGroupFilter(null);
+  });
 }
 
 /* ───── 폴더 추가 (SPEC 12.2) ───── */

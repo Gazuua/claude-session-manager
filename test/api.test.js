@@ -222,9 +222,12 @@ test('전체 설정 (SPEC 14.4 · 14.6): 준 칸만 넘긴다 · 칸이 하나�
   assert.equal((await call('/api/slots/settings', { effort: 'max', apply: 'later', confirm: true })).status, 400);
   assert.deepEqual(got, [], '거절된 것은 감시까지 가지 않는다');
   assert.deepEqual((await call('/api/slots/settings', { effort: 'max', confirm: true })).body, { ok: true, changed: ['a'] });
-  assert.deepEqual(got.at(-1), { model: undefined, effort: 'max', autocompact: undefined, apply: 'idle' });
+  assert.deepEqual(got.at(-1), { model: undefined, effort: 'max', autocompact: undefined, apply: 'idle', group: undefined });
   await call('/api/slots/settings', { model: 'opus', effort: 'auto', autocompact: { enabled: false, window: 'auto' }, apply: 'now', confirm: true });
-  assert.deepEqual(got.at(-1), { model: 'opus', effort: 'auto', autocompact: { enabled: false, window: 'auto' }, apply: 'now' });
+  assert.deepEqual(got.at(-1), { model: 'opus', effort: 'auto', autocompact: { enabled: false, window: 'auto' }, apply: 'now', group: undefined });
+  await call('/api/slots/settings', { effort: 'max', group: 'hyper', confirm: true });
+  assert.equal(got.at(-1).group, 'hyper', '묶음 하나만 (SPEC 12.7)');
+  assert.equal((await call('/api/slots/settings', { effort: 'max', group: 3, confirm: true })).status, 400);
   assert.equal((await call('/api/slots/settings', { effort: 'max', confirm: true }, { 'x-csm-request': undefined })).status, 403, 'CSRF');
   assert.equal((await call('/api/slots/model', { model: 'fable', confirm: true })).status, 200);
   assert.deepEqual(got.at(-1), { old: 'fable' });
@@ -243,11 +246,13 @@ test('새 폴더 (SPEC 12.5): create 는 true · false 만 · 그대로 감시�
 test('전체 켜기 · 끄기 (SPEC 12.4): 켜기는 바로 · 끄기는 confirm 필요 · 슬롯 하나의 경로와 섞이지 않는다', async (t) => {
   const mon = await withServer(t);
   assert.deepEqual((await call('/api/slots/on', {})).body, { ok: true, done: ['a'], failed: [] });
-  assert.deepEqual(mon.calls.at(-1), ['on-all']);
+  assert.deepEqual(mon.calls.at(-1), ['on-all', { group: undefined }]);
   assert.equal((await call('/api/slots/off', {})).status, 428);
   assert.equal(mon.calls.length, 1);
   assert.deepEqual((await call('/api/slots/off', { confirm: true })).body, { ok: true, done: ['a'], failed: [] });
-  assert.deepEqual(mon.calls.at(-1), ['off-all']);
+  assert.deepEqual(mon.calls.at(-1), ['off-all', { group: undefined }]);
+  await call('/api/slots/off', { confirm: true, group: 'hyper' });
+  assert.deepEqual(mon.calls.at(-1), ['off-all', { group: 'hyper' }], '묶음 하나만 (SPEC 12.7)');
   assert.equal((await call('/api/slots/off', { confirm: true }, { 'x-csm-request': undefined })).status, 403, 'CSRF');
   assert.equal((await call('/api/slots/on/off', { confirm: true })).status, 200, '이름이 on 인 슬롯 하나를 끄는 경로');
   assert.deepEqual(mon.calls.at(-1), ['off', 'on']);

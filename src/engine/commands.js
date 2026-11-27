@@ -52,11 +52,13 @@ class Commands {
   }
 
   /** 전체 — 한 번 다시 보고, 지금 보낼 수 있는 세션에만 차례로 */
-  async sendAll(cmd) {
+  /** group = 묶음 하나만 (SPEC 12.7 · 없으면 전체) */
+  async sendAll(cmd, { group } = {}) {
     const m = this.m;
     if (!CMDS[cmd]) return { ok: false, status: 400, error: 'cmd' };
+    if (group !== undefined && group !== null && !m.slots.some((s) => s.group === group)) return { ok: false, status: 404, error: 'group' };
     await m.tick();
-    const targets = (m.snap ? m.snap.slots : []).filter((v) => cmdsFor(v).includes(cmd));
+    const targets = (m.snap ? m.snap.slots : []).filter((v) => cmdsFor(v).includes(cmd) && (group === undefined || group === null || v.group === group));
     if (!targets.length) return { ok: false, status: 409, error: '보낼 세션 없음' };
     const done = [];
     const failed = [];
