@@ -7,11 +7,13 @@
  *   warn 그 밖의 경고 (바로 끝남 · 한도 · 재시작 보류 · 로그인 만료 …)
  * 어디로: 알림을 켠 기기마다 — data/push.json (기기 구독 · VAPID 열쇠 · 묶음 설정) · 암호화 · 보내기는 lib/webpush.js
  * 쏟아지지 않게: 같은 일(꼬리표)마다 쉬는 시간 · 1분에 6개까지 · 알림 자신의 로그(「알림 …」)는 다시 알리지 않는다
+ * 조용한 시간 (사용자 승인 2026-11-28): 정한 시간대(설정 시간대 · 시 단위)에는 답 대기만 보내거나 모두 보내지 않는다 — 그동안의 알림은 버린다 (나중에 몰아 보내지 않음)
  * 데몬이 멈추면 보낼 쪽이 없다 — 그 알림은 없다 */
 const crypto = require('node:crypto');
 const path = require('node:path');
 const { readJson, writeJsonAtomic } = require('../lib/store.js');
 const { endpointOk, keysOk, makeVapidKeys, vapidOk } = require('../lib/webpush.js');
+const { tzParts } = require('../lib/schedule.js');
 
 const GROUPS = ['ask', 'mode', 'usage', 'warn'];
 const GROUP_LABEL = { ask: '답 대기', mode: '모드 전환', usage: '사용량', warn: '경고' };
@@ -21,6 +23,18 @@ const COOLDOWN = { ask: 60_000, mode: 0, usage: 0, 'fable-limit': 30 * 60_000, w
 const SEND = { ask: { ttl: 6 * 3600, urgency: 'high' }, mode: { ttl: 24 * 3600, urgency: 'high' }, usage: { ttl: 6 * 3600, urgency: 'high' }, warn: { ttl: 24 * 3600, urgency: 'normal' }, test: { ttl: 600, urgency: 'high' } };
 const RC_RE = /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+$/;
 const SELF_RE = /^알림/;
+const QUIET_KEEP = ['ask', 'none']; // 조용한 시간에 보낼 것: 답 대기만 · 아무것도
+const QUIET_DEFAULT = { enabled: false, from: 23, to: 8, keep: 'ask' };
+const hourOk = (h) => Number.isInteger(h) && h >= 0 && h <= 23;
+
+/** 조용한 시간 값 다듬기 (모르는 값은 기본값) */
+function quietOf(q) {
+  const o = q && typeof q === 'object' ? q : {};
+  return { enabled: o.enabled === true, from: hourOk(o.from) ? o.from : QUIET_DEFAULT.from, to: hourOk(o.to) ? o.to : QUIET_DEFAULT.to, keep: QUIET_KEEP.includes(o.keep) ? o.keep : QUIET_DEFAULT.keep };
+}
+
+/** 그 시(0 ~ 23)가 조용한 시간 안인가 — 밤을 넘기면(23 ~ 8) 둘로 나뉜다 · from = to 면 하루 종일 */
+const inQuiet = (q, h) => (q.from === q.to ? true : q.from < q.to ? h >= q.from && h < q.to : h >= q.from || h < q.to);
 
 /** 기기 번호 = 구독 주소의 해시 앞 12자 (화면도 같은 식으로 「이 기기」를 찾는다 · 주소 자체는 화면에 주지 않는다) */
 const deviceId = (endpoint) => crypto.createHash('sha256').update(endpoint).digest('hex').slice(0, 12);
@@ -73,6 +87,7 @@ class Notifier {
       vapid: keep ? raw.vapid : makeVapidKeys(),
       devices: list.slice(0, MAX_DEVICES).map((d) => ({ id: deviceId(d.endpoint), endpoint: d.endpoint, keys: { p256dh: d.keys.p256dh, auth: d.keys.auth }, name: cleanName(d.name), at: Number(d.at) || 0 })),
       groups: Object.fromEntries(GROUPS.map((g) => [g, !(raw.groups && raw.groups[g] === false)])),
+      quiet: quietOf(raw.quiet),
     };
     if (!keep) this.save();
     return this.data;
@@ -91,7 +106,7 @@ class Notifier {
   view() {
     if (!this.on) return null;
     const d = this.load();
-    return { publicKey: d.vapid.publicKey, groups: { ...d.groups }, devices: d.devices.map(({ id, name, at }) => ({ id, name, at })), askDelaySec: this.m.cfg.push.askDelaySec };
+    return { publicKey: d.vapid.publicKey, groups: { ...d.groups }, quiet: { ...d.quiet, now: this.quietNow() }, devices: d.devices.map(({ id, name, at }) => ({ id, name, at })), askDelaySec: this.m.cfg.push.askDelaySec };
   }
 
   /* ───── 기기 · 묶음 (화면에서 · 모두 바로 — 되돌리기 쉽다) ───── */
@@ -133,6 +148,28 @@ class Notifier {
     this.save();
     this.m.events.append({ kind: 'settings', action: '알림', text: `${GROUP_LABEL[group]} ${enabled ? '켬' : '끔'}` });
     return { ok: true, changed: true };
+  }
+
+  /** 조용한 시간 바꾸기 — 준 칸만 (enabled · from · to · keep) */
+  setQuiet(o) {
+    if (!this.on) return { ok: false, status: 503, error: 'push' };
+    if (!o || typeof o !== 'object') return { ok: false, status: 400, error: 'quiet' };
+    if (o.enabled !== undefined && typeof o.enabled !== 'boolean') return { ok: false, status: 400, error: 'enabled' };
+    if ((o.from !== undefined && !hourOk(o.from)) || (o.to !== undefined && !hourOk(o.to))) return { ok: false, status: 400, error: 'hour' };
+    if (o.keep !== undefined && !QUIET_KEEP.includes(o.keep)) return { ok: false, status: 400, error: 'keep' };
+    const d = this.load();
+    const next = quietOf({ ...d.quiet, ...Object.fromEntries(Object.entries(o).filter(([k, v]) => ['enabled', 'from', 'to', 'keep'].includes(k) && v !== undefined)) });
+    if (JSON.stringify(next) === JSON.stringify(d.quiet)) return { ok: true, changed: false };
+    d.quiet = next;
+    this.save();
+    this.m.events.append({ kind: 'settings', action: '알림 · 조용한 시간', text: next.enabled ? `${next.from}시 ~ ${next.to}시 · ${next.keep === 'ask' ? '답 대기만' : '모두 끔'}` : '끔' });
+    return { ok: true, changed: true };
+  }
+
+  /** 지금 조용한 시간인가 */
+  quietNow(t = this.m.now()) {
+    const q = this.load().quiet;
+    return q.enabled && inQuiet(q, tzParts(t, this.m.cfg.fableReset.tz).h);
   }
 
   /** 시험 알림 (그 기기 하나) */
@@ -184,6 +221,7 @@ class Notifier {
   /** 쉬는 시간 · 1분 한도를 보고 보낸다 (기다리지 않는다) → 보냈는지 */
   notify(msg, g) {
     const t = this.m.now();
+    if (this.quietNow(t) && !(g === 'ask' && this.load().quiet.keep === 'ask')) return false; // 조용한 시간 — 버린다
     const cd = msg.tag === 'fable-limit' ? COOLDOWN['fable-limit'] : COOLDOWN[g] || 0;
     const last = this.lastByTag.get(msg.tag);
     if (cd && last !== undefined && t - last < cd) return false;
@@ -236,4 +274,4 @@ class Notifier {
   }
 }
 
-module.exports = { Notifier, groupOf, deviceId, GROUPS };
+module.exports = { Notifier, groupOf, deviceId, GROUPS, inQuiet };

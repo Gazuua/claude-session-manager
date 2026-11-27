@@ -563,6 +563,17 @@ label.set-row {
 .use-p.use-bad {
   color: var(--red);
 }
+/* 조용한 시간의 시각 (몇 시 ~ 몇 시): 줄 끝에 고르기 칸 둘 */
+.qt {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.qt .qt-sel {
+  width: auto;
+  min-width: 84px;
+}
 /* 알림 기기 줄의 단추 (시험 · 빼기): 줄 끝에 모은다 */
 .push-ops {
   margin-left: auto;

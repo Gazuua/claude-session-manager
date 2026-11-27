@@ -74,7 +74,7 @@ function status() {
     updates: { channel: 'latest', installed: '2.1.322', latest: '2.1.330', checkedAt: NOW - MIN, error: null, checking: false, updating: false, outdated: 3 },
     login: { loggedIn: true, expiresAt: NOW + 5 * 86400e3 + 4 * 3600e3, checkedAt: NOW - MIN, error: null, checking: false, level: 'soon' }, // 로그인 만료 카드 (7일 안)
     usage: { fiveHour: { pct: 42, resetsAt: NOW + 2 * 3600e3 + 13 * 60e3 }, sevenDay: { pct: 83, resetsAt: NOW + 2 * 86400e3 + 3 * 3600e3 }, at: NOW - 20e3 }, // 사용량 (SPEC 14.9)
-    push: { publicKey: 'B' + 'A'.repeat(86), groups: { ask: true, mode: true, warn: false }, devices: [{ id: '0123456789ab', name: 'Android · Chrome', at: NOW - 86400e3 }, { id: 'ba9876543210', name: 'Windows · Edge', at: NOW - 2 * 86400e3 }], askDelaySec: 30 }, // 폰 알림 (SPEC 14.8)
+    push: { publicKey: 'B' + 'A'.repeat(86), groups: { ask: true, mode: true, usage: true, warn: false }, quiet: { enabled: true, from: 23, to: 8, keep: 'ask', now: false }, devices: [{ id: '0123456789ab', name: 'Android · Chrome', at: NOW - 86400e3 }, { id: 'ba9876543210', name: 'Windows · Edge', at: NOW - 2 * 86400e3 }], askDelaySec: 30 }, // 폰 알림 (SPEC 14.8)
     mode: {
       mode: 'opus',
       autoSwitch: true,

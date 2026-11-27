@@ -387,3 +387,11 @@ test('폰 알림: 기능이 없으면 503 · 구독 모양 · 기기 번호 모�
   assert.equal((await call('/api/push', { action: 'group', group: 'zzz', enabled: false })).status, 400);
   assert.equal((await call('/api/push', { action: 'group', group: 'ask', enabled: false }, { origin: 'http://evil.example' })).status, 403, 'CSRF');
 });
+
+test('폰 알림 · 조용한 시간: 준 칸만 감시로 (값 검사는 감시)', async (t) => {
+  const mon = await withServer(t);
+  const calls = [];
+  mon.notify = { on: true, setQuiet: (o) => (calls.push(o), { ok: true, changed: true }) };
+  assert.equal((await call('/api/push', { action: 'quiet', enabled: true, from: 22 })).status, 200);
+  assert.deepEqual(calls[0], { enabled: true, from: 22, to: undefined, keep: undefined });
+});

@@ -33,7 +33,7 @@ import {
 } from './actions.js';
 import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd, startOrdering, finishOrdering, dropOrder, keyMoveOrder } from './actions-slots.js';
 import { dragTarget, startDrag } from './reorder.js';
-import { togglePush, setPushGroup, testPush, removePushDevice } from './push.js';
+import { togglePush, setPushGroup, setPushQuiet, testPush, removePushDevice } from './push.js';
 
 function setTab(t) {
   if (!TABS.some((x) => x[0] === t)) return;
@@ -183,6 +183,12 @@ function onPageClick(el, a, id) {
     case 'push-test':
       testPush();
       break;
+    case 'push-quiet':
+      setPushQuiet({ enabled: !data.status.push.quiet.enabled });
+      break;
+    case 'push-keep':
+      setPushQuiet({ keep: el.dataset.v });
+      break;
     case 'push-remove':
       removePushDevice(id);
       break;
@@ -262,6 +268,8 @@ function onChange(e) {
     return;
   }
   if (el.dataset.field && el.closest('#scr')) onTableSelect(el);
+  // 조용한 시간의 시각 (설정 · 알림)
+  if (el.dataset.quiet && el.closest('#scr')) setPushQuiet({ [el.dataset.quiet]: Number(el.value) });
 }
 
 function onInput(e) {

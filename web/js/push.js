@@ -131,6 +131,16 @@ export function setPushGroup(g) {
   act(postJson('api/push', { action: 'group', group: g, enabled: on }), `알림 · ${GROUP[g]} ${on ? '켬' : '끔'}`, failText('알림'));
 }
 
+/** 조용한 시간: 스위치 · 시각 · 그동안 보낼 것 — 누르는 즉시 그 모양으로 그리고 보낸다 */
+export function setPushQuiet(change) {
+  const p = data.status && data.status.push;
+  if (!p || !p.quiet) return;
+  Object.assign(p.quiet, change);
+  render(true);
+  const q = p.quiet;
+  act(postJson('api/push', { action: 'quiet', ...change }), q.enabled ? `조용한 시간 · ${q.from}시 ~ ${q.to}시 · ${q.keep === 'ask' ? '답 대기만' : '모두 끔'}` : '조용한 시간 · 끔', failText('조용한 시간'));
+}
+
 export function testPush() {
   if (!ui.push.id) return;
   act(postJson('api/push', { action: 'test', id: ui.push.id }), '시험 알림 · 보냄', failText('시험 알림 안 감'));

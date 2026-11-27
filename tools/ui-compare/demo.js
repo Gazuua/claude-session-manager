@@ -45,7 +45,7 @@ function status() {
     updates: { channel: 'latest', installed: '2.1.332', latest: '2.1.332', checkedAt: NOW - 5 * MIN, error: null, checking: false, updating: false, outdated: 0 },
     login: { loggedIn: true, expiresAt: NOW + 25 * 86400e3, checkedAt: NOW - 5 * MIN, error: null, checking: false, level: null },
     usage: { fiveHour: { pct: 31, resetsAt: NOW + 3 * 3600e3 + 20 * 60e3 }, sevenDay: { pct: 64, resetsAt: NOW + 1 * 86400e3 + 9 * 3600e3 }, at: NOW - 15e3 },
-    push: { publicKey: 'B' + 'A'.repeat(86), groups: { ask: true, mode: true, warn: true }, devices: [{ id: '0123456789ab', name: 'Android · Chrome', at: NOW - 86400e3 }], askDelaySec: 30 },
+    push: { publicKey: 'B' + 'A'.repeat(86), groups: { ask: true, mode: true, usage: true, warn: true }, quiet: { enabled: false, from: 23, to: 8, keep: 'ask', now: false }, devices: [{ id: '0123456789ab', name: 'Android · Chrome', at: NOW - 86400e3 }], askDelaySec: 30 },
     mode: { ...base.mode, since: NOW - 2 * 3600e3, lastLimit: { ...base.mode.lastLimit, slot: 'web', t: NOW - 2 * 3600e3 } },
     slots: list,
     counts: { ask: count('ask'), busy: count('busy'), shell: count('shell'), idle: count('idle'), pending: list.filter((v) => v.pending).length, off: count('off'), limit: 0 },

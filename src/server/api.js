@@ -173,7 +173,7 @@ function makeApi({ cfg, monitor, events, getSlots, token }) {
         // create: 새 폴더 (SPEC 12.5) — dir 은 상대 경로 (마지막 마디만 새로 · 그 위는 이미 있는 진짜 폴더 · 감시가 검사한다 · slots.js createFolder)
         return out(await monitor.addSlot({ dir: b.dir, title: b.title, position: b.position, model: b.model, effort: b.effort, autocompact: b.autocompact, launchNow: b.launchNow !== false, newConversation: b.newConversation === true, create: b.create === true }));
       }),
-      // 폰 알림 (SPEC 14.8): 이 기기 켜기 · 끄기 · 시험 · 묶음 켜기/끄기 — 모두 바로 (되돌리기 쉽다) · 값의 자세한 검사는 감시(engine/notify.js)가
+      // 폰 알림 (SPEC 14.8): 이 기기 켜기 · 끄기 · 시험 · 묶음 켜기/끄기 · 조용한 시간 — 모두 바로 (되돌리기 쉽다) · 값의 자세한 검사는 감시(engine/notify.js)가
       '/api/push': post(async ({ body: b }) => {
         const n = monitor.notify;
         if (!n || !n.on) return bad('push', 503);
@@ -188,6 +188,7 @@ function makeApi({ cfg, monitor, events, getSlots, token }) {
           return out(b.action === 'test' ? await n.test(b.id) : n.unsubscribe(b.id));
         }
         if (b.action === 'group') return out(n.setGroup(b.group, b.enabled));
+        if (b.action === 'quiet') return out(n.setQuiet({ enabled: b.enabled, from: b.from, to: b.to, keep: b.keep }));
         return bad('action');
       }),
       // 순서 (SPEC 12.6): 모든 슬롯 id 를 새 차례대로 · 바로 (되돌리기 쉽다 · 떠 있는 탭은 그대로)

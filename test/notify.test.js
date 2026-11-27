@@ -197,3 +197,41 @@ test('기능이 없으면(시험 기본 · pushSend 없음) 화면 묶음에 pus
   assert.equal(mon.snap.push, null);
   assert.equal(fs.existsSync(path.join(mon.cfg.dataDir, 'push.json')), false, '열쇠도 만들지 않는다');
 });
+
+test('조용한 시간: 시 단위 · 밤을 넘기는 범위 · 그동안 답 대기만 / 모두 끔 · 시험 알림은 늘 · 값 검사 · 로그', async (t) => {
+  const { inQuiet } = require('../src/engine/notify.js');
+  const q = { from: 23, to: 8 };
+  assert.deepEqual([22, 23, 0, 7, 8, 12].map((h) => inQuiet(q, h)), [false, true, true, true, false, false]);
+  assert.deepEqual([12, 13, 17, 18].map((h) => inQuiet({ from: 13, to: 18 }, h)), [false, true, true, false]);
+  assert.equal(inQuiet({ from: 5, to: 5 }, 17), true, '같으면 하루 종일');
+
+  const w = world(t);
+  const id = w.n.subscribe(sub()).id;
+  assert.deepEqual(w.n.view().quiet, { enabled: false, from: 23, to: 8, keep: 'ask', now: false });
+  for (const bad of [{ enabled: 'yes' }, { from: 24 }, { to: -1 }, { from: 1.5 }, { keep: 'all' }]) assert.equal(w.n.setQuiet(bad).ok, false, JSON.stringify(bad));
+  assert.deepEqual(w.n.setQuiet({ enabled: true }), { ok: true, changed: true });
+  assert.deepEqual(w.n.setQuiet({ enabled: true }), { ok: true, changed: false });
+  // T0 = 2026-11-28 09:00 KST → 조용한 시간 아님
+  assert.equal(w.n.quietNow(), false);
+  w.setNow(T0 + 15 * 60 * MIN); // 2026-11-29 00:00 KST
+  assert.equal(w.n.quietNow(), true);
+  assert.equal(w.n.view().quiet.now, true);
+  w.events.append({ kind: 'restart', level: 'warn', action: '바로 끝남', slot: 'a', text: '코드 1' });
+  w.events.append({ kind: 'switch', action: '전환 · Fable → Opus', text: '' });
+  w.events.append({ kind: 'system', action: '답 대기', slot: 'a', text: '선택 창' });
+  w.n.tick({ slots: [{ id: 'a', title: 'a', ask: { reason: '선택 창' }, rc: null }] }, w.getNow() + 31_000);
+  await flush();
+  assert.deepEqual(w.sent.map((s) => s.payload.tag), ['ask:a'], '답 대기만');
+  w.n.setQuiet({ keep: 'none', from: 22, to: 7 });
+  w.events.append({ kind: 'system', action: '답 대기', slot: 'b', text: '선택 창' });
+  w.n.tick({ slots: [{ id: 'b', title: 'b', ask: { reason: '선택 창' }, rc: null }] }, w.getNow() + 31_000);
+  assert.deepEqual(await w.n.test(id), { ok: true, status: 201 }, '시험은 조용한 시간에도');
+  await flush();
+  assert.deepEqual(w.sent.map((s) => s.payload.tag), ['ask:a', 'test'], '모두 끔');
+  assert.deepEqual(
+    logs(w).filter((l) => l[0] === '알림 · 조용한 시간').map((l) => l[2]),
+    ['22시 ~ 7시 · 모두 끔', '23시 ~ 8시 · 답 대기만'],
+  );
+  const file = JSON.parse(fs.readFileSync(path.join(w.cfg.dataDir, 'push.json'), 'utf8'));
+  assert.deepEqual(file.quiet, { enabled: true, from: 22, to: 7, keep: 'none' }, '저장');
+});

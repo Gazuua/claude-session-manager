@@ -60,6 +60,20 @@ function pushGroup(s) {
     ['사용량', group('usage'), can()],
     ['경고', group('warn'), can()],
   ];
+  // 조용한 시간 (SPEC 14.8): 스위치 · 켜져 있으면 시각(몇 시 ~ 몇 시)과 그동안 보낼 것 (답 대기만 · 모두 끔)
+  const q = p.quiet;
+  if (q) {
+    const quietLabel = `조용한 시간${q.enabled && q.now ? ' <span class="tg">지금</span>' : ''}`;
+    rows.push([quietLabel, can() ? sw(q.enabled, 'data-act="push-quiet"') : `<span class="muted">${q.enabled ? '켜짐' : '꺼짐'}</span>`, can()]);
+    if (q.enabled) {
+      const hours = (name, cur) => `<select class="sel qt-sel" data-quiet="${name}" aria-label="조용한 시간 ${name === 'from' ? '시작' : '끝'}"${can() ? '' : ' disabled'}>${Array.from({ length: 24 }, (_, h) => `<option value="${h}"${h === cur ? ' selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('')}</select>`;
+      rows.push(['시간', `<span class="qt">${hours('from', q.from)}<span class="muted">~</span>${hours('to', q.to)}</span>`]);
+      const keep = can()
+        ? `<span class="seg">${[['ask', '답 대기만'], ['none', '모두 끔']].map(([k, n]) => `<button type="button" data-act="push-keep" data-v="${k}" class="${q.keep === k ? 'on' : ''}">${n}</button>`).join('')}</span>`
+        : `<span class="muted">${q.keep === 'ask' ? '답 대기만' : '모두 끔'}</span>`;
+      rows.push(['그동안', keep]);
+    }
+  }
   for (const d of p.devices) {
     const mine = d.id === ui.push.id;
     const ops = can() ? `${mine ? `<button type="button" class="btn ghost sm" data-act="push-test">${I('bell')}시험</button>` : ''}<button type="button" class="btn ghost sm" data-act="push-remove" data-id="${esc(d.id)}">빼기</button>` : '';
