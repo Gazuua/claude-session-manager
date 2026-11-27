@@ -28,6 +28,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | 프로세스 끄기 (taskkill · 종료 코드 0) | `win/kill.js` — 끄기 직전 대상 확인(pid · 시작 시각 · cwd · 이름 · 부모)도 여기 | `test/safety.test.js` |
 | 세션 탭 콘솔에 입력 (작업 명령 · 셸 탭 깨우는 키) | `win/console-input.js` — 대상 탭(셸 · 래퍼) 확인도 여기 | `test/safety.test.js` |
 | 외부 노출 | 없음. `server/http.js`는 127.0.0.1 에만 · tailscale serve 는 사람이 설정 | `test/safety.test.js` · `test/security.test.js` |
+| 밖으로 보내기 (폰 알림) | `lib/webpush.js` — 정해 둔 푸시 서버(FCM · Mozilla · WNS · Apple)로만 · 내용은 그 기기만 풀 수 있게 암호화 | `test/webpush.test.js` |
 
 `process.kill`은 신호 0(살아 있는지)으로만 쓴다. 셸을 거치는 실행(`exec` · `shell: true`)은 쓰지 않는다.
 
@@ -48,6 +49,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `lib/env.js` | claude 에 넘길 환경 변수 정리 (세션 변수 빼기) |
 | `lib/format.js` | 로그 글자: 걸린 시간 · 토큰 수 |
 | `lib/paths.js` | 경로 비교 `normDir` (같은 폴더인지) |
+| `lib/webpush.js` | Web Push 보내기: 내용 암호화(RFC 8291) · VAPID 서명(RFC 8292) · 정해 둔 푸시 서버 주소만 |
 
 ### claude/ — Claude Code 를 아는 곳
 | 파일 | 하는 일 |
@@ -91,6 +93,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/asks.js` | 답 대기 (질문 · 선택 창) |
 | `engine/commands.js` | 작업 명령 (작업 재개 · 마치고 중단 · 즉시 중단) |
 | `engine/updates.js` | Claude Code 업데이트 확인 · 설치 · 옛 버전 세션 재시작 |
+| `engine/notify.js` | 폰 알림: 로그에서 답 대기 · 모드 · 경고를 골라 알림을 켠 기기로 · 기기 구독 `data/push.json` · 쉬는 시간 · 1분 한도 |
 | `engine/login.js` | 로그인 만료: 한 시간마다 확인 · 7일 전부터 알림 · 로그는 단계가 바뀔 때 한 번 |
 | `engine/views.js` | 화면용 슬롯 상태 · 상태 이름 우선순위 (값만 받아 값만 돌려줌) |
 | `engine/state.js` | 데몬 상태 파일 `data/state.json` |

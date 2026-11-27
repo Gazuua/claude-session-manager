@@ -119,7 +119,19 @@ class EventLog {
     const line = `${JSON.stringify(rec)}\n`;
     this.rotateIfNeeded(Buffer.byteLength(line));
     fs.appendFileSync(this.file, line);
+    for (const fn of this.listeners || []) {
+      try {
+        fn(rec);
+      } catch {
+        // 받는 쪽(알림)의 오류가 로그 쓰기를 막지 않는다
+      }
+    }
     return rec;
+  }
+
+  /** 쓴 기록을 받을 함수 (폰 알림 · engine/notify.js) */
+  onAppend(fn) {
+    (this.listeners || (this.listeners = [])).push(fn);
   }
 
   /** 최근 것부터. kind = 걸러 보기 · level = 'warn' 이면 경고만

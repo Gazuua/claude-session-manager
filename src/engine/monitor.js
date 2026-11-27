@@ -9,6 +9,7 @@
  *   shells.js        백그라운드 셸                   asks.js       답 대기
  *   commands.js      작업 명령                       updates.js    Claude Code 업데이트
  *   views.js         화면용 슬롯 상태                login.js      로그인 만료
+ *   notify.js        폰 알림 (Web Push)
  * 대시보드 · 래퍼 · 데몬이 부르는 것은 맨 아래 「밖에서 부르는 것」에 모아 둔다 */
 const path = require('node:path');
 const { readSessionFiles, matchSlots } = require('../claude/registry.js');
@@ -28,11 +29,12 @@ const { AskWatch, askView } = require('./asks.js');
 const { Commands, cmdsFor } = require('./commands.js');
 const { UpdateManager } = require('./updates.js');
 const { LoginWatch } = require('./login.js');
+const { Notifier } = require('./notify.js');
 const { slotView } = require('./views.js');
 const { Nudger } = require('./nudge.js');
 
 class Monitor {
-  constructor({ cfg, slots, state, fresh, events, liveness, now = Date.now, persist = (st) => saveState(cfg, st), version = '0.0.0', launch = launchTabs, procQuery = queryProcesses, procTable = processTable, kill, endZero, probe, readSession, updater = null, auth = null, input = sendInput }) {
+  constructor({ cfg, slots, state, fresh, events, liveness, now = Date.now, persist = (st) => saveState(cfg, st), version = '0.0.0', launch = launchTabs, procQuery = queryProcesses, procTable = processTable, kill, endZero, probe, readSession, updater = null, auth = null, pushSend = null, input = sendInput }) {
     this.cfg = cfg;
     this.slots = slots;
     this.state = state;
@@ -84,6 +86,8 @@ class Monitor {
     this.commands = new Commands(this);
     this.updates = new UpdateManager(this, updater); // updater = claude/releases.js 의 함수들 (데몬만 넘긴다 — 없으면 기능 꺼짐)
     this.login = new LoginWatch(this, auth); // auth = claude/auth.js 의 authStatus (데몬만 넘긴다 — 없으면 기능 꺼짐)
+    this.notify = new Notifier(this, pushSend); // pushSend = lib/webpush.js 의 sendPush (데몬만 넘긴다 — 없으면 기능 꺼짐)
+    if (events && typeof events.onAppend === 'function') events.onAppend((r) => this.notify.onEvent(r)); // 로그에 남는 일이 알림의 재료
   }
 
   warnOnce(key, ev) {
@@ -158,6 +162,11 @@ class Monitor {
     const views = rows.map((r) => this.viewOf(r));
     this.persist(seenSids, t);
     this.snap = this.buildSnapshot(views, reg.entries, t);
+    try {
+      this.notify.tick(this.snap, t); // 기다린 답 대기 알림 (보내기는 기다리지 않는다)
+    } catch (e) {
+      this.warnOnce(`nt:${e.message}`, { kind: 'system', action: '알림 오류', text: String(e.code || e.message).slice(0, 60) });
+    }
 
     // 6. 기존 탭 교체 · 탭 다시 만들기 · 재시작기 · 셸 탭 깨우기 (재시작기가 남긴 의도를 같은 점검에서 전한다)
     try {
@@ -277,6 +286,7 @@ class Monitor {
       },
       updates: this.updates.view(views),
       login: this.login.view(t), // 로그인 만료 (SPEC 14.2)
+      push: this.notify.view(), // 폰 알림 (SPEC 14.8)
       mode: {
         mode: st.mode,
         autoSwitch: st.autoSwitch,

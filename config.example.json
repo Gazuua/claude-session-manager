@@ -21,5 +21,6 @@
   "allowedLogins": ["your-login@github"],
   "allowedHosts": ["127.0.0.1:8765", "my-pc.example.ts.net"],
   "compactEnabled": true,
+  "push": { "askDelaySec": 30, "subject": "mailto:push@localhost" },
   "dryRun": true
 }

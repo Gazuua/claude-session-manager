@@ -47,7 +47,9 @@ export function tabFromHash() {
   return TABS.some((t) => t[0] === h) ? h : 'sessions';
 }
 
-export const ui = { tab: tabFromHash(), logKind: 'all', layer: null, menu: null, lastFocus: null, folderDir: '' }; // folderDir = 폴더 화면에서 보고 있는 폴더 (워크스페이스 기준 · '' = 워크스페이스)
+// folderDir = 폴더 화면에서 보고 있는 폴더 (워크스페이스 기준 · '' = 워크스페이스)
+// push = 이 브라우저의 알림 (SPEC 14.8 · push.js 가 채운다): 되는지 · 권한 · 이 기기 번호 · 바꾸는 중
+export const ui = { tab: tabFromHash(), logKind: 'all', layer: null, menu: null, lastFocus: null, folderDir: '', push: { supported: false, permission: 'default', id: null, busy: false } };
 export const data = { status: null, events: null, eventsMore: [], eventsEnd: false, recent: null, folders: null };
 export const net = { ok: 0, fail: 0, inflight: false };
 
@@ -57,5 +59,7 @@ export const slotTitle = (id) => {
   const s = slotOf(id);
   return s ? s.title : id || '';
 };
+/** 이 기기 알림이 켜져 있나 (이 브라우저의 구독이 데몬의 기기 목록에 있다) */
+export const pushOn = () => !!(ui.push.id && data.status && data.status.push && data.status.push.devices.some((d) => d.id === ui.push.id));
 /** 동작 단추를 보일지 (서버가 정한다 · SPEC 14 · DESIGN 2.1) */
 export const can = () => !!(data.status && data.status.caps && data.status.caps.actions);

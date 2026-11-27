@@ -3,7 +3,7 @@
  * - 읽기: 상태 · 이벤트 · 폴더 후보
  * - 바꾸기: 모두 POST · CSRF 확인 (SPEC 15). 되돌리기 어려운 동작은 본문에 confirm: true 가 있어야 한다 (SPEC 14.4 · A14)
  *     confirm 필요: 모드 전환 · 재시작 · 지금 압축 · 끄기 · 전체 끄기 · 새 대화로 켜기 · 빼기 · 「지금」 적용(작업 중일 때) · 기존 탭 교체 · 탭 다시 만들기 · 셸 종료
- *     confirm 없이: 자동 전환 켜기/끄기 · 설정 저장(쉴 때) · 재부팅 후 이어서 진행 · 이어서 진행 · 폴더 추가 · 순서 · 켜기 · 전체 켜기 · 빠진 세션 띄우기
+ *     confirm 없이: 자동 전환 켜기/끄기 · 설정 저장(쉴 때) · 재부팅 후 이어서 진행 · 이어서 진행 · 폴더 추가 · 순서 · 폰 알림 · 켜기 · 전체 켜기 · 빠진 세션 띄우기
  * - 내부 (127.0.0.1 · 토큰): 실행 계획 묻기 · 상태 알리기 (래퍼) · 빠진 세션 띄우기 (bin/open-tabs.js · claude-all.bat) */
 const { folderChildren, normRel, MODEL_POLICIES, EFFORT_POLICIES } = require('../slots.js');
 const { csrfOk, internalOk } = require('./security.js');
@@ -172,6 +172,23 @@ function makeApi({ cfg, monitor, events, getSlots, token }) {
         if (b.create !== undefined && typeof b.create !== 'boolean') return bad('create');
         // create: 새 폴더 (SPEC 12.5) — dir 은 상대 경로 (마지막 마디만 새로 · 그 위는 이미 있는 진짜 폴더 · 감시가 검사한다 · slots.js createFolder)
         return out(await monitor.addSlot({ dir: b.dir, title: b.title, position: b.position, model: b.model, effort: b.effort, autocompact: b.autocompact, launchNow: b.launchNow !== false, newConversation: b.newConversation === true, create: b.create === true }));
+      }),
+      // 폰 알림 (SPEC 14.8): 이 기기 켜기 · 끄기 · 시험 · 묶음 켜기/끄기 — 모두 바로 (되돌리기 쉽다) · 값의 자세한 검사는 감시(engine/notify.js)가
+      '/api/push': post(async ({ body: b }) => {
+        const n = monitor.notify;
+        if (!n || !n.on) return bad('push', 503);
+        if (b.action === 'subscribe') {
+          const s = b.subscription;
+          if (!s || typeof s !== 'object' || typeof s.endpoint !== 'string' || !s.keys || typeof s.keys !== 'object') return bad('subscription');
+          if (b.name !== undefined && typeof b.name !== 'string') return bad('name');
+          return out(n.subscribe({ endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth }, name: b.name }));
+        }
+        if (b.action === 'unsubscribe' || b.action === 'test') {
+          if (typeof b.id !== 'string' || !/^[0-9a-f]{12}$/.test(b.id)) return bad('id');
+          return out(b.action === 'test' ? await n.test(b.id) : n.unsubscribe(b.id));
+        }
+        if (b.action === 'group') return out(n.setGroup(b.group, b.enabled));
+        return bad('action');
       }),
       // 순서 (SPEC 12.6): 모든 슬롯 id 를 새 차례대로 · 바로 (되돌리기 쉽다 · 떠 있는 탭은 그대로)
       '/api/slots/order': post(async ({ body: b }) => {

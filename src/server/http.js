@@ -6,7 +6,7 @@ const path = require('node:path');
 const { hostOk, identify, SEC_HEADERS } = require('./security.js');
 
 const WEB = path.join(__dirname, '..', '..', 'web'); // src/server → 프로젝트 → web
-const T = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2' };
+const T = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2', png: 'image/png', manifest: 'application/manifest+json; charset=utf-8' };
 // 나가는 파일은 이 목록뿐 (경로를 받아 파일을 찾지 않는다)
 const STATIC = new Map([
   ['/', ['index.html', T.html]],
@@ -24,6 +24,14 @@ const STATIC = new Map([
   ['/js/screens/folders.js', ['js/screens/folders.js', T.js]],
   ['/js/screens/log.js', ['js/screens/log.js', T.js]],
   ['/js/screens/settings.js', ['js/screens/settings.js', T.js]],
+  ['/js/push.js', ['js/push.js', T.js]],
+  // 폰 알림 · 홈 화면에 추가 (SPEC 14.8): 서비스 워커는 맨 위에 있어야 화면 전체를 맡는다
+  ['/sw.js', ['sw.js', T.js]],
+  ['/manifest.webmanifest', ['manifest.webmanifest', T.manifest]],
+  ['/icon-192.png', ['icon-192.png', T.png]],
+  ['/icon-512.png', ['icon-512.png', T.png]],
+  ['/icon-maskable-512.png', ['icon-maskable-512.png', T.png]],
+  ['/badge-96.png', ['badge-96.png', T.png]],
   ['/theme.js', ['theme.js', T.js]],
   ['/icons.js', ['icons.js', T.js]],
   ['/app.css', ['app.css', T.css]],

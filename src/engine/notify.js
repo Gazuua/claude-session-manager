@@ -1,0 +1,237 @@
+'use strict';
+/* 폰 알림 (Web Push · 사용자 승인 2026-11-28 · SPEC 14.8)
+ * 무엇을: 로그에 남는 일 가운데 세 묶음 (설정 화면에서 묶음마다 켜고 끈다)
+ *   ask  답 대기 — askDelaySec 뒤에도 그대로 기다리면 (PC 에서 바로 답한 것까지 울리지 않게) · 누르면 그 세션의 Remote Control
+ *   mode Fable 한도 · 모드 전환 (손으로 바꾼 전환은 빼고)
+ *   warn 그 밖의 경고 (바로 끝남 · 한도 · 재시작 보류 · 로그인 만료 …)
+ * 어디로: 알림을 켠 기기마다 — data/push.json (기기 구독 · VAPID 열쇠 · 묶음 설정) · 암호화 · 보내기는 lib/webpush.js
+ * 쏟아지지 않게: 같은 일(꼬리표)마다 쉬는 시간 · 1분에 6개까지 · 알림 자신의 로그(「알림 …」)는 다시 알리지 않는다
+ * 데몬이 멈추면 보낼 쪽이 없다 — 그 알림은 없다 */
+const crypto = require('node:crypto');
+const path = require('node:path');
+const { readJson, writeJsonAtomic } = require('../lib/store.js');
+const { endpointOk, keysOk, makeVapidKeys, vapidOk } = require('../lib/webpush.js');
+
+const GROUPS = ['ask', 'mode', 'warn'];
+const GROUP_LABEL = { ask: '답 대기', mode: '모드 전환', warn: '경고' };
+const MAX_DEVICES = 10;
+const RATE = { windowMs: 60_000, max: 6 };
+const COOLDOWN = { ask: 60_000, mode: 0, 'fable-limit': 30 * 60_000, warn: 30 * 60_000 }; // 한도는 계정 단위라 여러 세션이 몇 분 사이에 잇달아 걸린다
+const SEND = { ask: { ttl: 6 * 3600, urgency: 'high' }, mode: { ttl: 24 * 3600, urgency: 'high' }, warn: { ttl: 24 * 3600, urgency: 'normal' }, test: { ttl: 600, urgency: 'high' } };
+const RC_RE = /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+$/;
+const SELF_RE = /^알림/;
+
+/** 기기 번호 = 구독 주소의 해시 앞 12자 (화면도 같은 식으로 「이 기기」를 찾는다 · 주소 자체는 화면에 주지 않는다) */
+const deviceId = (endpoint) => crypto.createHash('sha256').update(endpoint).digest('hex').slice(0, 12);
+const cleanName = (s) => (typeof s === 'string' ? s.replace(/[^\p{L}\p{N} ._·-]/gu, '').trim().slice(0, 40) : '') || '기기';
+
+/** 로그 한 줄 → 알림 묶음 (알리지 않을 것은 null) */
+function groupOf(rec) {
+  const a = rec && typeof rec.action === 'string' ? rec.action : '';
+  if (!a || SELF_RE.test(a)) return null;
+  if (a === '답 대기') return 'ask';
+  if (rec.kind === 'switch') {
+    if (a === 'Fable 한도') return 'mode';
+    if (a.startsWith('전환') && !/^수동/.test(rec.text || '')) return 'mode';
+  }
+  return rec.level === 'warn' ? 'warn' : null;
+}
+
+class Notifier {
+  /** m: 감시(monitor) · send: lib/webpush.js 의 sendPush (데몬만 넘긴다 — 없으면 기능 꺼짐 · 시험은 가짜) */
+  constructor(m, send) {
+    this.m = m;
+    this.send = send;
+    this.file = path.join(m.cfg.dataDir, 'push.json');
+    this.data = null;
+    this.asks = new Map(); // slot → { due, reason } — 답 대기가 이어지면 알릴 때
+    this.lastByTag = new Map(); // 꼬리표 → 마지막으로 보낸 때
+    this.sent = []; // 최근 1분 동안 보낸 때
+    this.failLogged = new Map(); // 기기 · 이유 → 마지막으로 남긴 때 (실패 로그는 한 시간에 한 번)
+  }
+
+  get on() {
+    return !!this.send;
+  }
+
+  /** data/push.json (없거나 깨졌으면 새로 · 열쇠를 새로 만들면 옛 구독은 쓸 수 없어 비운다) */
+  load() {
+    if (this.data) return this.data;
+    let raw = null;
+    try {
+      raw = readJson(this.file, null);
+    } catch {
+      raw = null;
+    }
+    raw = raw && typeof raw === 'object' ? raw : {};
+    const keep = vapidOk(raw.vapid);
+    const list = keep && Array.isArray(raw.devices) ? raw.devices.filter((d) => d && endpointOk(d.endpoint) && keysOk(d.keys)) : [];
+    this.data = {
+      version: 1,
+      vapid: keep ? raw.vapid : makeVapidKeys(),
+      devices: list.slice(0, MAX_DEVICES).map((d) => ({ id: deviceId(d.endpoint), endpoint: d.endpoint, keys: { p256dh: d.keys.p256dh, auth: d.keys.auth }, name: cleanName(d.name), at: Number(d.at) || 0 })),
+      groups: Object.fromEntries(GROUPS.map((g) => [g, !(raw.groups && raw.groups[g] === false)])),
+    };
+    if (!keep) this.save();
+    return this.data;
+  }
+
+  save() {
+    try {
+      writeJsonAtomic(this.file, this.data);
+    } catch (e) {
+      this.m.warnOnce(`push-save:${e.code}`, { kind: 'system', action: '알림 저장 실패', text: e.code || '' });
+    }
+    if (this.m.snap) this.m.snap.push = this.view(); // 화면에 바로 (다음 점검을 기다리지 않게)
+  }
+
+  /** 화면용 (기능이 꺼져 있으면 null) — 구독 주소 · 열쇠는 주지 않는다 */
+  view() {
+    if (!this.on) return null;
+    const d = this.load();
+    return { publicKey: d.vapid.publicKey, groups: { ...d.groups }, devices: d.devices.map(({ id, name, at }) => ({ id, name, at })), askDelaySec: this.m.cfg.push.askDelaySec };
+  }
+
+  /* ───── 기기 · 묶음 (화면에서 · 모두 바로 — 되돌리기 쉽다) ───── */
+
+  subscribe({ endpoint, keys, name }) {
+    if (!this.on) return { ok: false, status: 503, error: 'push' };
+    if (!endpointOk(endpoint)) return { ok: false, status: 400, error: 'endpoint' };
+    if (!keysOk(keys)) return { ok: false, status: 400, error: 'keys' };
+    const d = this.load();
+    const id = deviceId(endpoint);
+    const known = d.devices.some((x) => x.id === id);
+    const rest = d.devices.filter((x) => x.id !== id);
+    if (rest.length >= MAX_DEVICES) return { ok: false, status: 409, error: 'max' };
+    const dev = { id, endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth }, name: cleanName(name), at: this.m.now() };
+    d.devices = [...rest, dev];
+    this.save();
+    if (!known) this.m.events.append({ kind: 'settings', action: '알림 켬', text: dev.name });
+    return { ok: true, id };
+  }
+
+  unsubscribe(id) {
+    if (!this.on) return { ok: false, status: 503, error: 'push' };
+    const d = this.load();
+    const dev = d.devices.find((x) => x.id === id);
+    if (!dev) return { ok: true, changed: false };
+    d.devices = d.devices.filter((x) => x.id !== id);
+    this.save();
+    this.m.events.append({ kind: 'settings', action: '알림 끔', text: dev.name });
+    return { ok: true, changed: true };
+  }
+
+  setGroup(group, enabled) {
+    if (!this.on) return { ok: false, status: 503, error: 'push' };
+    if (!GROUPS.includes(group) || typeof enabled !== 'boolean') return { ok: false, status: 400, error: 'group' };
+    const d = this.load();
+    if (d.groups[group] === enabled) return { ok: true, changed: false };
+    d.groups[group] = enabled;
+    if (group === 'ask' && !enabled) this.asks.clear();
+    this.save();
+    this.m.events.append({ kind: 'settings', action: '알림', text: `${GROUP_LABEL[group]} ${enabled ? '켬' : '끔'}` });
+    return { ok: true, changed: true };
+  }
+
+  /** 시험 알림 (그 기기 하나) */
+  async test(id) {
+    if (!this.on) return { ok: false, status: 503, error: 'push' };
+    const dev = this.load().devices.find((x) => x.id === id);
+    if (!dev) return { ok: false, status: 404, error: 'device' };
+    const [r] = await this.deliver([dev], { title: '시험 알림', body: '세션 매니저', tag: 'test', url: './#settings', t: this.m.now() }, 'test');
+    if (r.gone) return { ok: false, status: 410, error: 'gone' };
+    if (r.error) return { ok: false, status: 502, error: r.error };
+    return r.status >= 200 && r.status < 300 ? { ok: true, status: r.status } : { ok: false, status: 502, error: `http${r.status}` };
+  }
+
+  /* ───── 무엇을 · 언제 ───── */
+
+  /** 로그 한 줄마다 (EventLog.onAppend) */
+  onEvent(rec) {
+    if (!this.on) return;
+    const g = groupOf(rec);
+    if (!g) return;
+    const d = this.load();
+    if (!d.groups[g] || !d.devices.length) return;
+    if (g === 'ask') {
+      // 바로 보내지 않는다 — 점검(tick)이 기다린 뒤에도 답 대기면 보낸다
+      if (rec.slot) this.asks.set(rec.slot, { due: rec.t + this.m.cfg.push.askDelaySec * 1000, reason: rec.text || '' });
+      return;
+    }
+    const slot = rec.slot ? this.m.slots.find((s) => s.id === rec.slot) : null;
+    const name = slot ? slot.title : rec.slot || '';
+    const tag = g === 'mode' ? (rec.action === 'Fable 한도' ? 'fable-limit' : 'mode') : `warn:${rec.action}:${rec.slot || ''}`;
+    this.notify({ title: name ? `${rec.action} · ${name}` : rec.action, body: rec.text || '', tag, url: g === 'warn' ? './#log' : './#sessions' }, g);
+  }
+
+  /** 점검마다 (화면 묶음을 만든 뒤): 기다린 답 대기 — 그새 답했거나 세션이 사라졌으면 보내지 않는다 */
+  tick(snap, t) {
+    if (!this.on || !this.asks.size) return;
+    for (const [slot, a] of this.asks) {
+      const v = snap && snap.slots.find((x) => x.id === slot);
+      if (!v || !v.ask) {
+        this.asks.delete(slot);
+        continue;
+      }
+      if (t < a.due) continue;
+      this.asks.delete(slot);
+      this.notify({ title: `답 대기 · ${v.title}`, body: v.ask.reason || a.reason, tag: `ask:${slot}`, url: RC_RE.test(v.rc || '') ? v.rc : './#sessions' }, 'ask');
+    }
+  }
+
+  /** 쉬는 시간 · 1분 한도를 보고 보낸다 (기다리지 않는다) → 보냈는지 */
+  notify(msg, g) {
+    const t = this.m.now();
+    const cd = msg.tag === 'fable-limit' ? COOLDOWN['fable-limit'] : COOLDOWN[g] || 0;
+    const last = this.lastByTag.get(msg.tag);
+    if (cd && last !== undefined && t - last < cd) return false;
+    this.sent = this.sent.filter((x) => t - x < RATE.windowMs);
+    if (this.sent.length >= RATE.max) return false;
+    this.lastByTag.set(msg.tag, t);
+    this.sent.push(t);
+    this.deliver(this.load().devices, { ...msg, t }, g).catch(() => {});
+    return true;
+  }
+
+  /** 기기마다 보낸다 → [{ id, status } | { id, gone } | { id, error }] — 없어진 구독(404 · 410)은 뺀다 */
+  async deliver(devices, payload, g) {
+    const d = this.load();
+    const opts = { vapid: d.vapid, subject: this.m.cfg.push.subject, ...SEND[g], tag: payload.tag, now: this.m.now() };
+    return Promise.all(
+      devices.map(async (dev) => {
+        try {
+          const r = await this.send(dev, payload, opts);
+          if (r.status === 404 || r.status === 410) {
+            this.drop(dev, r.status);
+            return { id: dev.id, status: r.status, gone: true };
+          }
+          if (r.status < 200 || r.status >= 300) this.failed(dev, `http ${r.status}`);
+          return { id: dev.id, status: r.status };
+        } catch (e) {
+          this.failed(dev, (e && e.code) || 'error');
+          return { id: dev.id, error: (e && e.code) || 'error' };
+        }
+      }),
+    );
+  }
+
+  drop(dev, status) {
+    const d = this.load();
+    const n = d.devices.length;
+    d.devices = d.devices.filter((x) => x.id !== dev.id);
+    if (d.devices.length === n) return;
+    this.save();
+    this.m.events.append({ kind: 'system', level: 'warn', action: '알림 기기 빠짐', text: `${dev.name} · ${status}` });
+  }
+
+  failed(dev, why) {
+    const key = `${dev.id}:${why}`;
+    const t = this.m.now();
+    const last = this.failLogged.get(key);
+    if (last !== undefined && t - last < 3_600_000) return;
+    this.failLogged.set(key, t);
+    this.m.events.append({ kind: 'system', level: 'warn', action: '알림 실패', text: `${dev.name} · ${why}` });
+  }
+}
+
+module.exports = { Notifier, groupOf, deviceId, GROUPS };

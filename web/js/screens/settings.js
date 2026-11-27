@@ -1,6 +1,6 @@
-/* 설정 화면 (SPEC 14.2 · 14.3): 화면(테마) · 자동 · 데몬(Claude Code 버전 · 업데이트 · 로그인)
+/* 설정 화면 (SPEC 14.2 · 14.3): 화면(테마) · 자동 · 알림(14.8) · 데몬(Claude Code 버전 · 업데이트 · 로그인)
  * 켜고 끄는 칸은 스위치 (hyper_hq 6.4.1 · 줄 글자를 눌러도 바뀐다) · 세션을 한꺼번에 하는 일(기존 탭 교체 · 탭 다시 만들기)은 세션 카드의 「전체」 메뉴 (2026-11-26) */
-import { data, WD, RESUME_RS, can } from '../state.js';
+import { ui, data, WD, RESUME_RS, can, pushOn } from '../state.js';
 import { I, esc, span, stamp, pageHead, cardHead, sw } from '../fmt.js';
 
 /** 버전 비교 (서버 claude/releases.js cmpVer 와 같은 규칙) */
@@ -41,6 +41,32 @@ function loginCell(s) {
   return `<span class="${cls}"><span class="num">${stamp(l.expiresAt)}</span>${l.level === 'expired' ? ' · 끝남' : '까지'}</span>`;
 }
 
+/** 알림 묶음 (SPEC 14.8 · 2026-11-28): 이 기기 · 묶음 셋(답 대기 · 모드 전환 · 경고) · 알림을 켠 기기 (이 기기면 시험 · 빼기)
+ *  이 기기는 브라우저가 알림을 못 받으면 글자(지원 안 함 · 차단됨) — 켤 수 없는 것은 스위치를 숨긴다 */
+function pushGroup(s) {
+  const p = s.push;
+  if (!p) return null;
+  const on = pushOn();
+  const usable = ui.push.supported && ui.push.permission !== 'denied' && can();
+  let dev = sw(on, `data-act="push-device"${ui.push.busy ? ' disabled' : ''}`);
+  if (!ui.push.supported) dev = '<span class="muted">지원 안 함</span>';
+  else if (ui.push.permission === 'denied') dev = '<span class="st-bad">차단됨</span>';
+  else if (!can()) dev = `<span class="muted">${on ? '켜짐' : '꺼짐'}</span>`;
+  const group = (g) => (can() ? sw(p.groups[g], `data-act="push-group" data-v="${g}"`) : `<span class="muted">${p.groups[g] ? '켜짐' : '꺼짐'}</span>`);
+  const rows = [
+    ['이 기기', dev, usable],
+    ['답 대기', group('ask'), can()],
+    ['모드 전환', group('mode'), can()],
+    ['경고', group('warn'), can()],
+  ];
+  for (const d of p.devices) {
+    const mine = d.id === ui.push.id;
+    const ops = can() ? `${mine ? `<button type="button" class="btn ghost sm" data-act="push-test">${I('bell')}시험</button>` : ''}<button type="button" class="btn ghost sm" data-act="push-remove" data-id="${esc(d.id)}">빼기</button>` : '';
+    rows.push([`${esc(d.name)}${mine ? '<span class="tg">이 기기</span>' : ''}`, `<span class="push-ops">${ops}</span>`]);
+  }
+  return ['bell', '알림', rows];
+}
+
 export function settingsScreen(phone) {
   const s = data.status;
   const pref = window.csmTheme ? window.csmTheme.pref() : 'system';
@@ -74,6 +100,7 @@ export function settingsScreen(phone) {
         ['대기 판정', `<span class="muted num">${s.settings.idleDebounceSec}초</span>`],
       ],
     ],
+    pushGroup(s),
     [
       'info',
       '데몬',
@@ -87,7 +114,7 @@ export function settingsScreen(phone) {
         s.daemon.dryRun ? ['실행', '<span class="muted">dry-run</span>'] : null,
       ].filter(Boolean),
     ],
-  ];
+  ].filter(Boolean);
   if (phone) {
     const rows = (r) => r.map(([k, v, label]) => (label && can() ? `<label class="row">${k}${v}</label>` : `<div class="row">${k}${v}</div>`)).join('');
     return groups.map(([ic, n, r]) => `<div class="ph-group-h">${I(ic)}${n}</div><div class="ph-list">${rows(r)}</div>`).join('');

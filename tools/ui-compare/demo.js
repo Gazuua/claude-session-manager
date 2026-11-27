@@ -44,6 +44,7 @@ function status() {
     daemon: { ...base.daemon, claudeVersion: '2.1.332', workspace: 'C:\\Users\\dev\\.workspace' },
     updates: { channel: 'latest', installed: '2.1.332', latest: '2.1.332', checkedAt: NOW - 5 * MIN, error: null, checking: false, updating: false, outdated: 0 },
     login: { loggedIn: true, expiresAt: NOW + 25 * 86400e3, checkedAt: NOW - 5 * MIN, error: null, checking: false, level: null },
+    push: { publicKey: 'B' + 'A'.repeat(86), groups: { ask: true, mode: true, warn: true }, devices: [{ id: '0123456789ab', name: 'Android · Chrome', at: NOW - 86400e3 }], askDelaySec: 30 },
     mode: { ...base.mode, since: NOW - 2 * 3600e3, lastLimit: { ...base.mode.lastLimit, slot: 'web', t: NOW - 2 * 3600e3 } },
     slots: list,
     counts: { ask: count('ask'), busy: count('busy'), shell: count('shell'), idle: count('idle'), pending: list.filter((v) => v.pending).length, off: count('off'), limit: 0 },

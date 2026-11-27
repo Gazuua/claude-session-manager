@@ -9,15 +9,18 @@
  *   dialogs.js 창 내용            frame.js    틀 · 그리기 · 창 여닫기 · 토스트
  *   api.js     서버 · 새로 읽기   actions.js  동작 (보내기 · 확인 창)
  *   actions-slots.js  슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작 (actions.js 에서 나눔)
+ *   push.js    폰 알림 (서비스 워커 · 이 기기 구독)
  *   events.js  누름 · 키 · 주소   main.js     시작 */
 import { POLL_MS } from './state.js';
 import { poll } from './api.js';
 import { render, updateTop } from './frame.js';
 import { bindEvents } from './events.js';
+import { initPush } from './push.js';
 
 bindEvents();
 render();
 poll();
+initPush();
 setInterval(poll, POLL_MS);
 setInterval(updateTop, 1000);
 if (window.csmTheme) window.csmTheme.apply();

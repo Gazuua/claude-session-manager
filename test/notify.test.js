@@ -1,0 +1,199 @@
+'use strict';
+/* 폰 알림 (engine/notify.js · SPEC 14.8): 무엇을 알리나 · 답 대기는 기다렸다가 · 쉬는 시간 · 1분 한도 · 기기 구독 · 없어진 구독
+ * 보내기는 가짜 (test/kit.js 의 pushSend) — 실제 푸시 서버로 나가지 않는다 */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { groupOf, deviceId } = require('../src/engine/notify.js');
+const { makeMonitor } = require('./kit.js');
+
+const T0 = Date.parse('2026-11-28T00:00:00Z');
+const MIN = 60_000;
+const flush = () => new Promise((r) => setImmediate(r));
+
+function sub(n = 1) {
+  const ua = crypto.createECDH('prime256v1');
+  ua.generateKeys();
+  return { endpoint: `https://fcm.googleapis.com/fcm/send/dev${n}`, keys: { p256dh: ua.getPublicKey().toString('base64url'), auth: crypto.randomBytes(16).toString('base64url') } };
+}
+
+/** 감시 + 가짜 보내기 (status 를 바꿔 가며) */
+function world(t, { config = {} } = {}) {
+  const sent = [];
+  const fake = { status: 201, fail: null };
+  const pushSend = async (dev, payload, opts) => {
+    sent.push({ dev: dev.id, payload, opts });
+    if (fake.fail) throw Object.assign(new Error('x'), { code: fake.fail });
+    return { status: fake.status };
+  };
+  const w = makeMonitor(t, { now: T0, pushSend, config: { push: { askDelaySec: 30, subject: 'mailto:push@localhost' }, ...config } });
+  return { ...w, sent, fake, n: w.mon.notify };
+}
+const logs = (w) => w.events.read({ limit: 100 }).filter((e) => /^알림/.test(e.action)).map((e) => [e.action, e.level, e.text]);
+
+test('무엇을 알리나: 답 대기 · Fable 한도 · 전환(손으로 바꾼 것은 빼고) · 그 밖의 경고 — 알림 자신의 로그 · 보통 로그는 아니다', () => {
+  assert.equal(groupOf({ kind: 'system', action: '답 대기', slot: 'a', text: '선택 창' }), 'ask');
+  assert.equal(groupOf({ kind: 'switch', level: 'warn', action: 'Fable 한도', slot: 'a' }), 'mode');
+  assert.equal(groupOf({ kind: 'switch', action: '전환 · Fable → Opus', text: '복귀 2026-11-29 (토) 13:00' }), 'mode');
+  assert.equal(groupOf({ kind: 'switch', action: '전환 · Opus → Fable', text: '' }), 'mode');
+  assert.equal(groupOf({ kind: 'switch', action: '전환 · Fable → Opus', text: '수동 · 복귀 …' }), null, '손으로 바꾼 것');
+  assert.equal(groupOf({ kind: 'switch', action: '자동 전환 끔' }), null);
+  assert.equal(groupOf({ kind: 'switch', level: 'warn', action: 'Fable 확인', text: '모름 · timeout' }), 'warn');
+  assert.equal(groupOf({ kind: 'restart', level: 'warn', action: '바로 끝남', slot: 'a', text: '코드 1' }), 'warn');
+  assert.equal(groupOf({ kind: 'system', level: 'warn', action: '로그인 만료 예정' }), 'warn');
+  assert.equal(groupOf({ kind: 'system', level: 'warn', action: '알림 실패', text: 'x' }), null, '알림 자신');
+  assert.equal(groupOf({ kind: 'system', level: 'warn', action: '알림 기기 빠짐' }), null);
+  assert.equal(groupOf({ kind: 'restart', action: '재시작', slot: 'a' }), null);
+  assert.equal(groupOf({ kind: 'settings', action: '순서' }), null);
+});
+
+test('기기: 처음 열면 VAPID 열쇠를 만들어 data/push.json · 구독 검사 · 화면에는 주소 · 열쇠를 주지 않는다 · 같은 기기는 하나 · 빼기', (t) => {
+  const w = world(t);
+  const v0 = w.n.view();
+  assert.match(v0.publicKey, /^[\w-]{87}$/);
+  assert.deepEqual(v0.groups, { ask: true, mode: true, warn: true });
+  assert.deepEqual(v0.devices, []);
+  const file = JSON.parse(fs.readFileSync(path.join(w.cfg.dataDir, 'push.json'), 'utf8'));
+  assert.equal(file.vapid.publicKey, v0.publicKey);
+  const s = sub();
+  assert.equal(w.n.subscribe({ ...s, endpoint: 'https://my-pc.example.ts.net/x' }).error, 'endpoint');
+  assert.equal(w.n.subscribe({ ...s, keys: { p256dh: 'AAAA', auth: s.keys.auth } }).error, 'keys');
+  const r = w.n.subscribe({ ...s, name: 'Android · Chrome<script>' });
+  assert.deepEqual(r, { ok: true, id: deviceId(s.endpoint) });
+  assert.deepEqual(w.n.view().devices, [{ id: r.id, name: 'Android · Chromescript', at: T0 }]);
+  assert.ok(!JSON.stringify(w.mon.snap || w.n.view()).includes('fcm.googleapis.com'), '화면에 구독 주소 없음');
+  w.n.subscribe(s);
+  assert.equal(w.n.view().devices.length, 1, '같은 구독은 하나');
+  assert.deepEqual(logs(w), [['알림 켬', 'info', 'Android · Chromescript']]);
+  // 데몬을 다시 띄워도 그대로 (열쇠 · 기기)
+  const again = new (require('../src/engine/notify.js').Notifier)(w.mon, async () => ({ status: 201 }));
+  assert.equal(again.view().publicKey, v0.publicKey);
+  assert.equal(again.view().devices.length, 1);
+  assert.deepEqual(w.n.unsubscribe(r.id), { ok: true, changed: true });
+  assert.deepEqual(w.n.unsubscribe(r.id), { ok: true, changed: false });
+  assert.equal(w.n.view().devices.length, 0);
+});
+
+test('경고 · 모드는 바로 · 같은 경고는 30분 쉬고 · Fable 한도는 여러 세션이 걸려도 한 번 · 전환은 매번 · 내용 · 열 주소', async (t) => {
+  const w = world(t);
+  const id = w.n.subscribe(sub()).id;
+  w.events.append({ kind: 'restart', level: 'warn', action: '바로 끝남', slot: 'a', text: '코드 1' });
+  await flush();
+  assert.equal(w.sent.length, 1);
+  assert.equal(w.sent[0].dev, id);
+  assert.deepEqual({ ...w.sent[0].payload, t: 0 }, { title: '바로 끝남 · a', body: '코드 1', tag: 'warn:바로 끝남:a', url: './#log', t: 0 });
+  assert.deepEqual([w.sent[0].opts.urgency, w.sent[0].opts.ttl, w.sent[0].opts.subject], ['normal', 86400, 'mailto:push@localhost']);
+  w.events.append({ kind: 'restart', level: 'warn', action: '바로 끝남', slot: 'a', text: '코드 1' });
+  w.events.append({ kind: 'restart', level: 'warn', action: '바로 끝남', slot: 'b', text: '코드 1' });
+  await flush();
+  assert.deepEqual(w.sent.map((s) => s.payload.tag), ['warn:바로 끝남:a', 'warn:바로 끝남:b'], '같은 경고(a)는 쉬는 중 · 다른 세션(b)은 보낸다');
+  w.setNow(T0 + 31 * MIN);
+  w.events.append({ kind: 'restart', level: 'warn', action: '바로 끝남', slot: 'a', text: '코드 1' });
+  w.events.append({ kind: 'switch', level: 'warn', action: 'Fable 한도', slot: 'a', text: '복귀 …' });
+  w.events.append({ kind: 'switch', level: 'warn', action: 'Fable 한도', slot: 'b', text: '복귀 …' });
+  w.events.append({ kind: 'switch', action: '전환 · Fable → Opus', text: '복귀 2026-11-29 (토) 13:00' });
+  await flush();
+  assert.deepEqual(
+    w.sent.slice(2).map((s) => [s.payload.title, s.payload.tag, s.opts.urgency, s.payload.url]),
+    [
+      ['바로 끝남 · a', 'warn:바로 끝남:a', 'normal', './#log'],
+      ['Fable 한도 · a', 'fable-limit', 'high', './#sessions'],
+      ['전환 · Fable → Opus', 'mode', 'high', './#sessions'],
+    ],
+  );
+  w.events.append({ kind: 'system', action: '시작', text: 'v0.1' });
+  w.events.append({ kind: 'system', level: 'warn', action: '알림 실패', text: 'x' });
+  await flush();
+  assert.equal(w.sent.length, 5, '보통 로그 · 알림 자신의 로그는 보내지 않는다');
+});
+
+test('1분에 6개까지 · 묶음을 끄면 그 묶음은 보내지 않는다 · 기기가 없으면 아무것도 안 한다', async (t) => {
+  const w = world(t);
+  w.events.append({ kind: 'restart', level: 'warn', action: '바로 끝남', slot: 'a' });
+  await flush();
+  assert.equal(w.sent.length, 0, '기기 없음');
+  w.n.subscribe(sub());
+  for (let i = 0; i < 9; i++) w.events.append({ kind: 'restart', level: 'warn', action: `경고${i}` });
+  await flush();
+  assert.equal(w.sent.length, 6);
+  w.setNow(T0 + 2 * MIN);
+  assert.deepEqual(w.n.setGroup('warn', false), { ok: true, changed: true });
+  w.events.append({ kind: 'restart', level: 'warn', action: '경고x' });
+  w.events.append({ kind: 'switch', action: '전환 · Opus → Fable', text: '' });
+  await flush();
+  assert.deepEqual(w.sent.slice(6).map((s) => s.payload.tag), ['mode']);
+  assert.equal(w.n.setGroup('nope', true).error, 'group');
+  assert.equal(w.n.setGroup('ask', 'yes').error, 'group');
+  assert.deepEqual(logs(w).slice(0, 1), [['알림', 'info', '경고 끔']]);
+});
+
+test('답 대기: 바로 보내지 않고 askDelaySec 뒤에도 기다리면 보낸다 · 그새 답했으면 안 보낸다 · 열면 그 세션의 Remote Control', async (t) => {
+  const w = world(t);
+  w.n.subscribe(sub());
+  const snap = (ask) => ({ slots: [{ id: 'a', title: 'a', ask: ask ? { reason: '선택 창' } : null, rc: 'https://claude.ai/code/session_abc123' }, { id: 'b', title: 'b', ask: null, rc: null }] });
+  w.events.append({ kind: 'system', action: '답 대기', slot: 'a', text: '선택 창' });
+  await flush();
+  assert.equal(w.sent.length, 0, '바로 보내지 않는다');
+  w.n.tick(snap(true), T0 + 29_000);
+  await flush();
+  assert.equal(w.sent.length, 0, '30초 전');
+  w.n.tick(snap(true), T0 + 30_000);
+  await flush();
+  assert.equal(w.sent.length, 1);
+  assert.deepEqual([w.sent[0].payload.title, w.sent[0].payload.body, w.sent[0].payload.url, w.sent[0].payload.tag, w.sent[0].opts.urgency], ['답 대기 · a', '선택 창', 'https://claude.ai/code/session_abc123', 'ask:a', 'high']);
+  w.n.tick(snap(true), T0 + 60_000);
+  await flush();
+  assert.equal(w.sent.length, 1, '한 번만');
+  // 그새 답함
+  w.setNow(T0 + 10 * MIN);
+  w.events.append({ kind: 'system', action: '답 대기', slot: 'a', text: '입력 요청' });
+  w.n.tick(snap(false), T0 + 10 * MIN + 40_000);
+  w.n.tick(snap(true), T0 + 10 * MIN + 50_000);
+  await flush();
+  assert.equal(w.sent.length, 1, '답했으면 그 답 대기는 잊는다');
+  // Remote Control 이 없으면 대시보드
+  w.events.append({ kind: 'system', action: '답 대기', slot: 'b', text: '선택 창' });
+  w.n.tick({ slots: [{ id: 'b', title: 'b', ask: { reason: '선택 창' }, rc: 'https://evil.example/x' }] }, T0 + 11 * MIN);
+  await flush();
+  assert.equal(w.sent[1].payload.url, './#sessions');
+});
+
+test('없어진 구독(410)은 빼고 경고 로그 (다시 알리지 않음) · 실패는 기기 · 이유마다 한 시간에 한 번 · 시험 알림', async (t) => {
+  const w = world(t);
+  const a = w.n.subscribe(sub(1)).id;
+  const b = w.n.subscribe(sub(2)).id;
+  assert.deepEqual(await w.n.test(a), { ok: true, status: 201 });
+  assert.equal(w.sent[0].payload.title, '시험 알림');
+  assert.equal((await w.n.test('ffffffffffff')).error, 'device');
+  w.fake.status = 410;
+  assert.deepEqual(await w.n.test(b), { ok: false, status: 410, error: 'gone' });
+  assert.deepEqual(w.n.view().devices.map((d) => d.id), [a]);
+  w.fake.status = 201;
+  w.fake.fail = 'ENOTFOUND';
+  w.events.append({ kind: 'restart', level: 'warn', action: '경고1' });
+  w.events.append({ kind: 'restart', level: 'warn', action: '경고2' });
+  await flush();
+  await flush();
+  const n = w.sent.length;
+  assert.deepEqual(
+    logs(w).filter((l) => l[0] !== '알림 켬'),
+    [
+      ['알림 실패', 'warn', '기기 · ENOTFOUND'],
+      ['알림 기기 빠짐', 'warn', '기기 · 410'],
+    ],
+  );
+  await flush();
+  assert.equal(w.sent.length, n, '알림 자신의 경고는 다시 보내지 않는다');
+});
+
+test('기능이 없으면(시험 기본 · pushSend 없음) 화면 묶음에 push 가 없고 아무것도 하지 않는다', async (t) => {
+  const { mon, events } = makeMonitor(t, { now: T0 });
+  assert.equal(mon.notify.view(), null);
+  assert.equal(mon.notify.subscribe(sub()).status, 503);
+  events.append({ kind: 'restart', level: 'warn', action: '바로 끝남' });
+  await mon.tick();
+  assert.equal(mon.snap.push, null);
+  assert.equal(fs.existsSync(path.join(mon.cfg.dataDir, 'push.json')), false, '열쇠도 만들지 않는다');
+});

@@ -446,6 +446,13 @@ label.set-row {
   color: var(--ink3);
   pointer-events: none;
 }
+/* 알림 기기 줄의 단추 (시험 · 빼기): 줄 끝에 모은다 */
+.push-ops {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 6px;
+  flex: none;
+}
 /* 설정 줄의 긴 경로 (워크스페이스): 줄 끝에 붙이고 넘치면 줄바꿈 */
 .set-row .path,
 .ph-list .row .path {

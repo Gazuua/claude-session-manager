@@ -362,3 +362,28 @@ test('순서: confirm 없이 · 슬롯 id 배열만 (모양이 틀리면 400 · 
   assert.deepEqual(mon.calls[0], ['order', ['b', 'a']]);
 });
 
+
+test('폰 알림: 기능이 없으면 503 · 구독 모양 · 기기 번호 모양을 보고 감시로 · 묶음 값은 감시가 본다 · confirm 없이', async (t) => {
+  const mon = await withServer(t);
+  assert.equal((await call('/api/push', { action: 'group', group: 'ask', enabled: false })).status, 503);
+  const calls = [];
+  mon.notify = {
+    on: true,
+    subscribe: (o) => (calls.push(['subscribe', o]), { ok: true, id: 'abcdef012345' }),
+    unsubscribe: (id) => (calls.push(['unsubscribe', id]), { ok: true, changed: true }),
+    test: async (id) => (calls.push(['test', id]), { ok: true, status: 201 }),
+    setGroup: (g, on) => (calls.push(['group', g, on]), g === 'ask' ? { ok: true, changed: true } : { ok: false, status: 400, error: 'group' }),
+  };
+  for (const bad of [{ action: 'subscribe' }, { action: 'subscribe', subscription: { endpoint: 1, keys: {} } }, { action: 'subscribe', subscription: { endpoint: 'x' } }, { action: 'subscribe', subscription: { endpoint: 'x', keys: {} }, name: 3 }, { action: 'test', id: '../x' }, { action: 'unsubscribe' }, { action: 'nope' }]) {
+    assert.equal((await call('/api/push', bad)).status, 400, JSON.stringify(bad));
+  }
+  assert.equal(calls.length, 0);
+  const r = await call('/api/push', { action: 'subscribe', subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/x', keys: { p256dh: 'p', auth: 'a', extra: 'z' } }, name: 'Android · Chrome' });
+  assert.deepEqual(r, { status: 200, body: { ok: true, id: 'abcdef012345' } });
+  assert.deepEqual(calls[0], ['subscribe', { endpoint: 'https://fcm.googleapis.com/fcm/send/x', keys: { p256dh: 'p', auth: 'a' }, name: 'Android · Chrome' }], '열쇠는 두 칸만 넘긴다');
+  assert.equal((await call('/api/push', { action: 'test', id: 'abcdef012345' })).status, 200);
+  assert.equal((await call('/api/push', { action: 'unsubscribe', id: 'abcdef012345' })).status, 200);
+  assert.equal((await call('/api/push', { action: 'group', group: 'ask', enabled: false })).status, 200);
+  assert.equal((await call('/api/push', { action: 'group', group: 'zzz', enabled: false })).status, 400);
+  assert.equal((await call('/api/push', { action: 'group', group: 'ask', enabled: false }, { origin: 'http://evil.example' })).status, 403, 'CSRF');
+});

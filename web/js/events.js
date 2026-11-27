@@ -33,6 +33,7 @@ import {
 } from './actions.js';
 import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd, openOrderDialog, moveOrder, saveOrder } from './actions-slots.js';
 import { orderChanged } from './dialogs.js';
+import { togglePush, setPushGroup, testPush, removePushDevice } from './push.js';
 
 function setTab(t) {
   if (!TABS.some((x) => x[0] === t)) return;
@@ -173,6 +174,19 @@ function onPageClick(el, a, id) {
       break;
     case 'upd-restart':
       confirmRestartOutdated();
+      break;
+    // 폰 알림 (설정 · SPEC 14.8)
+    case 'push-device':
+      togglePush();
+      break;
+    case 'push-group':
+      setPushGroup(el.dataset.v);
+      break;
+    case 'push-test':
+      testPush();
+      break;
+    case 'push-remove':
+      removePushDevice(id);
       break;
     // 폴더
     case 'add':

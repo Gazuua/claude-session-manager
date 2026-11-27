@@ -1,6 +1,6 @@
 # claude_session_manager 상세 기획사양
 
-- 버전: v0.31 (초안)
+- 버전: v0.32 (초안)
 - 작성: 2026-11-12, workspace 총괄 세션 · v0.4부터 구현 세션
 - 상태: 구현 세션이 검증하면서 고쳐 나가는 문서다. 근거 데이터는 `FINDINGS.md`에 있다.
 - 변경 이력
@@ -10,6 +10,7 @@
   - v0.4 (Phase 0): 새 폴더 첫 실행은 `--session-id`로 ID를 정해서 시작(6.4), print 모드 세션 거르기(18), 설정 키 추가(16), 실제 effort는 기록에서 읽음(6.1), haiku 별칭 확인(4.2)
   - v0.5 (Phase 1): 처음 뜰 때 기록을 끝에서 거꾸로 읽음(7.5), 실제 모델은 마지막 응답 뒤의 `/model`까지 봄(6.1), 문맥 크기와 압축(6.1), 로그 종류(14.2), 응답 헤더 · 개발용 로컬 화면 · 남은 위험(15), `extends` · `config.monitor.json`(16)
   - v0.16 (사용자 요청 2026-11-18): 셸 탭 — 탭의 첫 프로세스를 보통 PowerShell 7로 · claude는 그 안의 명령 · 끝내면 평소 프롬프트 · 프롬프트에 있는 탭은 키 하나로 깨움 · 손으로 띄운 claude도 그 슬롯의 세션(10 · 8 · 11 · 11.1 · 12.3 · 14.6 · 16 · 18.1)
+  - v0.32 (2026-11-28 · 사용자 승인): 폰 알림 — Web Push (PWA · npm 없이 암호화 · VAPID) · 답 대기 · 모드 전환 · 경고 · 설정 화면 `알림` · 홈 화면에 추가 (14.8 · 14.2 · 14.6 · 15 · 16 · 20)
   - v0.31 (2026-11-28 · 사용자 승인): 슬롯 순서 바꾸기 — 폴더 화면 `순서` 창 (위로 · 아래로 · 바로 저장) · 떠 있는 탭은 다음 탭 다시 만들기 때 (12.6 · 14.2 · 14.4 · 14.6)
   - v0.30 (2026-11-28 · 사용자 승인): 로그인 만료 — `claude auth status`로 한 시간마다 확인 · 끝나기 7일 전부터 세션 화면 맨 위 카드 · 설정 데몬 `로그인` 줄 · 로그 한 번 (14.2 · 14.6 · 15 · 16)
   - v0.29 (2026-11-26 · 사용자 승인): 공개 저장소 — `config.json`은 저장소에 없고 새 PC는 `config.example.json`을 복사해 쓴다 (dry-run으로 시작 · 16)
@@ -69,7 +70,7 @@
 - 일반(전체) 사용 한도 대응: 모델을 바꿔도 해결되지 않으므로 감지해서 표시만 한다
 - 폴더 만들기·지우기, git worktree 만들기
 - ~~슬롯 순서 바꾸기~~ → 넣음 (2026-11-28 · 12.6)
-- 푸시 알림 (v2 후보)
+- ~~푸시 알림~~ → 넣음 (2026-11-28 · 14.8 · Web Push)
 - 다른 PC 관리
 
 ## 3. 용어
@@ -658,6 +659,7 @@ Fable을 다시 쓸 수 있게 되면(자동 복귀의 probe 성공 또는 수�
   - 상태 글자에 `한도`(빨강)를 더한다: Fable이 아닌 일반 한도로 멈춘 세션 (7.2 일반 한도)
 - **설정**
   - 화면: 테마 (`시스템` `라이트` `다크`, 기기마다)
+  - 알림 (14.8): `이 기기` · `답 대기` · `모드 전환` · `경고` (스위치) · 알림을 켠 기기 (`시험` · `빼기`)
   - 자동: `자동 전환` (스위치 · 모델 카드와 같은 것), `이어서 진행` (`모두` `끊긴 세션` `없음` 중 하나 · 9절), `재부팅 후 이어서 진행` (스위치), 정해진 값 (`Fable 초기화 토 13:00`, `Fable 확인 15분`, `대기 판정 45초`). 줄 글자를 눌러도 스위치가 바뀐다
   - (2026-11-26까지 있던 `작업` 묶음 — 빠진 세션 띄우기 · 기존 탭 교체 · 탭 다시 만들기 — 은 세션 카드의 `전체`로 옮겼다)
   - 데몬: 상태 · 가동 시간 · 워크스페이스(경로 · 보기만 — 바꾸는 것은 설정 파일 · 16) · Claude Code 버전 · 접속
@@ -718,6 +720,7 @@ Fable을 다시 쓸 수 있게 되면(자동 복귀의 probe 성공 또는 수�
 | POST | `/api/auto-switch` | `{enabled: bool}` |
 | POST | `/api/settings` | `{resumePromptOnBoot: bool}` 또는 `{resumeOnRestart: "all" \| "cut" \| "none"}` (한 번에 하나) |
 | GET | `/api/folders?parent=a/b` | 그 폴더의 하위 폴더 `{managed, parent, children: [{name, dir, managed, sub, conversation}], candidates, max}` (`parent` 없으면 워크스페이스 · 진짜 폴더가 아니면 400 `parent` · 12.1) |
+| POST | `/api/push` | 폰 알림 (14.8): `{action: "subscribe", subscription: {endpoint, keys: {p256dh, auth}}, name?}` → `{ok, id}` · `{action: "unsubscribe" \| "test", id}` · `{action: "group", group: "ask" \| "mode" \| "warn", enabled}` — confirm 없이 · 기능이 없으면 503 · 정해 둔 푸시 서버가 아닌 주소 · 틀린 열쇠는 400 |
 | POST | `/api/slots/order` | 순서 `{order: [슬롯 id …]}` — 모든 슬롯 id 를 새 차례로 · confirm 없이 · 틀리면 400 `order` (12.6) |
 | POST | `/api/slots/on` | 전체 켜기 `{}` → `{ok, done: [슬롯 id], failed: [{id, error}]}` — 꺼진 세션 모두 (꺼 둔 것도 · 12.4) |
 | POST | `/api/slots/off` | 전체 끄기 `{confirm: true}` → 같은 모양 — 보호 슬롯 · 기존 탭 · 이미 꺼 둔 것은 빼고 (12.4) |
@@ -758,6 +761,29 @@ Fable을 다시 쓸 수 있게 되면(자동 복귀의 probe 성공 또는 수�
 - **시험**: `-Dump` (메뉴를 글자로) · `-Render <png>` (아이콘 · 툴팁 · 메뉴를 그림으로) · `-Quit` — 화면에 띄우지 않고 확인한다
 - hyper_hq에서 가져온 아이콘 · 색은 파일 머리에 원본 경로와 기준 커밋을 적고, 외부에 올리지 않는다
 
+### 14.8 폰 알림 (Web Push · 사용자 승인 2026-11-28)
+대시보드를 열어 봐야 답 대기를 알던 것을, 폰 알림으로 받는다. 따로 앱을 만들지 않고 웹 화면을 PWA로 쓴다 — 안드로이드 크롬은 `홈 화면에 추가`한 웹 화면을 진짜 앱(WebAPK)으로 깐다. 같은 화면을 APK로 감싸도(TWA) 알림은 결국 Web Push라서 직접 굽지 않았다 (위젯 · 상시 연결 같은 웹이 못 하는 것이 필요해지면 그때).
+
+- **길**: 데몬 → 그 브라우저의 푸시 서버(크롬 · 삼성 인터넷 = Google FCM · Firefox = Mozilla · Edge = Microsoft WNS · Safari = Apple) → 기기의 서비스 워커(`web/sw.js`) → 알림. 받을 때 폰의 Tailscale은 꺼져 있어도 된다 (눌러서 대시보드를 열 때만 필요)
+  - 내용(제목 · 한 줄 · 열 주소)은 그 기기만 풀 수 있게 암호화한다 (RFC 8291 aes128gcm) — 푸시 서버는 보낸 시각 · 크기만 안다. 보낸 쪽 서명은 VAPID (RFC 8292 · P-256 열쇠 `data/push.json` · 처음 쓸 때 만든다)
+  - npm 없이 `node:crypto`로 만든다 (`src/lib/webpush.js`) · RFC 8291 예제 값과 암호문이 바이트까지 같다 (`test/webpush.test.js`) · 실제 푸시 서버(WNS)로 끝에서 끝까지 확인 (FINDINGS 10.38)
+- **무엇을** (설정에서 묶음마다 켜고 끈다 · 기본 모두 켬)
+  | 묶음 | 무엇 | 열면 |
+  |---|---|---|
+  | 답 대기 | 세션이 답을 기다리기 시작해 `push.askDelaySec`(기본 30초) 뒤에도 그대로면 · 제목 `답 대기 · wt2` / `선택 창` | 그 세션의 Remote Control (없으면 대시보드) |
+  | 모드 전환 | `Fable 한도 · wt1` (여러 세션이 잇달아 걸려도 30분에 한 번) · `전환 · Fable → Opus` · `전환 · Opus → Fable` (손으로 바꾼 전환은 빼고) | 대시보드 세션 |
+  | 경고 | 그 밖에 로그의 경고 — 바로 끝남 · 한도 · 재시작 보류 · 확인 필요 · 로그인 만료 예정 … (같은 경고 · 같은 세션은 30분에 한 번) | 대시보드 로그 |
+  - 재료는 로그다 (`EventLog.onAppend`) — 화면 로그에 남는 일만 알린다. 알림 자신의 로그(`알림 …`)는 다시 알리지 않는다
+  - 1분에 6개까지. 같은 꼬리표(답 대기는 세션마다 · `Fable 한도` · `전환` · 경고는 이름 + 세션)의 알림은 폰에서 새것으로 바뀐다 (아직 안 간 것도 푸시 서버의 Topic으로)
+  - 데몬이 멈추면 보낼 쪽이 없다 — 「데몬 멈춤」 알림은 없다 (PC 트레이 · 14.7이 생기면 거기서 보낼 수 있다)
+- **설정 화면 `알림` 묶음**: `이 기기`(스위치 — 켜면 브라우저가 알림 권한을 묻고 구독한다 · 이 브라우저가 못 받으면 `지원 안 함` · 권한을 막았으면 `차단됨`) · `답 대기` · `모드 전환` · `경고`(스위치) · 알림을 켠 기기 줄 (이름 `Android · Chrome` · 이 기기면 `이 기기` 태그와 `시험` · `빼기`). 모두 바로 (확인 창 없음 · 되돌리기 쉽다)
+  - 기기 이름은 브라우저 정보로 화면이 정한다 (운영체제 · 브라우저). 기기 번호 = 구독 주소 해시 앞 12자 — 화면에는 구독 주소 · 열쇠를 주지 않는다
+  - 푸시 서버가 404 · 410(구독 없어짐)을 주면 그 기기를 빼고 경고 로그 `알림 기기 빠짐` · 그 밖의 실패는 기기 · 이유마다 한 시간에 한 번 `알림 실패`
+  - 데몬의 VAPID 열쇠가 바뀌면(데이터를 지움) 화면이 옛 구독을 풀고 다시 구독한다
+- **홈 화면에 추가**: `manifest.webmanifest` · 아이콘(`icon-192` · `icon-512` · `icon-maskable-512` · 알림 줄 `badge-96` — `tools/make-icons.js`가 `--pen` 둥근 네모 + 흰 `list`로 그린다 · 20의 트레이 아이콘 기본안과 같은 모양) · 서비스 워커. 서비스 워커는 화면 파일을 가로채지 않는다 (늘 서버의 최신 파일 · 오프라인 화면 없음). 아이폰은 홈 화면에 추가한 앱에서만 알림을 받는다
+- 설정 값 `push` (16): `askDelaySec`(0 ~ 600 · 기본 30) · `subject`(VAPID 연락처 · `mailto:` 또는 `https:` · 기본 `mailto:push@localhost` — 메일을 적지 않으려고. Apple은 진짜 연락처를 요구할 수 있다)
+- API: `POST /api/push` (14.6)
+
 ## 15. 보안
 
 이 데몬은 관리자 권한으로 프로세스를 끄고 켠다. 그리고 관리하는 세션들은 권한 확인 없이(bypassPermissions) 돈다. 웹 화면이 뚫리면 PC 전체가 위험해진다는 전제로 설계한다.
@@ -787,9 +813,10 @@ Fable을 다시 쓸 수 있게 되면(자동 복귀의 probe 성공 또는 수�
   - 세션 목록의 `bridgeSessionId`는 형식(`session_` + 영문 · 숫자)이 맞을 때만 `열기` 링크(`https://claude.ai/code/<id>`)로 화면에 준다 (사용자 요청 2026-11-12). 링크는 claude.ai 로그인이 있어야 열리고, 화면은 Tailscale 로그인 확인을 거친다. 로그에는 남기지 않는다
   - `waitingFor`는 Claude Code가 정한 이름표(`dialog open` 등)라 대화 내용이 아니다. 질문 글 자체는 읽지 않는다
   - `claude auth status`는 로그인했는지 · 끝나는 시각만 꺼낸다. 함께 나오는 메일 · 조직 · 요금제는 남기지 않는다 (2026-11-28)
+- **밖으로 보내는 것** (2026-11-28 · 14.8): 이 데몬이 먼저 바깥으로 나가는 요청은 Claude Code 최신 버전 확인(14.2)과 폰 알림뿐이다. 폰 알림은 정해 둔 푸시 서버(`fcm.googleapis.com` · `*.push.services.mozilla.com` · `*.notify.windows.com` · `*.push.apple.com`)의 https 주소로만 보낸다 — 구독 주소는 화면(브라우저)이 주는 값이라, 아무 주소나 받으면 데몬이 이 PC · tailnet 안의 주소로 요청하게 만들 수 있다 (`src/lib/webpush.js` `endpointOk` · 시험). 내용은 그 기기만 풀 수 있게 암호화하고, 제목 · 한 줄 · 열 주소(대시보드의 #탭 · 그 세션의 Remote Control)만 담는다 — 대화 내용 · 경로는 넣지 않는다. 서비스 워커는 이 화면의 #탭과 `https://claude.ai/code/session_…`만 연다
 - **로그**: 개인정보나 대화 내용을 남기지 않는다.
-- **응답 헤더**: `Content-Security-Policy`(스크립트 · 스타일 · 글꼴은 이 서버의 파일만 · 인라인 금지), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`. 화면은 인라인 스크립트와 `style=` 속성을 쓰지 않는다.
-- **파일**: 내보내는 파일은 정해 둔 목록(`index.html` · 화면 모듈 `js/*.js` · `js/screens/*.js` · `theme.js` · `icons.js` · `app.css` · `base.css` · `tokens.css` · 글꼴)뿐이다 (`src/server/http.js` `STATIC`). 경로를 받아 파일을 찾지 않는다. 화면 모듈이 부르는 파일이 모두 목록에 있는지는 `test/http.test.js`가 본다.
+- **응답 헤더**: `Content-Security-Policy`(스크립트 · 스타일 · 글꼴 · 매니페스트 · 서비스 워커는 이 서버의 파일만 · 인라인 금지), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`. 화면은 인라인 스크립트와 `style=` 속성을 쓰지 않는다.
+- **파일**: 내보내는 파일은 정해 둔 목록(`index.html` · 화면 모듈 `js/*.js` · `js/screens/*.js` · `theme.js` · `icons.js` · `app.css` · `base.css` · `tokens.css` · 글꼴 · 서비스 워커 `sw.js` · `manifest.webmanifest` · 아이콘 PNG)뿐이다 (`src/server/http.js` `STATIC`). 경로를 받아 파일을 찾지 않는다. 화면 모듈이 부르는 파일이 모두 목록에 있는지는 `test/http.test.js`가 본다.
 - **개발용 로컬 화면**(`allowLocalUi`): 개발 · 확인 설정에서만 켠다. 운영 설정은 tailnet 신원만 받는다.
 - **남은 위험 (Phase 5에서 정함)**: 이 PC의 다른 프로세스는 127.0.0.1로 직접 붙어 `Tailscale-User-Login` 헤더를 꾸밀 수 있다. 관리자 권한이 아닌 프로세스가 워크스페이스에 폴더를 만들고 그 폴더를 추가하게 하면, 관리자 권한 claude가 그 폴더의 CLAUDE.md를 읽게 된다. serve가 붙이는 헤더 외의 확인 수단(예: serve 대상 경로에 비밀 값)을 Phase 5에서 검토한다.
   - 검토 (2026-11-12 · 사용자가 받아들임): serve 대상 경로의 비밀 값은 같은 사용자 권한의 프로세스가 `tailscale serve status`나 `data/`에서 읽을 수 있어 막지 못한다. 또 관리자 권한 claude는 이미 그런 프로세스가 고칠 수 있는 파일(작업 폴더의 CLAUDE.md, `~/.claude/settings.json`의 hooks)을 읽으므로, 이 위험이 새 길을 여는 것은 아니다. 더 막으려면 연결마다 상대 프로세스가 `tailscaled`인지 TCP 표의 소유 PID로 확인할 수 있다. 기본안은 받아들이고 문서로 남기는 것이다
@@ -803,6 +830,7 @@ Fable을 다시 쓸 수 있게 되면(자동 복귀의 probe 성공 또는 수�
 | `data/events.jsonl` | 제외 | 이벤트 로그 (크기 제한, 회전) |
 | `data/internal-token` | 제외 | 내부 토큰 (래퍼 · 탭 띄우기) |
 | `data/probe/` | 제외 | probe 전용 빈 폴더 |
+| `data/push.json` | 제외 | 폰 알림 (14.8): VAPID 열쇠 한 쌍 · 알림을 켠 기기의 구독(주소 · 열쇠 · 이름) · 묶음 켜고 끔 |
 
 - 파일은 원자적으로 쓴다. 임시 파일에 먼저 쓰고 이름을 바꾼다.
 - 시각은 내부에서 UTC epoch로 다루고, 화면에는 KST로 보여 준다.
@@ -855,6 +883,7 @@ config 예시:
   - `preSwitchCompact`: 전환 전 압축 (8.2). `{ "enabled": true, "minTokens": 200000, "timeoutSec": 600 }`가 기본값이다. 일부만 적으면 나머지는 기본값. `compactEnabled`가 꺼져 있으면 하지 않는다
   - `extraClaudeArgs`: claude를 띄울 때 끝에 붙이는 옵션. **개발 설정 전용**(샌드박스 세션을 `--permission-mode plan`으로). 운영은 비워 둔다
   - `allowLocalUi`: 신원 헤더 없는 127.0.0.1 요청도 받는다. **개발 전용**이고, `dryRun`이거나 `extraClaudeArgs`에 `--permission-mode plan`이 있을 때만 켤 수 있다 (15절)
+  - `push`: 폰 알림 (14.8). `{ "askDelaySec": 30, "subject": "mailto:push@localhost" }`가 기본값이다
   - `extends`: 다른 설정 파일을 바탕으로 몇 개만 바꾼다 (경로는 그 파일 기준 · 3단계까지)
 - 개발 설정 `config.dev.json`: 포트 8766 · `data-dev/` · 워크스페이스 `C:\Users\user\.workspace\.csm-sandbox` · 창 `csm-dev` · 슬롯 `slot-a` · `slot-b`(보호) · 로컬 화면 허용
 - 읽기 전용 확인 설정 `config.monitor.json`: 운영 설정 + 포트 8767 · `data-monitor/` · dry-run · 로컬 화면 허용. 실제 슬롯을 읽기만 하며 화면을 볼 때 쓴다
@@ -953,11 +982,11 @@ config 예시:
 | `allowedLogins`, `allowedHosts` 값 | `tailscale status --json`으로 확인한 뒤 사용자에게 확인받는다 → 확인한 값: `Gazuua@github` · `my-pc.example.ts.net` (serve 설정 없음 · 443 비어 있음) |
 | ~~로컬 헤더 위조 위험 (15)~~ | 결정됨 (2026-11-12): 받아들이고 문서로 남김 |
 | ~~탭 순서~~ | 결정됨 (2026-11-12): 이 세션(session_manager)이 맨 왼쪽 |
-| 트레이 아이콘 모양 (14.7) | 기본안: `--pen` 둥근 네모 + 흰 선 아이콘 `list`(세션 목록) · 멈춤은 회색. 만들 때 그림으로 보여 드리고 정한다 |
+| 트레이 아이콘 모양 (14.7) | 기본안: `--pen` 둥근 네모 + 흰 선 아이콘 `list`(세션 목록) · 멈춤은 회색. 만들 때 그림으로 보여 드리고 정한다 — 폰 알림의 앱 아이콘(14.8)을 먼저 이 모양으로 그렸다 (바꾸면 `tools/make-icons.js` 다시) |
 | ~~셸이 떠 있어도 재시작할 슬롯~~ | 결정됨 (2026-11-12): 재시작은 그대로 기다리고, 사용자가 대시보드에서 셸을 직접 끈다 (18) |
 | 수동으로 Opus 전환했을 때도 자동 복귀할지 | 복귀 |
 | ~~모델 선택지에 Haiku를 넣을지~~ | 결정됨 (2026-11-12): 넣지 않는다 |
 | 자동 압축 기준 크기 선택지 | auto / 200k / 500k / 1M |
 | 보호 슬롯 목록 | session_manager만 |
 | ~~슬롯 순서 바꾸기~~ | 결정됨 (2026-11-28): 넣음 · 떠 있는 탭은 다음 탭 다시 만들기 때 (12.6) |
-| 푸시 알림 | v2 |
+| ~~푸시 알림~~ | 결정됨 (2026-11-28): Web Push · APK 는 굽지 않음 (14.8) |

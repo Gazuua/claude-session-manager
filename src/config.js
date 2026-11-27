@@ -45,6 +45,9 @@ const DEFAULTS = {
   // — 큰 문맥을 Fable 이 처음부터 다시 읽지 않게. compactEnabled 가 켜져 있어야 한다 · minTokens 보다 작은 문맥은 그냥 바꾼다
   //   (압축 뒤에도 문맥은 75k ~ 80k 다 — 시스템 글 · 도구 · 다시 붙는 파일 · FINDINGS 10.27 — 그래서 그보다 넉넉히 클 때만)
   preSwitchCompact: { enabled: true, minTokens: 200_000, timeoutSec: 600 },
+  // 폰 알림 (SPEC 14.8 · 사용자 승인 2026-11-28): askDelaySec = 답 대기가 이만큼 이어지면 알린다 (PC 에서 바로 답하는 것까지 울리지 않게)
+  //   subject = VAPID 의 연락처 (푸시 서버가 보는 값 · mailto: 또는 https:) — 메일을 적고 싶지 않으면 그대로
+  push: { askDelaySec: 30, subject: 'mailto:push@localhost' },
   allowLocalUi: false, // 개발용: 신원 헤더 없는 127.0.0.1 요청도 받는다 (dry-run 이거나 plan 모드 샌드박스일 때만 켤 수 있음)
   dryRun: true,
   resumePrompt: RESUME_PROMPT,
@@ -164,6 +167,8 @@ function validate(c) {
   need(typeof c.compactEnabled === 'boolean', 'compactEnabled: true/false');
   const pc = c.preSwitchCompact;
   need(isObj(pc) && typeof pc.enabled === 'boolean' && intIn(pc.minTokens, 0, 2_000_000) && intIn(pc.timeoutSec, 60, 3600), 'preSwitchCompact: enabled true/false · minTokens 0 ~ 2000000 · timeoutSec 60 ~ 3600');
+  const pu = c.push;
+  need(isObj(pu) && intIn(pu.askDelaySec, 0, 600) && typeof pu.subject === 'string' && /^(mailto:|https:\/\/)\S{3,200}$/.test(pu.subject), 'push: askDelaySec 0 ~ 600 · subject mailto: 또는 https: 주소');
   // 로컬 요청을 받으면서 실제로 세션을 다루는 것은 plan 모드 샌드박스뿐 (SPEC 15: 운영은 tailnet 신원만)
   need(
     !c.allowLocalUi || c.dryRun === true || (Array.isArray(c.extraClaudeArgs) && c.extraClaudeArgs.join(' ').includes('--permission-mode plan')),

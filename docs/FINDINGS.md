@@ -569,3 +569,8 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
 - `claude auth status --json` (`--json`이 기본 · `--text`도 있음) · data/probe에서 세션 환경 변수 없이 → 1초 안팎. 필드: `loggedIn` · `authMethod`(`claude.ai`) · `apiProvider` · `loginExpiresAt`(ISO 시각 · 이 PC는 2026-12-03 20:06 KST — 10.36의 경고 「11-30 ~ 12-03」의 끝) · `subscriptionType` · `planTier` · `email` · `orgId` · `orgName` · `storedClaudeAiLogin` 등
 - 데몬은 `loggedIn` · `loginExpiresAt`만 꺼낸다 (메일 · 조직은 남기지 않음 · SPEC 15). 확인할 때 값 이름만 보고 메일 · 조직 값은 찍지 않았다
 - 아직 못 본 것: 로그아웃했을 때의 출력과 끝 코드 · 로그인이 끝난 뒤 세션 기록에 남는 API 오류 모양. 그래서 기록의 인증 쪽 오류(`auth` · `oauth` · `401` 같은 글자)는 판단에 쓰지 않고 `claude auth status`를 5분 뒤 다시 부르는 데만 쓴다 (SPEC 14.2)
+
+### 10.38 폰 알림: Web Push 를 npm 없이 · 실제 푸시 서버까지 (2026-11-28)
+- 암호화(RFC 8291 aes128gcm)는 RFC 8291 5절 예제의 키 · salt로 돌려 중간 값(IKM · CEK · NONCE)과 최종 암호문이 바이트까지 같다. VAPID(RFC 8292)는 ES256 서명(`dsaEncoding: ieee-p1363`)을 그 공개 열쇠로 다시 풀어 확인 (`test/webpush.test.js`)
+- 끝에서 끝까지 (Edge headless · dry-run 시험 설정 · 별도 데이터 폴더 · 탭 · 세션은 건드리지 않음): 설정 `이 기기` 켬 → 구독 주소 `wns2-….notify.windows.com` (Edge = Microsoft WNS) → `시험` → 데몬이 WNS로 보냄 → 2xx → 서비스 워커가 풀어 `시험 알림 / 세션 매니저`를 띄움 (`getNotifications`로 확인). 같은 화면에서 설치 조건 오류 없음(`Page.getInstallabilityErrors` 빈 목록) · 서비스 워커 활성 · CSP 오류 없음
+- 폰(안드로이드 크롬 · FCM)은 아직 못 봤다 — 운영 반영 뒤 사용자 폰에서 `시험`으로 본다. 크롬은 홈 화면에 추가할 때 WebAPK를 만들려고 Google 서버가 아이콘을 받으러 올 수 있는데, tailnet 주소라 닿지 않으면 바로가기로 깔릴 수 있다 (알림은 그래도 온다 · 확인 필요)

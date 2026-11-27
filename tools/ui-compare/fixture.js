@@ -73,6 +73,7 @@ function status() {
     daemon: { version: '0.0.1', startedAt: NOW - 3 * 3600e3 - 5 * MIN, pid: 1234, dryRun: false, config: 'config.json', claudeVersion: '2.1.322', procCheck: 'ok' },
     updates: { channel: 'latest', installed: '2.1.322', latest: '2.1.330', checkedAt: NOW - MIN, error: null, checking: false, updating: false, outdated: 3 },
     login: { loggedIn: true, expiresAt: NOW + 5 * 86400e3 + 4 * 3600e3, checkedAt: NOW - MIN, error: null, checking: false, level: 'soon' }, // 로그인 만료 카드 (7일 안)
+    push: { publicKey: 'B' + 'A'.repeat(86), groups: { ask: true, mode: true, warn: false }, devices: [{ id: '0123456789ab', name: 'Android · Chrome', at: NOW - 86400e3 }, { id: 'ba9876543210', name: 'Windows · Edge', at: NOW - 2 * 86400e3 }], askDelaySec: 30 }, // 폰 알림 (SPEC 14.8)
     mode: {
       mode: 'opus',
       autoSwitch: true,
