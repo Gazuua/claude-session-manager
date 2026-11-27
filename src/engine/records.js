@@ -98,6 +98,8 @@ class Records {
         if (st.preCompact && st.preCompact.phase === 'running') st.preCompact.phase = 'done'; // 전환 전 압축이 끝났다 → 재시작기가 전환을 잇는다 (SPEC 8.2)
       }
       m.events.append({ kind: 'restart', action: '압축', slot: slot.id, text: `${kTok(r.pre)} → ${kTok(r.post)}` });
+    } else if (r.k === 'compact' && r.trigger === 'idle') {
+      m.events.append({ kind: 'restart', action: '쉴 때 압축', slot: slot.id, text: `${kTok(r.pre)} → ${kTok(r.post)}` }); // Claude Code 가 스스로 (SPEC 6.6)
     } else if (r.k === 'compactErr') {
       // 압축이 실패했다 — 기한(지금 압축 5분 · 전환 전 압축 10분)을 기다리지 않는다
       const st = m.state.slots[slot.id];

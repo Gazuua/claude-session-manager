@@ -86,7 +86,8 @@ function classify(j) {
     }
     if (j.subtype === 'compact_boundary') {
       const m = j.compactMetadata || {};
-      const trigger = m.trigger === 'manual' || m.trigger === 'auto' ? m.trigger : 'other';
+      // idle = Claude Code 의 쉴 때 압축 (2.1.332: trigger idle · 자리 비운 사이 써 둔 요약으로 하면 precompute · FINDINGS 10.44)
+      const trigger = m.trigger === 'manual' || m.trigger === 'auto' ? m.trigger : m.trigger === 'idle' || m.trigger === 'precompute' ? 'idle' : 'other';
       return { k: 'compact', t, trigger, pre: num(m.preTokens) || null, post: num(m.postTokens) || null };
     }
     if (j.subtype === 'turn_duration') return { k: 'turn', t };

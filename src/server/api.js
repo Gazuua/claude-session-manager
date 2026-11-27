@@ -6,7 +6,7 @@
  *     confirm 없이: 자동 전환 켜기/끄기 · 설정 저장(쉴 때) · 재부팅 후 이어서 진행 · 이어서 진행 · 폴더 추가 · 순서 · 폰 알림 · 켜기 · 전체 켜기 · 빠진 세션 띄우기
  * - 내부 (127.0.0.1 · 토큰): 실행 계획 묻기 · 상태 알리기 (래퍼) · 빠진 세션 띄우기 (bin/open-tabs.js · claude-all.bat) · 데몬 끄기 (PC 트레이 · bin/tray.ps1)
  * - /healthz?tray=1 요약 (health · PC 트레이) */
-const { folderChildren, normRel, MODEL_POLICIES, EFFORT_POLICIES } = require('../slots.js');
+const { folderChildren, normRel, MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT } = require('../slots.js');
 const { csrfOk, internalOk } = require('./security.js');
 
 const KINDS = new Set(['switch', 'restart', 'settings', 'system']);
@@ -32,7 +32,7 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null }) {
   };
   const needConfirm = (b) => b.confirm === true;
 
-  const validAc = (ac) => ac && typeof ac === 'object' && typeof ac.enabled === 'boolean' && cfg.autocompactWindows.includes(ac.window);
+  const validAc = (ac) => ac && typeof ac === 'object' && typeof ac.enabled === 'boolean' && cfg.autocompactWindows.includes(ac.window) && (ac.idle === undefined || IDLE_COMPACT.includes(ac.idle));
 
   const slotOps = {
     settings: async ({ id, body: b }) => {
@@ -233,16 +233,17 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null }) {
         if (!Array.isArray(b.slots) || b.slots.length > cfg.maxSlots || !b.slots.every(isSlotId)) return bad('slots');
         return out(monitor.setGroup({ name: b.name, slots: b.slots, old: b.old ?? null }));
       }),
-      // 전체 설정 (SPEC 14.4 · 14.6): 준 칸만 바꾼다 (모델 · effort · 자동 압축) · 언제나 confirm 필요 (모든 세션이 다시 뜰 수 있다)
+      // 전체 설정 (SPEC 14.4 · 14.6): 준 칸만 바꾼다 (모델 · effort · 자동 압축 · 쉴 때 압축 idle) · 언제나 confirm 필요 (모든 세션이 다시 뜰 수 있다)
       '/api/slots/settings': post(async ({ body: b }) => {
         if (b.model !== undefined && !MODEL_POLICIES.includes(b.model)) return bad('model');
         if (b.effort !== undefined && !EFFORT_POLICIES.includes(b.effort)) return bad('effort');
         if (b.autocompact !== undefined && !validAc(b.autocompact)) return bad('autocompact');
         if (b.apply !== undefined && b.apply !== 'idle' && b.apply !== 'now') return bad('apply');
-        if (b.model === undefined && b.effort === undefined && b.autocompact === undefined) return bad('empty');
+        if (b.idle !== undefined && !IDLE_COMPACT.includes(b.idle)) return bad('idle');
+        if (b.model === undefined && b.effort === undefined && b.autocompact === undefined && b.idle === undefined) return bad('empty');
         if (groupOf(b) === false) return bad('group');
         if (!needConfirm(b)) return bad('confirm', 428);
-        return out(monitor.updateAllSettings({ model: b.model, effort: b.effort, autocompact: b.autocompact, apply: b.apply || 'idle', group: groupOf(b) }));
+        return out(monitor.updateAllSettings({ model: b.model, effort: b.effort, autocompact: b.autocompact, idle: b.idle, apply: b.apply || 'idle', group: groupOf(b) }));
       }),
       // 예전 「전체 모델」 (옛 화면이 남아 있을 때) — 모델만 · 쉴 때
       '/api/slots/model': post(async ({ body: b }) => {

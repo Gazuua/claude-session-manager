@@ -366,7 +366,7 @@ test('전체 설정: effort 만 · 모델 + effort · 자동 압축 — 준 칸�
   assert.ok(!x.evs().some((e) => e[0] === '전체 설정'));
   assert.deepEqual(x.mon.updateAllSettings({ effort: 'xhigh' }), { ok: true, changed: ['a'] });
   const a = x.mon.slots[0];
-  assert.deepEqual([a.model, a.effort, a.autocompact], ['auto', 'xhigh', { enabled: true, window: 'auto' }], '모델 · 자동 압축은 그대로');
+  assert.deepEqual([a.model, a.effort, a.autocompact], ['auto', 'xhigh', { enabled: true, window: 'auto', idle: 'on' }], '모델 · 자동 압축은 그대로');
   assert.deepEqual(x.evs().at(-1), ['전체 설정', 'effort xhigh · 세션 1개 · 쉴 때']);
   await x.mon.tick();
   assert.deepEqual([x.view().pending, x.st().restartIntent.reason, x.st().preCompact], [true, '설정 변경(effort xhigh)', undefined], 'effort 만 바뀌면 먼저 압축하지 않는다 (모델이 같아 캐시가 그대로)');
@@ -375,7 +375,7 @@ test('전체 설정: effort 만 · 모델 + effort · 자동 압축 — 준 칸�
   y.up(100);
   await y.mon.tick();
   assert.deepEqual(y.mon.updateAllSettings({ model: 'fable', effort: 'max', autocompact: { enabled: false }, apply: 'now' }), { ok: true, changed: ['a'] });
-  assert.deepEqual([y.mon.slots[0].model, y.mon.slots[0].effort, y.mon.slots[0].autocompact], ['fable', 'max', { enabled: false, window: 'auto' }]);
+  assert.deepEqual([y.mon.slots[0].model, y.mon.slots[0].effort, y.mon.slots[0].autocompact], ['fable', 'max', { enabled: false, window: 'auto', idle: 'on' }]);
   assert.deepEqual(y.evs().at(-1), ['전체 설정', '모델 Fable · effort max · 자동 압축 꺼짐 · 세션 1개 · 지금']);
   assert.equal(y.st().applyWhen, 'now');
   await y.mon.tick();

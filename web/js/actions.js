@@ -8,9 +8,11 @@ import { render, openLayer, closeLayer, renderLayer, toast } from './frame.js';
 import { cmdTargets } from './screens/sessions.js';
 import { KEEP } from './dialogs.js';
 
-/** 자동 압축 ↔ 한 줄 고르기 값 (auto · 200k · 500k · 1m · off — 설정 창 셋 · PC 표의 고르기 칸이 같이 쓴다) */
+/** 자동 압축 ↔ 한 줄 고르기 값 (auto · 200k · 500k · 1m · off — 설정 창 셋 · PC 표의 고르기 칸이 같이 쓴다)
+ *  idle = 쉴 때 압축 (on · 100k · off · SPEC 6.6) — 안 주면 보내지 않는다 (서버가 그 세션 것 그대로) */
 export const acKey = (ac) => (ac && ac.enabled === false ? 'off' : (ac && ac.window) || 'auto');
-export const acOf = (k) => (k === 'off' ? { enabled: false, window: 'auto' } : { enabled: true, window: k });
+export const idleKey = (ac) => (ac && ac.idle) || 'on';
+export const acOf = (k, idle) => ({ ...(k === 'off' ? { enabled: false, window: 'auto' } : { enabled: true, window: k }), ...(idle ? { idle } : {}) });
 
 /** 보내고 결과를 알린다 — 창이 열려 있으면 그동안 막고, 되면 닫는다 · failText 는 글자 또는 (응답) => 글자 */
 export async function act(promise, okText, failText) {
@@ -232,7 +234,7 @@ export function confirmCompact(id) {
 /** 전체 설정 (SPEC 14.4 · 2026-11-26): 세션 하나의 설정 창과 같은 칸(모델 · effort · 자동 압축 · 적용) + 칸마다 「그대로」
  *  바뀌는 세션 · 다시 시작 · 먼저 압축 수를 고를 때마다 보여 준다 · 바뀌는 것이 없으면 저장 단추를 숨긴다 */
 export function openAllDialog() {
-  const L = { kind: 'all', form: { model: KEEP, effort: KEEP, ac: KEEP, apply: 'idle' } };
+  const L = { kind: 'all', form: { model: KEEP, effort: KEEP, ac: KEEP, idle: KEEP, apply: 'idle' } };
   L.summary = () => allSummary(L.form);
   L.off = () => !allChanged(L.form).length;
   openLayer(L);
@@ -244,16 +246,18 @@ const effortOf = (policy, fam) => (policy === 'auto' ? ((data.status.caps.effort
 function afterOf(v, f) {
   const model = f.model === KEEP ? v.model : f.model;
   const fam = familyOf(model);
-  const ac = f.ac === KEEP ? v.autocompact : acOf(f.ac);
+  const ac = { ...(f.ac === KEEP ? v.autocompact : acOf(f.ac)), idle: f.idle === KEEP ? idleKey(v.autocompact) : f.idle };
   return { fam, effort: effortOf(f.effort === KEEP ? v.effort : f.effort, fam), ac };
 }
-const allChanged = (f) => scopeSlots().filter((v) => (f.model !== KEEP && v.model !== f.model) || (f.effort !== KEEP && v.effort !== f.effort) || (f.ac !== KEEP && acKey(v.autocompact) !== f.ac));
+const allChanged = (f) =>
+  scopeSlots().filter((v) => (f.model !== KEEP && v.model !== f.model) || (f.effort !== KEEP && v.effort !== f.effort) || (f.ac !== KEEP && acKey(v.autocompact) !== f.ac) || (f.idle !== KEEP && (f.ac === KEEP ? v.autocompact.enabled !== false : f.ac !== 'off') && idleKey(v.autocompact) !== f.idle));
 /** 다시 뜰 세션: 관리 탭으로 떠 있고 · 띄운 사양과 바뀐 뒤의 목표가 다르다 (서버 sameSpec 과 같은 비교) */
 function relaunches(v, a) {
   const l = v.launched;
   if (!v.wrapper || !l) return false;
   const la = l.autocompact || {};
-  return l.model !== a.fam || (l.effort || null) !== (a.effort || null) || !!la.enabled !== !!a.ac.enabled || (la.window || null) !== (a.ac.enabled ? a.ac.window || 'auto' : null);
+  const idleL = la.enabled ? la.idle || 'on' : null;
+  return l.model !== a.fam || (l.effort || null) !== (a.effort || null) || !!la.enabled !== !!a.ac.enabled || (la.window || null) !== (a.ac.enabled ? a.ac.window || 'auto' : null) || idleL !== (a.ac.enabled ? a.ac.idle || 'on' : null);
 }
 function allSummary(f) {
   const ch = allChanged(f);
@@ -275,7 +279,8 @@ export function saveAll(L) {
   const body = { apply: f.apply, confirm: true, ...(g ? { group: g } : {}) };
   if (f.model !== KEEP) body.model = f.model;
   if (f.effort !== KEEP) body.effort = f.effort;
-  if (f.ac !== KEEP) body.autocompact = acOf(f.ac);
+  if (f.ac !== KEEP) body.autocompact = acOf(f.ac, f.idle !== KEEP && f.ac !== 'off' ? f.idle : undefined);
+  else if (f.idle !== KEEP) body.idle = f.idle; // 쉴 때 압축만 (자동 압축 · 기준은 세션마다 그대로)
   const send = () => act(postJson('api/slots/settings', body), `${head} 설정 · 세션 ${ch.length}개`, (r) => `${head} 설정 안 함 · ${(r.body && r.body.error) || '실패'}`);
   const busy = f.apply === 'now' ? ch.filter((v) => v.busy && relaunches(v, afterOf(v, f))).length : 0;
   if (busy) {
@@ -288,14 +293,14 @@ export function saveAll(L) {
 export function openSlotDialog(id) {
   const v = slotOf(id);
   if (!v) return;
-  openLayer({ kind: 'slot', id, form: { model: v.model, effort: v.effort, ac: acKey(v.autocompact), apply: 'idle' } });
+  openLayer({ kind: 'slot', id, form: { model: v.model, effort: v.effort, ac: acKey(v.autocompact), idle: idleKey(v.autocompact), apply: 'idle' } });
 }
 
 /** 저장 (지금 + 작업 중이면 확인 창 · SPEC 14.4) */
 export function saveSlot(id, form) {
   const v = slotOf(id);
   if (!v) return;
-  const body = { model: form.model, effort: form.effort, autocompact: acOf(form.ac), apply: form.apply };
+  const body = { model: form.model, effort: form.effort, autocompact: acOf(form.ac, form.ac === 'off' ? undefined : form.idle), apply: form.apply };
   const send = (confirm) => act(postJson(`api/slots/${encodeURIComponent(id)}/settings`, confirm ? { ...body, confirm: true } : body), `설정 · ${v.title}`, `설정 실패 · ${v.title}`);
   if (form.apply === 'now' && v.busy) {
     openLayer({ kind: 'confirm', title: `${v.title} 지금 적용`, detail: '<span class="st-bad">작업 중 · 지금 끊김</span>', ok: '적용', danger: true, run: () => send(true) });
@@ -308,7 +313,7 @@ export function saveSlot(id, form) {
 export function onTableSelect(sel) {
   const v = slotOf(sel.dataset.id);
   if (!v) return;
-  const form = { model: v.model, effort: v.effort, ac: acKey(v.autocompact), apply: 'idle' };
+  const form = { model: v.model, effort: v.effort, ac: acKey(v.autocompact), idle: idleKey(v.autocompact), apply: 'idle' };
   let what = '';
   if (sel.dataset.field === 'model') {
     form.model = sel.value;

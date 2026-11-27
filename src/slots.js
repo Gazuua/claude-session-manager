@@ -17,8 +17,13 @@ const slotsFile = (cfg) => path.join(cfg.dataDir, 'slots.json');
 const GROUP_RE = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,19}$/u;
 const validGroupName = (g) => typeof g === 'string' && GROUP_RE.test(g) && g.trim() === g && g !== '전체';
 
+// 쉴 때 압축 (Claude Code 의 idleCompaction · SPEC 6.6 · 사용자 요청 2026-11-28): on = 켬 (Claude Code 기본 · 문맥 20만 토큰부터) · 100k = 10만부터 · off = 끔
+const IDLE_COMPACT = ['on', '100k', 'off'];
+/** 자동 압축 값 다듬기: 켬/끔 · 기준 · 쉴 때 압축 (없으면 on) */
+const normAc = (ac = {}) => ({ enabled: ac.enabled !== false, window: ac.window || 'auto', idle: IDLE_COMPACT.includes(ac.idle) ? ac.idle : 'on' });
+
 function newSlot({ id, title, dir, order, protected: prot = false, model = 'auto', effort = 'auto', autocompact = { enabled: true, window: 'auto' }, parked = false }, now = Date.now()) {
-  return { id, title, dir, order, protected: !!prot, model, effort, autocompact: { enabled: autocompact.enabled !== false, window: autocompact.window || 'auto' }, ...(parked ? { parked: true } : {}), addedAt: new Date(now).toISOString() };
+  return { id, title, dir, order, protected: !!prot, model, effort, autocompact: normAc(autocompact), ...(parked ? { parked: true } : {}), addedAt: new Date(now).toISOString() };
 }
 
 /** 꺼 둠을 켜거나 푼다 (새 레코드 · 풀면 키를 뺀다) */
@@ -44,7 +49,7 @@ function validateSlot(s, cfg) {
   if (!MODEL_POLICIES.includes(s.model)) p.push('model');
   if (!EFFORT_POLICIES.includes(s.effort)) p.push('effort');
   const ac = s.autocompact;
-  if (!ac || typeof ac.enabled !== 'boolean' || !cfg.autocompactWindows.includes(ac.window)) p.push('autocompact');
+  if (!ac || typeof ac.enabled !== 'boolean' || !cfg.autocompactWindows.includes(ac.window) || (ac.idle !== undefined && !IDLE_COMPACT.includes(ac.idle))) p.push('autocompact');
   return p;
 }
 
@@ -215,4 +220,4 @@ function folderCandidates(cfg, slots) {
   return (folderChildren(cfg, slots, '') || []).filter((c) => !c.managed).map((c) => ({ name: c.name, dir: c.dir }));
 }
 
-module.exports = { MODEL_POLICIES, EFFORT_POLICIES, MAX_DEPTH, validGroupName, newSlot, withParked, initSlots, validateSlot, loadSlots, saveSlots, slotPath, dirParts, normRel, realFolder, folderChildren, folderCandidates, addableDir, validFolderName, createFolder };
+module.exports = { MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT, normAc, MAX_DEPTH, validGroupName, newSlot, withParked, initSlots, validateSlot, loadSlots, saveSlots, slotPath, dirParts, normRel, realFolder, folderChildren, folderCandidates, addableDir, validFolderName, createFolder };

@@ -11,7 +11,7 @@ const { pidExists } = require('../win/proc.js');
 const { hasConversation } = require('../claude/projects.js');
 const { newSessionId } = require('../claude/launchspec.js');
 const { verifyTarget } = require('../win/kill.js');
-const { saveSlots, validGroupName, addableDir, dirParts, normRel, newSlot, withParked, validFolderName, createFolder, MODEL_POLICIES, EFFORT_POLICIES } = require('../slots.js');
+const { saveSlots, validGroupName, addableDir, dirParts, normRel, newSlot, withParked, validFolderName, createFolder, MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT, normAc } = require('../slots.js');
 
 /** 탭 이름 기본값: 폴더의 마지막 마디 · 이미 있으면 「위 마디-마지막 마디」 (여러 단계 폴더에서 같은 이름이 흔하다 · 예: app) */
 function defaultTitle(dir, slots) {
@@ -25,6 +25,8 @@ function defaultTitle(dir, slots) {
 const CLOSE_WAIT_MS = 15_000; // 끄기 · 빼기 뒤 탭이 닫히기를 기다리는 시간 — 그동안의 켜기는 받지 않는다 (닫히는 탭과 새 탭이 엇갈리지 않게)
 const POLICY_LABEL = { auto: '자동', ...FAMILY_LABEL };
 const acText = (ac) => (ac.enabled ? `켜짐 · ${ac.window}` : '꺼짐');
+const IDLE_TEXT = { on: '20만부터', '100k': '10만부터', off: '끔' }; // 쉴 때 압축 (SPEC 6.6)
+const idleOf = (ac) => normAc(ac).idle;
 
 class SlotActions {
   /** m: 감시(monitor) — cfg · slots(바꾸면 다시 넣는다) · state · events · now · save · kick · tick · snap · viewById · launch · procQuery · restarter */
@@ -38,11 +40,13 @@ class SlotActions {
     const i = m.slots.findIndex((s) => s.id === id);
     if (i < 0) return { ok: false, status: 404, error: 'slot' };
     const old = m.slots[i];
-    const next = { ...old, model: model ?? old.model, effort: effort ?? old.effort, autocompact: autocompact ? { enabled: !!autocompact.enabled, window: autocompact.window || 'auto' } : old.autocompact };
+    // 쉴 때 압축을 안 보냈으면(PC 표의 고르기 칸 · 옛 화면) 그 세션의 것 그대로
+    const next = { ...old, model: model ?? old.model, effort: effort ?? old.effort, autocompact: autocompact ? normAc({ ...autocompact, idle: autocompact.idle ?? idleOf(old.autocompact || {}) }) : old.autocompact };
     const parts = [];
     if (next.model !== old.model) parts.push(`모델 ${POLICY_LABEL[next.model]}`);
     if (next.effort !== old.effort) parts.push(`effort ${next.effort === 'auto' ? '자동' : next.effort}`);
     if (acText(next.autocompact) !== acText(old.autocompact)) parts.push(`자동 압축 ${acText(next.autocompact)}`);
+    if (idleOf(next.autocompact) !== idleOf(old.autocompact || {})) parts.push(`쉴 때 압축 ${IDLE_TEXT[idleOf(next.autocompact)]}`);
     if (!parts.length) return { ok: true, changed: false };
     const list = [...m.slots];
     list[i] = next;
@@ -67,20 +71,35 @@ class SlotActions {
     return list.length ? list : null;
   }
 
-  updateAllSettings({ model, effort, autocompact, apply = 'idle', group } = {}) {
+  /** idle = 쉴 때 압축만 바꿀 때 (자동 압축 켬 · 기준은 세션마다 그대로) */
+  updateAllSettings({ model, effort, autocompact, idle, apply = 'idle', group } = {}) {
     const m = this.m;
     const pool = this.scoped(group);
     if (!pool) return { ok: false, status: 404, error: 'group' };
     if (model !== undefined && !MODEL_POLICIES.includes(model)) return { ok: false, status: 400, error: 'model' };
     if (effort !== undefined && !EFFORT_POLICIES.includes(effort)) return { ok: false, status: 400, error: 'effort' };
     if (autocompact !== undefined && !(autocompact && typeof autocompact.enabled === 'boolean' && m.cfg.autocompactWindows.includes(autocompact.window || 'auto'))) return { ok: false, status: 400, error: 'autocompact' };
-    if (model === undefined && effort === undefined && autocompact === undefined) return { ok: false, status: 400, error: 'empty' };
-    const ac = autocompact ? { enabled: autocompact.enabled, window: autocompact.window || 'auto' } : undefined;
-    const differs = (s) => (model !== undefined && s.model !== model) || (effort !== undefined && s.effort !== effort) || (ac && acText(s.autocompact) !== acText(ac));
+    if (idle !== undefined && !IDLE_COMPACT.includes(idle)) return { ok: false, status: 400, error: 'idle' };
+    if (model === undefined && effort === undefined && autocompact === undefined && idle === undefined) return { ok: false, status: 400, error: 'empty' };
+    // 세션마다 바뀐 뒤의 자동 압축: 준 칸만 덮는다 (쉴 때 압축은 idle 또는 autocompact.idle · 안 주면 그 세션 것)
+    const acFor = (s) => {
+      const base = normAc(s.autocompact || {});
+      if (autocompact) Object.assign(base, { enabled: autocompact.enabled, window: autocompact.window || 'auto' });
+      const id2 = idle ?? (autocompact && autocompact.idle);
+      if (id2) base.idle = id2;
+      return base;
+    };
+    const touchAc = autocompact !== undefined || idle !== undefined;
+    const differs = (s) => (model !== undefined && s.model !== model) || (effort !== undefined && s.effort !== effort) || (touchAc && (acText(s.autocompact) !== acText(acFor(s)) || idleOf(s.autocompact || {}) !== acFor(s).idle));
     const ids = pool.filter(differs).map((s) => s.id);
-    for (const id of ids) this.updateSettings(id, { model, effort, autocompact: ac, apply, log: false });
+    for (const id of ids) {
+      const s = pool.find((x) => x.id === id);
+      this.updateSettings(id, { model, effort, autocompact: touchAc ? acFor(s) : undefined, apply, log: false });
+    }
     if (ids.length) {
-      const what = [model !== undefined && `모델 ${POLICY_LABEL[model]}`, effort !== undefined && `effort ${effort === 'auto' ? '자동' : effort}`, ac && `자동 압축 ${acText(ac)}`].filter(Boolean).join(' · ');
+      const ac = autocompact ? normAc(autocompact) : null;
+      const idleNew = idle ?? (autocompact && autocompact.idle);
+      const what = [model !== undefined && `모델 ${POLICY_LABEL[model]}`, effort !== undefined && `effort ${effort === 'auto' ? '자동' : effort}`, ac && `자동 압축 ${acText(ac)}`, idleNew && `쉴 때 압축 ${IDLE_TEXT[idleNew]}`].filter(Boolean).join(' · ');
       m.events.append({ kind: 'settings', action: `${group || '전체'} 설정`, text: `${what} · 세션 ${ids.length}개 · ${apply === 'now' ? '지금' : '쉴 때'}` });
       m.save();
     }

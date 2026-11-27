@@ -222,9 +222,9 @@ test('전체 설정 (SPEC 14.4 · 14.6): 준 칸만 넘긴다 · 칸이 하나�
   assert.equal((await call('/api/slots/settings', { effort: 'max', apply: 'later', confirm: true })).status, 400);
   assert.deepEqual(got, [], '거절된 것은 감시까지 가지 않는다');
   assert.deepEqual((await call('/api/slots/settings', { effort: 'max', confirm: true })).body, { ok: true, changed: ['a'] });
-  assert.deepEqual(got.at(-1), { model: undefined, effort: 'max', autocompact: undefined, apply: 'idle', group: undefined });
+  assert.deepEqual(got.at(-1), { model: undefined, effort: 'max', autocompact: undefined, idle: undefined, apply: 'idle', group: undefined });
   await call('/api/slots/settings', { model: 'opus', effort: 'auto', autocompact: { enabled: false, window: 'auto' }, apply: 'now', confirm: true });
-  assert.deepEqual(got.at(-1), { model: 'opus', effort: 'auto', autocompact: { enabled: false, window: 'auto' }, apply: 'now', group: undefined });
+  assert.deepEqual(got.at(-1), { model: 'opus', effort: 'auto', autocompact: { enabled: false, window: 'auto' }, idle: undefined, apply: 'now', group: undefined });
   await call('/api/slots/settings', { effort: 'max', group: 'hyper', confirm: true });
   assert.equal(got.at(-1).group, 'hyper', '묶음 하나만 (SPEC 12.7)');
   assert.equal((await call('/api/slots/settings', { effort: 'max', group: 3, confirm: true })).status, 400);

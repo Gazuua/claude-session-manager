@@ -50,7 +50,7 @@ export function tokens(n) {
   if (n >= 1000) return `${Math.round(n / 1000)}k`;
   return String(n);
 }
-export const acLabel = (ac) => (ac && ac.enabled === false ? '꺼짐' : `켜짐 · ${WIN[(ac && ac.window) || 'auto']}`);
+export const acLabel = (ac) => (ac && ac.enabled === false ? '꺼짐' : `켜짐 · ${WIN[(ac && ac.window) || 'auto']}${ac && ac.idle === 'off' ? ' · 쉴 때 압축 끔' : ac && ac.idle === '100k' ? ' · 쉴 때 10만' : ''}`);
 /** 백그라운드 셸이 얼마나 돌았나 (SPEC 18) */
 export const runFor = (since) => (!since ? '' : data.status.now - since < 60_000 ? '방금 시작' : `<span class="num">${ago(data.status.now - since)}</span>째`);
 

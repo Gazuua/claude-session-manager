@@ -4,7 +4,7 @@
  *   phase: start(래퍼가 막 뜸) · exit(claude 가 끝남) · manual(사용자가 Enter)
  *   결과: run(실행) · prompt(「세션 종료됨」에서 기다림) · stop(래퍼도 끝냄 → 탭 닫힘) · detach(관리 끝 · 일반 탭처럼) */
 const crypto = require('node:crypto');
-const { computeSpec, buildArgs, resumePrompt, newSessionId } = require('./launchspec.js');
+const { computeSpec, buildArgs, launchEnv, resumePrompt, newSessionId } = require('./launchspec.js');
 const { findTranscript, latestSession } = require('./projects.js');
 const { slotPath } = require('../slots.js');
 
@@ -37,8 +37,7 @@ function runPlan(cfg, slot, state, { session, firstInput = null, reason = null, 
     launchId: crypto.randomBytes(6).toString('hex'),
     claudePath: cfg.claudePath,
     args: [...cfg.claudePrefixArgs, ...buildArgs(spec, session, text, cfg)],
-    // 환경 변수 CLAUDE_CODE_EFFORT_LEVEL 이 --effort 옵션보다 앞선다 (FINDINGS 10.12) → effort 를 정했으면 그 claude 에게만 같은 값으로 넘긴다
-    env: spec.effort ? { CLAUDE_CODE_EFFORT_LEVEL: spec.effort } : {},
+    env: launchEnv(spec), // 그 claude 에게만 (effort · 쉴 때 압축 기준 · launchspec.js)
     cwd: slotPath(cfg, slot),
     spec,
     sessionId: session.resumeId || session.newId || null,

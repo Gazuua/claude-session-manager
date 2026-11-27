@@ -608,3 +608,11 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
 - GDI ClearType(lfQuality 5)를 메모리 그림(GDI+ `GetHdc` · 24비트)에 그리면 글자 색이 무시된다: 회색 #918e86 이 가장 진한 화소 (13, 11, 13) — 맑은 고딕도 같다 · 회색조(lfQuality 4)는 (145, 142, 134) 로 맞음 → 회색조 (화면의 `-webkit-font-smoothing: antialiased`와도 같다)
 - 창: `WS_EX_LAYERED` + `UpdateLayeredWindow` (그림자 `--sh-pop` 두 겹은 상자 흐림 세 번으로 가우스 근사 · 둥근 모서리는 거리 함수) · 투명도 4/255 아래는 0 으로 — 그 위 눌림은 뒤 창으로
 - 실제 창 (이 PC · 100%): 들어올 때 60ms 에 투명도 141 · 오른쪽에서 13px → 560ms 에 제자리 255 · 다섯째가 오면 가장 오래된 것이 흐려지며 빠지고 남은 것이 자리를 옮김 · 답한 답 대기 닫힘 · 누르면 그 화면 · 3초짜리 저절로 · 앞 창(GetForegroundWindow) 그대로 · `ActiveForm` 없음
+
+### 10.44 Claude Code 의 쉴 때 압축 (2.1.332 · 2026-11-28)
+- 사용자 질문: 「한가할 때 압축」은 Claude Code 에 내장된 idle compaction 과 같지 않나 → 설치된 claude.exe 에서 확인
+- 설정 `idleCompaction` (기본 켜짐 · 끄는 법이 화면 문구에 있다: `turn off with "idleCompaction": false in settings.json`) · `/config` 의 「Idle compaction」
+- 하는 조건 (안 하는 이유 이름): 자동 압축 켜짐(compaction_off) · idleCompaction 켜짐(idle_compaction_off) · 프롬프트 캐시 1시간(not_one_hour) · 캐시가 아직 살아 있음(lapsed) · 문맥 ≥ max(10만, `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` ?? 20만)(small) · 한도 가까움 아님(near_limit)
+- 기록: 압축 줄 `compactMetadata.trigger` = `idle` (쉬는 동안 · 「Compacted while idle, before the prompt cache expired」) · `precompute` (자리 비운 사이 써 둔 요약)
+- 이 PC: 최근 기록 8개 모두 1시간 캐시를 쓴다 (`ephemeral_1h_input_tokens`) · 그런데 기록 20개의 압축 161번이 모두 `auto` 142 · `manual` 19 — `idle`은 0번 (20만 문턱 · 또는 계정 쪽 기능 스위치) → 문턱을 10만으로 낮추는 칸과 일어났을 때의 로그를 넣었다 (SPEC 6.6)
+- 같이 찾음: `CLAUDE_CODE_DISABLE_TERMINAL_TITLE` — claude 가 탭 제목을 `Claude Code`로 덮어쓰지 않게 (SPEC 14.7 탭으로 가기)

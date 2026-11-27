@@ -1,6 +1,6 @@
 /* 겹치는 것의 내용 (SPEC 14.4): 확인 창 · 아래 시트(폰 ⋯ · 전체) · 설정 창 · 셸 목록 · 쉴 때/지금 팝업
  * 설정 창은 셋이 같은 칸 · 같은 차례다 (2026-11-26 사용성 정리): 세션 하나(slot) · 전체(all — 칸마다 「그대로」가 맨 앞) · 폴더 추가(add)
- *   모델 · effort · 자동 압축(한 줄 고르기 — PC 표의 고르기 칸과 같은 목록) · 적용(쉴 때 · 지금 — 하나 · 전체)
+ *   모델 · effort · 자동 압축(한 줄 고르기 — PC 표의 고르기 칸과 같은 목록) · 쉴 때 압축(자동 압축이 켜졌을 때만 · SPEC 6.6) · 적용(쉴 때 · 지금 — 하나 · 전체)
  * 켜고 끄는 것은 스위치 (hyper_hq 6.4.1 · fmt.js sw) — 폴더 추가의 「새 대화」 · 「바로 켜기」
  * ui.layer = { kind, …, busy } — busy 동안은 단추를 막는다 · 여닫기는 frame.js · 누름은 events.js
  * 창이 보여 줄 계산(전체 설정의 바뀌는 세션 수 등)은 여는 쪽(actions.js)이 함수로 넘긴다 — 여기는 그리기만 */
@@ -12,6 +12,8 @@ import { menuBody, bulkMenuBody, statusTime, subLine, stOf, ALL } from './screen
 export const KEEP = 'keep';
 /** 자동 압축 고르기의 값: 기준(auto · 200k · 500k · 1m) 또는 꺼짐 */
 export const AC_KEYS = [...WINDOWS, 'off'];
+/** 쉴 때 압축 (Claude Code 의 idleCompaction · SPEC 6.6): 20만부터(기본) · 10만부터 · 끔 */
+export const IDLE_KEYS = ['on', '100k', 'off'];
 
 export function layerHtml(L) {
   const dis = L.busy ? ' disabled' : '';
@@ -58,14 +60,18 @@ const keepLabel = (f) => (x) => (x === KEEP ? '그대로' : f(x));
 const modelName = (m) => POLICY[m];
 const effortName = (e) => (e === 'auto' ? '자동' : e);
 const acName = (k) => (k === 'off' ? '꺼짐' : WIN[k]);
+const IDLE_NAME = { on: '20만부터', '100k': '10만부터', off: '끔' };
+const idleName = (k) => IDLE_NAME[k];
 
-/** 설정 칸: 모델 · effort · 자동 압축 (세 창이 같은 것) — keep = 전체 설정 (칸마다 「그대로」가 맨 앞) */
+/** 설정 칸: 모델 · effort · 자동 압축 · 쉴 때 압축 (세 창이 같은 것) — keep = 전체 설정 (칸마다 「그대로」가 맨 앞)
+ *  쉴 때 압축은 자동 압축이 꺼져 있으면 숨긴다 (Claude Code 에서 같이 꺼진다) */
 function settingRows(f, keep = false) {
   const list = (xs) => (keep ? [KEEP, ...xs] : xs);
   const label = (fn) => (keep ? keepLabel(fn) : fn);
   return `<div class="fr"><span>모델</span>${choices('model', list(MODELS), f.model, label(modelName))}</div>
 <div class="fr"><span>effort</span>${choices('effort', list(EFFORTS), f.effort, label(effortName))}</div>
-<div class="fr"><span>자동 압축</span>${choices('ac', list(AC_KEYS), f.ac, label(acName))}</div>`;
+<div class="fr"><span>자동 압축</span>${choices('ac', list(AC_KEYS), f.ac, label(acName))}</div>${f.ac === 'off' ? '' : `
+<div class="fr"><span>쉴 때 압축</span>${choices('idle', list(IDLE_KEYS), f.idle, label(idleName))}</div>`}`;
 }
 
 /** 창 틀 (편집 창 .edm): 머리 · 몸 · 바닥 (취소 · 확인 단추 — saveText 가 없으면 확인 단추를 숨긴다) */

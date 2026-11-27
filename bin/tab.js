@@ -175,9 +175,10 @@ async function runClaude(plan, onSpawn) {
   return new Promise((resolve) => {
     const t0 = Date.now();
     let child;
-    // 계획이 정한 환경 변수는 정해 둔 것만 받는다 (effort)
+    // 계획이 정한 환경 변수는 정해 둔 것만 받는다 (effort · 쉴 때 압축 기준 · claude/launchspec.js launchEnv)
     const extra = {};
     if (plan.env && /^(low|medium|high|xhigh|max)$/.test(plan.env.CLAUDE_CODE_EFFORT_LEVEL || '')) extra.CLAUDE_CODE_EFFORT_LEVEL = plan.env.CLAUDE_CODE_EFFORT_LEVEL;
+    if (plan.env && /^[1-9]\d{4,6}$/.test(plan.env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS || '')) extra.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS = plan.env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS;
     try {
       child = spawn(plan.claudePath, plan.args, { cwd: plan.cwd, stdio: 'inherit', env: { ...base, ...extra }, windowsHide: false });
     } catch (e) {

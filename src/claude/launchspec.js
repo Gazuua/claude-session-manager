@@ -1,8 +1,9 @@
 'use strict';
 /* 실행 사양 (SPEC 6): 슬롯 설정 + 모드 → claude 를 띄울 옵션
- * 비교(적용 대기 판단)는 모델 · effort · 자동 압축만 — 세션 지정 · 첫 입력은 띄울 때마다 다르다 */
+ * 비교(적용 대기 판단)는 모델 · effort · 자동 압축(쉴 때 압축 포함)만 — 세션 지정 · 첫 입력은 띄울 때마다 다르다 */
 const crypto = require('node:crypto');
 const { FAMILY_LABEL } = require('./models.js');
+const { normAc } = require('../slots.js');
 
 /** 모델 정책 → 목표 모델 키 (auto 는 모드를 따른다) */
 const targetModelKey = (slot, mode) => (slot.model === 'auto' ? (mode === 'opus' ? 'opus' : 'fable') : slot.model);
@@ -10,9 +11,10 @@ const targetModelKey = (slot, mode) => (slot.model === 'auto' ? (mode === 'opus'
 function computeSpec(slot, mode, cfg) {
   const modelKey = targetModelKey(slot, mode);
   const effort = slot.effort === 'auto' ? (cfg.effortDefaults[modelKey] ?? null) : slot.effort;
-  const ac = slot.autocompact || { enabled: true, window: 'auto' };
-  const enabled = ac.enabled !== false;
-  return { modelKey, model: cfg.models[modelKey], effort, autocompact: { enabled, window: enabled ? ac.window || 'auto' : null } };
+  const ac = normAc(slot.autocompact || {});
+  const enabled = ac.enabled;
+  // 쉴 때 압축은 자동 압축이 켜져 있어야 돈다 (Claude Code) — 꺼져 있으면 null
+  return { modelKey, model: cfg.models[modelKey], effort, autocompact: { enabled, window: enabled ? ac.window : null, idle: enabled ? ac.idle : null } };
 }
 
 function sameSpec(a, b) {
@@ -21,15 +23,30 @@ function sameSpec(a, b) {
     a.model === b.model &&
     (a.effort ?? null) === (b.effort ?? null) &&
     !!a.autocompact?.enabled === !!b.autocompact?.enabled &&
-    (a.autocompact?.window ?? null) === (b.autocompact?.window ?? null)
+    (a.autocompact?.window ?? null) === (b.autocompact?.window ?? null) &&
+    idleOf(a.autocompact) === idleOf(b.autocompact)
   );
 }
+/** 쉴 때 압축 값 (이 기능 전에 띄운 세션의 사양에는 없다 = Claude Code 기본 on) */
+const idleOf = (ac) => (ac && ac.enabled !== false ? ac.idle || 'on' : null);
 
-/** 자동 압축 옵션 — 둘 다 아직 확인 전이다 (FINDINGS 8절 11 · 12번 · Phase 3 샌드박스에서 확인) */
+/** 자동 압축 옵션 (FINDINGS 8절 11 · 12번) · 쉴 때 압축 끔 = 그 세션에만 idleCompaction false (settings.json 은 그대로 · FINDINGS 10.44) */
 function autocompactArgs(ac) {
   if (!ac || ac.enabled === false) return ['--settings', JSON.stringify({ autoCompactEnabled: false })];
-  if (ac.window && ac.window !== 'auto') return ['--autocompact', ac.window];
-  return [];
+  const a = [];
+  if (ac.idle === 'off') a.push('--settings', JSON.stringify({ idleCompaction: false }));
+  if (ac.window && ac.window !== 'auto') a.push('--autocompact', ac.window);
+  return a;
+}
+
+/** 그 claude 에게만 넘길 환경 변수 (래퍼가 정해 둔 이름 · 값만 받는다 · bin/tab.js)
+ *  - CLAUDE_CODE_EFFORT_LEVEL: 이 변수가 --effort 옵션보다 앞선다 (FINDINGS 10.12) → effort 를 정했으면 같은 값으로
+ *  - CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: 쉴 때 압축 기준 (Claude Code 기본 20만 · 10만 아래는 Claude Code 가 10만으로 올린다 · FINDINGS 10.44) */
+function launchEnv(spec) {
+  const env = {};
+  if (spec.effort) env.CLAUDE_CODE_EFFORT_LEVEL = spec.effort;
+  if (spec.autocompact && spec.autocompact.idle === '100k') env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS = '100000';
+  return env;
 }
 
 /** session: { resumeId } | { continueLast: true } | { newId } (SPEC 6.4) */
@@ -53,4 +70,4 @@ const newSessionId = () => crypto.randomUUID();
 const launchText = (spec, firstInput) =>
   [FAMILY_LABEL[spec.modelKey] || spec.model, spec.effort, firstInput === 'resume' ? '이어서 진행' : firstInput === 'compact' ? '압축' : null].filter(Boolean).join(' · ');
 
-module.exports = { targetModelKey, computeSpec, sameSpec, buildArgs, resumePrompt, newSessionId, launchText };
+module.exports = { targetModelKey, computeSpec, sameSpec, launchEnv, buildArgs, resumePrompt, newSessionId, launchText };

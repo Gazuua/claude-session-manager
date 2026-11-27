@@ -232,7 +232,7 @@ function titleFor(dir) {
 /** conv: 그 폴더에 지난 대화가 있음 → 「새 대화」 줄 (꺼 두면 지난 대화를 잇는다 · SPEC 6.4) */
 export function openAddDialog(dir, conv = false) {
   const n = data.status ? data.status.slots.length : 0;
-  openLayer({ kind: 'add', dir, conv, form: { title: titleFor(dir), position: n + 1, model: 'auto', effort: 'auto', ac: 'auto', launchNow: true, newConv: false } }); // ac = 한 줄 고르기 값 (acOf)
+  openLayer({ kind: 'add', dir, conv, form: { title: titleFor(dir), position: n + 1, model: 'auto', effort: 'auto', ac: 'auto', idle: 'on', launchNow: true, newConv: false } }); // ac = 한 줄 고르기 값 (acOf) · idle = 쉴 때 압축
 }
 
 /** 새 폴더 (SPEC 12.5): 이름만 받아 폴더 화면에서 보고 있는 폴더 안에 만들고 세션으로 넣는다 — 언제나 새 대화 */
@@ -246,7 +246,7 @@ const NEW_FOLDER_FAIL = { name: '이름 · 영문 숫자 _ -', exists: '이미 �
 function saveNewFolder(L) {
   const f = L.form;
   const name = (f.dir || '').trim();
-  const ac = acOf(f.ac);
+  const ac = acOf(f.ac, f.ac === 'off' ? undefined : f.idle);
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(name)) {
     toast('폴더 이름 · 영문 숫자 _ -');
     return;
@@ -260,7 +260,7 @@ function saveNewFolder(L) {
 export function saveAdd(L) {
   if (L.create) return saveNewFolder(L);
   const f = L.form;
-  const ac = acOf(f.ac);
+  const ac = acOf(f.ac, f.ac === 'off' ? undefined : f.idle);
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(f.title)) {
     toast('탭 이름 · 영문 숫자 _ -');
     return;
