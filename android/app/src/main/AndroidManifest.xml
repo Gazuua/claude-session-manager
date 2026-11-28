@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 앱 안 업데이트: 대시보드의 앱 파일을 직접 받아 설치기에 넘긴다 · 이 앱이 깐 버전 위에는 확인 없이 덮을 수 있다 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- 알림을 누르면 Claude 앱의 그 세션으로 (claude://code/session_…) — 깔려 있는지 본다 -->
     <queries>
@@ -45,6 +48,11 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="내 PC 의 데몬과 상시 연결해 알림을 받는다" />
         </service>
+
+        <!-- 앱 안 업데이트의 결과 (안드로이드의 설치기가 알려 온다 · 밖에서 못 부른다) -->
+        <receiver
+            android:name=".UpdateReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".BootReceiver"

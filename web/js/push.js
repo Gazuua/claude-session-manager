@@ -2,8 +2,9 @@
  * 이 기기 = 이 브라우저의 구독 — 기기 번호는 서버와 같은 식 (구독 주소 해시 앞 12자) · 화면 상태는 ui.push (state.js)
  * 알림은 https(tailnet 주소)나 127.0.0.1 에서만 된다 · 아이폰은 홈 화면에 추가한 앱에서만
  * 안드로이드 앱 안 (SPEC 14.14): 이 기기 = 앱의 상시 연결 (브라우저 구독이 아니다) — 앱이 window.csmApp 을 준다
- *   id() · version() · state() = JSON { enabled, notify, battery } · enable() · disable() · permit() · battery() · 바뀌면 앱이 window.csmAppChanged() 를 부른다 */
-import { ui, data, pushOn, appBridge as bridge, appState } from './state.js';
+ *   id() · version() · state() = JSON { enabled, notify, battery } · enable() · disable() · permit() · battery() · 바뀌면 앱이 window.csmAppChanged() 를 부른다
+ *   update() = 새 버전을 앱이 직접 받아 설치 (v1.2.0 부터) · 진행은 앱이 window.csmAppUpdate({ state: down | install | fail, pct, why }) 로 */
+import { ui, data, pushOn, appBridge as bridge, appState, appNewer } from './state.js';
 import { postJson, poll } from './api.js';
 import { render, toast } from './frame.js';
 import { act } from './actions.js';
@@ -64,6 +65,36 @@ async function disableApp() {
   }
 }
 
+/** 앱 안 업데이트: 받기를 누르면 앱이 직접 받아 설치한다 (설정 → 앱) */
+export function appUpdate() {
+  const a = bridge();
+  if (!a || typeof a.update !== 'function' || ui.push.update) return;
+  ui.push.update = { state: 'down', pct: 0 };
+  render(true);
+  a.update();
+}
+
+/** 앱이 알려 오는 진행 — 실패하면 단추로 돌아간다 */
+function onAppUpdate(j) {
+  if (!j || j.state === 'fail') {
+    ui.push.update = null;
+    toast(j && j.why === '취소' ? '설치 취소' : `설치 안 됨 · ${(j && j.why) || '실패'}`);
+  } else {
+    ui.push.update = { state: j.state === 'install' ? 'install' : 'down', pct: Math.max(0, Math.min(100, Number(j.pct) || 0)) };
+  }
+  render(true);
+}
+
+let noted = false;
+/** 앱 안: 받을 새 버전이 있으면 켤 때 한 번 알린다 (받기는 설정 → 앱) */
+export function noteAppVersion() {
+  if (noted || !data.status) return;
+  noted = true;
+  const a = appState();
+  const s = data.status.app;
+  if (appNewer(a, s)) toast(`앱 새 버전 v${s.version}`);
+}
+
 /** 앱의 권한 줄 (알림 권한 · 배터리 제한) — 앱이 시스템 창을 띄운다 */
 export function appAsk(what) {
   const a = bridge();
@@ -112,6 +143,7 @@ export async function initPush() {
       syncApp();
       render();
     };
+    window.csmAppUpdate = onAppUpdate;
     render();
     return; // 앱 안: 브라우저 구독 · 서비스 워커를 쓰지 않는다
   }

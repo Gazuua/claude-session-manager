@@ -31,7 +31,7 @@ import org.json.JSONObject;
 /**
  * 화면 (SPEC 14.14): 대시보드를 그대로 보여 준다 (WebView · 화면은 PC 의 데몬이 내보내는 것 — 화면을 고쳐도 앱은 그대로)
  * - 대시보드 주소만 안에서 연다 · 그 밖의 주소(claude.ai · 앱 주소 intent: · claude:)는 그 앱 · 브라우저로 넘긴다
- * - 화면에 window.csmApp 을 준다 (Bridge): 이 기기 알림 켜기 · 끄기 · 권한 · 테마 · 못 닿을 때 다시
+ * - 화면에 window.csmApp 을 준다 (Bridge): 이 기기 알림 켜기 · 끄기 · 권한 · 테마 · 못 닿을 때 다시 · 앱 안 업데이트
  * - 못 닿으면 assets/offline.html (Tailscale 꺼짐 · PC에 못 닿음 · 다시)
  * - 뒤로: 화면의 열린 창을 먼저 닫고(window.csmBack) → 앞 화면 → 앱을 뒤로 보낸다
  */
@@ -318,6 +318,19 @@ public class MainActivity extends Activity {
         public String net() {
             if (!Net.tailscaleOn(MainActivity.this)) return "ts";
             return "ok".equals(LinkService.state) ? "ok" : "pc";
+        }
+
+        /** 앱 안 업데이트: 새 버전을 직접 받아 설치기에 넘긴다 (Updater) — 진행은 window.csmAppUpdate({ state, pct, why }) 로 알린다 */
+        @JavascriptInterface
+        public void update() {
+            Updater.start(MainActivity.this, (state, pct, why) -> runOnUiThread(() -> {
+                try {
+                    String j = new JSONObject().put("state", state).put("pct", pct).put("why", why == null ? "" : why).toString();
+                    web.evaluateJavascript("window.csmAppUpdate&&window.csmAppUpdate(" + j + ")", null);
+                } catch (Exception e) {
+                    // 화면이 없다
+                }
+            }));
         }
 
         @JavascriptInterface

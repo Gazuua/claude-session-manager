@@ -1,6 +1,6 @@
 /* 설정 화면 (SPEC 14.2 · 14.3): 화면(테마) · 자동 · 알림(14.8) · 데몬(Claude Code 버전 · 업데이트 · 로그인)
  * 켜고 끄는 칸은 스위치 (hyper_hq 6.4.1 · 줄 글자를 눌러도 바뀐다) · 세션을 한꺼번에 하는 일(기존 탭 교체 · 탭 다시 만들기)은 세션 카드의 「전체」 메뉴 (2026-11-26) */
-import { ui, data, WD, RESUME_RS, can, pushOn, appState } from '../state.js';
+import { ui, data, WD, RESUME_RS, can, pushOn, appState, appNewer } from '../state.js';
 import { I, esc, span, stamp, pageHead, cardHead, sw } from '../fmt.js';
 
 /** 버전 비교 (서버 claude/releases.js cmpVer 와 같은 규칙) */
@@ -100,15 +100,20 @@ function appRows(on) {
 const appVer = (v) => (/^\d+\.\d+\.\d+$/.test(v) ? `v${v}` : v);
 
 /** 앱 묶음 (SPEC 14.14): 받을 수 있는 안드로이드 앱이 있을 때만 — 브라우저에서는 받기 · 앱 안에서는 이 앱 버전과 새 버전 받기
- *  새 버전 = 서버의 번호가 이 앱보다 클 때 (이 앱이 더 높으면 최신으로 본다 · 번호 없던 옛 빌드는 늘 새 버전) */
+ *  새 버전 = 서버의 번호가 이 앱보다 클 때 (이 앱이 더 높으면 최신으로 본다 · 번호 없던 옛 빌드는 늘 새 버전)
+ *  받기: 앱이 직접 받아 설치한다 (v1.2.0 부터 · 받는 동안 그 자리에 「받는 중 45%」 · 「설치 중」) — 그 전 앱은 브라우저로 내려받는다 */
 function appGroup(s) {
   if (!s.app) return null;
   const a = appState();
   const get = `<a class="btn ghost sm" href="apk">${I('download')}받기</a>`;
   if (!a) return ['download', '앱', [['안드로이드', `<span class="push-ops"><span class="muted num">${esc(appVer(s.app.version))}</span>${get}</span>`]]];
-  const numbered = a.code >= 1_000_000 && a.code < 20_000_000; // 번호 없던 옛 빌드는 번호가 만든 때(분)라 훨씬 크다
-  const newer = !numbered || s.app.code > a.code;
-  return ['download', '앱', [['버전', `<span class="push-ops"><span class="muted num">${esc(appVer(a.version))}</span>${newer ? `<span class="st-pend">새 버전 <span class="num">${esc(appVer(s.app.version))}</span></span>${get}` : '<span class="ver-dim">최신</span>'}</span>`]]];
+  const up = ui.push.update;
+  const btn = up
+    ? `<span class="muted">${up.state === 'install' ? '설치 중' : `받는 중 <span class="num">${up.pct}%</span>`}</span>`
+    : a.canUpdate
+      ? `<button type="button" class="btn ghost sm" data-act="app-update">${I('download')}받기</button>`
+      : get;
+  return ['download', '앱', [['버전', `<span class="push-ops"><span class="muted num">${esc(appVer(a.version))}</span>${appNewer(a, s.app) ? `<span class="st-pend">새 버전 <span class="num">${esc(appVer(s.app.version))}</span></span>${btn}` : '<span class="ver-dim">최신</span>'}</span>`]]];
 }
 
 export function settingsScreen(phone) {

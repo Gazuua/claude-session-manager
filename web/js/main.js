@@ -16,11 +16,11 @@ import { POLL_MS } from './state.js';
 import { poll } from './api.js';
 import { render, updateTop } from './frame.js';
 import { bindEvents } from './events.js';
-import { initPush } from './push.js';
+import { initPush, noteAppVersion } from './push.js';
 
 bindEvents();
 render();
-poll();
+poll().then(noteAppVersion);
 initPush();
 setInterval(poll, POLL_MS);
 setInterval(updateTop, 1000);
