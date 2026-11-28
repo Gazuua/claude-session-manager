@@ -1026,7 +1026,8 @@ Claude Code 는 자동 업데이트(latest)라 기록 형식이 말없이 바뀐
 | `data/events.jsonl` | 제외 | 이벤트 로그 (크기 제한, 회전) |
 | `data/internal-token` | 제외 | 내부 토큰 (래퍼 · 탭 띄우기) |
 | `data/probe/` | 제외 | probe 전용 빈 폴더 |
-| `data/push.json` | 제외 | 폰 알림 (14.8): VAPID 열쇠 한 쌍 · 알림을 켠 기기의 구독(주소 · 열쇠 · 이름) · 묶음 켜고 끔 |
+| `data/push.json` | 제외 | 폰 알림 (14.8): VAPID 열쇠 한 쌍 · 알림을 켠 기기의 구독(주소 · 열쇠 · 이름) · 안드로이드 앱 기기(`kind: "app"` · 번호 · 이름 — 열쇠 없음 · 14.14) · 묶음 켜고 끔 |
+| `data/app/` | 제외 | 안드로이드 앱 (14.14): `csm.apk`(최신) · `csm-v1.M.m.apk`(최근 10개) · `csm.json`(버전 · 번호) · `releases.json`(버전 기록) · 서명 열쇠 `release.jks` · `keystore.json` |
 
 - 파일은 원자적으로 쓴다. 임시 파일에 먼저 쓰고 이름을 바꾼다.
 - 시각은 내부에서 UTC epoch로 다루고, 화면에는 KST로 보여 준다.
