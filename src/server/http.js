@@ -68,7 +68,14 @@ function serveApk(res, cfg) {
   } catch {
     return json(res, 404, { error: 'not found' });
   }
-  return send(res, 200, buf, 'application/vnd.android.package-archive', { 'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="csm.apk"' });
+  let ver = '';
+  try {
+    const v = JSON.parse(fs.readFileSync(path.join(cfg.dataDir, 'app', 'csm.json'), 'utf8')).version;
+    if (typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v)) ver = `-v${v}`;
+  } catch {
+    ver = '';
+  }
+  return send(res, 200, buf, 'application/vnd.android.package-archive', { 'Cache-Control': 'no-store', 'Content-Disposition': `attachment; filename="csm${ver}.apk"` });
 }
 
 /** JSON 본문 (16KB 까지) */

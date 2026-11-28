@@ -120,5 +120,15 @@ test('안드로이드 앱 파일: /apk 는 <dataDir>/app/csm.apk 를 그대로 (
   fs.mkdirSync(path.join(cfg.dataDir, 'app'), { recursive: true });
   fs.writeFileSync(path.join(cfg.dataDir, 'app', 'csm.apk'), 'PK-fake');
   assert.deepEqual(await head(), { status: 200, type: 'application/vnd.android.package-archive', body: 'PK-fake' });
+  // 내려받는 파일 이름에 버전 (csm.json 의 version 이 1.M.m 일 때만)
+  const nameOf = () =>
+    new Promise((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port, path: '/apk', headers: { host: `127.0.0.1:${port}` } }, (res) => (res.resume(), resolve(res.headers['content-disposition']))).on('error', reject);
+    });
+  assert.equal(await nameOf(), 'attachment; filename="csm.apk"');
+  fs.writeFileSync(path.join(cfg.dataDir, 'app', 'csm.json'), JSON.stringify({ version: '1.2.3', code: 1002003 }));
+  assert.equal(await nameOf(), 'attachment; filename="csm-v1.2.3.apk"');
+  fs.writeFileSync(path.join(cfg.dataDir, 'app', 'csm.json'), JSON.stringify({ version: '"; x="', code: 1 }));
+  assert.equal(await nameOf(), 'attachment; filename="csm.apk"', '번호 꼴이 아니면 넣지 않는다');
   assert.equal((await head({ 'tailscale-user-login': 'stranger@example' })).status, 403, '모르는 로그인');
 });

@@ -72,12 +72,12 @@ export const slotTitle = (id) => {
 /** 이 기기 알림이 켜져 있나 (이 브라우저의 구독이 데몬의 기기 목록에 있다) */
 /** 안드로이드 앱 안인가 (SPEC 14.14): 앱이 window.csmApp 을 준다 */
 export const appBridge = () => (window.csmApp && typeof window.csmApp.state === 'function' ? window.csmApp : null);
-/** 앱 상태 (앱 안이 아니면 null) → { enabled, notify, battery, id, version } */
+/** 앱 상태 (앱 안이 아니면 null) → { enabled, notify, battery, id, version, code } (code = 버전 번호 · 번호 없던 옛 빌드는 0) */
 export function appState() {
   const a = appBridge();
   if (!a) return null;
   try {
-    return { ...JSON.parse(a.state()), id: a.id(), version: a.version() };
+    return { ...JSON.parse(a.state()), id: a.id(), version: a.version(), code: typeof a.code === 'function' ? a.code() : 0 };
   } catch {
     return null;
   }

@@ -260,6 +260,12 @@ public class MainActivity extends Activity {
             return BuildConfig.VERSION_NAME;
         }
 
+        /** 버전 번호 (versionCode = 1,000,000 + M×1000 + m) — 새 버전인지는 이것으로 견준다 */
+        @JavascriptInterface
+        public int code() {
+            return BuildConfig.VERSION_CODE;
+        }
+
         /** { enabled: 이 기기 알림을 켰나 · notify: 알림 권한 · battery: 배터리 제한을 풀었나 } */
         @JavascriptInterface
         public String state() {

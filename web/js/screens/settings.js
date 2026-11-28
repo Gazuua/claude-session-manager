@@ -96,14 +96,19 @@ function appRows(on) {
   return [a.notify ? null : ['알림 권한', ask('permit', '허용')], a.battery ? null : ['배터리 제한', ask('battery', '풀기')]].filter(Boolean);
 }
 
-/** 앱 묶음 (SPEC 14.14): 받을 수 있는 안드로이드 앱이 있을 때만 — 브라우저에서는 받기 · 앱 안에서는 이 앱 버전과 새 버전 받기 */
+/** 앱 버전 글자: v1.M.m (번호 체계가 아닌 값은 그대로 — 개발 빌드 dev · 번호 없던 옛 빌드) */
+const appVer = (v) => (/^\d+\.\d+\.\d+$/.test(v) ? `v${v}` : v);
+
+/** 앱 묶음 (SPEC 14.14): 받을 수 있는 안드로이드 앱이 있을 때만 — 브라우저에서는 받기 · 앱 안에서는 이 앱 버전과 새 버전 받기
+ *  새 버전 = 서버의 번호가 이 앱보다 클 때 (이 앱이 더 높으면 최신으로 본다 · 번호 없던 옛 빌드는 늘 새 버전) */
 function appGroup(s) {
   if (!s.app) return null;
   const a = appState();
   const get = `<a class="btn ghost sm" href="apk">${I('download')}받기</a>`;
-  if (!a) return ['download', '앱', [['안드로이드', `<span class="push-ops"><span class="muted num">${esc(s.app.version)}</span>${get}</span>`]]];
-  const same = a.version === s.app.version;
-  return ['download', '앱', [['버전', `<span class="push-ops"><span class="muted num">${esc(a.version)}</span>${same ? '<span class="ver-dim">최신</span>' : `<span class="st-pend">새 버전 <span class="num">${esc(s.app.version)}</span></span>${get}`}</span>`]]];
+  if (!a) return ['download', '앱', [['안드로이드', `<span class="push-ops"><span class="muted num">${esc(appVer(s.app.version))}</span>${get}</span>`]]];
+  const numbered = a.code >= 1_000_000 && a.code < 20_000_000; // 번호 없던 옛 빌드는 번호가 만든 때(분)라 훨씬 크다
+  const newer = !numbered || s.app.code > a.code;
+  return ['download', '앱', [['버전', `<span class="push-ops"><span class="muted num">${esc(appVer(a.version))}</span>${newer ? `<span class="st-pend">새 버전 <span class="num">${esc(appVer(s.app.version))}</span></span>${get}` : '<span class="ver-dim">최신</span>'}</span>`]]];
 }
 
 export function settingsScreen(phone) {

@@ -153,7 +153,8 @@ def save_limits(limits):
 ### 안드로이드 앱
 
 ```
-node tools/apk.js        # data/app/csm.apk (서명 열쇠는 처음에 data/app/ 에 만듭니다 · 잃으면 덮어 깔리지 않습니다)
+node tools/apk.js           # 고침: v1.M.(m+1) → data/app/csm-v1.M.m.apk (서명 열쇠는 처음에 data/app/ 에 만듭니다 · 잃으면 덮어 깔리지 않습니다)
+node tools/apk.js --minor   # 기능 묶음: v1.(M+1).0
 ```
 
 - 필요한 것: JDK 17 이상(`JAVA_HOME`), 안드로이드 SDK 36(`ANDROID_HOME`). 앱이 여는 대시보드 주소는 `config.json`의 `allowedHosts`에서 가져와 앱에 넣습니다.
