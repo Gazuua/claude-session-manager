@@ -1,6 +1,6 @@
 /* 계기판 · 이상 (SPEC 14.2 · DESIGN 7) — 세션 화면의 위 두 구역
- * 계기판: 모드 한 낱말 + 게이지 넷 (5시간 · 주간 · CPU · 메모리) — 폰은 누르면 상세(아래 시트) · PC 는 한 줄에 조작까지
- *   사용량 게이지의 눈금 = 그 주기가 지난 만큼 (채움이 눈금을 앞서면 빨리 쓰는 중) · 색은 평소 회색 · 가까워지면 강조색 · 빨강
+ * 계기판: 모드 한 낱말 + 게이지 넷 (세션 한도 · 주간 한도 · CPU · 메모리) — 폰은 누르면 상세(아래 시트) · PC 는 한 줄에 조작까지
+ *   사용량 게이지의 눈금 = 그 주기가 지난 만큼 (채움이 눈금을 앞서면 빨리 쓰는 중 — 뜻은 모델 상세의 범례 「지난 시간」 · PC 는 올리면) · 색은 평소 회색 · 가까워지면 강조색 · 빨강
  * 이상: 볼 일이 있을 때만 · 한 줄에 하나 (점 · 이름 · 무엇 · 할 일 하나) — 무엇이 볼 일인지는 watch.js 가 정한다
  *   무엇 = 세션 이름 · 시간이 앞 (좁은 폰에서는 뒤부터 잘린다) */
 import { data, slotOf, slotTitle, can } from '../state.js';
@@ -43,12 +43,12 @@ function gaugeCells() {
   if (u) {
     const old = s.now - u.at > STALE_MS;
     for (const [k, name] of [
-      ['fiveHour', '5시간'],
-      ['sevenDay', '주간'],
+      ['fiveHour', '세션 한도'],
+      ['sevenDay', '주간 한도'],
     ]) {
       const x = u[k];
-      if (!x || x.pct == null) cells.push({ name, none: x && x.reset ? '초기화됨' : '—' });
-      else cells.push({ name, pct: Math.round(x.pct), lv: levelOf(x.pct, ...USE_LV), tick: elapsedPct(x.resetsAt, s.now, USE_WINDOW[k]), sub: x.resetsAt ? left(x.resetsAt - s.now) : '', when: x.resetsAt || null, old });
+      if (!x || x.pct == null) cells.push({ name, use: true, none: x && x.reset ? '초기화됨' : '—' });
+      else cells.push({ name, use: true, pct: Math.round(x.pct), lv: levelOf(x.pct, ...USE_LV), tick: elapsedPct(x.resetsAt, s.now, USE_WINDOW[k]), sub: x.resetsAt ? left(x.resetsAt - s.now) : '', when: x.resetsAt || null, old });
     }
   }
   if (s.pc) {
@@ -64,7 +64,7 @@ const pctText = (c) => (c.none ? `<span class="muted">${c.none}</span>` : `${c.p
 export function phoneDash() {
   const m = data.status.mode;
   const cells = gaugeCells()
-    .map((c) => `<span class="gc${c.old ? ' old' : ''}"><span class="gc-k">${c.name}</span>${gauge(c.none ? 0 : c.pct, { lv: c.lv, tick: c.tick ?? null })}<span class="gc-p num${c.lv ? ` p-${c.lv}` : ''}">${pctText(c)}</span></span>`)
+    .map((c) => `<span class="gc${c.old ? ' old' : ''}"><span class="gc-h"><span class="gc-k">${c.name}</span><span class="gc-p num${c.lv ? ` p-${c.lv}` : ''}">${pctText(c)}</span></span>${gauge(c.none ? 0 : c.pct, { lv: c.lv, tick: c.tick ?? null })}</span>`)
     .join('');
   return `<button type="button" class="card dash" data-act="dash"><span class="dash-m"><b class="dash-mode">${m.mode === 'opus' ? 'Opus' : 'Fable'}</b>${modeState()}<span class="dash-go">${I('right')}</span></span>${cells ? `<span class="dash-g">${cells}</span>` : ''}</button>`;
 }
@@ -78,7 +78,7 @@ export function pcDash() {
   const cells = gaugeCells()
     .map((c) => {
       const sub = c.old ? `값 <span class="num">${ago(s.now - s.usage.at)}</span> 전` : c.sub ? `<span class="num">${c.sub}</span>` : '';
-      const tip = c.when ? ` title="${stamp(c.when)}"` : '';
+      const tip = c.when ? ` title="초기화 ${stamp(c.when)}${c.tick != null ? ' · 눈금 = 지난 시간' : ''}"` : '';
       return `<div class="pg${c.old ? ' old' : ''}"${tip}><div class="pg-h"><span class="pg-k">${c.name}</span><span class="pg-p num${c.lv ? ` p-${c.lv}` : ''}">${pctText(c)}</span></div>${gauge(c.none ? 0 : c.pct, { lv: c.lv, tick: c.tick ?? null, h: 7 })}<div class="pg-s">${sub}</div></div>`;
     })
     .join('');
@@ -97,15 +97,17 @@ export function dashSheetBody() {
   if ((m.mode === 'opus' || m.blocked) && m.lastLimit) lines.push(`<div class="kv muted">감지 <span class="num nobr">${stamp(m.lastLimit.t)}</span> · ${esc(slotTitle(m.lastLimit.slot))}</div>`);
   const u = s.usage;
   const rows = gaugeCells()
-    .filter((c) => c.name === '5시간' || c.name === '주간')
+    .filter((c) => c.use)
     .map((c) => {
       const when = c.when ? `<div class="use-s">${c.sub} · <span class="num nobr">${stamp(c.when)}</span></div>` : '';
       return `<div class="use-r"><div class="use-a"><span class="use-k">${c.name}</span>${gauge(c.none ? 0 : c.pct, { lv: c.lv, tick: c.tick ?? null, h: 8 })}<span class="use-p num${c.lv ? ` p-${c.lv}` : ''}">${pctText(c)}</span></div>${when}</div>`;
     })
     .join('');
   const old = u && s.now - u.at > STALE_MS ? `<div class="use-s">값 <span class="num">${ago(s.now - u.at)}</span> 전</div>` : '';
+  // 범례: 막대 위의 눈금이 무엇인지 (눈금이 하나라도 그려졌을 때만)
+  const legend = gaugeCells().some((c) => c.use && c.tick != null) ? `<div class="use-lg"><svg class="gg" width="2" height="12" aria-hidden="true"><rect class="gg-t" width="2" height="12" rx="1"/></svg>지난 시간</div>` : '';
   const ctl = can() ? `<hr><label class="ds-row">자동 전환${sw(m.autoSwitch, 'data-act="auto-switch"')}</label><div class="ds-btn">${modeButton('')}</div>` : '';
-  return `<div class="mode-big"><b>${m.mode === 'opus' ? 'Opus' : 'Fable'}</b>${st}</div>${lines.join('')}${rows ? `<div class="use">${rows}${old}</div>` : ''}${ctl}`;
+  return `<div class="mode-big"><b>${m.mode === 'opus' ? 'Opus' : 'Fable'}</b>${st}</div>${lines.join('')}${rows ? `<div class="use">${rows}${legend}${old}</div>` : ''}${ctl}`;
 }
 
 /* ───── 이상 (볼 일): 있을 때만 ───── */

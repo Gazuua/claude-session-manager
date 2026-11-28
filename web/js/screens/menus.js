@@ -5,7 +5,7 @@
  * PC 표의 고르기 (모델 · effort · 자동 압축): 칸은 평소 글자 · 누르면 같은 펼침 메뉴에 고를 값 (DESIGN 7) */
 import { ui, data, POLICY, FAMILY, MODELS, EFFORTS, WINDOWS, WIN, can, scopeName, scopeSlots } from '../state.js';
 import { I, esc } from '../fmt.js';
-import { canOn, managedRun } from './slot.js';
+import { canOn, managedRun, powerSwitch } from './slot.js';
 
 /** 전체 메뉴 · 시트의 id (세션 id 는 영문 숫자 _ - 라서 겹치지 않는다) */
 export const ALL = '*';
@@ -83,17 +83,26 @@ function bulkMenuGroups() {
 }
 
 function groupsHtml(groups, id) {
-  const row = ([ic, n, act, del, count]) => `<button type="button" class="mm-i${del ? ' del' : ''}" data-act="${act}" data-id="${esc(id)}">${I(ic)}<span>${n}</span>${count ? `<span class="mm-n num">${count}</span>` : ''}</button>`;
+  // 줄 = 단추 · ctl 이 있으면 이름 붙은 스위치 줄 (「전원」 — 글자를 눌러도 바뀐다)
+  const row = ([ic, n, act, del, count, ctl]) =>
+    ctl
+      ? `<label class="mm-i mm-sw">${I(ic)}<span>${n}</span>${ctl}</label>`
+      : `<button type="button" class="mm-i${del ? ' del' : ''}" data-act="${act}" data-id="${esc(id)}">${I(ic)}<span>${n}</span>${count ? `<span class="mm-n num">${count}</span>` : ''}</button>`;
   return groups
     .filter(([, rows]) => rows.length)
     .map(([head, rows]) => `${head ? `<div class="mm-h">${head}</div>` : ''}${rows.map(row).join('')}`)
     .join('<hr>');
 }
 
-/** 메뉴 안 (폰 상세 시트 · PC 펼침이 같이 씀) — 세션 하나: 폰에는 「설정」이 든다 (PC 는 표 · 상세에서 바로 고른다) */
+/** 메뉴 안 (폰 상세 시트 · PC 펼침이 같이 씀) — 세션 하나: 폰에는 「세션」 묶음 맨 앞에 「전원」(스위치) · 「설정」이 든다
+ *  (PC 는 전원이 표의 「전원」 칸 · 상세의 동작에 · 설정은 표 · 상세에서 바로 고른다) */
 export function menuBody(v, withSettings) {
   const groups = slotMenuGroups(v);
-  if (withSettings) groups[1][1].unshift(['settings', '설정', 'edit']);
+  if (withSettings) {
+    groups[1][1].unshift(['settings', '설정', 'edit']);
+    const power = powerSwitch(v);
+    if (power) groups[1][1].unshift(['power', '전원', null, false, null, power]);
+  }
   return groupsHtml(groups, v.id);
 }
 export const bulkMenuBody = () => groupsHtml(bulkMenuGroups(), ALL);

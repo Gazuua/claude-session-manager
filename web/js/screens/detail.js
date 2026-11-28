@@ -1,5 +1,5 @@
 /* 세션 상세 (SPEC 14.2 · DESIGN 7): 줄에서 뺀 것이 여기 있다 — 폰은 줄을 누르면 아래 시트 · PC 는 고른 세션이 오른쪽 열
- *   머리 (등 · 이름 · 태그 · 전원) · 상태 줄 · 값 (모델 · 문맥 · 오늘 · git · 폴더) · 동작 (⋯ 메뉴와 같은 줄)
+ *   머리 (등 · 이름 · 태그) · 상태 줄 · 값 (모델 · 문맥 · 오늘 · git · 폴더) · 동작 (「전원」 스위치 + ⋯ 메뉴와 같은 줄)
  *   PC 는 설정(모델 · effort · 자동 압축)을 그 자리에서 고르고 · 그 세션의 로그를 아래에 */
 import { data, POLICY, FAMILY, MODELS, EFFORTS, WINDOWS, WIN, can } from '../state.js';
 import { I, esc, tokens } from '../fmt.js';
@@ -24,10 +24,10 @@ function infoRows(v, pc) {
   return `<dl class="ds-kv">${rows.map(([k, val]) => `<div><dt>${k}</dt><dd>${val}</dd></div>`).join('')}</dl>`;
 }
 
-/** 폰: 상세 시트 안 — 머리 · 상태 · 값 · 동작 줄 (설정 · 재시작 · … · 빼기) */
+/** 폰: 상세 시트 안 — 머리 · 상태 · 값 · 동작 줄 (전원 · 설정 · 재시작 · … · 빼기) — 전원 스위치는 이름을 붙여 「세션」 묶음에 (머리에 이름 없이 두지 않는다) */
 export function detailSheetBody(v) {
   const menu = can() ? menuBody(v, true) : '';
-  return `<div class="ds-h">${slotLamp(v)}<b class="ds-n">${esc(v.title)}</b>${tagsOf(v)}<span class="ds-sw">${powerSwitch(v)}</span></div><div class="ds-st">${stateLine(v)}</div>${infoRows(v, false)}${menu ? `<hr>${menu}` : ''}`;
+  return `<div class="ds-h">${slotLamp(v)}<b class="ds-n">${esc(v.title)}</b>${tagsOf(v)}</div><div class="ds-st">${stateLine(v)}</div>${infoRows(v, false)}${menu ? `<hr>${menu}` : ''}`;
 }
 
 /* PC 상세의 설정: 고르기 칸 셋 (바꿔서 적용 대기인 칸은 강조색) — 고르면 「쉴 때 · 지금」 팝업 */
@@ -63,7 +63,8 @@ function actionButtons(v) {
 export function detailCard(v) {
   const edit = can();
   const set = edit ? `<div class="dc-h">설정</div><div class="dc-set"><span>모델</span>${modelSelect(v)}<span>effort</span>${effortSelect(v)}<span>자동 압축</span>${acSelect(v)}</div>` : '';
-  const acts = edit ? actionButtons(v) : '';
+  const power = powerSwitch(v);
+  const acts = edit ? `${power ? `<label class="sw-l">${power}전원</label>` : ''}${actionButtons(v)}` : '';
   const log = data.slotLog && data.slotLog.id === v.id ? data.slotLog.events : [];
-  return `<section class="card dcard"><div class="ch">${slotLamp(v)}<h3>${esc(v.title)}</h3>${tagsOf(v)}<span class="act">${powerSwitch(v)}<button type="button" class="ic" data-act="unpick" aria-label="닫기">${I('x')}</button></span></div><div class="ds-st">${stateLine(v)}</div>${infoRows(v, true)}${set}${acts ? `<div class="dc-h">동작</div><div class="dc-act">${acts}</div>` : ''}${log.length ? `<div class="dc-h">로그</div>${log.map(evRow).join('')}` : ''}</section>`;
+  return `<section class="card dcard"><div class="ch">${slotLamp(v)}<h3>${esc(v.title)}</h3>${tagsOf(v)}<span class="act"><button type="button" class="ic" data-act="unpick" aria-label="닫기">${I('x')}</button></span></div><div class="ds-st">${stateLine(v)}</div>${infoRows(v, true)}${set}${acts ? `<div class="dc-h">동작</div><div class="dc-act">${acts}</div>` : ''}${log.length ? `<div class="dc-h">로그</div>${log.map(evRow).join('')}` : ''}</section>`;
 }

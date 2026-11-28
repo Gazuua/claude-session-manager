@@ -1,6 +1,6 @@
 /* 세션 화면 (SPEC 14.2 · DESIGN 7 · 2026-11-28 관제 화면) — 구역은 셋으로 고정: 계기판 · 이상(있을 때만) · 세션
  *   새 기능은 카드를 새로 만들지 않는다 — 이상의 한 줄(watch.js) · 세션 줄의 한 표시 · 상세의 한 줄 가운데 하나로
- *   폰: 세션 줄은 높이가 같은 한 줄 (등 · 이름 · 문맥 막대 · 상태 시간) — 누르면 상세 (아래 시트 · 전원 · 동작 · 설정)
+ *   폰: 세션 줄은 높이가 같은 한 줄 (등 · 이름 · 문맥 막대와 크기 · 상태 시간) — 누르면 상세 (아래 시트 · 전원 · 동작 · 설정)
  *   PC: 왼쪽에 계기판 · 이상 · 세션 표 (세션마다 한 줄) · 오른쪽 열에 고른 세션의 상세 (안 골랐으면 최근 로그)
  *        표의 모델 · 문맥 칸은 평소 글자 — 누르면 고르는 메뉴 (모델 · effort · 자동 압축)
  * 묶음 (SPEC 12.7): 걸러 보기(전체 · 묶음 이름들) — 고른 묶음의 세션만 보이고 「전체」 메뉴도 그 묶음만 (단추 이름 = 묶음 이름) */
@@ -9,7 +9,7 @@ import { I, esc, tokens, cardHead } from '../fmt.js';
 import { evRow } from './log.js';
 import { phoneDash, pcDash, alertsCard } from './dash.js';
 import { detailCard } from './detail.js';
-import { slotLamp, stateWord, ctxGauge, powerSwitch, modelLine, pendingModel, todayWork, gitLine } from './slot.js';
+import { slotLamp, stateWord, ctxGauge, ctxMeter, powerSwitch, modelLine, pendingModel, todayWork, gitLine } from './slot.js';
 import { pcMenu, rowMenu, bulkButton, modelMenuBody, acMenuBody } from './menus.js';
 
 /** 상태별 수 (묶음을 보면 그 묶음만 · 서버 counts 와 같은 셈) */
@@ -57,7 +57,7 @@ function phoneHead() {
 }
 
 function sessionRow(v) {
-  return `<button type="button" class="srow${v.status === 'off' ? ' srow-off' : ''}" data-act="sheet" data-id="${esc(v.id)}">${slotLamp(v)}<span class="srow-a"><span class="srow-n">${esc(v.title)}</span>${ctxGauge(v, 112)}</span><span class="srow-st">${stateWord(v)}</span></button>`;
+  return `<button type="button" class="srow${v.status === 'off' ? ' srow-off' : ''}" data-act="sheet" data-id="${esc(v.id)}">${slotLamp(v)}<span class="srow-a"><span class="srow-n">${esc(v.title)}</span>${ctxMeter(v)}</span><span class="srow-st">${stateWord(v)}</span></button>`;
 }
 
 /* ───── PC: 세션 표 ───── */
@@ -73,7 +73,7 @@ function modelCell(v, up) {
 /** 문맥 칸: 막대 + 지금 크기 (기준은 상세) — 누르면 자동 압축을 고른다 */
 function ctxCell(v, up) {
   const ctx = v.running && v.actual && v.actual.ctx;
-  const inner = ctx ? `${ctxGauge(v, 64, 6)}<span class="num">${tokens(ctx)}</span>` : '<span class="muted">—</span>';
+  const inner = ctx ? `${ctxGauge(v, 56, 6)}<span class="num">${tokens(ctx)}</span>` : '<span class="muted">—</span>';
   if (!can()) return `<span class="cellt">${inner}</span>`;
   return pcMenu(`c:${v.id}`, acMenuBody(v), (open) => `<button type="button" class="cellb${open ? ' open' : ''}" data-act="menu" data-id="c:${esc(v.id)}" aria-label="${esc(v.title)} 자동 압축" aria-haspopup="menu" aria-expanded="${open}">${inner}</button>`, true, up);
 }
@@ -88,7 +88,7 @@ function sessionsTable() {
       return `<tr class="${cls}" data-act="pick" data-id="${esc(v.id)}"><td class="c-n">${slotLamp(v)}<b>${esc(v.title)}</b></td><td class="c-st">${stateWord(v)}</td><td class="c-md">${modelCell(v, up)}</td><td class="c-cx">${ctxCell(v, up)}</td><td class="c-git">${gitLine(v)}</td><td class="c-td">${todayWork(v)}</td>${actions ? `<td class="ops c-op"><span class="ops-in">${powerSwitch(v)}${rowMenu(v)}</span></td>` : ''}</tr>`;
     })
     .join('');
-  const head = `<th class="c-n">세션</th><th class="c-st">상태</th><th class="c-md">모델</th><th class="c-cx">문맥</th><th class="c-git">git</th><th class="c-td">오늘</th>${actions ? '<th class="c-op"></th>' : ''}`;
+  const head = `<th class="c-n">세션</th><th class="c-st">상태</th><th class="c-md">모델</th><th class="c-cx">문맥</th><th class="c-git">git</th><th class="c-td">오늘</th>${actions ? '<th class="c-op">전원</th>' : ''}`;
   const act = `${groupSeg()}${addButton(false)}${bulkButton(false)}`;
   return `<section class="card ses-card">${cardHead('list', '세션', countsMeta(), act)}<table class="tbl con-t"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></section>`;
 }

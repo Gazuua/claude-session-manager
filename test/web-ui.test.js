@@ -69,13 +69,33 @@ test('세션 화면의 구역은 셋으로 고정 (DESIGN 7): 계기판 · 이�
   assert.match(read('frame.js'), /masterOf\(alertsOf\(data\.status\)\)/);
 });
 
+test('보기만 해도 무엇인지 안다 (DESIGN 7 · 사용자 지적 2026-11-28): 스위치에는 이름 · 막대에는 이름이나 값 · 눈금에는 범례', () => {
+  // 전원 스위치: 폰 상세 = 「세션」 묶음의 「전원」 줄 · PC 상세 = 동작의 「전원」 · PC 표 = 칸 머리 「전원」 — 머리에 이름 없이 두지 않는다
+  assert.match(read('screens/menus.js'), /groups\[1\]\[1\]\.unshift\(\['power', '전원', null, false, null, power\]\)/);
+  assert.match(read('screens/menus.js'), /<label class="mm-i mm-sw">\$\{I\(ic\)\}<span>\$\{n\}<\/span>\$\{ctl\}<\/label>/);
+  const d = read('screens/detail.js');
+  assert.match(d, /<label class="sw-l">\$\{power\}전원<\/label>/);
+  assert.ok(!/class="(ds-h|ch)"[^`]*powerSwitch/.test(d), '상세 머리에 이름 없는 스위치');
+  assert.match(read('screens/sessions.js'), /<th class="c-op">전원<\/th>/);
+  // 문맥 막대 (폰 줄): 지금 크기가 같이 나온다
+  assert.match(read('screens/slot.js'), /export function ctxMeter[\s\S]*?ctxGauge\(v, 112\)\}<span class="num">\$\{tokens\(ctx\)\}<\/span>/);
+  // 계기판: 이름을 풀어 쓴다 · 사용량 눈금의 범례 (모델 상세) · PC 는 올리면
+  const dash = read('screens/dash.js');
+  assert.match(dash, /\['fiveHour', '세션 한도'\],\s*\['sevenDay', '주간 한도'\]/);
+  assert.match(dash, /class="use-lg">[^`]*지난 시간/);
+  assert.match(dash, /눈금 = 지난 시간/);
+  // 종합 등: 볼 일이 있으면 누를 수 있다 (→ 세션 화면)
+  assert.match(read('frame.js'), /el\.dataset\.tab = 'sessions'/);
+});
+
 test('폰 세션 줄은 한 줄 (DESIGN 7): 등 · 이름 · 문맥 막대 · 상태 — 스위치 · ⋯ · 태그 · git 은 상세에', () => {
   const s = read('screens/sessions.js');
   const row = /function sessionRow\(v\) \{[\s\S]*?\n\}/.exec(s)[0];
-  assert.match(row, /slotLamp\(v\)[\s\S]*srow-n[\s\S]*ctxGauge\(v, 112\)[\s\S]*stateWord\(v\)/);
+  assert.match(row, /slotLamp\(v\)[\s\S]*srow-n[\s\S]*ctxMeter\(v\)[\s\S]*stateWord\(v\)/);
   assert.ok(!/powerSwitch|tagsOf|gitLine|todayParts|rowMenu|I\('more'\)/.test(row), '줄에 무엇을 더했다 — 상세(screens/detail.js)에 넣는다');
   const d = read('screens/detail.js');
   for (const k of ['powerSwitch(v)', 'tagsOf(v)', 'gitLine(v)', 'todayParts(v)', 'menuBody(v, true)']) assert.ok(d.includes(k), `상세에 ${k}`);
+  assert.match(read('screens/menus.js'), /const power = powerSwitch\(v\);/, '폰 상세의 전원은 동작 줄에');
 });
 
 test('화면은 style= 을 쓰지 않는다 (CSP) — 게이지의 폭 · 눈금은 SVG 속성으로', () => {

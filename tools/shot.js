@@ -38,7 +38,7 @@ const CHECK = `(() => {
     const hasText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
     if (hasText && parseFloat(cs.fontSize) < 12) out.tiny.push(el.tagName + '.' + el.className + ' ' + cs.fontSize);
     // 잘린 글자: … 로 줄이는 칸인데 글자가 칸보다 길다 (넘치지는 않아도 값이 안 보인다)
-    if (cs.textOverflow === 'ellipsis' && cs.overflowX !== 'visible' && !el.querySelector('.mm-open, .mmenu')) {
+    if (cs.textOverflow === 'ellipsis' && cs.overflowX !== 'visible' && !el.querySelector('.mm-open')) {
       const range = document.createRange();
       range.selectNodeContents(el);
       const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);

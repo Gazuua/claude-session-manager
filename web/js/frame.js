@@ -63,6 +63,9 @@ export function updateTop() {
   if (el) {
     el.className = `sync-st ${cls}`;
     el.textContent = txt;
+    // 볼 일이 있으면 누를 수 있다 → 세션 화면 (이상 목록이 거기 있다)
+    if (cls === 'warn' || (cls === 'bad' && sub)) el.dataset.tab = 'sessions';
+    else delete el.dataset.tab;
   }
   const s = document.getElementById('sync-sub');
   if (s) s.textContent = sub;
