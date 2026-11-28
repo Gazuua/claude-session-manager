@@ -88,9 +88,11 @@ export function subLine(v) {
   return parts.join(' · ');
 }
 
-/** 상태가 이어진 시간 (답 대기면 이유 · 시킨 압축이 도는 중이면 그것 · 적용 대기인데 작업 중이면 그것도) */
+/** 상태가 이어진 시간 (답 대기면 이유 · 시킨 압축이 도는 중이면 그것 · 적용 대기인데 작업 중이면 그것도)
+ *  멈춘 듯 (SPEC 14.10): 작업 중인데 기록이 오래 안 늘었다 — 무엇을 기다리는지 · 마지막 움직임부터 */
 export function statusTime(v) {
   if (!v.running || !v.since) return '';
+  if (v.stall) return `<span class="st-bad">${v.stall.kind === 'tool' ? '도구 실행' : '응답 없음'} · <span class="num">${ago(data.status.now - v.stall.at)}</span></span>`; // 빨강 = 멈춘 듯 (줄이 좁아 「멈춘 듯」은 로그 · 알림에만)
   const t = `<span class="num">${ago(data.status.now - v.since)}</span>`;
   if (v.status === 'ask' && v.ask) return `${esc(v.ask.reason)} · ${t}`;
   if (v.compacting) return `압축 중 · ${t}`;

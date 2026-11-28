@@ -64,7 +64,9 @@ function classify(j) {
     if (typeof model !== 'string' || !model || model === '<synthetic>') return null;
     const u = (j.message && j.message.usage) || {};
     const ctx = num(u.input_tokens) + num(u.cache_creation_input_tokens) + num(u.cache_read_input_tokens);
-    return { k: 'a', t, model, effort: str(j.effort), ctx: ctx || null };
+    const content = j.message && Array.isArray(j.message.content) ? j.message.content : [];
+    const tool = content.some((c) => c && c.type === 'tool_use'); // 도구 호출 (종류만 · 멈춘 세션 SPEC 14.10)
+    return { k: 'a', t, model, effort: str(j.effort), ctx: ctx || null, tool };
   }
   if (j.type === 'system') {
     if (j.subtype === 'local_command' && j.commandRun && typeof j.commandRun.command === 'string') {
@@ -98,7 +100,7 @@ function classify(j) {
 /* ───── 요약 (줄을 하나씩 접어 넣는다 · 앞에서 뒤로) ───── */
 function emptySummary() {
   return {
-    lastAssistant: null, // { t, model, effort, ctx }
+    lastAssistant: null, // { t, model, effort, ctx, tool }
     lastFableOk: null, // t
     lastLimit: null, // { t, fable, rule, resetsAt, rateLimitType }
     lastFableLimit: null,
@@ -124,7 +126,7 @@ const later = (prev, t) => !prev || t >= (typeof prev === 'number' ? prev : prev
 function reduce(sum, r) {
   switch (r.k) {
     case 'a':
-      if (later(sum.lastAssistant, r.t)) sum.lastAssistant = { t: r.t, model: r.model, effort: r.effort, ctx: r.ctx };
+      if (later(sum.lastAssistant, r.t)) sum.lastAssistant = { t: r.t, model: r.model, effort: r.effort, ctx: r.ctx, tool: !!r.tool };
       if (modelFamily(r.model) === 'fable' && later(sum.lastFableOk, r.t)) sum.lastFableOk = r.t;
       break;
     case 'limit': {
@@ -174,7 +176,7 @@ function currentOf(sum) {
   const lim = sum.lastLimit;
   const after = Math.max(a ? a.t : 0, mc ? mc.t : 0);
   const stoppedByLimit = lim && lim.t > after ? lim : null;
-  return { model, effort, ctx, stoppedByLimit, lastAt: a ? a.t : null };
+  return { model, effort, ctx, stoppedByLimit, lastAt: a ? a.t : null, tool: !!(a && a.tool) };
 }
 
 module.exports = { parseLine, classify, reduce, emptySummary, currentOf };

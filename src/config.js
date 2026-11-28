@@ -53,6 +53,8 @@ const DEFAULTS = {
   // 폰 알림 (SPEC 14.8 · 사용자 승인 2026-11-28): askDelaySec = 답 대기가 이만큼 이어지면 알린다 (PC 에서 바로 답하는 것까지 울리지 않게)
   //   subject = VAPID 의 연락처 (푸시 서버가 보는 값 · mailto: 또는 https:) — 메일을 적고 싶지 않으면 그대로
   push: { askDelaySec: 30, subject: 'mailto:push@localhost' },
+  // 멈춘 세션 (SPEC 14.10): 작업 중인데 기록이 이만큼(분) 안 늘면 표시 · 경고 — 응답 없음 · 도구 실행(오래 도는 것이 있다) · 0 = 끔
+  stall: { replyMinutes: 15, toolMinutes: 60 },
   allowLocalUi: false, // 개발용: 신원 헤더 없는 127.0.0.1 요청도 받는다 (dry-run 이거나 plan 모드 샌드박스일 때만 켤 수 있음)
   dryRun: true,
   resumePrompt: RESUME_PROMPT,
@@ -161,6 +163,7 @@ function validate(c) {
     'restartLimits: minIntervalMin 0 ~ 1440 · maxPerHour 1 ~ 100',
   );
   need(intIn(c.tickSec, 1, 600), 'tickSec: 1 ~ 600');
+  need(isObj(c.stall) && intIn(c.stall.replyMinutes, 0, 1440) && intIn(c.stall.toolMinutes, 0, 1440), 'stall: replyMinutes · toolMinutes 0 ~ 1440 (0 = 끔)');
   need(c.access === 'tailscale' || c.access === 'local', 'access: tailscale · local');
   need(c.access !== 'local' || (Array.isArray(c.allowedHosts) && c.allowedHosts.every((x) => /^(127\.0\.0\.1|localhost)(:\d{1,5})?$/i.test(x))), 'access local: allowedHosts 는 127.0.0.1 · localhost 만 (tailnet 주소 안 됨)');
   need(typeof c.updateCheck === 'boolean', 'updateCheck: true/false');

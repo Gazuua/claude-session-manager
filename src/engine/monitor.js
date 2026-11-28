@@ -10,6 +10,7 @@
  *   commands.js      작업 명령                       updates.js    Claude Code 업데이트
  *   views.js         화면용 슬롯 상태                login.js      로그인 만료
  *   notify.js        폰 알림 (Web Push)              usage.js      5시간 · 주간 한도
+ *   stall.js         멈춘 세션
  * 대시보드 · 래퍼 · 데몬이 부르는 것은 맨 아래 「밖에서 부르는 것」에 모아 둔다 */
 const path = require('node:path');
 const { readSessionFiles, matchSlots } = require('../claude/registry.js');
@@ -31,6 +32,7 @@ const { UpdateManager } = require('./updates.js');
 const { LoginWatch } = require('./login.js');
 const { Notifier } = require('./notify.js');
 const { UsageWatch } = require('./usage.js');
+const { StallWatch } = require('./stall.js');
 const { slotView } = require('./views.js');
 const { Nudger } = require('./nudge.js');
 
@@ -88,6 +90,7 @@ class Monitor {
     this.updates = new UpdateManager(this, updater); // updater = claude/releases.js 의 함수들 (데몬만 넘긴다 — 없으면 기능 꺼짐)
     this.login = new LoginWatch(this, auth); // auth = claude/auth.js 의 authStatus (데몬만 넘긴다 — 없으면 기능 꺼짐)
     this.usage = new UsageWatch(this); // 5시간 · 주간 한도 (statusline 이 남긴 파일 · SPEC 14.9)
+    this.stall = new StallWatch(this); // 작업 중인데 기록이 오래 안 늘어나는 세션 (SPEC 14.10)
     this.notify = new Notifier(this, pushSend); // pushSend = lib/webpush.js 의 sendPush (데몬만 넘긴다 — 없으면 기능 꺼짐)
     if (events && typeof events.onAppend === 'function') events.onAppend((r) => this.notify.onEvent(r)); // 로그에 남는 일이 알림의 재료
   }
@@ -167,6 +170,11 @@ class Monitor {
 
     // 5. 화면용 상태 — 모드가 정해진 뒤에 (목표 실행 사양이 모드를 따른다)
     const views = rows.map((r) => this.viewOf(r));
+    try {
+      this.stall.tick(views, rows, t); // 멈춘 세션 표시 · 새로 멈춘 것은 경고 (→ 알림)
+    } catch (e) {
+      this.warnOnce(`st:${e.message}`, { kind: 'system', action: '멈춤 판단 오류', text: String(e.code || e.message).slice(0, 60) });
+    }
     this.persist(seenSids, t);
     this.snap = this.buildSnapshot(views, reg.entries, t);
     try {

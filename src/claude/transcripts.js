@@ -5,6 +5,7 @@
  *   (Fable 한도 오류가 끝에서 21~43MB 떨어져 있었다 · FINDINGS 10.9)
  * 줄을 무엇으로 읽는지(분류 · 요약)는 transcript-lines.js · 파일을 찾는 것은 projects.js */
 const fs = require('node:fs');
+const path = require('node:path');
 const { modelFamily } = require('./models.js');
 const { parseLine, classify, reduce, emptySummary, currentOf } = require('./transcript-lines.js');
 
@@ -62,6 +63,7 @@ class TranscriptTracker {
     this.parseFails = 0;
     this.seen = 0; // 파싱한 줄 수
     this.lastScan = null; // { kind, bytes, ms }
+    this.fileAt = null; // 기록 파일이 마지막으로 바뀐 때 (멈춘 세션 · SPEC 14.10)
   }
 
   /** 새 줄을 읽어 요약에 넣고, 새로 생긴 기록(처음 읽을 때는 빈 배열)을 돌려준다 */
@@ -73,6 +75,7 @@ class TranscriptTracker {
       if (e.code === 'ENOENT') return [];
       throw e;
     }
+    this.fileAt = st.mtimeMs;
     if (this.offset !== null && (st.size < this.offset || st.size - this.offset > this.rescanIfBehindBytes)) this.offset = null; // 줄었거나 너무 뒤처짐 → 처음부터
     if (this.offset === null) {
       this.initialScan(st.size);
@@ -156,7 +159,26 @@ class TranscriptTracker {
   }
 
   current() {
-    return currentOf(this.summary);
+    return { ...currentOf(this.summary), fileAt: this.fileAt };
+  }
+
+  /** 이 세션의 부속 에이전트 기록(<세션 id>/subagents/*.jsonl) 중 가장 늦게 바뀐 때 — 없으면 0 (이름 · 시각만) */
+  subagentAt() {
+    const dir = path.join(path.dirname(this.file), path.basename(this.file, '.jsonl'), 'subagents');
+    let max = 0;
+    try {
+      for (const f of fs.readdirSync(dir)) {
+        if (!f.endsWith('.jsonl')) continue;
+        try {
+          max = Math.max(max, fs.statSync(path.join(dir, f)).mtimeMs);
+        } catch {
+          /* 그새 지워짐 */
+        }
+      }
+    } catch {
+      return 0;
+    }
+    return max;
   }
 
   /** 저장할 것 (state.json) */

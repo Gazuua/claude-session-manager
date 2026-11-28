@@ -105,6 +105,7 @@ node src/daemon.js                          # 예시 설정은 dry-run: 할 일�
 | `allowedLogins` · `allowedHosts` | 들어올 수 있는 Tailscale 로그인(`tailscale status --json`)과 이 PC의 주소 |
 | `fableReset` | Fable 주간 한도가 풀리는 요일과 시각 (계정마다 다릅니다) |
 | `access` | `tailscale`(기본) · `local`(이 PC 브라우저만 · 폰 알림 없음 · 아래 「회사 PC」) |
+| `stall` | 멈춘 세션 기준(분): `replyMinutes` 응답 없음 15 · `toolMinutes` 도구 실행 60 · 0 = 끔 |
 | `usageFile` | 사용량 파일. 비우면 `~/.claude/csm-rate-limits.json` (아래 「사용량」) |
 | `push` | 폰 알림. `askDelaySec`는 답 대기가 이만큼 이어지면 알림, `subject`는 푸시 서버에 보이는 연락처(VAPID) |
 | `dryRun` | `true`면 끄기, 띄우기, 확인을 실제로 하지 않고 로그만 남깁니다 |
