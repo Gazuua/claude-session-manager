@@ -1,7 +1,7 @@
 /* 누름 · 키 · 주소 (SPEC 14.4): 문서 하나에 듣는 함수를 달고 data-* 로 나눈다
  * data-tab = 탭 · data-kind = 로그 종류 · data-theme = 테마 · data-rsr = 이어서 진행 · data-act = 동작 (창 안이면 창의 동작)
  * 메뉴(폰 아래 시트 · PC 펼침)의 줄은 본문의 같은 이름 동작으로 간다 — 세션 하나 · 전체 메뉴가 같은 이름을 쓴다 (screens/sessions.js) */
-import { ui, data, scopeSlots, slotOf } from './state.js';
+import { ui, data, scopeSlots, slotOf, setResEvery } from './state.js';
 import { poll, loadFolders } from './api.js';
 import { setTab, route, openSetPage, closeSetPage, chartHover } from './nav.js';
 import { render, openLayer, closeLayer, renderLayer, frameKind, resetFrame } from './frame.js';
@@ -107,6 +107,10 @@ function onPageClick(el, a, id) {
       break;
     case 'set-back':
       closeSetPage();
+      break;
+    case 'res-every': // 설정 › 화면: 자원 화면을 새로 읽는 주기 (이 기기)
+      setResEvery(Number(el.dataset.v));
+      render(true);
       break;
     case 'res-sort': // 자원 화면: 프로세스를 무엇으로 줄 세울지
       ui.resSort = el.dataset.v === 'cpu' ? 'cpu' : 'mem';
@@ -409,6 +413,17 @@ export function bindEvents() {
   });
   document.addEventListener('pointermove', chartHover);
   document.addEventListener('pointerdown', chartHover);
+  // 누르고 있는 동안에는 본문을 다시 그리지 않는다 (frame.js frozen) — 자주 새로 그리는 화면에서 누른 것이 사라져 누름이 먹히지 않는 일을 막는다
+  document.addEventListener('pointerdown', () => {
+    ui.pressAt = Date.now();
+  });
+  const released = () => {
+    if (!ui.pressAt) return;
+    ui.pressAt = 0;
+    setTimeout(render, 60); // 미뤄 둔 것을 그린다 (누름 처리 뒤에)
+  };
+  document.addEventListener('pointerup', released);
+  document.addEventListener('pointercancel', released);
   window.addEventListener('hashchange', route);
   // 안드로이드 앱의 뒤로 단추 (SPEC 14.14): 열린 창 · 메뉴 · 순서 편집을 먼저 닫는다 → 닫았으면 true (아니면 앱이 앞 화면으로 · 끝)
   window.csmBack = () => {

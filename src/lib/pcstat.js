@@ -1,7 +1,7 @@
 'use strict';
 /* 이 PC 의 CPU · 메모리 · 디스크 (SPEC 14.2 계기판 · 14.15 자원 화면): node 값만 읽는다 (프로세스를 띄우지 않는다)
  * CPU = 지난 표본부터 지금까지 코어들이 일한 비율 (os.cpus 의 누적 시간 차) · 메모리 = 쓰는 양 / 전체
- * 표본은 timer 로 (기본 2초 · unref — 데몬 종료를 막지 않는다) · 첫 표본 전에는 cpu 가 null
+ * 표본은 timer 로 (기본 1초 · unref — 데몬 종료를 막지 않는다) · 첫 표본 전에는 cpu 가 null
  * 지난 1시간 = 30초 칸 120개 (칸마다 평균) · 메모리가 90% 이상인 채로 이어진 시작 시각 (→ 화면의 이상 줄)
  * 디스크 = 정해 준 드라이브의 전체 · 남은 양 (1분마다 · 기다리지 않는다) */
 const os = require('node:os');
@@ -117,7 +117,7 @@ class PcStat {
     });
   }
 
-  start(ms = 2000) {
+  start(ms = 1000) {
     if (this.timer) return;
     this.sample();
     this.timer = setInterval(() => this.sample(), ms);

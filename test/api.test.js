@@ -422,7 +422,8 @@ test('상태 읽기: PC 값을 못 받으면 null (계기판에서 그 칸이 �
 
 test('자원 (SPEC 14.15): 읽는 동안만 잰다 — 상태 읽기는 「화면이 열려 있다」 · 자원 읽기는 「자원 화면을 본다」 · 값은 그대로 준다', async (t) => {
   const touched = [];
-  const res = { touch: (full) => touched.push(full), slotUsage: () => ({ a: { cpu: 1.5, mem: 100 } }), view: () => ({ pc: { cpu: 3 }, procs: [{ name: 'node', n: 2, cpu: 1, mem: 5 }] }) };
+  const everys = [];
+  const res = { touch: (full, every) => (touched.push(full), everys.push(every)), slotUsage: () => ({ a: { cpu: 1.5, mem: 100 } }), view: () => ({ pc: { cpu: 3 }, procs: [{ name: 'node', n: 2, cpu: 1, mem: 5 }] }) };
   const monitor = fakeMonitor();
   monitor.snap = { ...monitor.snap, usage: { fiveHour: { pct: 10 } } };
   await readServer(t, { res, monitor });
@@ -434,6 +435,21 @@ test('자원 (SPEC 14.15): 읽는 동안만 잰다 — 상태 읽기는 「화�
   assert.deepEqual(touched, [false, true]);
   await get('/api/events');
   assert.deepEqual(touched, [false, true], '다른 읽기는 재게 하지 않는다');
+  // 주기 (화면의 설정): 1 · 2 · 5초만 — 다른 값은 1초
+  everys.length = 0;
+  for (const q of ['', '?every=1', '?every=2', '?every=5', '?every=0.1', '?every=3', '?every=x', '?every=-5']) await get(`/api/pc${q}`);
+  assert.deepEqual(everys, [1000, 1000, 2000, 5000, 1000, 1000, 1000, 1000]);
+});
+
+test('자원 (SPEC 14.15): 지난 1시간은 칸이 바뀔 때만 다시 보낸다 (h = 화면이 가진 마지막 칸)', async (t) => {
+  const hist = { step: 30, end: 90_000, cpu: [1, 2], mem: [3, 4] };
+  await readServer(t, { res: { touch: () => {}, slotUsage: () => null, view: () => ({ pc: { cpu: 3 }, hist: { ...hist } }) } });
+  assert.deepEqual((await get('/api/pc')).body.hist, hist, '처음에는 준다');
+  assert.deepEqual((await get('/api/pc?h=60000')).body.hist, hist, '칸이 바뀌었다');
+  const same = (await get('/api/pc?every=1&h=90000')).body;
+  assert.equal('hist' in same, false, '같은 칸이면 뺀다');
+  assert.deepEqual(same.pc, { cpu: 3 });
+  assert.deepEqual((await get('/api/pc?h=x')).body.hist, hist);
 });
 
 test('모델 전환 (SPEC 7.2 · 2026-11-28): fable · opus · sonnet 가운데 아무것이나 · confirm 필요 — 한도 때 모델은 confirm 없이 (값은 모드 엔진이 본다)', async (t) => {

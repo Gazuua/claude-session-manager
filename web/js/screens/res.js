@@ -3,7 +3,7 @@
  *   세션     세션마다 그 claude 와 그 아래 프로세스 전부의 CPU · 메모리 — 자리는 세션 화면 그대로 · 맨 아래 「그 밖」
  *   프로세스 이름으로 묶어 많이 쓰는 것부터 (메모리 · CPU 를 골라 줄 세운다) — 보기만 한다 (끄는 단추 없음)
  * 막대는 값 바로 아래 (무엇의 막대인지 자리로 안다) · CPU 는 PC 전체 대비 (작업 관리자와 같다)
- * 값은 2초마다 (api.js pollRes) · 아직 못 읽은 값은 – */
+ * 값은 고른 주기로 (설정 › 화면 › 자원 갱신 · 기본 1초 · api.js pollRes) · 아직 못 읽은 값은 – */
 import { ui, data } from '../state.js';
 import { esc, pageHead, cardHead, gauge, size, rate, hm, pct1 as pctText } from '../fmt.js';
 import { levelOf, PC_LV, DISK_LV } from '../watch.js';

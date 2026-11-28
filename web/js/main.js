@@ -1,5 +1,5 @@
 /* 세션 매니저 화면 (SPEC 14 · DESIGN.md · hyper_hq 디자인 시스템 v2) — 시작점
- * 폰(폭 700px 이하) = 위 띠 + 본문 + 아래 탭 · PC = 위 줄 + 사이드바 + 본문 · 5초마다 상태를 다시 읽는다 (SPEC 14.5 · 자원 화면은 2초마다)
+ * 폰(폭 700px 이하) = 위 띠 + 본문 + 아래 탭 · PC = 위 줄 + 사이드바 + 본문 · 5초마다 상태를 다시 읽는다 (SPEC 14.5 · 자원 화면은 고른 주기로 · 기본 1초)
  * 문구는 짧은 명사 · 동사만 (DESIGN 2.1) · 할 수 없는 동작은 단추를 숨긴다 · 되돌리기 어려운 동작은 확인 창 (SPEC 14.4)
  * 세션 화면의 구역은 셋으로 고정 (계기판 · 이상 · 세션 — DESIGN 7) · 새 기능은 카드를 더하지 않는다
  * 부품은 hyper_hq 그대로: 카드 머리 .ch · 두 줄 줄 .row2 · 표 .tbl · 편집 창 .edm · 확인 창 .modal · 아래 시트 .sheet · ⋯ .mmenu · 작은 팝업 .pop · 토스트
@@ -16,7 +16,7 @@
  *   reorder.js 순서 끌기 (hyper_hq 편집 모드 · 놓을 자리 계산 · 자동 스크롤)
  *   nav.js     화면 이동 (탭 · 설정 항목 · 주소 · 자원 화면의 선 올리기)
  *   events.js  누름 · 키           main.js     시작 */
-import { POLL_MS, RES_MS } from './state.js';
+import { POLL_MS, RES_TICK } from './state.js';
 import { poll, pollRes } from './api.js';
 import { render, updateTop } from './frame.js';
 import { bindEvents } from './events.js';
@@ -25,9 +25,9 @@ import { initPush, noteAppVersion } from './push.js';
 bindEvents();
 render();
 poll().then(noteAppVersion);
-pollRes(); // 자원 화면으로 바로 열었을 때 (2초를 기다리지 않게)
+pollRes(true); // 자원 화면으로 바로 열었을 때
 initPush();
 setInterval(poll, POLL_MS);
-setInterval(pollRes, RES_MS);
+setInterval(pollRes, RES_TICK); // 때가 됐을 때만 읽는다 (주기 = 설정 › 화면 › 자원 갱신)
 setInterval(updateTop, 1000);
 if (window.csmTheme) window.csmTheme.apply();

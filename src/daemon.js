@@ -137,7 +137,7 @@ async function start(cfg, { boot = false } = {}) {
   await monitor.tick();
 
   let stopRef = null; // 아래에서 정한다 (트레이의 데몬 끄기 · /internal/quit)
-  const pc = new PcStat({ disks: [process.env.SystemDrive || 'C:', cfg.workspace] }); // 계기판 · 자원 화면의 CPU · 메모리 · 디스크 (2초마다 표본 · node 값만 · SPEC 14.2 · 14.15)
+  const pc = new PcStat({ disks: [process.env.SystemDrive || 'C:', cfg.workspace] }); // 계기판 · 자원 화면의 CPU · 메모리 · 디스크 (1초마다 표본 · node 값만 · SPEC 14.2 · 14.15)
   pc.start();
   // 자원 화면: 세션 · 프로세스마다 쓰는 양 — 화면이 열려 있는 동안만 PowerShell 하나에 물어본다 (읽기만 · SPEC 14.15)
   const res = new Resources({ pc, probe: new UsageProbe({ script: path.join(cfg.root, 'bin', 'res-probe.ps1') }), roots: () => monitor.pids });

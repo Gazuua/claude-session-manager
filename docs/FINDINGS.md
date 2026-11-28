@@ -667,11 +667,12 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
   |---|---|
   | 매번 Windows PowerShell 을 새로 띄움 | 0.24초 · 그동안 PC 전체 CPU 시간 약 0.5초 |
   | 띄워 둔 PowerShell 하나에서 되풀이 | 0.06초 · CPU 약 0.05초 (PowerShell 0.016 + WMI 0.03) |
-  - 대부분이 PowerShell 을 띄우는 비용이었다 → 하나를 띄워 두고 표준 입력으로 묻는다. 2초마다 읽어도 코어 하나의 2 ~ 3% (32코어 PC 의 0.1% 아래)
+  - 대부분이 PowerShell 을 띄우는 비용이었다 → 하나를 띄워 두고 표준 입력으로 묻는다. 1초마다 읽어도 코어 하나의 5% (32코어 PC 의 0.2% 아래)
   - `[Diagnostics.Process]::GetProcesses()`는 0.005초로 더 빠르지만 부모 pid 가 없다 (세션의 프로세스를 못 묶는다) → 안 씀
 - GPU · 네트워크: `Get-Counter` (`\GPU Engine(*engtype_3D)\Utilization Percentage` · `\GPU Adapter Memory(*)\Dedicated Usage` · `\Network Interface(*)\Bytes …/sec`) — 1초를 재므로 한 번에 약 1.04초 · CPU 0.02 ~ 0.05초. 값이 맞게 나온다 (3D 사용률은 장치 · 프로세스를 더한 값)
+  - 1초 주기에는 못 쓴다 (한 번이 1초를 넘는다 · 그동안 프로세스 표도 못 읽는다) → **.NET 성능 카운터를 직접 읽는다** (2026-11-29): `PerformanceCounterCategory(…).ReadCategory()`로 묶음을 통째로 읽고 지난번 것과 `CounterSample.Calculate`로 값을 낸다. 처음 한 번 0.6초(준비) · 그 뒤 0.003 ~ 0.007초 · 값은 `Get-Counter`와 같다 (GPU 0.3 ~ 0.6% · 메모리 1,57xMB · 받기 2 ~ 3KB/s). 묶음 이름은 영어 그대로 (.NET 은 표시 언어를 타지 않는다) · 없는 묶음은 `$null`. 지난번 것이 없거나 10초 넘게 묵었으면 0.25초 사이로 두 번 읽는다 (오래 묵은 평균을 내놓지 않게)
   - WMI 의 성능 클래스(`Win32_PerfFormattedData_GPUPerformanceCounters_…`)는 이름이 언어를 타지 않지만, 처음 5.4초 · 그 뒤 0.3초이고 사용률이 늘 0 으로 나왔다 → 안 씀
   - `Win32_VideoController.AdapterRAM`은 4GB 에서 잘린다 → GPU 메모리 전체는 보여 주지 않고 쓰는 양만
   - 카운터 이름은 Windows 표시 언어에 따라 다를 수 있다 (이 PC 는 영어 이름이 통했다). 못 읽으면 그 칸을 뺀다
-- 실제 데몬에서: `/api/pc` 응답 1 ~ 2ms (재 둔 값을 준다) · 화면에 보이는 값은 2초 안쪽
+- 실제 데몬에서: `/api/pc` 응답 1 ~ 2ms (재 둔 값을 준다) · 화면에 보이는 값은 고른 주기 안쪽 (기본 1초)
 - 세션의 메모리는 쉬는 세션이면 claude 하나에 약 90 ~ 120MB (working set) — 일하는 세션은 그 아래 프로세스(셸 · node · 빌드)만큼 늘어난다

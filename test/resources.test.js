@@ -198,6 +198,45 @@ test('볼 때만 읽는다: 아무도 안 보면 읽지 않는다 · 자원 화�
   assert.equal(probe.stopped, 1, '5분 넘게 아무도 안 보면 띄워 둔 것도 내린다');
 });
 
+test('자원 화면의 주기 (SPEC 14.15): 화면이 고른 대로 (1 · 2 · 5초 · 기본 1초) · 여럿이 보면 가장 빠른 쪽 · 빠른 쪽이 그만 보면 남은 쪽으로', async () => {
+  let now = 500_000;
+  const tables = Array.from({ length: 40 }, (_, i) => table(i * 10_000_000, i * 1000));
+  const probe = fakeProbe(tables);
+  const res = new Resources({ pc: { view: () => PCV, history: () => null }, probe, cores: 4, now: () => now });
+  const count = () => probe.asked.filter((k) => k === 'p').length;
+  /** ms 동안 250ms 마다 (보는 쪽이 touch 한 뒤) step — 읽은 횟수 */
+  const run = async (ms, touch) => {
+    const n0 = count();
+    for (let i = 0; i < ms / 250; i++) {
+      now += 250;
+      touch();
+      await res.step();
+    }
+    return count() - n0;
+  };
+  await run(2000, () => res.touch(true)); // 처음 둘 (CPU 가 나올 때까지)
+  assert.equal(await run(4000, () => res.touch(true)), 4, '기본 1초');
+  assert.equal(await run(4000, () => res.touch(true, 1000)), 4);
+  assert.equal(res.every, 1000);
+  // 다른 화면이 5초로 같이 본다 — 빠른 쪽 그대로
+  assert.equal(
+    await run(4000, () => {
+      res.touch(true, 1000);
+      res.touch(true, 5000);
+    }),
+    4,
+  );
+  // 빠른 쪽이 그만 봤다: 10초가 지나면 남은 쪽의 주기로
+  await run(10_000, () => res.touch(true, 5000));
+  assert.equal(res.every, 5000);
+  assert.equal(await run(10_000, () => res.touch(true, 5000)), 2, '5초마다');
+  assert.equal(await run(4000, () => res.touch(true, 2000)), 2, '더 빠른 것은 바로 따른다');
+  res.touch(true, 50);
+  assert.equal(res.every, 1000, '1초보다 빠르게는 읽지 않는다');
+  res.touch(true, 'x');
+  assert.equal(res.every, 1000);
+});
+
 test('묻는 것이 없어도(PowerShell 없음) PC 값은 준다 · timer 는 데몬 종료를 막지 않는다', () => {
   const res = new Resources({ pc: { view: () => PCV, history: () => null }, probe: null });
   res.start();

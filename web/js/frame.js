@@ -76,9 +76,10 @@ export function updateTop() {
   if (t) t.textContent = TABS.find((x) => x[0] === navTab(ui.tab))[2]; // 폴더 화면은 세션 탭 밑이다
 }
 
-/** 본문을 다시 그리지 않을 때: 창 · 메뉴가 열려 있거나 · 순서를 끄는 중이거나 · 표의 고르기 칸을 만지는 중 */
+/** 본문을 다시 그리지 않을 때: 창 · 메뉴가 열려 있거나 · 순서를 끄는 중이거나 · 표의 고르기 칸을 만지는 중 · 무엇을 누르고 있는 중 (1.5초까지 — 뗀 것을 놓쳐도 멈춰 있지 않게) */
 function frozen() {
   if (ui.layer || ui.menu || ui.dragging) return true;
+  if (ui.pressAt && Date.now() - ui.pressAt < 1500) return true;
   const a = document.activeElement;
   return !!(a && a.tagName === 'SELECT' && a.closest('#scr'));
 }

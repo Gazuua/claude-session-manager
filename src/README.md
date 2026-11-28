@@ -51,7 +51,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `lib/paths.js` | 경로 비교 `normDir` (같은 폴더인지) |
 | `lib/webpush.js` | Web Push 보내기: 내용 암호화(RFC 8291) · VAPID 서명(RFC 8292) · 정해 둔 푸시 서버 주소만 |
 | `lib/git.js` | git 상태 읽기 (브랜치 · 앞뒤 커밋 · 바뀐 파일 수) · 오늘 만든 커밋 수 (reflog · 제목 앞 18칸만) — 인덱스 잠금을 안 잡고 저장소 설정의 프로그램을 안 띄움 · 파일 이름은 안 받음 |
-| `lib/pcstat.js` | 이 PC 의 CPU · 메모리 · 디스크 (node 값만 · 2초마다 표본) · 지난 1시간 (30초 칸) · 메모리가 높은 채로 이어진 시각 — 계기판 · 자원 화면 |
+| `lib/pcstat.js` | 이 PC 의 CPU · 메모리 · 디스크 (node 값만 · 1초마다 표본) · 지난 1시간 (30초 칸) · 메모리가 높은 채로 이어진 시각 — 계기판 · 자원 화면 |
 | `lib/proctree.js` | 프로세스 표 셈: 뿌리 아래 프로세스 모으기 · 두 표 사이의 CPU · 이름으로 묶기 (값만) |
 | `lib/woff2.js` | WOFF2 → TrueType (Brotli · glyf/loca 되돌리기) — PC 트레이 알림 창이 화면 글꼴을 쓰게 (`bin/tray-font.js`) |
 
@@ -108,7 +108,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/git.js` | 세션 폴더의 git 상태: 1분마다 슬롯을 하나씩 (기다리지 않음) · 오늘 만든 커밋 수 (reflog) · 화면 값 |
 | `engine/outage.js` | API 장애 묶기: 10분 안에 세션 둘 이상이 API 오류 · 응답 없음 → 「API 장애 같음」 하나 · 끝나면 「API 장애 끝」 · 세션 화면 맨 위 카드 |
 | `engine/stall.js` | 멈춘 세션: 작업 중인데 기록(부속 에이전트 기록까지)이 오래 안 늘어남 · 응답 없음 15분 · 도구 실행 60분 · 카드 표시 + 경고 한 번 |
-| `engine/resources.js` | 자원: 누가 볼 때만 프로세스 표를 읽고 (자원 화면 2초 · 그 밖 5초) 세션 · 이름마다 묶어 준다 — 데몬이 만들어 API 에 넘긴다 (점검 루프와 따로) |
+| `engine/resources.js` | 자원: 누가 볼 때만 프로세스 표를 읽고 (자원 화면은 화면이 고른 주기 1 · 2 · 5초 · 그 밖 5초) 세션 · 이름마다 묶어 준다 — 데몬이 만들어 API 에 넘긴다 (점검 루프와 따로) |
 | `engine/views.js` | 화면용 슬롯 상태 · 상태 이름 우선순위 · 쉴 때 압축 예정 · 오늘 한 일 (값만 받아 값만 돌려줌) |
 | `engine/state.js` | 데몬 상태 파일 `data/state.json` |
 

@@ -43,7 +43,7 @@ export function setTab(t, fromRoute = false) {
   scrollTop();
   render(true);
   poll();
-  pollRes();
+  pollRes(true);
 }
 
 /** 주소가 바뀌었다 (뒤로 · 앞으로 · 주소 창): 탭과 설정 항목을 주소대로 */

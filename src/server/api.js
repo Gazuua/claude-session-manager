@@ -10,6 +10,7 @@ const { folderChildren, normRel, MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT }
 const { csrfOk, internalOk } = require('./security.js');
 
 const KINDS = new Set(['switch', 'restart', 'settings', 'system']);
+const RES_EVERY = [1, 2, 5]; // 자원 화면을 새로 읽는 주기 (초 · 화면의 설정 · web/js/state.js 와 같다)
 const intParam = (v, lo, hi, d) => {
   const n = Number.parseInt(v, 10);
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d;
@@ -111,11 +112,16 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
         if (res) res.touch(false);
         return { ...monitor.snap, pc: pc ? pc.view() : null, slotUse: res ? res.slotUsage() : null, access: who.via }; // usage(세션 · 주간 한도)와 다른 것
       },
-      // 자원 화면 (SPEC 14.15): PC 값 · 지난 1시간 · 세션마다 · 프로세스 (이름 · 숫자만) — 읽는 동안만 2초마다 잰다
-      '/api/pc': () => {
+      // 자원 화면 (SPEC 14.15): PC 값 · 지난 1시간 · 세션마다 · 프로세스 (이름 · 숫자만) — 읽는 동안만 잰다
+      //   every = 그 화면이 고른 주기 (1 · 2 · 5초 · 다른 값이면 1초) · h = 화면이 가진 지난 1시간의 마지막 칸 — 같으면 다시 보내지 않는다 (30초마다 바뀐다)
+      '/api/pc': ({ url }) => {
         if (!res) return bad('resources', 503);
-        res.touch(true);
-        return res.view();
+        const q = url.searchParams;
+        const sec = Number(q.get('every'));
+        res.touch(true, (RES_EVERY.includes(sec) ? sec : RES_EVERY[0]) * 1000);
+        const v = res.view();
+        if (v.hist && q.get('h') && Number(q.get('h')) === v.hist.end) delete v.hist;
+        return v;
       },
       // 안드로이드 앱이 걸어 두는 요청 (SPEC 14.14): 알릴 것이 생기면 답한다 · ack = 거기까지 받음 · wait = 기다릴 초 · 앱이 끊으면 답하지 않는다
       '/api/app/poll': async ({ url, res }) => {

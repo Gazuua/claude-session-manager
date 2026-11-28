@@ -218,3 +218,22 @@ test('자원 화면 (SPEC 14.15 · DESIGN 8): 구역은 셋 (PC · 세션 · 프
   assert.match(d, /case 'mem':\s+return \['메모리', [^\n]+' data-tab="res"'\];/);
   assert.match(d, /case 'disk':\s+return \['디스크', [^\n]+' data-tab="res"'\];/);
 });
+
+test('자원 갱신 주기 (SPEC 14.15 · 사용자 요청 2026-11-29): 기본 1초 · 설정 › 화면에서 고른다 (1 · 2 · 5초 · 이 기기에만) · 서버에 같이 알린다', () => {
+  const st = read('state.js');
+  assert.match(st, /export const RES_EVERY = \[1, 2, 5\];/);
+  assert.match(st, /return RES_EVERY\.includes\(n\) \? n : RES_EVERY\[0\];/, '저장된 값이 없거나 이상하면 1초');
+  assert.match(st, /localStorage\.setItem\('csm\.resEvery'/);
+  // 설정 줄: 이름이 있는 고르기 단추 (화면 항목 — 테마 아래)
+  const s = read('screens/settings.js');
+  assert.match(s, /\['자원 갱신', `<span class="set-v">\$\{seg\(every, ui\.resEvery, \(k\) => `data-act="res-every" data-v="\$\{k\}"`\)\}<\/span>`\]/);
+  assert.match(read('events.js'), /case 'res-every':[^\n]*\n\s+setResEvery\(Number\(el\.dataset\.v\)\);/);
+  // 읽기: 고른 주기로 · 서버에 주기를 알린다 · 지난 1시간은 가진 칸을 알려 준다
+  const api = read('api.js');
+  assert.match(api, /if \(!now && t - net\.resAt < ui\.resEvery \* 1000 - 80\) return;/);
+  assert.match(api, /getJson\(`api\/pc\?every=\$\{ui\.resEvery\}\$\{have \? `&h=\$\{have\.end\}` : ''\}`\)/);
+  assert.match(api, /if \(r\.hist === undefined && have\) r\.hist = have;/);
+  // 자주 다시 그려도 누름이 먹힌다: 누르고 있는 동안은 본문을 두고 둔다 (뗀 것을 놓쳐도 1.5초 뒤에는 그린다)
+  assert.match(read('frame.js'), /if \(ui\.pressAt && Date\.now\(\) - ui\.pressAt < 1500\) return true;/);
+  assert.match(read('events.js'), /document\.addEventListener\('pointerup', released\);\s+document\.addEventListener\('pointercancel', released\);/);
+});

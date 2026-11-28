@@ -1,4 +1,4 @@
-/* 서버와 주고받기 (SPEC 14.5 · 14.6 · 15): GET · POST (X-CSM-Request 머리) · 5초마다 새로 읽기 · 자원 화면은 2초마다 · 로그 더 보기 */
+/* 서버와 주고받기 (SPEC 14.5 · 14.6 · 15): GET · POST (X-CSM-Request 머리) · 5초마다 새로 읽기 · 자원 화면은 고른 주기로 (기본 1초) · 로그 더 보기 */
 import { ui, data, net, isPhone } from './state.js';
 import { render } from './frame.js';
 
@@ -53,12 +53,19 @@ export async function poll() {
   render();
 }
 
-/** 자원 화면 (SPEC 14.15): 그 화면을 보는 동안만 2초마다 — 서버도 누가 읽는 동안만 잰다 */
-export async function pollRes() {
+/** 자원 화면 (SPEC 14.15): 그 화면을 보는 동안만 · 고른 주기로 (ui.resEvery 초 · 기본 1초) — 서버도 누가 읽는 동안만 · 그 주기로 잰다
+ *  자주 불려도 때가 됐을 때만 읽는다 (now = 기다리지 않고 지금) · 지난 1시간은 칸이 바뀔 때만 다시 받는다 */
+export async function pollRes(now = false) {
   if (ui.tab !== 'res' || document.hidden || net.resBusy) return;
+  const t = Date.now();
+  if (!now && t - net.resAt < ui.resEvery * 1000 - 80) return;
+  net.resAt = t;
   net.resBusy = true;
   try {
-    data.res = await getJson('api/pc');
+    const have = data.res && data.res.hist;
+    const r = await getJson(`api/pc?every=${ui.resEvery}${have ? `&h=${have.end}` : ''}`);
+    if (r.hist === undefined && have) r.hist = have;
+    data.res = r;
   } catch {
     // 끊김은 상태 읽기(poll)가 알린다
   } finally {
