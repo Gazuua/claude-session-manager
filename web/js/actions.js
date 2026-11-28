@@ -169,7 +169,7 @@ const preCompactFor = (v, fam) => {
   if (v.launched.model === 'fable' && data.status.mode.limited) return false; // 한도로 막힌 Fable 로는 압축할 수 없다
   return !!(v.actual && v.actual.ctx >= pc.minTokens);
 };
-/** 모드 전환 때 먼저 압축할 「자동」 세션 수 */
+/** 모델 전환 때 먼저 압축할 「자동」 세션 수 */
 const preCompactCount = (fam) => data.status.slots.filter((v) => v.model === 'auto' && preCompactFor(v, fam)).length;
 /** 슬롯 모델 → 띄울 모델 (자동 = 지금 모드) */
 const familyOf = (policy) => (policy === 'auto' ? data.status.mode.mode : policy);

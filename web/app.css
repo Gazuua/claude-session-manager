@@ -172,15 +172,7 @@ a.btn {
 }
 
 
-/* 설정: 폰은 묶음 머리 + 묶음 상자 (hyper_hq 6.4 폰 「설정 묶음 제목」) · PC 는 카드 */
-.ph-group-h {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 15.5px;
-  font-weight: 650;
-  margin: 2px 2px 8px;
-}
+/* 설정 줄 (자세한 규칙은 아래 「설정」) */
 .phone .ph-list .row .seg,
 .phone .ph-list .row .cb,
 .phone .ph-list .row > span:last-child {
@@ -200,20 +192,6 @@ a.btn {
 }
 .set-row > :last-child:not(:first-child) {
   margin-left: auto;
-}
-.set-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--gap-card);
-  max-width: 1100px;
-}
-.set-grid .card + .card {
-  margin-top: 0;
-}
-@media (max-width: 1100px) {
-  .set-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 .pc .content .card {
   max-width: none;
@@ -283,22 +261,6 @@ a.btn {
 .ic:disabled:hover {
   background: none;
   color: var(--ink2);
-}
-/* Claude Code 버전 칸 (설정 → 데몬): 버전 · 최신 · 단추가 오른쪽에 모여 줄바꿈 */
-.ver {
-  margin-left: auto;
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 4px 8px;
-}
-.ver .ic {
-  width: 30px;
-  height: 30px;
-}
-.ver .ver-dim {
-  color: var(--ink3);
 }
 
 /* ───── 스위치 자리 (2026-11-26 사용성 정리 · 부품은 base.css .tgl — hyper_hq 6.4.1) ───── */
@@ -450,14 +412,6 @@ label.set-row {
   width: auto;
   min-width: 84px;
 }
-/* 알림 기기 줄의 단추 (시험 · 빼기): 줄 끝에 모은다 */
-.push-ops {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-}
 /* 설정 줄의 긴 경로 (워크스페이스): 줄 끝에 붙이고 넘치면 줄바꿈 */
 .set-row .path,
 .ph-list .row .path {
@@ -468,10 +422,175 @@ label.set-row {
 }
 
 
-/* 설정 → 알림 기기 줄의 앱 연결 상태 (SPEC 14.14): 이름 뒤에 한 칸 띄워 */
-.dev-st {
-  margin-left: 8px;
+/* ═════ 설정 (SPEC 14.2 · DESIGN 7 · 2026-11-28 설정 뎁스): 첫 화면은 항목 목록 · 자세한 것은 한 단계 아래 (PC 는 옆에) ═════ */
+
+/* 항목 줄 (폰 첫 화면 · PC 왼쪽): 아이콘 · 이름 · 지금 값 · › — 볼 일이 있으면 지금 값이 색 */
+.set-nav {
+  cursor: pointer;
+}
+.set-nav .set-n {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.set-sum {
+  margin-left: auto;
+  min-width: 0;
+  font-size: 13.5px;
+  color: var(--ink3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+}
+.set-sum .st-run {
+  color: var(--ink3);
+}
+.set-sum.st-pend {
+  color: var(--pen);
+  font-weight: 600;
+}
+.set-sum.st-bad {
+  color: var(--red);
+}
+.set-nav .set-go {
+  color: var(--ink4);
+  display: inline-flex;
+  flex: none;
+}
+.phone .ph-list > .set-nav {
+  min-height: 52px;
+  padding: 0 14px 0 16px;
+}
+.hqi.flip {
+  transform: scaleX(-1);
+}
+/* 아래 단계 (폰): 「‹ 설정」 + 제목 · 묶음 머리 · 줄 */
+.sub-h {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+.sub-h h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+.sub-g {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink3);
+  margin: 2px 4px 6px;
+}
+.phone .ph-list .row {
+  min-height: 52px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+/* 줄의 이름 · 값 (값은 줄 끝에 · 단추는 값 뒤에 하나) */
+.row-n {
+  min-width: 0;
+}
+.row-k {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.row-k .tg {
+  margin-left: 0;
+}
+.set-v {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  font-size: 14px;
+}
+.set-v.muted,
+.set-v .muted {
+  color: var(--ink3);
+}
+.set-v.path {
+  flex: 1 1 0;
+  display: block;
   font-size: 13px;
+  color: var(--ink3);
+}
+/* 기기 줄: 이름 / 그 아래 상태 (이 기기 · 연결됨 · 끊김 · 예비) */
+.dev {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.dev-n {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dev-s {
+  font-size: 12.5px;
+  color: var(--ink3);
+  white-space: nowrap;
+}
+.dev-s .st-run::before {
+  display: none;
+}
+/* PC: 왼쪽 항목 목록 + 오른쪽 내용 (눌러 들어가지 않는다) */
+.set2 {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 560px);
+  gap: var(--gap-card);
+  align-items: start;
+}
+.set2 .card + .card {
+  margin-top: 0;
+}
+.set-menu {
+  padding: 6px;
+}
+.set-menu .set-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: var(--r);
+  text-align: left;
+  font-size: 14.5px;
+}
+.set-menu .set-nav .hqi {
+  color: var(--ink2);
+}
+.set-menu .set-nav:hover {
+  background: var(--s2);
+}
+.set-menu .set-nav.on {
+  background: var(--s3);
+}
+.set-menu .set-sum {
+  font-size: 13px;
+}
+.set-page .sub-g {
+  margin: 14px 0 2px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+.set-page .ch + .sub-g {
+  margin-top: 4px;
+  padding-top: 0;
+  border-top: 0;
+}
+.set-page .sub-g + .set-row,
+.set-page .set-row + .sub-g {
+  border-top-color: var(--rule);
+}
+@media (max-width: 1180px) {
+  .set2 {
+    grid-template-columns: 260px minmax(0, 1fr);
+  }
 }
 
 /* ═════ 관제 화면 (SPEC 14.2 · DESIGN 7 · 2026-11-28): 계기판 · 이상 · 세션 줄 · 상세 ═════ */

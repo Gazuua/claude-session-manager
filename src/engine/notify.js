@@ -22,7 +22,7 @@ const { tzParts } = require('../lib/schedule.js');
 const { AppLink } = require('./applink.js');
 
 const GROUPS = ['ask', 'mode', 'usage', 'warn'];
-const GROUP_LABEL = { ask: '답 대기', mode: '모드 전환', usage: '사용량', warn: '경고' };
+const GROUP_LABEL = { ask: '답 대기', mode: '모델 전환', usage: '사용량', warn: '경고' }; // 화면 · 로그의 이름 (2026-11-28 「모드 전환」 → 「모델 전환」 — 화면의 다른 곳이 모두 모델)
 const MAX_DEVICES = 10;
 const RATE = { windowMs: 60_000, max: 6 };
 const COOLDOWN = { ask: 60_000, mode: 0, usage: 0, 'fable-limit': 30 * 60_000, warn: 30 * 60_000 }; // 한도는 계정 단위라 여러 세션이 몇 분 사이에 잇달아 걸린다

@@ -57,15 +57,21 @@ function savedGroup() {
   }
 }
 
-export function tabFromHash() {
-  const h = location.hash.replace('#', '');
-  return TABS.some((t) => t[0] === h) ? h : 'sessions';
+/** 설정의 항목 (SPEC 14.2 · 첫 화면의 줄 차례 · 주소 #settings/<항목>): 모델 전환 · 이어서 진행 · 알림 · 화면 · 앱 · 시스템 */
+export const SET_PAGES = ['model', 'resume', 'push', 'screen', 'app', 'sys'];
+
+/** 주소 → [탭, 설정 항목 | null] (#settings/push → ['settings', 'push'] · 모르는 것은 세션 화면 · 항목 없음) */
+export function routeFromHash() {
+  const [h, p] = location.hash.replace('#', '').split('/');
+  const tab = TABS.some((t) => t[0] === h) ? h : 'sessions';
+  return [tab, tab === 'settings' && SET_PAGES.includes(p) ? p : null];
 }
+export const tabFromHash = () => routeFromHash()[0];
 
 // folderDir = 폴더 화면에서 보고 있는 폴더 (워크스페이스 기준 · '' = 워크스페이스)
 // push = 이 브라우저의 알림 (SPEC 14.8 · push.js 가 채운다): 되는지 · 권한 · 이 기기 번호 · 바꾸는 중
 // ordering = 순서 편집 중 (SPEC 12.6) · dragging = 줄을 끄는 중 · orderIds = 저장이 끝날 때까지 그릴 순서 · orderChanged = 이번 편집에서 바꿈 · focusGrip = 키로 옮기던 손잡이
-export const ui = { tab: tabFromHash(), logKind: 'all', layer: null, menu: null, lastFocus: null, folderDir: '', push: { supported: false, permission: 'default', id: null, busy: false, app: false, update: null }, ordering: false, dragging: false, orderIds: null, orderChanged: false, focusGrip: null, group: savedGroup(), sel: null }; // group = 세션 화면에서 보는 묶음 (SPEC 12.7 · null = 전체) · sel = PC 세션 화면에서 고른 세션 (오른쪽 열의 상세 · null = 로그)
+export const ui = { tab: tabFromHash(), logKind: 'all', layer: null, menu: null, lastFocus: null, folderDir: '', push: { supported: false, permission: 'default', id: null, busy: false, app: false, update: null }, ordering: false, dragging: false, orderIds: null, orderChanged: false, focusGrip: null, group: savedGroup(), sel: null, setPage: routeFromHash()[1], setPushed: false }; // group = 세션 화면에서 보는 묶음 (SPEC 12.7 · null = 전체) · sel = PC 세션 화면에서 고른 세션 (오른쪽 열의 상세 · null = 로그) · setPage = 설정에서 보고 있는 항목 (null = 폰 첫 화면 · PC 는 첫 항목) · setPushed = 폰에서 눌러 들어왔다 (주소 기록에 첫 화면이 있다 → 나갈 때 뒤로)
 export const data = { status: null, events: null, eventsMore: [], eventsEnd: false, recent: null, folders: null, slotLog: null }; // slotLog = { id, events } 고른 세션의 로그 (PC 상세)
 export const net = { ok: 0, fail: 0, inflight: false };
 

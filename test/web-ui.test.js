@@ -120,7 +120,7 @@ test('모든 세션의 모델은 한 곳에서 고른다 (SPEC 7.2 · 사용자 
   assert.match(act, /title: \`\$\{esc\(name\)\} 전환\`/);
   assert.match(act, /따로 정한 세션/);
   // 한도 때 모델 (설정 → 자동)
-  assert.match(read('screens/settings.js'), /\['한도 때 모델', fbCell\]/);
+  assert.match(read('screens/settings.js'), /\['한도 때 모델', `<span class="set-v">\$\{fb\}<\/span>`\]/);
   // 계기판의 「Fable 한도」는 한도를 봤을 때만 (손으로 고른 것뿐이면 아니다)
   assert.match(dash, /if \(m\.limited\) \{\s*out\.push\('<span class="dash-s w-bad">Fable 한도<\/span>'\);/);
 });
@@ -138,4 +138,41 @@ test('모델 이름은 버전까지 한 가지로 (SPEC 6.1 · 사용자 요청 
   // 한도의 이름은 버전과 상관없다 (그대로)
   assert.match(read('screens/dash.js'), /Fable 한도/);
   assert.match(read('screens/dash.js'), /Fable 복귀/);
+});
+
+test('설정 (SPEC 14.2 · 2026-11-28 설정 뎁스): 첫 화면은 항목 목록 · 자세한 것은 한 단계 아래 (폰은 들어가고 · PC 는 옆에)', () => {
+  const s = read('screens/settings.js');
+  const st = read('state.js');
+  // 항목과 차례는 한 곳 (주소도 이 이름)
+  assert.match(st, /export const SET_PAGES = \['model', 'resume', 'push', 'screen', 'app', 'sys'\];/);
+  for (const k of ['model', 'resume', 'push', 'screen', 'app', 'sys']) assert.match(s, new RegExp(`\\n  ${k}: \\['[a-z]+', '[^']+', [a-z]+Page\\],`), `항목 ${k}`);
+  // 폰: 고른 항목이 없으면 항목 줄만 (설정 줄을 첫 화면에 늘어놓지 않는다)
+  assert.match(s, /if \(!cur\) return `<div class="ph-list">\$\{list\.map\(\(p\) => navRow\(p, false\)\)\.join\(''\)\}<\/div>`;/, '폰 설정 첫 화면에 무엇을 더했다 — 항목의 화면에 넣는다');
+  // 항목 줄: 아이콘 · 이름 · 지금 값 · › · 누르면 set-page
+  assert.match(s, /class="set-nav[\s\S]{0,80}data-act="set-page" data-v="\$\{p\.key\}"[\s\S]*?\$\{I\(p\.icon\)\}<span class="set-n">\$\{p\.name\}<\/span><span class="set-sum \$\{p\.sum\[1\]\}">\$\{p\.sum\[0\]\}<\/span>/);
+  // 폰의 아래 단계: 「‹ 설정」 (아이콘 + 글자) + 제목
+  assert.match(s, /data-act="set-back">\$\{I\('right', 'flip'\)\}설정<\/button><h2>\$\{cur\.name\}<\/h2>/);
+  // PC: 왼쪽 목록 + 오른쪽 내용 · 고른 것이 없으면 첫 항목
+  assert.match(s, /const sel = cur \|\| list\[0\];/);
+  assert.match(s, /<div class="set2"><section class="card set-menu">[\s\S]*?<section class="card set-page">/);
+  // 주소: 폰은 들어갈 때 기록에 남긴다 (뒤로 키로 나온다) · PC 는 쌓지 않는다 · 주소가 바뀌면 그대로 따른다
+  const ev = read('events.js');
+  assert.match(ev, /if \(phone && !ui\.setPage\) \{\s*history\.pushState\(null, '', `#settings\/\$\{key\}`\);\s*ui\.setPushed = true;\s*\} else history\.replaceState/);
+  assert.match(ev, /if \(ui\.setPushed\) \{\s*ui\.setPushed = false;\s*history\.back\(\);/);
+  assert.match(ev, /window\.addEventListener\('hashchange', route\);/);
+});
+
+test('설정의 조작에는 이름이 붙는다 (DESIGN 7): 아이콘만 있는 단추가 없다 · 줄마다 할 일은 하나 · 뜻이 안 읽히는 묶음 이름을 쓰지 않는다', () => {
+  const s = read('screens/settings.js');
+  assert.ok(!/class="ic"/.test(s), '아이콘만 있는 단추 (Claude Code 확인은 「확인」 글자와 함께)');
+  assert.match(s, /btn\('upd-check', 'sync', '확인'/);
+  // Claude Code: 설치된 버전 [확인] · 새 버전 [업데이트] · 옛 버전 세션 [재시작] — 한 줄에 몰아 두지 않는다
+  assert.match(s, /\['설치된 버전',[\s\S]*?\['새 버전',[\s\S]*?btn\('upd-install', 'download', '업데이트'\)[\s\S]*?\['옛 버전 세션',[\s\S]*?btn\('upd-restart', 'refresh', '재시작'\)/);
+  // 기기 줄: 이름 아래에 상태 (태그를 이름 옆에 늘어놓지 않는다) · 「예비」는 뜻과 함께
+  assert.match(s, /<span class="dev"><span class="dev-n">\$\{esc\(d\.name\)\}<\/span>/);
+  assert.match(s, /'예비 · 앱이 끊겼을 때'/);
+  // 묶음 이름: 「자동」 · 「데몬」 대신 「모델 전환」 · 「이어서 진행」 · 「시스템」 · 알림 종류는 「모델 전환」 (모드가 아니라)
+  assert.ok(!/'자동',|'데몬',\s*\[/.test(s));
+  assert.ok(!/모드 전환/.test(s + read('push.js')), '「모드 전환」 — 화면의 다른 곳은 모두 「모델」');
+  assert.match(s, /\['모델 전환', group\('mode'\), can\(\)\]/);
 });

@@ -110,3 +110,35 @@ test('문맥 막대: 지금 / 기준 · 꺼졌거나 값이 없으면 없음 · 
   assert.equal(ctxOf(v({ actual: null }), NOW), null);
   assert.equal(ctxOf(v({ ctxMax: undefined }), NOW), null);
 });
+
+test('설정 → 시스템의 지금 값: 가장 급한 것 하나 — 데몬 → 로그아웃 → 로그인 끝남 → 로그인 곧 → 새 버전 → 옛 버전 세션 → 정상', async () => {
+  const { sysNote, newerVer } = await load();
+  const base = { daemon: { procCheck: 'ok' }, login: { loggedIn: true, level: null }, updates: { installed: '2.1.330', latest: '2.1.330', outdated: 0 } };
+  assert.deepEqual(sysNote(base), { lv: '', kind: 'ok' });
+  assert.deepEqual(sysNote({ daemon: {}, login: null, updates: null }), { lv: '', kind: 'ok' });
+  const all = { daemon: { procCheck: 'fail' }, login: { loggedIn: false, level: 'out' }, updates: { installed: '2.1.322', latest: '2.1.330', outdated: 3 } };
+  assert.deepEqual(sysNote(all), { lv: 'bad', kind: 'daemon' });
+  assert.deepEqual(sysNote({ ...all, daemon: { procCheck: 'ok' } }), { lv: 'bad', kind: 'logout' });
+  assert.deepEqual(sysNote({ ...all, daemon: { procCheck: 'ok' }, login: { loggedIn: true, level: 'expired' } }), { lv: 'bad', kind: 'expired' });
+  assert.deepEqual(sysNote({ ...all, daemon: { procCheck: 'ok' }, login: { loggedIn: true, level: 'soon' } }), { lv: 'todo', kind: 'login' });
+  assert.deepEqual(sysNote({ ...base, updates: { installed: '2.1.322', latest: '2.1.330', outdated: 3 } }), { lv: 'todo', kind: 'update' });
+  assert.deepEqual(sysNote({ ...base, updates: { installed: '2.1.322', latest: '2.1.330', outdated: 3, updating: true } }), { lv: 'todo', kind: 'outdated' }, '업데이트 중에는 새 버전을 다시 권하지 않는다');
+  assert.deepEqual(sysNote({ ...base, updates: { installed: '2.1.330', latest: '2.1.330', outdated: 2 } }), { lv: 'todo', kind: 'outdated' });
+  // 버전 비교: 숫자로 (2.1.9 < 2.1.10) · 모르면 아님
+  assert.equal(newerVer({ installed: '2.1.9', latest: '2.1.10' }), true);
+  assert.equal(newerVer({ installed: '2.1.10', latest: '2.1.9' }), false);
+  assert.equal(newerVer({ installed: '2.1.10', latest: null }), false);
+  assert.equal(newerVer(null), false);
+});
+
+test('설정 → 알림의 지금 값: 앱 기기가 끊겼으면 그것 → 이 기기 켬 → 받는 기기 수 → 꺼짐 (세션 화면의 볼 일 목록에는 올리지 않는다)', async () => {
+  const { pushNote, alertsOf } = await load();
+  const app = (live) => ({ id: 'a', kind: 'app', live, name: 'Android · 앱' });
+  const web = { id: 'w', name: 'Windows · Edge' };
+  assert.deepEqual(pushNote({ push: { devices: [app(false), web] } }, true), { lv: 'todo', kind: 'app-down' });
+  assert.deepEqual(pushNote({ push: { devices: [app(true), web] } }, true), { lv: '', kind: 'on' });
+  assert.deepEqual(pushNote({ push: { devices: [app(true), web] } }, false), { lv: '', kind: 'devices', n: 2 });
+  assert.deepEqual(pushNote({ push: { devices: [] } }, false), { lv: '', kind: 'off' });
+  assert.deepEqual(pushNote({}, false), { lv: '', kind: 'off' });
+  assert.deepEqual(alertsOf({ slots: [], push: { devices: [app(false)] } }), [], '앱 끊김은 볼 일 목록에 없다 (설정 줄에만)');
+});

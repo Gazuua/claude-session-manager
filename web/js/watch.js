@@ -60,3 +60,38 @@ export function ctxOf(v, now) {
   const soon = !!v.idleCompactAt && v.idleCompactAt - now < 10 * 60_000;
   return { pct, lv: soon || pct >= 90 ? 'warn' : '' };
 }
+
+/* ───── 설정 항목의 지금 값 (SPEC 14.2 · 설정 첫 화면의 줄) — 가장 급한 것 하나 ───── */
+
+/** 버전 비교 (서버 claude/releases.js cmpVer 와 같은 규칙) */
+const cmpVer = (a, b) => {
+  const x = String(a || '').split('.').map(Number);
+  const y = String(b || '').split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+  return 0;
+};
+/** 설치된 것보다 새 Claude Code 가 있나 */
+export const newerVer = (u) => !!(u && u.latest && u.installed && cmpVer(u.latest, u.installed) > 0);
+
+/** 시스템: 데몬 확인 필요 → 로그아웃 → 로그인 끝남 → 로그인 곧 끝남 → Claude Code 새 버전 → 옛 버전 세션 → 정상
+ *  { lv: 'bad' | 'todo' | '', kind: daemon · logout · expired · login · update · outdated · ok } */
+export function sysNote(s) {
+  if (s.daemon && s.daemon.procCheck && s.daemon.procCheck !== 'ok') return { lv: 'bad', kind: 'daemon' };
+  const l = s.login;
+  if (l && (l.loggedIn === false || l.level === 'out')) return { lv: 'bad', kind: 'logout' };
+  if (l && l.level === 'expired') return { lv: 'bad', kind: 'expired' };
+  if (l && l.level === 'soon') return { lv: 'todo', kind: 'login' };
+  const u = s.updates;
+  if (u && !u.updating && newerVer(u)) return { lv: 'todo', kind: 'update' };
+  if (u && u.outdated > 0) return { lv: 'todo', kind: 'outdated' };
+  return { lv: '', kind: 'ok' };
+}
+
+/** 알림: 앱 기기가 끊겼으면 그것 → 이 기기가 켜져 있으면 그것 → 받는 기기 수 → 꺼짐 (on = 이 기기 알림이 켜져 있나)
+ *  앱 끊김은 여기(설정 줄)에만 — 세션 화면의 볼 일 목록에는 올리지 않는다 (폰이 꺼져 있거나 tailnet 밖이면 늘 떠 있게 된다 · 사용자 결정 2026-11-28) */
+export function pushNote(s, on) {
+  const devs = (s.push && s.push.devices) || [];
+  if (devs.some((d) => d.kind === 'app' && !d.live)) return { lv: 'todo', kind: 'app-down' };
+  if (on) return { lv: '', kind: 'on' };
+  return devs.length ? { lv: '', kind: 'devices', n: devs.length } : { lv: '', kind: 'off' };
+}
