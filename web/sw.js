@@ -45,7 +45,7 @@ function appIntent(rc) {
 /** 열 주소: Remote Control 이면 그대로 · 아니면 이 화면 안의 #탭만 */
 function target(raw) {
   if (RC_RE.test(raw)) return raw;
-  var hash = /^\.\/#[a-z]+$/.test(raw) ? raw.slice(1) : '';
+  var hash = /^\.\/#[a-z]+$/.test(raw) ? raw.slice(2) : ''; // './#settings' → '#settings' (slice(1) 이면 '//#settings' 로 깨졌다)
   return new URL(`./${hash}`, self.registration.scope).href;
 }
 
