@@ -1,0 +1,11 @@
+// 세션 매니저 안드로이드 앱 (SPEC 14.14) — 화면 하나(WebView) · 상시 연결 · 알림
+// 라이브러리 없이 안드로이드 기본 기능만 쓴다 (받는 것은 빌드 도구 AGP 뿐)
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = 'csm-android'
+include ':app'

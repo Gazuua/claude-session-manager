@@ -98,26 +98,27 @@ test('못 읽는 요청 주소(`//` 같은)는 서버 오류가 아니라 400 ·
   assert.deepEqual(errs, ['bad url GET "//" · navigate/-/-', 'bad url GET "//[session_…]" · navigate/-/-']);
 });
 
-test('알림 → Claude 앱: /open/session_… 은 앱 주소(claude://code/…)로 넘기고 · 못 가면 대시보드 · 형식이 다르면 404', async (t) => {
+test('안드로이드 앱 파일: /apk 는 <dataDir>/app/csm.apk 를 그대로 (없으면 404 · 신원 확인 뒤에만)', async (t) => {
   const port = PORT + 3;
-  const cfg = buildConfig({ port, allowedHosts: [`127.0.0.1:${port}`], allowLocalUi: true, dryRun: true });
+  const dataDir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'csm-apk-'));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const cfg = buildConfig({ port, allowedHosts: [`127.0.0.1:${port}`], allowLocalUi: true, dryRun: true, dataDir });
   const server = createServer({ cfg, api: { get: {}, post: {} } });
   await new Promise((r) => server.listen(port, '127.0.0.1', r));
   t.after(() => new Promise((r) => server.close(r)));
-  const head = (p) =>
+  const head = (headers = {}) =>
     new Promise((resolve, reject) => {
       http
-        .get({ host: '127.0.0.1', port, path: p, headers: { host: `127.0.0.1:${port}` } }, (res) => {
-          res.resume();
-          res.on('end', () => resolve({ status: res.statusCode, loc: res.headers.location || null }));
+        .get({ host: '127.0.0.1', port, path: '/apk', headers: { host: `127.0.0.1:${port}`, ...headers } }, (res) => {
+          const chunks = [];
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'], body: Buffer.concat(chunks).toString('utf8') }));
         })
         .on('error', reject);
     });
-  assert.deepEqual(await head('/open/session_AB12cd34'), {
-    status: 302,
-    loc: `intent://code/session_AB12cd34#Intent;scheme=claude;package=com.anthropic.claude;S.browser_fallback_url=${encodeURIComponent(`https://127.0.0.1:${port}/#sessions`)};end`,
-  });
-  assert.equal((await head('/open/session_AB')).status, 404, '짧은 id');
-  assert.equal((await head('/open/other_AB12cd34')).status, 404);
-  assert.equal((await head('/open/session_AB12cd34/x')).status, 404);
+  assert.equal((await head()).status, 404);
+  fs.mkdirSync(path.join(cfg.dataDir, 'app'), { recursive: true });
+  fs.writeFileSync(path.join(cfg.dataDir, 'app', 'csm.apk'), 'PK-fake');
+  assert.deepEqual(await head(), { status: 200, type: 'application/vnd.android.package-archive', body: 'PK-fake' });
+  assert.equal((await head({ 'tailscale-user-login': 'stranger@example' })).status, 403, '모르는 로그인');
 });

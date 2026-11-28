@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 선 아이콘 list (web/icons.js 의 list — hyper_hq 아이콘 · 원본 · 기준 커밋은 그 파일 머리) · 108 칸 가운데 안전 영역 안 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="2.75"
+        android:scaleY="2.75"
+        android:translateX="31.86"
+        android:translateY="32">
+        <path
+            android:pathData="M5.5 4.5h8M5.5 8h8M5.5 11.5h8M2.6 4.5h.4M2.6 8h.4M2.6 11.5h.4"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="1.5" />
+    </group>
+</vector>

@@ -645,3 +645,9 @@ label.set-row {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* 설정 → 알림 기기 줄의 앱 연결 상태 (SPEC 14.14): 이름 뒤에 한 칸 띄워 */
+.dev-st {
+  margin-left: 8px;
+  font-size: 13px;
+}

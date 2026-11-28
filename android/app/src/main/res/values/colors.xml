@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 색은 web/tokens.css 의 토큰 값 (hyper_hq 디자인 시스템 v2 · 원본 · 기준 커밋은 그 파일 머리) — 라이트 -->
+<resources>
+    <color name="bg">#faf9f6</color>
+    <color name="pen">#a9532e</color>
+    <!-- 앱 아이콘 바탕 = 강조색 (라이트 값 · 테마와 상관없이 · web/icon-*.png 와 같다) -->
+    <color name="ic_bg">#a9532e</color>
+    <bool name="light_bars">true</bool>
+</resources>

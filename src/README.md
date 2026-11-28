@@ -97,7 +97,8 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/asks.js` | 답 대기 (질문 · 선택 창) |
 | `engine/commands.js` | 작업 명령 (작업 재개 · 마치고 중단 · 즉시 중단) |
 | `engine/updates.js` | Claude Code 업데이트 확인 · 설치 · 옛 버전 세션 재시작 |
-| `engine/notify.js` | 폰 알림: 로그에서 답 대기 · 모드 · 경고를 골라 알림을 켠 기기로 · 기기 구독 `data/push.json` · 쉬는 시간 · 1분 한도 |
+| `engine/notify.js` | 폰 알림: 로그에서 답 대기 · 모드 · 경고를 골라 알림을 켠 기기로 · 기기 구독 `data/push.json` · 쉬는 시간 · 1분 한도 · 안드로이드 앱이 붙어 있으면 앱으로 (그 폰의 브라우저 구독은 예비) |
+| `engine/applink.js` | 안드로이드 앱으로 가는 알림 길: 앱이 걸어 둔 요청에 답하기 · 받았다는 답(ack) · 답이 없으면 예비 길 · 지금 붙어 있나 (값만 · 기기 목록은 notify.js) |
 | `engine/usage.js` | 사용량: 파일이 바뀌면 다시 읽기 · 화면 값 · 세션 한도 90% · 주간 80% 를 넘으면 한 주기에 한 번 로그 (→ 폰 알림) |
 | `engine/login.js` | 로그인 만료: 한 시간마다 확인 · 7일 전부터 알림 · 로그는 단계가 바뀔 때 한 번 |
 | `engine/git.js` | 세션 폴더의 git 상태: 1분마다 슬롯을 하나씩 (기다리지 않음) · 오늘 만든 커밋 수 (reflog) · 화면 값 |
@@ -109,7 +110,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 ### server/ — HTTP
 | 파일 | 하는 일 |
 |---|---|
-| `server/http.js` | 서버 · 정적 파일 · 응답 형식 |
+| `server/http.js` | 서버 · 정적 파일 · 안드로이드 앱 파일(`/apk`) · 응답 형식 |
 | `server/api.js` | API 경로 · 값 검사 · 확인 창(`confirm`)을 거쳤는지 |
 | `server/security.js` | 접근 검사 (tailnet 신원 · Host · CSRF · 내부 토큰) |
 

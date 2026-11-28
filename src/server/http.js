@@ -60,6 +60,17 @@ function serveStatic(res, [file, type]) {
   return send(res, 200, buf, type, { 'Cache-Control': cache });
 }
 
+/** 안드로이드 앱 파일 (SPEC 14.14): tools/apk.js 가 <dataDir>/app/csm.apk 로 둔다 — 설정 화면의 「받기」 (신원 확인 뒤에만) */
+function serveApk(res, cfg) {
+  let buf;
+  try {
+    buf = fs.readFileSync(path.join(cfg.dataDir, 'app', 'csm.apk'));
+  } catch {
+    return json(res, 404, { error: 'not found' });
+  }
+  return send(res, 200, buf, 'application/vnd.android.package-archive', { 'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="csm.apk"' });
+}
+
 /** JSON 본문 (16KB 까지) */
 function readBody(req, limit = 16 * 1024) {
   return new Promise((resolve, reject) => {
@@ -120,15 +131,13 @@ function createServer({ cfg, api, onError = () => {} }) {
       const who = identify(req, cfg);
       if (!who.ok) return json(res, 403, { error: 'forbidden' });
       if (req.method === 'GET' && STATIC.has(url.pathname)) return serveStatic(res, STATIC.get(url.pathname));
-      // 알림 → Claude 앱 (안드로이드 · SPEC 14.8): 서비스 워커가 연 /open/session_… 을 서버가 앱 주소로 넘긴다
-      // (화면 스크립트로 넘기면 크롬이 막았다 — 누르지 않은 이동) · 앱으로 못 가면 대시보드 세션 화면 (답 대기 카드의 열기)
-      const rc = req.method === 'GET' && /^\/open\/(session_[A-Za-z0-9]{8,64})$/.exec(url.pathname);
-      if (rc) return send(res, 302, '', 'text/plain', { Location: `intent://code/${rc[1]}#Intent;scheme=claude;package=com.anthropic.claude;S.browser_fallback_url=${encodeURIComponent(`https://${req.headers.host}/#sessions`)};end`, 'Cache-Control': 'no-store' });
+      if (req.method === 'GET' && url.pathname === '/apk') return serveApk(res, cfg);
       if (url.pathname.startsWith('/api/')) {
         const table = req.method === 'GET' ? api.get : req.method === 'POST' ? api.post : null;
         const h = (table && table[url.pathname]) || (api.match && api.match(req.method, url.pathname));
         if (!h) return json(res, table ? 404 : 405, { error: table ? 'not found' : 'method' });
         const r = await h({ req, res, url, who, readBody, json });
+        if (res.destroyed) return undefined; // 기다리는 사이에 끊은 요청 (앱의 긴 요청 · SPEC 14.14)
         if (!res.writableEnded) json(res, isReply(r) ? r.status : 200, isReply(r) ? r.body : r);
         return undefined;
       }

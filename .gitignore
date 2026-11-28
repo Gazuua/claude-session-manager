@@ -11,3 +11,11 @@ CLAUDE.local.md
 docs/mockup/
 *.log
 *.tmp
+
+# 안드로이드 앱 빌드 결과 · 이 PC 의 SDK 경로 (SPEC 14.14) — 서명 열쇠 · APK 는 data/app (위의 data/)
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.jks
+*.keystore

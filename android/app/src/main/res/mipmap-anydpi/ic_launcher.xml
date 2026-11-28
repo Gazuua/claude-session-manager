@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 앱 아이콘 = 강조색 바탕 + 흰 선 아이콘 list (web/icon-maskable-512.png 와 같은 모양 · tools/make-icons.js) -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_bg" />
+    <foreground android:drawable="@drawable/ic_fg" />
+    <monochrome android:drawable="@drawable/ic_fg" />
+</adaptive-icon>

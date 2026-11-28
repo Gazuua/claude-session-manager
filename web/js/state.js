@@ -59,7 +59,7 @@ export function tabFromHash() {
 // folderDir = 폴더 화면에서 보고 있는 폴더 (워크스페이스 기준 · '' = 워크스페이스)
 // push = 이 브라우저의 알림 (SPEC 14.8 · push.js 가 채운다): 되는지 · 권한 · 이 기기 번호 · 바꾸는 중
 // ordering = 순서 편집 중 (SPEC 12.6) · dragging = 줄을 끄는 중 · orderIds = 저장이 끝날 때까지 그릴 순서 · orderChanged = 이번 편집에서 바꿈 · focusGrip = 키로 옮기던 손잡이
-export const ui = { tab: tabFromHash(), logKind: 'all', layer: null, menu: null, lastFocus: null, folderDir: '', push: { supported: false, permission: 'default', id: null, busy: false }, ordering: false, dragging: false, orderIds: null, orderChanged: false, focusGrip: null, group: savedGroup() }; // group = 세션 화면에서 보는 묶음 (SPEC 12.7 · null = 전체)
+export const ui = { tab: tabFromHash(), logKind: 'all', layer: null, menu: null, lastFocus: null, folderDir: '', push: { supported: false, permission: 'default', id: null, busy: false, app: false }, ordering: false, dragging: false, orderIds: null, orderChanged: false, focusGrip: null, group: savedGroup() }; // group = 세션 화면에서 보는 묶음 (SPEC 12.7 · null = 전체)
 export const data = { status: null, events: null, eventsMore: [], eventsEnd: false, recent: null, folders: null };
 export const net = { ok: 0, fail: 0, inflight: false };
 
@@ -70,6 +70,18 @@ export const slotTitle = (id) => {
   return s ? s.title : id || '';
 };
 /** 이 기기 알림이 켜져 있나 (이 브라우저의 구독이 데몬의 기기 목록에 있다) */
+/** 안드로이드 앱 안인가 (SPEC 14.14): 앱이 window.csmApp 을 준다 */
+export const appBridge = () => (window.csmApp && typeof window.csmApp.state === 'function' ? window.csmApp : null);
+/** 앱 상태 (앱 안이 아니면 null) → { enabled, notify, battery, id, version } */
+export function appState() {
+  const a = appBridge();
+  if (!a) return null;
+  try {
+    return { ...JSON.parse(a.state()), id: a.id(), version: a.version() };
+  } catch {
+    return null;
+  }
+}
 export const pushOn = () => !!(ui.push.id && data.status && data.status.push && data.status.push.devices.some((d) => d.id === ui.push.id));
 /** 묶음 이름들 (슬롯 순서대로 · SPEC 12.7) */
 export const groupNames = () => [...new Set((data.status ? data.status.slots : []).map((v) => v.group).filter(Boolean))];

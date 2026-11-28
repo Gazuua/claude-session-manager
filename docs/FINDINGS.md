@@ -639,3 +639,22 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
 - 오늘 처음 값(응답 줄 사이 5분 이하의 합)을 실제 기록에: 이 세션 3시간 30분 · 다른 세션 1시간 23분 · 거꾸로 읽기 2 ~ 32ms (111 ~ 235MB 파일 · 오늘 것만 읽고 멈춤)
 - 캐시 길이: 응답 줄 usage 의 `cache_creation.ephemeral_1h_input_tokens` · `ephemeral_5m_input_tokens` — 오늘 떠 있는 세션 모두 1시간
 - 오늘 커밋 (reflog): 이 저장소 22 = `git rev-list --count --since=오늘 0시 HEAD` 22
+
+### 10.48 폰 알림 → Claude 앱: 크롬은 넘겨 주지 않는다 · 안드로이드 앱의 근거 (2026-11-28 · 사용자 폰 · 안드로이드 크롬)
+사용자 요청: 알림을 누르면 크롬이 아니라 Claude 앱이 열리게. 폰에서 하나씩 해 본 결과.
+- 알림(서비스 워커 `notificationclick`)에서 연 주소는 모두 크롬에서 끝났다 — 누른 것은 알림이지 화면이 아니라서, 크롬이 「누르지 않은 이동」으로 보고 다른 앱에 넘기지 않는다
+  | 연 것 | 결과 |
+  |---|---|
+  | `https://claude.ai/code/session_…` (`clients.openWindow`) | 크롬 탭 (처음부터 이랬다) |
+  | `intent://claude.ai/code/session_…#Intent;scheme=https;package=com.anthropic.claude;…` (`openWindow`) | 크롬 (예비 주소로) |
+  | 대시보드를 `?rc=` 로 열고 화면 스크립트가 `location.href = intent:…` | 앱 안 열림 (대시보드 안의 크롬 화면) |
+  | 서버가 302 로 `intent://code/session_…#Intent;scheme=claude;…` | 앱 안 열림 (예비 주소 = 대시보드) |
+- 화면에서 **누른** 이동은 된다: 답 대기 카드 · ⋯ 의 `열기`가 `intent://code/<세션 id>#Intent;scheme=claude;package=com.anthropic.claude;S.browser_fallback_url=…;end` 로 가면 Claude 앱의 그 세션이 열린다 (사용자 확인)
+  - https 세션 주소는 앱을 콕 집어도(`scheme=https;package=…`) 앱이 받지 않았다 (폰의 「지원되는 링크 열기」는 켜져 있었다). 앱의 자기 주소 `claude://code/<세션 id>` 는 받는다 — Claude 도움말 「Open the Claude mobile app with a link」 (`claude://code` 세션 목록 · `claude://code/{id}` 그 세션 · `claude://code/new`)
+  - `claude.ai/.well-known/assetlinks.json` 의 안드로이드 패키지: `com.anthropic.claude` (`handle_all_urls`)
+- 그래서 브라우저 알림으로는 두 번 (알림 → 대시보드 → `열기`) 이 끝이다. 한 번에 여는 길 = 앱이 직접 띄운 알림 (누르면 그 앱의 `PendingIntent` 가 바로 Claude 앱을 연다) → 안드로이드 앱 (SPEC 14.14)
+- 같이 찾은 버그: 서비스 워커가 `./#settings` 를 `//#settings` 로 만들어 (`slice(1)`) 시험 알림을 누르면 `{"error":"internal"}` — 요청 주소 `//` 를 `new URL` 이 못 읽어 500. 주소를 고치고(`slice(2)`) 못 읽는 요청 주소는 400 + 가린 주소를 로그에 (`server/http.js`)
+- 앱을 만드는 환경 (이 PC 에 이미 있던 것 · 새로 설치한 것 없음): JDK 21 · 안드로이드 SDK (platforms `android-36` · build-tools 35 · 36) · Gradle 8.14.3 (`~/.gradle` 에 받아져 있던 것) · AGP 8.13.0. 에뮬레이터 · 연결된 폰은 없다 → 앱 화면 · 알림은 사용자 폰에서 확인한다
+  - 첫 빌드 (debug) 통과 · 점검(lint) 오류 0 (뒤로 단추 · 재부팅 수신기 · 아이콘 폴더 이름을 고친 뒤) · APK 2.1MB (거의 글꼴 Pretendard 2.0MB — 못 닿을 때 화면용)
+  - 서명: v2 (APK Signature Scheme v2) · `CN=csm` · 열쇠는 `data/app/release.jks`
+- 앱의 긴 요청을 tailnet 주소로 (이 PC 에서 흉내 · 시험 기기를 넣고 뺐다): 기기 넣기 200 · 걸어 둔 요청에 시험 알림을 보내자 2초 뒤(보낸 때) 그 요청이 알림과 함께 답 — tailscale serve 를 거쳐도 신원(로그인)이 붙고 답이 바로 온다. 240초를 끝까지 걸어 둔 요청: 200 · 240초 뒤 빈 답 (중간에 끊기지 않았다)

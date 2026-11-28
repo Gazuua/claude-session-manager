@@ -1,0 +1,219 @@
+'use strict';
+/* 안드로이드 앱으로 가는 알림 길 (engine/applink.js · engine/notify.js · SPEC 14.14 · 사용자 승인 2026-11-28)
+ * 앱이 걸어 둔 요청에 답한다 · 받았다는 답(ack)이 없으면 예비 길(그 폰의 브라우저 구독) · 보내기는 가짜 */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const crypto = require('node:crypto');
+const { AppLink, ACK_MS, LIVE_MS, KEEP_MS } = require('../src/engine/applink.js');
+const { createServer } = require('../src/server/http.js');
+const { makeApi } = require('../src/server/api.js');
+const { makeMonitor } = require('./kit.js');
+
+const T0 = Date.parse('2026-11-28T00:00:00Z');
+const flush = () => new Promise((r) => setImmediate(r));
+const APP = 'a1b2c3d4e5f6';
+
+/** 가짜 시계 · 타이머는 걸기만 (시험이 직접 check · done 을 부른다) */
+function link() {
+  let now = T0;
+  const missed = [];
+  const l = new AppLink({ now: () => now, onMiss: (p, g, ids) => missed.push([p.tag, g, ids]), timer: () => null });
+  return { l, missed, at: (ms) => (now = T0 + ms) };
+}
+const msg = (tag, t = T0) => ({ title: tag, body: 'b', tag, url: './#log', t });
+
+test('앱 길: 붙어 있는 앱이 없으면 넣지 않는다 · 걸어 둔 요청에 바로 답한다 · ack 까지 줄에 남는다 (다시 물으면 다시)', async () => {
+  const { l } = link();
+  assert.equal(l.push([APP], msg('x'), 'warn'), 0, '한 번도 안 물은 기기');
+  const first = await l.poll(APP, NaN, 240); // 처음: 지금 답 대기를 바로 준다
+  assert.deepEqual(first, { seq: 0, notices: [], asking: [] });
+  assert.equal(l.live(APP), true, '요청과 요청 사이');
+  const p = l.poll(APP, first.seq, 240);
+  assert.equal(l.live(APP), true);
+  assert.equal(l.push([APP, 'ffffffffffff'], msg('warn:x'), 'warn'), 1, '붙어 있는 것만');
+  const r = await p;
+  assert.equal(r.notices.length, 1);
+  assert.deepEqual({ ...r.notices[0], seq: 0 }, { seq: 0, g: 'warn', title: 'warn:x', body: 'b', tag: 'warn:x', url: './#log', t: T0 });
+  assert.equal(r.seq, r.notices[0].seq);
+  assert.ok(r.seq >= T0, '번호는 시각에서 (데몬을 다시 띄워도 작아지지 않게)');
+  assert.equal((await l.poll(APP, first.seq, 240)).notices.length, 1, '답이 가다 사라졌으면 다음 요청에 다시');
+  const p2 = l.poll(APP, r.seq, 240); // ack → 줄에서 빠지고 기다린다
+  l.push([APP], msg('warn:y'), 'warn');
+  assert.deepEqual((await p2).notices.map((n) => n.tag), ['warn:y']);
+});
+
+test('앱 길: 받았다는 답이 없으면 예비 길로 (줄에서도 뺀다) · 받았으면 안 간다 · 끊긴 요청은 바로 「안 붙어 있음」', async () => {
+  const { l, missed, at } = link();
+  await l.poll(APP, NaN, 240);
+  const p = l.poll(APP, 0, 240);
+  l.push([APP], msg('ask:a'), 'ask');
+  const r = await p;
+  at(ACK_MS - 1);
+  l.check();
+  assert.deepEqual(missed, [], '아직');
+  at(ACK_MS);
+  l.check();
+  assert.deepEqual(missed, [['ask:a', 'ask', [APP]]]);
+  at(ACK_MS + 1000);
+  assert.deepEqual(l.devs.get(APP).q, [], '예비 길로 간 것은 앱에 다시 주지 않는다 (두 번 울리지 않게)');
+  // 받았다는 답
+  const p2 = l.poll(APP, r.seq, 240);
+  l.push([APP], msg('ask:b'), 'ask');
+  const r2 = await p2;
+  l.poll(APP, r2.seq, 240, () => {});
+  at(ACK_MS * 3);
+  l.check();
+  assert.equal(missed.length, 1, 'ack 가 왔으면 예비 길로 안 간다');
+  // 끊김
+  let closed = null;
+  at(ACK_MS * 3 + 1);
+  const p3 = l.poll(APP, r2.seq, 240, (fn) => (closed = fn));
+  assert.equal(l.live(APP), true);
+  closed();
+  assert.equal(await p3, null);
+  assert.equal(l.live(APP), false);
+  assert.equal(l.push([APP], msg('warn:z'), 'warn'), 0);
+});
+
+test('앱 길: 답 대기가 바뀌면 걸어 둔 요청에 답한다 · 같은 기기의 새 요청은 옛 것을 끝낸다 · 뺀 기기 · 오래된 줄 · 붙어 있음의 끝', async () => {
+  const { l, at } = link();
+  await l.poll(APP, NaN, 240);
+  const p = l.poll(APP, 0, 240);
+  l.setAsking([]);
+  let done = false;
+  p.then(() => (done = true));
+  await flush();
+  assert.equal(done, false, '그대로면 기다린다');
+  l.setAsking(['ask:a']);
+  assert.deepEqual(await p, { seq: 0, notices: [], asking: ['ask:a'] });
+  const old = l.poll(APP, 0, 240);
+  const neu = l.poll(APP, 0, 240);
+  assert.deepEqual((await old).asking, ['ask:a']);
+  l.forget(APP);
+  assert.deepEqual((await neu).notices, []);
+  assert.equal(l.live(APP), false);
+  // 시험 알림처럼 예비 길 없이 넣은 것은 2분 뒤 버린다
+  await l.poll(APP, NaN, 240);
+  l.push([APP], msg('test', T0), 'test', { backup: false });
+  assert.equal(l.devs.get(APP).q.length, 1);
+  at(KEEP_MS);
+  l.check();
+  assert.deepEqual(l.devs.get(APP).q, []);
+  at(KEEP_MS + LIVE_MS);
+  assert.equal(l.live(APP), false, '마지막 요청이 끝나고 10초');
+});
+
+function world(t, config = {}) {
+  const sent = [];
+  const pushSend = async (dev, payload) => {
+    sent.push([dev.name, payload.tag]);
+    return { status: 201 };
+  };
+  const w = makeMonitor(t, { now: T0, pushSend, config: { push: { askDelaySec: 30, subject: 'mailto:push@localhost' }, ...config } });
+  return { ...w, sent, n: w.mon.notify };
+}
+function sub(n) {
+  const ua = crypto.createECDH('prime256v1');
+  ua.generateKeys();
+  return { endpoint: `https://fcm.googleapis.com/fcm/send/dev${n}`, keys: { p256dh: ua.getPublicKey().toString('base64url'), auth: crypto.randomBytes(16).toString('base64url') } };
+}
+const warn = (w, slot) => w.events.append({ kind: 'restart', level: 'warn', action: '바로 끝남', slot, text: '코드 1' });
+
+test('알림: 앱이 붙어 있으면 앱으로 · 그 폰의 브라우저 구독은 예비 · 다른 기기는 늘 · 앱이 끊겼으면 모두 웹 푸시로', async (t) => {
+  const w = world(t);
+  w.n.subscribe({ ...sub(1), name: 'Android · Chrome' });
+  w.n.subscribe({ ...sub(2), name: 'Windows · Edge' });
+  assert.deepEqual(w.n.appRegister({ id: 'nope' }), { ok: false, status: 400, error: 'id' });
+  assert.deepEqual(w.n.appRegister({ id: APP, name: 'Android · 앱' }), { ok: true, id: APP });
+  assert.deepEqual(w.n.appRegister({ id: APP, name: 'Android · 앱' }), { ok: true, id: APP }, '다시 넣어도 하나');
+  assert.deepEqual(
+    w.n.view().devices.map((d) => [d.name, d.kind || null, d.live, d.backup]),
+    [
+      ['Android · Chrome', null, undefined, true],
+      ['Windows · Edge', null, undefined, undefined],
+      ['Android · 앱', 'app', false, undefined],
+    ],
+  );
+  assert.deepEqual(w.events.read({ limit: 1 }).map((e) => [e.action, e.text]), [['알림 켬', 'Android · 앱']]);
+  // 앱이 안 붙어 있음 → 모두 웹 푸시
+  warn(w, 'a');
+  await flush();
+  assert.deepEqual(w.sent, [['Android · Chrome', 'warn:바로 끝남:a'], ['Windows · Edge', 'warn:바로 끝남:a']]);
+  // 붙어 있음 → 앱 + PC 만
+  w.sent.length = 0;
+  const first = await w.n.appPoll({ id: APP, ack: NaN, wait: 240 });
+  const p = w.n.appPoll({ id: APP, ack: first.seq, wait: 240 });
+  assert.equal(w.n.view().devices[2].live, true);
+  warn(w, 'b');
+  const r = await p;
+  await flush();
+  assert.deepEqual(r.notices.map((n) => [n.g, n.title, n.tag, n.url]), [['warn', '바로 끝남 · b', 'warn:바로 끝남:b', './#log']]);
+  assert.deepEqual(w.sent, [['Windows · Edge', 'warn:바로 끝남:b']]);
+  // 받았다는 답이 없음 → 15초 뒤 점검에서 예비 길 · 경고 로그 한 번
+  w.setNow(T0 + ACK_MS + 1);
+  w.n.tick({ slots: [] }, T0 + ACK_MS + 1);
+  await flush();
+  assert.deepEqual(w.sent.slice(1), [['Android · Chrome', 'warn:바로 끝남:b']]);
+  assert.deepEqual(w.events.read({ limit: 1 }).map((e) => [e.action, e.level, e.text]), [['알림 실패', 'warn', 'Android · 앱 · 답 없음']]);
+});
+
+test('알림: 시험은 앱이 붙어 있을 때만 · 모르는 기기의 요청은 404 · 기다리는 사이에 빼면 404 · 답 대기 목록 · 파일에 남는다', async (t) => {
+  const w = world(t);
+  assert.deepEqual(await w.n.appPoll({ id: APP, ack: NaN, wait: 1 }), { ok: false, status: 404, error: 'device' });
+  w.n.appRegister({ id: APP });
+  assert.deepEqual(await w.n.test(APP), { ok: false, status: 409, error: 'offline' });
+  await w.n.appPoll({ id: APP, ack: NaN, wait: 240 });
+  const p = w.n.appPoll({ id: APP, ack: 0, wait: 240 });
+  assert.deepEqual(await w.n.test(APP), { ok: true, app: true });
+  const r = await p;
+  assert.deepEqual(r.notices.map((n) => [n.g, n.title, n.url]), [['test', '시험 알림', './#settings']]);
+  // 답 대기 목록: 점검마다 · 바뀌면 걸어 둔 요청에 답한다
+  const p2 = w.n.appPoll({ id: APP, ack: r.seq, wait: 240 });
+  w.n.tick({ slots: [{ id: 'a', title: 'a', ask: { reason: '선택 창' } }, { id: 'b', title: 'b' }] }, T0);
+  assert.deepEqual((await p2).asking, ['ask:a']);
+  // 기다리는 사이에 뺌
+  const p3 = w.n.appPoll({ id: APP, ack: r.seq, wait: 240 });
+  assert.deepEqual(w.n.unsubscribe(APP), { ok: true, changed: true });
+  assert.deepEqual(await p3, { ok: false, status: 404, error: 'device' });
+  // 다시 읽어도 앱 기기는 남는다 (열쇠와 상관없이)
+  w.n.appRegister({ id: APP });
+  w.n.data = null;
+  assert.deepEqual(w.n.load().devices.map((d) => [d.id, d.kind, d.name]), [[APP, 'app', 'Android · 앱']]);
+});
+
+test('API: 앱 기기 넣기 (POST /api/push app) · 걸어 두는 요청 (GET /api/app/poll) · 끊은 요청에는 답하지 않는다', async (t) => {
+  const port = 18795;
+  const w = world(t, { allowedHosts: [`127.0.0.1:${port}`], allowLocalUi: true });
+  w.mon.snap = { slots: [] };
+  const server = createServer({ cfg: w.cfg, api: makeApi({ cfg: w.cfg, monitor: w.mon, events: w.events, getSlots: () => [], token: 'x' }) });
+  await new Promise((r) => server.listen(port, '127.0.0.1', r));
+  t.after(() => new Promise((r) => (server.closeAllConnections(), server.close(r))));
+  const call = (method, p, body) =>
+    new Promise((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port, path: p, method, headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json', 'x-csm-request': '1' } }, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) }));
+      });
+      req.on('error', reject);
+      req.end(body ? JSON.stringify(body) : undefined);
+    });
+  assert.equal((await call('GET', `/api/app/poll?id=${APP}`)).status, 404);
+  assert.deepEqual(await call('POST', '/api/push', { action: 'app', id: 'zz' }), { status: 400, body: { error: 'id', ok: false, status: 400 } });
+  assert.deepEqual(await call('POST', '/api/push', { action: 'app', id: APP, name: 'Android · 앱' }), { status: 200, body: { ok: true, id: APP } });
+  assert.deepEqual(await call('GET', `/api/app/poll?id=${APP}&wait=240`), { status: 200, body: { seq: 0, notices: [], asking: [] } });
+  const held = call('GET', `/api/app/poll?id=${APP}&ack=0&wait=240`);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal((await call('POST', '/api/push', { action: 'test', id: APP })).status, 200);
+  const r = await held;
+  assert.deepEqual(r.body.notices.map((n) => n.title), ['시험 알림']);
+  // 끊은 요청: 서버가 「안 붙어 있음」으로 본다
+  const gone = http.get({ host: '127.0.0.1', port, path: `/api/app/poll?id=${APP}&ack=${r.body.seq}&wait=240`, headers: { host: `127.0.0.1:${port}` } });
+  gone.on('error', () => {});
+  await new Promise((r2) => setTimeout(r2, 50));
+  assert.equal(w.n.app.live(APP), true);
+  gone.destroy();
+  await new Promise((r2) => setTimeout(r2, 50));
+  assert.equal(w.n.app.live(APP), false);
+});

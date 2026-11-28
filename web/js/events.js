@@ -33,7 +33,7 @@ import {
 } from './actions.js';
 import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd, startOrdering, finishOrdering, dropOrder, keyMoveOrder, setGroupFilter, openGroupDialog, toggleMember, saveGroup, ungroup } from './actions-slots.js';
 import { dragTarget, startDrag } from './reorder.js';
-import { togglePush, setPushGroup, setPushQuiet, testPush, removePushDevice } from './push.js';
+import { togglePush, setPushGroup, setPushQuiet, testPush, removePushDevice, appAsk } from './push.js';
 
 function setTab(t) {
   if (!TABS.some((x) => x[0] === t)) return;
@@ -207,6 +207,10 @@ function onPageClick(el, a, id) {
     case 'push-remove':
       removePushDevice(id);
       break;
+    // 안드로이드 앱의 권한 줄 (SPEC 14.14)
+    case 'app-ask':
+      appAsk(el.dataset.v);
+      break;
     // 폴더
     case 'add':
       openAddDialog(el.dataset.dir, el.dataset.conv === '1');
@@ -351,6 +355,24 @@ export function bindEvents() {
     if (row) startDrag(e, row, dropOrder);
   });
   window.addEventListener('hashchange', () => setTab(tabFromHash()));
+  // 안드로이드 앱의 뒤로 단추 (SPEC 14.14): 열린 창 · 메뉴 · 순서 편집을 먼저 닫는다 → 닫았으면 true (아니면 앱이 앞 화면으로 · 끝)
+  window.csmBack = () => {
+    const L = ui.layer;
+    if (L) {
+      if (!L.busy) closeLayer();
+      return true;
+    }
+    if (ui.menu) {
+      ui.menu = null;
+      render(true);
+      return true;
+    }
+    if (ui.ordering) {
+      finishOrdering();
+      return true;
+    }
+    return false;
+  };
   window.matchMedia('(max-width: 700px)').addEventListener('change', () => {
     resetFrame();
     render(true);

@@ -104,6 +104,15 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null }) {
     },
     get: {
       '/api/status': ({ who }) => (monitor.snap ? { ...monitor.snap, access: who.via } : { status: 503, body: { error: 'starting' } }),
+      // 안드로이드 앱이 걸어 두는 요청 (SPEC 14.14): 알릴 것이 생기면 답한다 · ack = 거기까지 받음 · wait = 기다릴 초 · 앱이 끊으면 답하지 않는다
+      '/api/app/poll': async ({ url, res }) => {
+        const n = monitor.notify;
+        if (!n || !n.on) return bad('push', 503);
+        const q = url.searchParams;
+        const num = (k) => (q.get(k) ? Number(q.get(k)) : NaN);
+        const onClose = (fn) => res.on('close', () => !res.writableEnded && fn());
+        return out(await n.appPoll({ id: q.get('id') || '', ack: num('ack'), wait: num('wait'), onClose }));
+      },
       '/api/events': ({ url }) => {
         const q = url.searchParams;
         const kind = q.get('kind');
@@ -204,6 +213,11 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null }) {
           if (!s || typeof s !== 'object' || typeof s.endpoint !== 'string' || !s.keys || typeof s.keys !== 'object') return bad('subscription');
           if (b.name !== undefined && typeof b.name !== 'string') return bad('name');
           return out(n.subscribe({ endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth }, name: b.name }));
+        }
+        // 안드로이드 앱 기기 (SPEC 14.14): 번호는 앱이 만든 것 (12자리 16진수)
+        if (b.action === 'app') {
+          if (b.name !== undefined && typeof b.name !== 'string') return bad('name');
+          return out(n.appRegister({ id: b.id, name: b.name }));
         }
         if (b.action === 'test' && n.channel === 'tray') return out(await n.test()); // 로컬 모드: PC 트레이로 (SPEC 15.1)
         if (b.action === 'unsubscribe' || b.action === 'test') {

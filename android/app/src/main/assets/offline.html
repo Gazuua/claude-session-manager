@@ -1,0 +1,83 @@
+<!doctype html>
+<!-- 대시보드에 못 닿을 때 (SPEC 14.14): Tailscale 꺼짐 · PC에 못 닿음 · 다시
+     토큰 · 글꼴은 web/ 것 그대로 (빌드가 tokens.css · fonts/ 를 옆에 복사한다 — android/app/build.gradle copyWebAssets) -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>세션 매니저</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+@font-face {
+  font-family: Pretendard;
+  font-weight: 45 920;
+  src: url("fonts/PretendardVariable.woff2") format("woff2");
+}
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: Pretendard, sans-serif;
+  font-size: 17px;
+  font-weight: 600;
+  -webkit-font-smoothing: antialiased;
+}
+button {
+  height: 38px;
+  padding: 0 18px;
+  border: 1px solid var(--rule2);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14.5px;
+}
+</style>
+</head>
+<body>
+<div id="why"></div>
+<button id="again" type="button">다시</button>
+<script>
+(function () {
+  var TEXT = { ts: 'Tailscale 꺼짐', pc: 'PC에 못 닿음' };
+  var app = window.csmApp;
+  var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  try {
+    var saved = localStorage.getItem('csm.theme');
+    if (saved === 'light' || saved === 'dark') dark = saved === 'dark';
+  } catch (e) {}
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  function net() {
+    try {
+      return app.net();
+    } catch (e) {
+      return 'pc';
+    }
+  }
+  var last = net();
+  var why = document.getElementById('why');
+  function show(s) {
+    why.textContent = TEXT[s === 'ts' ? 'ts' : 'pc'];
+  }
+  show(last);
+  document.getElementById('again').addEventListener('click', function () {
+    if (app) app.retry();
+  });
+  // Tailscale 을 켰거나 상시 연결이 다시 닿으면 스스로 다시 연다
+  setInterval(function () {
+    var s = net();
+    if (s === last) return;
+    var back = s === 'ok' || last === 'ts';
+    last = s;
+    show(s);
+    if (back && app) app.retry();
+  }, 2000);
+})();
+</script>
+</body>
+</html>

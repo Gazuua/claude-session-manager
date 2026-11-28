@@ -33,6 +33,16 @@ const { Commands, cmdsFor } = require('./commands.js');
 const { UpdateManager } = require('./updates.js');
 const { LoginWatch } = require('./login.js');
 const { Notifier } = require('./notify.js');
+
+/** 받을 수 있는 안드로이드 앱 (tools/apk.js 가 <dataDir>/app/csm.json 에 적는다) → { version, code } | null */
+function appFile(dataDir) {
+  try {
+    const j = JSON.parse(require('node:fs').readFileSync(require('node:path').join(dataDir, 'app', 'csm.json'), 'utf8'));
+    return typeof j.version === 'string' && /^[0-9A-Za-z._-]{1,40}$/.test(j.version) && Number.isInteger(j.code) ? { version: j.version, code: j.code } : null;
+  } catch {
+    return null;
+  }
+}
 const { UsageWatch } = require('./usage.js');
 const { StallWatch } = require('./stall.js');
 const { GitWatch } = require('./git.js');
@@ -319,6 +329,7 @@ class Monitor {
       login: this.login.view(t), // 로그인 만료 (SPEC 14.2)
       outage: this.outage.view(), // API 장애 같음 (SPEC 14.12)
       push: this.notify.view(), // 폰 알림 (SPEC 14.8)
+      app: appFile(cfg.dataDir), // 받을 수 있는 안드로이드 앱 (SPEC 14.14 · 없으면 null)
       usage: this.usage.view(t), // 5시간 · 주간 한도 (SPEC 14.9)
       mode: {
         mode: st.mode,

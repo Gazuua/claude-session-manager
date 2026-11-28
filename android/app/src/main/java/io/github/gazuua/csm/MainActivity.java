@@ -1,0 +1,322 @@
+package io.github.gazuua.csm;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.app.NotificationManager;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.window.OnBackInvokedDispatcher;
+
+import org.json.JSONObject;
+
+/**
+ * 화면 (SPEC 14.14): 대시보드를 그대로 보여 준다 (WebView · 화면은 PC 의 데몬이 내보내는 것 — 화면을 고쳐도 앱은 그대로)
+ * - 대시보드 주소만 안에서 연다 · 그 밖의 주소(claude.ai · 앱 주소 intent: · claude:)는 그 앱 · 브라우저로 넘긴다
+ * - 화면에 window.csmApp 을 준다 (Bridge): 이 기기 알림 켜기 · 끄기 · 권한 · 테마 · 못 닿을 때 다시
+ * - 못 닿으면 assets/offline.html (Tailscale 꺼짐 · PC에 못 닿음 · 다시)
+ * - 뒤로: 화면의 열린 창을 먼저 닫고(window.csmBack) → 앞 화면 → 앱을 뒤로 보낸다
+ */
+public class MainActivity extends Activity {
+    static final String EXTRA_HASH = "hash";
+    private static final String OFFLINE = "file:///android_asset/offline.html";
+    private static final int BG_LIGHT = 0xFFFAF9F6, BG_DARK = 0xFF232220; // web/tokens.css 의 --bg
+    private static final int REQ_NOTIFY = 1;
+
+    private FrameLayout root;
+    private WebView web;
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        getWindow().setDecorFitsSystemWindows(false);
+        root = new FrameLayout(this);
+        web = new WebView(this);
+        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+        // 상태 표시줄 · 아래 줄 · 자판만큼 안으로 (그 뒤는 바탕색)
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            Insets b = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            v.setPadding(b.left, b.top, b.right, b.bottom);
+            return WindowInsets.CONSUMED;
+        });
+        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        applyTheme(night);
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setTextZoom(100); // 폰의 글자 크기 설정으로 화면이 틀어지지 않게 (크롬에서 보던 것과 같게)
+        s.setUserAgentString(s.getUserAgentString() + " CSMApp/" + BuildConfig.VERSION_NAME);
+        web.addJavascriptInterface(new Bridge(), "csmApp");
+        web.setWebViewClient(new Client());
+        // 내려받기(앱 새 버전 · /apk)는 브라우저에 맡긴다
+        web.setDownloadListener((url, ua, cd, mime, len) -> external(Uri.parse(url)));
+
+        if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+        if (Prefs.enabled(this)) LinkService.start(this);
+        if (saved == null || web.restoreState(saved) == null) open(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        open(intent);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        web.saveState(out);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        changed(); // 설정 화면에서 돌아옴 (알림 권한 · 배터리 제한이 바뀌었을 수 있다)
+    }
+
+    /** 대시보드의 그 화면을 연다 (알림에서 오면 #log 같은 탭 · 같은 문서면 탭만 바뀐다) */
+    private void open(Intent intent) {
+        if (Net.SERVER.isEmpty()) {
+            web.loadUrl(OFFLINE);
+            return;
+        }
+        String hash = intent == null ? null : intent.getStringExtra(EXTRA_HASH);
+        web.loadUrl(Net.SERVER + "/" + (hash != null && hash.matches("#[a-z]+") ? hash : ""));
+    }
+
+    private void applyTheme(boolean dark) {
+        int bg = dark ? BG_DARK : BG_LIGHT;
+        root.setBackgroundColor(bg);
+        web.setBackgroundColor(bg);
+        WindowInsetsController c = getWindow().getInsetsController();
+        if (c != null) {
+            int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            c.setSystemBarsAppearance(dark ? 0 : light, light);
+        }
+    }
+
+    /** 화면에 알린다: 앱 상태가 바뀌었다 (권한 · 연결) */
+    private void changed() {
+        if (web != null) web.evaluateJavascript("window.csmAppChanged&&window.csmAppChanged()", null);
+    }
+
+    private void back() {
+        // 못 닿을 때 화면에서는 앞으로 돌아가지 않는다 (앞 화면 = 못 연 대시보드 — 또 못 열고 여기로 온다)
+        String at = web.getUrl();
+        if (at != null && at.startsWith(OFFLINE)) {
+            moveTaskToBack(true);
+            return;
+        }
+        web.evaluateJavascript("(function(){try{return !!(window.csmBack&&window.csmBack())}catch(e){return false}})()", v -> {
+            if ("true".equals(v)) return;
+            if (web.canGoBack()) web.goBack();
+            else moveTaskToBack(true);
+        });
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    @SuppressLint("GestureBackNavigation")
+    public void onBackPressed() {
+        back(); // 안드로이드 12 까지 (13 부터는 위의 OnBackInvokedCallback)
+    }
+
+    /** 대시보드 밖의 주소: 앱 주소(intent: · claude:)는 그 앱으로 · 나머지는 브라우저로 */
+    private boolean external(Uri u) {
+        try {
+            if ("intent".equals(u.getScheme())) {
+                Intent i = Intent.parseUri(u.toString(), Intent.URI_INTENT_SCHEME);
+                i.addCategory(Intent.CATEGORY_BROWSABLE);
+                i.setComponent(null);
+                i.setSelector(null);
+                try {
+                    startActivity(i);
+                } catch (ActivityNotFoundException e) {
+                    String fb = i.getStringExtra("browser_fallback_url");
+                    if (fb != null) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fb)));
+                }
+            } else {
+                startActivity(new Intent(Intent.ACTION_VIEW, u));
+            }
+        } catch (Exception e) {
+            // 열 앱이 없다
+        }
+        return true;
+    }
+
+    private boolean notifyOk() {
+        return getSystemService(NotificationManager.class).areNotificationsEnabled();
+    }
+
+    private boolean batteryOk() {
+        return getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    /** 알림 권한: 물을 수 있으면 묻고 · 다시 못 묻게 됐으면 이 앱의 알림 설정을 연다 */
+    private void askNotify() {
+        if (notifyOk()) return;
+        boolean canAsk = Build.VERSION.SDK_INT >= 33 && (!Prefs.asked(this) || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS));
+        if (canAsk) {
+            Prefs.setAsked(this);
+            requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFY);
+        } else {
+            try {
+                startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+            } catch (Exception e) {
+                // 설정 화면이 없다
+            }
+        }
+    }
+
+    /** 배터리 제한 풀기 (뒤에서도 연결이 끊기지 않게): 안드로이드의 확인 창 */
+    @SuppressLint("BatteryLife")
+    private void askBattery() {
+        if (batteryOk()) return;
+        try {
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Exception e2) {
+                // 설정 화면이 없다
+            }
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        if (code == REQ_NOTIFY) {
+            askBattery(); // 알림 권한을 답한 다음에 배터리 제한을 묻는다 (창이 겹치지 않게)
+            changed();
+        }
+    }
+
+    private final class Client extends WebViewClient {
+        private boolean wasOffline;
+
+        @Override
+        public void onPageFinished(WebView v, String url) {
+            if (url != null && url.startsWith(OFFLINE)) {
+                wasOffline = true;
+            } else if (wasOffline && url != null && Net.isServer(Uri.parse(url))) {
+                wasOffline = false;
+                v.clearHistory(); // 못 닿을 때 화면을 뒤로 단추의 길에서 뺀다
+            }
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+            Uri u = r.getUrl();
+            if (Net.isServer(u) || OFFLINE.equals(u.toString())) return false;
+            return external(u);
+        }
+
+        @Override
+        public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+            if (r.isForMainFrame() && Net.isServer(r.getUrl())) v.loadUrl(OFFLINE); // Tailscale 꺼짐 · PC 꺼짐
+        }
+
+        @Override
+        public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse res) {
+            // tailscale serve 가 데몬에 못 닿으면 502 를 준다
+            if (r.isForMainFrame() && Net.isServer(r.getUrl()) && res.getStatusCode() >= 500) v.loadUrl(OFFLINE);
+        }
+    }
+
+    /** 화면이 부르는 것 (window.csmApp) — 대시보드 주소와 앱 안의 offline.html 만 이 화면에 뜬다 */
+    private final class Bridge {
+        @JavascriptInterface
+        public String id() {
+            return Prefs.id(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public String version() {
+            return BuildConfig.VERSION_NAME;
+        }
+
+        /** { enabled: 이 기기 알림을 켰나 · notify: 알림 권한 · battery: 배터리 제한을 풀었나 } */
+        @JavascriptInterface
+        public String state() {
+            try {
+                return new JSONObject().put("enabled", Prefs.enabled(MainActivity.this)).put("notify", notifyOk()).put("battery", batteryOk()).toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        /** 이 기기 알림 켜기: 연결을 걸고 · 알림 권한 → 배터리 제한 순서로 묻는다 */
+        @JavascriptInterface
+        public void enable() {
+            Prefs.setEnabled(MainActivity.this, true); // 화면이 바로 다시 물어도 켜진 것으로 보이게 (아래는 화면 스레드에서)
+            runOnUiThread(() -> {
+                LinkService.start(MainActivity.this);
+                if (!notifyOk()) askNotify();
+                else askBattery();
+                changed();
+            });
+        }
+
+        @JavascriptInterface
+        public void disable() {
+            Prefs.setEnabled(MainActivity.this, false);
+            runOnUiThread(() -> {
+                LinkService.stop(MainActivity.this);
+                changed();
+            });
+        }
+
+        @JavascriptInterface
+        public void permit() {
+            runOnUiThread(MainActivity.this::askNotify);
+        }
+
+        @JavascriptInterface
+        public void battery() {
+            runOnUiThread(MainActivity.this::askBattery);
+        }
+
+        /** 화면 테마 (light · dark) → 상태 표시줄 · 아래 줄의 바탕과 글자 색 */
+        @JavascriptInterface
+        public void theme(String t) {
+            runOnUiThread(() -> applyTheme("dark".equals(t)));
+        }
+
+        /** 못 닿을 때 화면이 묻는다: ts = Tailscale 꺼짐 · ok = 상시 연결이 닿아 있다 · pc = 그 밖 */
+        @JavascriptInterface
+        public String net() {
+            if (!Net.tailscaleOn(MainActivity.this)) return "ts";
+            return "ok".equals(LinkService.state) ? "ok" : "pc";
+        }
+
+        @JavascriptInterface
+        public void retry() {
+            runOnUiThread(() -> open(getIntent()));
+        }
+    }
+}

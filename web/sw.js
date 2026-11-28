@@ -35,8 +35,9 @@ self.addEventListener('push', function (e) {
 });
 
 /* 안드로이드는 Remote Control 을 Claude 앱으로 (사용자 요청 2026-11-28 · SPEC 14.8)
- * 크롬은 알림에서 연 https 주소를 앱에 넘기지 않고 제 탭에서 열고, 알림에서 바로 연 intent 주소 · 화면 스크립트로 넘긴 앱 주소도 막았다 (폰에서 확인)
- * → 서버의 `open/session_…` 을 연다 — 서버가 앱 주소(claude://code/…)로 넘긴다 (server/http.js) · 막히면 대시보드 세션 화면 (답 대기 카드 `열기`) */
+ * 크롬은 알림에서 연 https 주소를 앱에 넘기지 않고 제 탭에서 연다 · 알림에서 바로 연 intent 주소 · 화면 스크립트 · 서버가 넘긴 앱 주소도 막았다
+ * (누르지 않은 이동 · 폰에서 확인 · FINDINGS 10.48) → 대시보드 세션 화면을 연다 — 답 대기 카드의 `열기`(누른 이동)가 앱으로 넘긴다
+ * 한 번에 여는 길은 안드로이드 앱 (SPEC 14.14) — 여기는 앱이 끊겼을 때의 예비 길 */
 var ANDROID = /Android/i.test((self.navigator && self.navigator.userAgent) || '');
 
 /** 열 주소: Remote Control 이면 그대로 · 아니면 이 화면 안의 #탭만 */
@@ -51,11 +52,7 @@ self.addEventListener('notificationclick', function (e) {
   var url = target((e.notification.data && e.notification.data.url) || './');
   e.waitUntil(
     (async function () {
-      if (ANDROID && RC_RE.test(url)) {
-        // 새로 연다 (홈 화면 앱이면 그 앱이 주소를 받아 뜬다 — 떠 있던 화면을 navigate 하지 않는다)
-        await self.clients.openWindow(new URL('./open/' + url.slice(url.lastIndexOf('/') + 1), self.registration.scope).href);
-        return;
-      }
+      if (ANDROID && RC_RE.test(url)) url = new URL('./#sessions', self.registration.scope).href;
       if (url.indexOf(self.registration.scope) === 0) {
         // 이미 열린 화면이 있으면 그것을 앞으로 (새 창을 늘리지 않게)
         var list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });

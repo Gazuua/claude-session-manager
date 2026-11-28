@@ -11,12 +11,15 @@
  * 받는 곳 (SPEC 15.1): push = 알림을 켠 폰 · 브라우저 (Web Push) · tray = PC 트레이 (로컬 모드 — 바깥으로 나가지 않는다)
  *   tray 는 알릴 것을 데몬 안에 쌓아 두고(마지막 50개 · 번호) 트레이가 내부 API 로 가져가 알림 창으로 띄운다 (/internal/notices)
  *   지금 답 대기인 세션(asking)도 같이 넘긴다 — 트레이는 그새 답한 답 대기 창을 스스로 닫는다
+ *   안드로이드 앱 (SPEC 14.14 · 2026-11-28): 앱이 tailnet 으로 걸어 둔 요청에 답한다 (engine/applink.js · 푸시 서버를 거치지 않는다)
+ *     앱이 붙어 있으면 그 폰의 브라우저 구독(이름이 Android 로 시작)에는 보내지 않는다 — 예비 길: 앱이 끊겼거나 받았다는 답이 없을 때만
  * 데몬이 멈추면 데몬은 보낼 수 없다 — 「데몬 멈춤」은 트레이가 직접 (bin/push-send.js · bin/tray.ps1) */
 const crypto = require('node:crypto');
 const path = require('node:path');
 const { readJson, writeJsonAtomic } = require('../lib/store.js');
 const { endpointOk, keysOk, makeVapidKeys, vapidOk } = require('../lib/webpush.js');
 const { tzParts } = require('../lib/schedule.js');
+const { AppLink } = require('./applink.js');
 
 const GROUPS = ['ask', 'mode', 'usage', 'warn'];
 const GROUP_LABEL = { ask: '답 대기', mode: '모드 전환', usage: '사용량', warn: '경고' };
@@ -28,6 +31,10 @@ const RC_RE = /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+$/;
 const SELF_RE = /^알림/;
 const QUIET_KEEP = ['ask', 'none']; // 조용한 시간에 보낼 것: 답 대기만 · 아무것도
 const QUIET_DEFAULT = { enabled: false, from: 23, to: 8, keep: 'ask' };
+const APP_ID = /^[0-9a-f]{12}$/; // 앱 기기 번호 (앱이 만든다 · 브라우저 기기 번호와 같은 모양)
+const isApp = (d) => d.kind === 'app';
+/** 앱이 있을 때 예비 길이 되는 구독: 그 폰의 브라우저 (기기 이름은 화면이 「운영체제 · 브라우저」로 정한다) */
+const isAndroidWeb = (d) => !isApp(d) && /^Android\b/.test(d.name);
 const hourOk = (h) => Number.isInteger(h) && h >= 0 && h <= 23;
 
 /** 조용한 시간 값 다듬기 (모르는 값은 기본값) */
@@ -71,6 +78,7 @@ class Notifier {
     this.lastByTag = new Map(); // 꼬리표 → 마지막으로 보낸 때
     this.sent = []; // 최근 1분 동안 보낸 때
     this.failLogged = new Map(); // 기기 · 이유 → 마지막으로 남긴 때 (실패 로그는 한 시간에 한 번)
+    this.app = new AppLink({ now: () => m.now(), onMiss: (payload, g, ids) => this.missed(payload, g, ids) }); // 안드로이드 앱 (SPEC 14.14)
   }
 
   get on() {
@@ -89,11 +97,14 @@ class Notifier {
     raw = raw && typeof raw === 'object' ? raw : {};
     const push = this.channel === 'push';
     const keep = vapidOk(raw.vapid);
-    const list = push && keep && Array.isArray(raw.devices) ? raw.devices.filter((d) => d && endpointOk(d.endpoint) && keysOk(d.keys)) : [];
+    const all = push && Array.isArray(raw.devices) ? raw.devices.filter((d) => d && typeof d === 'object') : [];
+    const list = all.filter((d) => (isApp(d) ? APP_ID.test(d.id) : keep && endpointOk(d.endpoint) && keysOk(d.keys))); // 앱 기기는 열쇠와 상관없다
     this.data = {
       version: 1,
       vapid: !push ? null : keep ? raw.vapid : makeVapidKeys(), // 트레이로만 받으면 열쇠를 만들지 않는다
-      devices: list.slice(0, MAX_DEVICES).map((d) => ({ id: deviceId(d.endpoint), endpoint: d.endpoint, keys: { p256dh: d.keys.p256dh, auth: d.keys.auth }, name: cleanName(d.name), at: Number(d.at) || 0 })),
+      devices: list
+        .slice(0, MAX_DEVICES)
+        .map((d) => (isApp(d) ? { id: d.id, kind: 'app', name: cleanName(d.name), at: Number(d.at) || 0 } : { id: deviceId(d.endpoint), endpoint: d.endpoint, keys: { p256dh: d.keys.p256dh, auth: d.keys.auth }, name: cleanName(d.name), at: Number(d.at) || 0 })),
       groups: Object.fromEntries(GROUPS.map((g) => [g, !(raw.groups && raw.groups[g] === false)])),
       quiet: quietOf(raw.quiet),
     };
@@ -115,7 +126,11 @@ class Notifier {
     if (!this.on) return null;
     const d = this.load();
     const common = { channel: this.channel, groups: { ...d.groups }, quiet: { ...d.quiet, now: this.quietNow() }, askDelaySec: this.m.cfg.push.askDelaySec };
-    return this.channel === 'push' ? { ...common, publicKey: d.vapid.publicKey, devices: d.devices.map(({ id, name, at }) => ({ id, name, at })) } : common;
+    if (this.channel !== 'push') return common;
+    const hasApp = d.devices.some(isApp);
+    // 앱 기기: kind · 지금 붙어 있나(live) · 앱이 있을 때 그 폰의 브라우저 구독은 예비(backup)
+    const devices = d.devices.map((x) => ({ id: x.id, name: x.name, at: x.at, ...(isApp(x) ? { kind: 'app', live: this.app.live(x.id) } : hasApp && isAndroidWeb(x) ? { backup: true } : {}) }));
+    return { ...common, publicKey: d.vapid.publicKey, devices };
   }
 
   /* ───── 기기 · 묶음 (화면에서 · 모두 바로 — 되돌리기 쉽다) ───── */
@@ -136,12 +151,46 @@ class Notifier {
     return { ok: true, id };
   }
 
+  /** 안드로이드 앱 기기 넣기 (앱 화면의 「이 기기」 스위치 · SPEC 14.14) — 번호는 앱이 만든 것 */
+  appRegister({ id, name }) {
+    if (this.channel !== 'push') return { ok: false, status: 503, error: 'push' };
+    if (typeof id !== 'string' || !APP_ID.test(id)) return { ok: false, status: 400, error: 'id' };
+    const d = this.load();
+    const known = d.devices.find((x) => x.id === id);
+    if (known && !isApp(known)) return { ok: false, status: 409, error: 'id' };
+    const rest = d.devices.filter((x) => x.id !== id);
+    if (rest.length >= MAX_DEVICES) return { ok: false, status: 409, error: 'max' };
+    const dev = { id, kind: 'app', name: cleanName(name || 'Android · 앱'), at: this.m.now() };
+    d.devices = [...rest, dev];
+    this.save();
+    if (!known) this.m.events.append({ kind: 'settings', action: '알림 켬', text: dev.name });
+    return { ok: true, id };
+  }
+
+  /** 앱이 걸어 두는 요청 (GET /api/app/poll) → { seq, notices, asking } · 모르는 기기는 404 (앱이 스스로 끈다) · 끊겼으면 null */
+  async appPoll({ id, ack, wait, onClose }) {
+    if (this.channel !== 'push') return { ok: false, status: 503, error: 'push' };
+    const known = () => typeof id === 'string' && this.load().devices.some((x) => isApp(x) && x.id === id);
+    if (!known()) return { ok: false, status: 404, error: 'device' };
+    const r = await this.app.poll(id, ack, wait, onClose);
+    return r && !known() ? { ok: false, status: 404, error: 'device' } : r; // 기다리는 사이에 뺀 기기
+  }
+
+  /** 앱이 받았다는 답을 안 한 알림 → 예비 길 (그 폰의 브라우저 구독) · 로그는 기기마다 한 시간에 한 번 */
+  missed(payload, g, ids) {
+    const d = this.load();
+    for (const dev of d.devices.filter((x) => isApp(x) && ids.includes(x.id))) this.failed(dev, '답 없음');
+    const backups = d.devices.filter(isAndroidWeb);
+    if (backups.length) this.deliver(backups, payload, g).catch(() => {});
+  }
+
   unsubscribe(id) {
     if (this.channel !== 'push') return { ok: false, status: 503, error: 'push' };
     const d = this.load();
     const dev = d.devices.find((x) => x.id === id);
     if (!dev) return { ok: true, changed: false };
     d.devices = d.devices.filter((x) => x.id !== id);
+    if (isApp(dev)) this.app.forget(id);
     this.save();
     this.m.events.append({ kind: 'settings', action: '알림 끔', text: dev.name });
     return { ok: true, changed: true };
@@ -190,6 +239,11 @@ class Notifier {
     }
     const dev = this.load().devices.find((x) => x.id === id);
     if (!dev) return { ok: false, status: 404, error: 'device' };
+    if (isApp(dev)) {
+      // 앱: 붙어 있을 때만 (예비 길로 넘기지 않는다 — 앱에 닿는지 보려는 것)
+      const n = this.app.push([dev.id], { title: '시험 알림', body: '세션 매니저', tag: 'test', url: './#settings', t: this.m.now() }, 'test', { backup: false });
+      return n ? { ok: true, app: true } : { ok: false, status: 409, error: 'offline' };
+    }
     const [r] = await this.deliver([dev], { title: '시험 알림', body: '세션 매니저', tag: 'test', url: './#settings', t: this.m.now() }, 'test');
     if (r.gone) return { ok: false, status: 410, error: 'gone' };
     if (r.error) return { ok: false, status: 502, error: r.error };
@@ -218,7 +272,12 @@ class Notifier {
 
   /** 점검마다 (화면 묶음을 만든 뒤): 기다린 답 대기 — 그새 답했거나 세션이 사라졌으면 보내지 않는다 */
   tick(snap, t) {
-    if (this.channel === 'tray') this.asking = (snap && Array.isArray(snap.slots) ? snap.slots : []).filter((x) => x.ask).map((x) => `ask:${x.id}`);
+    const hasApp = this.channel === 'push' && this.load().devices.some(isApp);
+    if (this.channel === 'tray' || hasApp) this.asking = (snap && Array.isArray(snap.slots) ? snap.slots : []).filter((x) => x.ask).map((x) => `ask:${x.id}`);
+    if (hasApp) {
+      this.app.setAsking(this.asking); // 앱이 그새 답한 답 대기 알림을 지우게
+      this.app.check(t);
+    }
     if (!this.on || !this.asks.size) return;
     for (const [slot, a] of this.asks) {
       const v = snap && snap.slots.find((x) => x.id === slot);
@@ -245,8 +304,14 @@ class Notifier {
     this.sent.push(t);
     if (this.channel === 'tray') this.toTray({ ...msg, t }, g);
     else {
-      const { slot: _slot, ...payload } = msg; // 폰에는 슬롯을 안 보낸다 (누르면 Remote Control · 대시보드)
-      this.deliver(this.load().devices, { ...payload, t }, g).catch(() => {});
+      const { slot: _slot, ...rest } = msg; // 폰에는 슬롯을 안 보낸다 (누르면 Remote Control · 대시보드)
+      const payload = { ...rest, t };
+      const all = this.load().devices;
+      const webs = all.filter((x) => !isApp(x));
+      // 앱이 붙어 있으면 앱으로 — 그 폰의 브라우저 구독은 예비 (앱이 답이 없을 때 missed 가 보낸다) · 다른 기기(PC 브라우저 …)는 늘
+      const viaApp = this.app.push(all.filter(isApp).map((x) => x.id), payload, g) > 0;
+      const to = viaApp ? webs.filter((x) => !isAndroidWeb(x)) : webs;
+      if (to.length) this.deliver(to, payload, g).catch(() => {});
     }
     return true;
   }

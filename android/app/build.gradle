@@ -1,0 +1,62 @@
+// 세션 매니저 안드로이드 앱 (SPEC 14.14) — 만들기: node tools/apk.js (서버 주소 · 버전 · 서명 열쇠를 넘긴다)
+//   -PcsmServer=https://my-pc.example.ts.net   앱이 여는 대시보드 주소 (config.json 의 allowedHosts 에서)
+//   -PcsmVersion=2026.1128.1710 -PcsmCode=29700000
+//   서명: 환경 변수 CSM_KS_PATH · CSM_KS_PASS · CSM_KS_ALIAS (없으면 debug 열쇠 — 폰에 깔리지만 PC 마다 달라 덮어 깔리지 않는다)
+apply plugin: 'com.android.application'
+
+def prop = { String k, String d -> project.hasProperty(k) ? project.property(k).toString() : d }
+def ks = System.getenv('CSM_KS_PATH')
+
+android {
+    namespace 'io.github.gazuua.csm'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'io.github.gazuua.csm'
+        minSdk 30
+        targetSdk 36
+        versionCode prop('csmCode', '1') as int
+        versionName prop('csmVersion', 'dev')
+        buildConfigField 'String', 'SERVER', "\"${prop('csmServer', '')}\""
+    }
+    buildFeatures {
+        buildConfig true
+    }
+    signingConfigs {
+        release {
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('CSM_KS_PASS')
+                keyAlias System.getenv('CSM_KS_ALIAS') ?: 'csm'
+                keyPassword System.getenv('CSM_KS_PASS')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig ks ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+    // 못 닿을 때 화면(assets/offline.html)이 쓰는 토큰 · 글꼴은 web/ 것을 그대로 (복사본을 저장소에 두지 않는다)
+    sourceSets {
+        main.assets.srcDirs += layout.buildDirectory.dir('webAssets')
+    }
+}
+
+tasks.register('copyWebAssets', Copy) {
+    from('../../web') {
+        include 'tokens.css'
+        include 'fonts/PretendardVariable.woff2'
+    }
+    into layout.buildDirectory.dir('webAssets')
+}
+preBuild.dependsOn copyWebAssets

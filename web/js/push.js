@@ -1,16 +1,76 @@
 /* 폰 알림 (SPEC 14.8 · 사용자 승인 2026-11-28): 서비스 워커 등록 · 이 기기 구독 · 서버에 알리기 · 시험 · 묶음 켜고 끄기
  * 이 기기 = 이 브라우저의 구독 — 기기 번호는 서버와 같은 식 (구독 주소 해시 앞 12자) · 화면 상태는 ui.push (state.js)
- * 알림은 https(tailnet 주소)나 127.0.0.1 에서만 된다 · 아이폰은 홈 화면에 추가한 앱에서만 */
-import { ui, data, pushOn } from './state.js';
+ * 알림은 https(tailnet 주소)나 127.0.0.1 에서만 된다 · 아이폰은 홈 화면에 추가한 앱에서만
+ * 안드로이드 앱 안 (SPEC 14.14): 이 기기 = 앱의 상시 연결 (브라우저 구독이 아니다) — 앱이 window.csmApp 을 준다
+ *   id() · version() · state() = JSON { enabled, notify, battery } · enable() · disable() · permit() · battery() · 바뀌면 앱이 window.csmAppChanged() 를 부른다 */
+import { ui, data, pushOn, appBridge as bridge, appState } from './state.js';
 import { postJson, poll } from './api.js';
 import { render, toast } from './frame.js';
 import { act } from './actions.js';
 
 const GROUP = { ask: '답 대기', mode: '모드 전환', usage: '사용량', warn: '경고' };
-const FAIL = { endpoint: '지원 안 하는 푸시 서버', keys: '구독 열쇠', max: '기기 가득 참', push: '꺼져 있음', gone: '구독 없어짐', device: '기기 없음' };
+const FAIL = { endpoint: '지원 안 하는 푸시 서버', keys: '구독 열쇠', max: '기기 가득 참', push: '꺼져 있음', gone: '구독 없어짐', device: '기기 없음', offline: '앱 끊김', id: '기기 번호' };
 const failText = (head) => (r) => `${head} · ${FAIL[r.body && r.body.error] || (r.body && r.body.error) || '실패'}`;
 
 let reg = null;
+
+
+/** 앱 상태 → 화면 상태 (이 기기 번호 = 앱이 켜져 있을 때만) */
+function syncApp() {
+  const a = appState();
+  if (!a) return false;
+  ui.push.app = true;
+  ui.push.supported = true;
+  ui.push.permission = 'granted'; // 알림 권한은 따로 줄로 (settings.js) — 스위치는 늘 보인다
+  ui.push.id = a.enabled ? a.id : null;
+  return true;
+}
+
+async function enableApp() {
+  const a = bridge();
+  ui.push.busy = true;
+  render(true);
+  try {
+    const r = await postJson('api/push', { action: 'app', id: a.id(), name: 'Android · 앱' });
+    if (!r.ok) {
+      toast(failText('알림 안 켬')(r));
+      return;
+    }
+    a.enable(); // 앱이: 알림 권한을 묻고 · 연결을 걸고 · 배터리 제한을 풀지 묻는다
+    syncApp();
+    toast('알림 · 켬');
+  } catch {
+    toast('알림 안 켬 · 앱');
+  } finally {
+    ui.push.busy = false;
+    poll();
+  }
+}
+
+async function disableApp() {
+  const a = bridge();
+  ui.push.busy = true;
+  render(true);
+  try {
+    if (ui.push.id) await postJson('api/push', { action: 'unsubscribe', id: ui.push.id });
+    a.disable();
+    syncApp();
+    toast('알림 · 끔');
+  } catch {
+    toast('알림 끄기 실패');
+  } finally {
+    ui.push.busy = false;
+    poll();
+  }
+}
+
+/** 앱의 권한 줄 (알림 권한 · 배터리 제한) — 앱이 시스템 창을 띄운다 */
+export function appAsk(what) {
+  const a = bridge();
+  if (!a) return;
+  if (what === 'permit') a.permit();
+  else if (what === 'battery') a.battery();
+}
 
 const supported = () => window.isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
@@ -47,6 +107,14 @@ function deviceName() {
 
 /** 시작할 때: 서비스 워커 등록 (홈 화면에 추가할 수 있게 · 알림을 받게) · 이 기기가 구독 중인지 */
 export async function initPush() {
+  if (syncApp()) {
+    window.csmAppChanged = () => {
+      syncApp();
+      render();
+    };
+    render();
+    return; // 앱 안: 브라우저 구독 · 서비스 워커를 쓰지 않는다
+  }
   ui.push.supported = supported();
   if (!window.isSecureContext || !('serviceWorker' in navigator)) return;
   try {
@@ -117,6 +185,7 @@ async function disablePush() {
 /** 이 기기 스위치 */
 export function togglePush() {
   if (ui.push.busy) return;
+  if (ui.push.app) return void (pushOn() ? disableApp() : enableApp());
   if (pushOn()) disablePush();
   else enablePush();
 }

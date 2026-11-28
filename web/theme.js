@@ -19,6 +19,12 @@
     document.documentElement.setAttribute('data-theme', t);
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta && document.body) meta.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
+    // 안드로이드 앱 (SPEC 14.14): 상태 표시줄 · 아래 줄의 바탕과 글자 색을 이 테마에 맞춘다
+    try {
+      if (window.csmApp && window.csmApp.theme) window.csmApp.theme(t);
+    } catch (e) {
+      // 앱이 아니면 없다
+    }
   }
   function set(p) {
     try {

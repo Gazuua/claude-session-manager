@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 알림 줄의 작은 아이콘: 선 아이콘 list (web/icons.js · 모양만 — 색은 안드로이드가 칠한다) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="16"
+    android:viewportHeight="16">
+    <path
+        android:pathData="M5.5 4.5h8M5.5 8h8M5.5 11.5h8M2.6 4.5h.4M2.6 8h.4M2.6 11.5h.4"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.4" />
+</vector>

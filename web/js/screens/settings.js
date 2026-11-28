@@ -1,6 +1,6 @@
 /* 설정 화면 (SPEC 14.2 · 14.3): 화면(테마) · 자동 · 알림(14.8) · 데몬(Claude Code 버전 · 업데이트 · 로그인)
  * 켜고 끄는 칸은 스위치 (hyper_hq 6.4.1 · 줄 글자를 눌러도 바뀐다) · 세션을 한꺼번에 하는 일(기존 탭 교체 · 탭 다시 만들기)은 세션 카드의 「전체」 메뉴 (2026-11-26) */
-import { ui, data, WD, RESUME_RS, can, pushOn } from '../state.js';
+import { ui, data, WD, RESUME_RS, can, pushOn, appState } from '../state.js';
 import { I, esc, span, stamp, pageHead, cardHead, sw } from '../fmt.js';
 
 /** 버전 비교 (서버 claude/releases.js cmpVer 와 같은 규칙) */
@@ -58,6 +58,7 @@ function pushGroup(s) {
   const trayTest = can() ? `<button type="button" class="btn ghost sm" data-act="push-test">${I('bell')}시험</button>` : '';
   const rows = [
     tray ? ['받는 곳', `<span class="push-ops"><span class="muted">PC 트레이</span>${trayTest}</span>`] : ['이 기기', dev, usable],
+    ...appRows(on),
     ['답 대기', group('ask'), can()],
     ['모드 전환', group('mode'), can()],
     ['사용량', group('usage'), can()],
@@ -80,9 +81,29 @@ function pushGroup(s) {
   for (const d of p.devices || []) {
     const mine = d.id === ui.push.id;
     const ops = can() ? `${mine ? `<button type="button" class="btn ghost sm" data-act="push-test">${I('bell')}시험</button>` : ''}<button type="button" class="btn ghost sm" data-act="push-remove" data-id="${esc(d.id)}">빼기</button>` : '';
-    rows.push([`${esc(d.name)}${mine ? '<span class="tg">이 기기</span>' : ''}`, `<span class="push-ops">${ops}</span>`]);
+    // 앱 기기: 지금 붙어 있나 · 앱이 있을 때 그 폰의 브라우저 구독은 예비 (SPEC 14.14)
+    const tag = d.kind === 'app' ? (d.live ? '<span class="dev-st st-run">연결됨</span>' : '<span class="dev-st st-idle">끊김</span>') : d.backup ? '<span class="tg">예비</span>' : '';
+    rows.push([`${esc(d.name)}${mine ? '<span class="tg">이 기기</span>' : ''}${tag}`, `<span class="push-ops">${ops}</span>`]);
   }
   return ['bell', '알림', rows];
+}
+
+/** 안드로이드 앱 안에서만 (SPEC 14.14): 알림을 켰는데 아직 안 된 것 — 알림 권한 · 배터리 제한 (된 것은 줄을 숨긴다) */
+function appRows(on) {
+  const a = ui.push.app && on ? appState() : null;
+  if (!a || !can()) return [];
+  const ask = (v, label) => `<button type="button" class="btn ghost sm" data-act="app-ask" data-v="${v}">${label}</button>`;
+  return [a.notify ? null : ['알림 권한', ask('permit', '허용')], a.battery ? null : ['배터리 제한', ask('battery', '풀기')]].filter(Boolean);
+}
+
+/** 앱 묶음 (SPEC 14.14): 받을 수 있는 안드로이드 앱이 있을 때만 — 브라우저에서는 받기 · 앱 안에서는 이 앱 버전과 새 버전 받기 */
+function appGroup(s) {
+  if (!s.app) return null;
+  const a = appState();
+  const get = `<a class="btn ghost sm" href="apk">${I('download')}받기</a>`;
+  if (!a) return ['download', '앱', [['안드로이드', `<span class="push-ops"><span class="muted num">${esc(s.app.version)}</span>${get}</span>`]]];
+  const same = a.version === s.app.version;
+  return ['download', '앱', [['버전', `<span class="push-ops"><span class="muted num">${esc(a.version)}</span>${same ? '<span class="ver-dim">최신</span>' : `<span class="st-pend">새 버전 <span class="num">${esc(s.app.version)}</span></span>${get}`}</span>`]]];
 }
 
 export function settingsScreen(phone) {
@@ -119,6 +140,7 @@ export function settingsScreen(phone) {
       ],
     ],
     pushGroup(s),
+    appGroup(s),
     [
       'info',
       '데몬',
