@@ -117,13 +117,27 @@ export function confirmBulkCmd(k) {
 
 /* ───── 세션 ───── */
 
-/** Remote Control 로 그 세션 열기 (claude.ai/code/session_… · 새 탭)
- * 안드로이드는 Claude 앱으로 (사용자 요청 2026-11-28 · 서비스 워커의 알림과 같은 intent 주소 · 이 화면은 그대로 · 앱이 없으면 이 탭에서 그 주소) */
+/* Remote Control 열기 — 안드로이드는 Claude 앱으로 (사용자 요청 2026-11-28 · SPEC 14.8)
+ * 크롬은 https 주소를 제 탭에서 연다 → 앱(com.anthropic.claude · claude.ai 링크를 받는다)을 콕 집은 intent 주소 · 이 화면은 그대로 · 앱이 없으면 이 탭에서 그 주소 */
+const RC_RE = /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+$/;
+const ANDROID = /Android/i.test(navigator.userAgent);
+const rcIntent = (rc) => `intent://${rc.slice(8)}#Intent;scheme=https;package=com.anthropic.claude;S.browser_fallback_url=${encodeURIComponent(rc)};end`;
+
+/** Remote Control 로 그 세션 열기 (claude.ai/code/session_… · 새 탭 · 안드로이드는 앱) */
 export function openRc(id) {
   const v = slotOf(id);
-  if (!v || !v.rc || !/^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+$/.test(v.rc)) return;
-  if (/Android/i.test(navigator.userAgent)) location.href = `intent://${v.rc.slice(8)}#Intent;scheme=https;package=com.anthropic.claude;S.browser_fallback_url=${encodeURIComponent(v.rc)};end`;
+  if (!v || !v.rc || !RC_RE.test(v.rc)) return;
+  if (ANDROID) location.href = rcIntent(v.rc);
   else window.open(v.rc, '_blank', 'noopener,noreferrer');
+}
+
+/** 알림에서 온 Remote Control 열기: 서비스 워커가 이 화면을 `?rc=session_…#sessions` 로 연다 → 주소를 지우고 앱으로 · 크롬이 막으면 이 화면 그대로 (답 대기 카드의 열기) */
+export function openRcFromNotice() {
+  if (!location.search) return;
+  const id = new URLSearchParams(location.search).get('rc');
+  history.replaceState(null, '', location.pathname + location.hash);
+  const rc = `https://claude.ai/code/${id}`;
+  if (ANDROID && id && RC_RE.test(rc)) location.href = rcIntent(rc);
 }
 
 export function confirmShellKill(id, pid, start) {

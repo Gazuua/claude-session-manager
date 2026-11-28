@@ -35,12 +35,9 @@ self.addEventListener('push', function (e) {
 });
 
 /* 안드로이드는 Remote Control 을 Claude 앱으로 (사용자 요청 2026-11-28 · SPEC 14.8)
- * 크롬은 알림에서 연 https 주소를 앱에 넘기지 않고 제 탭에서 연다 → 앱을 콕 집은 intent 주소로 연다
- * 앱(com.anthropic.claude)은 claude.ai 링크를 받는다 (claude.ai/.well-known/assetlinks.json) · 앱이 없거나 못 받으면 크롬이 그 주소를 연다 */
+ * 크롬은 알림에서 연 https 주소를 앱에 넘기지 않고 제 탭에서 열고, 알림에서 바로 연 intent 주소도 크롬에서 끝났다 (폰에서 확인)
+ * → 이 화면을 `?rc=session_…` 로 열고 화면이 앱을 콕 집은 intent 주소로 넘긴다 (actions.js openRcFromNotice) · 막히면 그 화면의 답 대기 카드 `열기` */
 var ANDROID = /Android/i.test((self.navigator && self.navigator.userAgent) || '');
-function appIntent(rc) {
-  return 'intent://' + rc.slice(8) + '#Intent;scheme=https;package=com.anthropic.claude;S.browser_fallback_url=' + encodeURIComponent(rc) + ';end';
-}
 
 /** 열 주소: Remote Control 이면 그대로 · 아니면 이 화면 안의 #탭만 */
 function target(raw) {
@@ -54,6 +51,11 @@ self.addEventListener('notificationclick', function (e) {
   var url = target((e.notification.data && e.notification.data.url) || './');
   e.waitUntil(
     (async function () {
+      if (ANDROID && RC_RE.test(url)) {
+        // 새로 연다 (홈 화면 앱이면 그 앱이 주소를 받아 뜬다 — 떠 있던 화면을 navigate 하지 않는다)
+        await self.clients.openWindow(new URL('./?rc=' + url.slice(url.lastIndexOf('/') + 1) + '#sessions', self.registration.scope).href);
+        return;
+      }
       if (url.indexOf(self.registration.scope) === 0) {
         // 이미 열린 화면이 있으면 그것을 앞으로 (새 창을 늘리지 않게)
         var list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
@@ -63,13 +65,6 @@ self.addEventListener('notificationclick', function (e) {
             if (list[i].navigate) await list[i].navigate(url).catch(function () {});
             return;
           }
-        }
-      } else if (ANDROID) {
-        try {
-          await self.clients.openWindow(appIntent(url));
-          return;
-        } catch (err) {
-          // 크롬이 intent 주소를 거절하면 전처럼 그 주소로
         }
       }
       await self.clients.openWindow(url);
