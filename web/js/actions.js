@@ -118,10 +118,12 @@ export function confirmBulkCmd(k) {
 /* ───── 세션 ───── */
 
 /* Remote Control 열기 — 안드로이드는 Claude 앱으로 (사용자 요청 2026-11-28 · SPEC 14.8)
- * 크롬은 https 주소를 제 탭에서 연다 → 앱(com.anthropic.claude · claude.ai 링크를 받는다)을 콕 집은 intent 주소 · 이 화면은 그대로 · 앱이 없으면 이 탭에서 그 주소 */
+ * 크롬은 https 주소를 제 탭에서 열고, 앱을 콕 집어도 https 주소는 앱이 안 받았다 (폰에서 확인 · 지원되는 링크 켜짐)
+ * → 앱의 자기 주소 `claude://code/<세션 id>` (Claude 도움말 「Open the Claude mobile app with a link」) 를 앱(com.anthropic.claude)을 콕 집은 intent 로
+ * 이 화면은 그대로 · 앱이 없거나 못 받으면 이 탭에서 https 주소 */
 const RC_RE = /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+$/;
 const ANDROID = /Android/i.test(navigator.userAgent);
-const rcIntent = (rc) => `intent://${rc.slice(8)}#Intent;scheme=https;package=com.anthropic.claude;S.browser_fallback_url=${encodeURIComponent(rc)};end`;
+const rcIntent = (rc) => `intent://code/${rc.slice(rc.lastIndexOf('/') + 1)}#Intent;scheme=claude;package=com.anthropic.claude;S.browser_fallback_url=${encodeURIComponent(rc)};end`;
 
 /** Remote Control 로 그 세션 열기 (claude.ai/code/session_… · 새 탭 · 안드로이드는 앱) */
 export function openRc(id) {
