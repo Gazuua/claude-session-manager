@@ -833,13 +833,8 @@ label.set-row {
   padding: 10px 14px 0;
   font-size: 15px;
 }
-.dsheet .ds-btn {
-  padding: 6px 14px 8px;
-}
-.dsheet .ds-btn .btn {
-  width: 100%;
-  justify-content: center;
-  height: 40px;
+.dsheet .ds-row + .ds-row {
+  padding-bottom: 6px;
 }
 
 /* ───── PC: 위 줄의 종합 등 ───── */

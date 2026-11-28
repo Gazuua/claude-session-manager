@@ -113,15 +113,47 @@ test('A4: 복귀 시각 + 2분이 지나면 probe → 풀렸으면 Fable · 막�
   assert.equal(s.state.slots.a1.pendingReason, '모델 전환(Opus → Fable)');
 });
 
-test('자동 전환이 꺼져 있으면 복귀 시각이 지나도 probe 하지 않고 「복귀 시각 지남」', async (t) => {
+test('자동 전환이 꺼져 있으면 복귀 시각이 지나도 probe 하지 않고 「복귀 시각 지남」 — 한도를 봤을 때만 (손으로 고른 것뿐이면 알릴 일이 없다)', async (t) => {
   const s = setup(t, { mode: 'opus', autoSwitch: false });
   s.state.fableBlockedUntil = RESET * 1000;
+  s.state.lastLimitEvent = { slot: 'a1', t: T0 - 60e3, resetsAt: RESET };
   s.setNow(RESET * 1000 + 30 * 60e3);
   const snap = await s.mon.tick();
   await s.settle();
   assert.equal(s.probes.length, 0);
   assert.equal(snap.mode.returnDue, true);
   assert.equal(s.state.mode, 'opus');
+  // 한도 없이 손으로 고른 모델 (Sonnet 으로 계속 쓴다): 복귀 예정 시각이 지나도 알리지 않는다
+  const h = setup(t, { mode: 'sonnet', autoSwitch: false });
+  h.state.fableBlockedUntil = RESET * 1000;
+  h.setNow(RESET * 1000 + 30 * 60e3);
+  const snap2 = await h.mon.tick();
+  assert.equal(snap2.mode.returnDue, false);
+  assert.equal(snap2.mode.limited, false);
+  assert.equal(h.state.mode, 'sonnet');
+});
+
+test('한도 때 모델을 Sonnet 으로 정해 두면: Fable 한도 → Sonnet · 풀리면 → Fable (자동 전환 · SPEC 7.3)', async (t) => {
+  const s = setup(t, { probe: 'available' });
+  s.state.fallbackModel = 'sonnet';
+  await s.mon.tick();
+  s.setNow(T0 + 15e3);
+  s.add('a1', [L.fableLimit(T0 + 10e3, RESET)]);
+  const snap = await s.mon.tick();
+  assert.equal(s.state.mode, 'sonnet');
+  assert.equal(s.state.modeReason, 'auto-limit');
+  assert.equal(s.state.fableBlockedUntil, RESET * 1000);
+  assert.equal(s.state.slots.a1.pendingReason, '모델 전환(Fable → Sonnet)');
+  assert.equal(s.state.slots.fx, undefined, 'Fable 고정 슬롯은 전환되지 않는다');
+  assert.deepEqual([snap.mode.mode, snap.mode.fallback, snap.mode.limited, snap.mode.returnDue], ['sonnet', 'sonnet', true, false]);
+  // 복귀 시각이 지나면 확인하고 Fable 로
+  s.setNow(RESET * 1000 + 30 * 60e3);
+  await s.mon.tick();
+  await s.settle();
+  assert.equal(s.probes.length, 1);
+  assert.equal(s.state.mode, 'fable');
+  assert.equal(s.state.modeReason, 'auto-reset');
+  assert.equal(s.state.slots.a1.pendingReason, '모델 전환(Sonnet → Fable)');
 });
 
 test('A15: 한도로 멈춘 Fable 고정 슬롯은 Fable 이 풀리면 「Fable 한도 풀림」으로 다시 띄운다', async (t) => {

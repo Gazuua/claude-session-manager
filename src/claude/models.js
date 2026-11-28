@@ -19,4 +19,9 @@ function modelFamily(s) {
 
 const FAMILY_LABEL = { fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
 
-module.exports = { modelLabel, modelFamily, FAMILY_LABEL };
+/** 모드로 고를 수 있는 모델 (SPEC 7 · 「자동」 슬롯이 쓸 모델 · config 의 models 와 같은 이름) — 평소는 fable */
+const MODE_KEYS = ['fable', 'opus', 'sonnet'];
+/** Fable 한도 때 갈 수 있는 모델 (자동 전환 · 기본 opus) */
+const FALLBACK_KEYS = ['opus', 'sonnet'];
+
+module.exports = { modelLabel, modelFamily, FAMILY_LABEL, MODE_KEYS, FALLBACK_KEYS };

@@ -1,7 +1,7 @@
 /* 동작 (SPEC 14.4 · 18.1): 서버에 보내고 토스트 · 되돌리기 어려운 것은 먼저 확인 창
  * 확인 창의 경고만 문장 예외 (DESIGN 2.1) · 보내고 나면 바로 다시 읽는다 (poll)
  * 슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작은 actions-slots.js (파일 하나 500줄까지) */
-import { ui, data, POLICY, WIN, RESUME_RS, slotOf, scopeName, scopeSlots } from './state.js';
+import { ui, data, POLICY, FAMILY, WIN, RESUME_RS, slotOf, scopeName, scopeSlots } from './state.js';
 import { esc, tokens, runFor } from './fmt.js';
 import { postJson, poll, loadEvents } from './api.js';
 import { render, openLayer, closeLayer, renderLayer, toast } from './frame.js';
@@ -81,6 +81,15 @@ export function setResumeOnRestart(v) {
   data.status.settings.resumeOnRestart = v;
   render(true);
   act(postJson('api/settings', { resumeOnRestart: v }), `이어서 진행 · ${it[1]}`, '실패');
+}
+
+/** 한도 때 모델 (SPEC 7.3): Fable 한도에 걸리면 갈 모델 — Opus · Sonnet */
+export function setFallbackModel(v) {
+  const m = data.status.mode;
+  if (!(m.fallbacks || []).includes(v) || m.fallback === v) return;
+  m.fallback = v;
+  render(true);
+  act(postJson('api/settings', { fallbackModel: v }), `한도 때 모델 · ${FAMILY[v] || v}`, '실패');
 }
 
 /* ───── 작업 명령 (SPEC 18.1) — 재개 · 마치고 중단은 바로 · 즉시 중단은 확인 창 · 전체는 언제나 확인 창 ───── */
@@ -165,18 +174,28 @@ const preCompactCount = (fam) => data.status.slots.filter((v) => v.model === 'au
 /** 슬롯 모델 → 띄울 모델 (자동 = 지금 모드) */
 const familyOf = (policy) => (policy === 'auto' ? data.status.mode.mode : policy);
 
-/** 모드 전환 — Fable 복귀는 서버가 먼저 확인(probe)하고, 막혀 있으면 경고와 「그래도 복귀」 (SPEC 7.2) */
+/** 모델을 따로 정해 둔 세션 (「자동」이 아님 — 모델 전환을 따르지 않는다) */
+const fixedText = () => {
+  const n = data.status.slots.filter((v) => v.model !== 'auto').length;
+  return n ? `<br>따로 정한 세션 <span class="num">${n}</span>개 제외` : '';
+};
+
+/** 모델 전환 (SPEC 7.2 · 2026-11-28 아무 모델로나): 「자동」 세션이 쓸 모델을 바꾼다 — 지금 모델이면 아무 일도 없다
+ *  Fable 복귀는 서버가 먼저 확인(probe)하고, 막혀 있으면 경고와 「그래도 복귀」 */
 export function confirmMode(target) {
+  const m = data.status.mode;
+  if (!target || target === m.mode || !(m.models || []).includes(target)) return;
   const n = autoCount();
-  if (target === 'opus') {
-    openLayer({ kind: 'confirm', title: 'Opus 전환', detail: `${esc(restartDetail(n))}${preText(preCompactCount('opus'))}`, ok: '전환', run: () => act(postJson('api/mode', { target: 'opus', confirm: true }), '전환 · Opus', '전환 실패') });
+  if (target !== 'fable') {
+    const name = FAMILY[target] || target;
+    openLayer({ kind: 'confirm', title: `${name} 전환`, detail: `${esc(restartDetail(n))}${preText(preCompactCount(target))}${fixedText()}`, ok: '전환', run: () => act(postJson('api/mode', { target, confirm: true }), `전환 · ${name}`, '전환 실패') });
     return;
   }
   const pre = preCompactCount('fable');
   const L = {
     kind: 'confirm',
     title: 'Fable 복귀',
-    detail: `${esc(restartDetail(n))}${preText(pre)}`,
+    detail: `${esc(restartDetail(n))}${preText(pre)}${fixedText()}`,
     ok: '복귀',
     run: async () => {
       L.busy = true;

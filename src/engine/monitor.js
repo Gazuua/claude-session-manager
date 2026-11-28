@@ -19,7 +19,7 @@ const { launchTabs } = require('../win/launcher.js');
 const { queryProcesses, processTable } = require('../win/proc.js');
 const { sendInput } = require('../win/console-input.js');
 const { focusTab } = require('../win/focus.js');
-const { saveState, RESUME_ON_RESTART, resumeOnRestart, fableBlocked, fableLimited } = require('./state.js');
+const { saveState, RESUME_ON_RESTART, resumeOnRestart } = require('./state.js');
 const { Restarter } = require('./restarter.js');
 const { ModeEngine } = require('./mode.js');
 const { Records } = require('./records.js');
@@ -298,7 +298,7 @@ class Monitor {
   /** 화면이 읽는 묶음(snap)은 점검 때 만든다 → 켜고 끄는 값은 바로 고쳐 두고 한 번 더 점검 (자동 전환이 최대 15초 늦게 보이던 것) */
   syncSnapFlags() {
     if (this.snap) {
-      this.snap.mode = { ...this.snap.mode, autoSwitch: this.state.autoSwitch };
+      this.snap.mode = this.mode.view();
       this.snap.settings = { ...this.snap.settings, resumePromptOnBoot: this.state.resumePromptOnBoot, resumeOnRestart: resumeOnRestart(this.state) };
     }
     this.kick();
@@ -311,7 +311,6 @@ class Monitor {
     for (const e of entries) if (e.entrypoint === 'cli' && e.version) versions.set(e.version, (versions.get(e.version) || 0) + 1);
     const claudeVersion = [...versions.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
     const count = (s) => views.filter((v) => v.status === s).length;
-    const bufMs = cfg.fableReset.bufferMinutes * 60000;
     return {
       now: t,
       tz: cfg.fableReset.tz,
@@ -331,20 +330,7 @@ class Monitor {
       push: this.notify.view(), // 폰 알림 (SPEC 14.8)
       app: appFile(cfg.dataDir), // 받을 수 있는 안드로이드 앱 (SPEC 14.14 · 없으면 null)
       usage: this.usage.view(t), // 5시간 · 주간 한도 (SPEC 14.9)
-      mode: {
-        mode: st.mode,
-        autoSwitch: st.autoSwitch,
-        since: st.modeSince,
-        reason: st.modeReason,
-        fableBlockedUntil: st.fableBlockedUntil,
-        blocked: fableBlocked(st, t),
-        limited: fableLimited(st, t), // 한도 오류를 보고 막힘 — 이때 Fable 로 떠 있는 세션은 먼저 압축하지 않는다 (SPEC 8.2)
-        returnDue: st.mode === 'opus' && !!st.fableBlockedUntil && t >= st.fableBlockedUntil + bufMs,
-        lastLimit: st.lastLimitEvent,
-        lastProbe: st.lastProbe,
-        nextProbeAt: st.nextProbeAt || null,
-        probing: !!this.mode.probing,
-      },
+      mode: this.mode.view(t), // 모드 · 고를 수 있는 모델 · 한도 때 모델 · 복귀 예정 (engine/mode.js)
       settings: {
         resumePromptOnBoot: st.resumePromptOnBoot,
         resumeOnRestart: resumeOnRestart(st), // 이어서 진행: all · cut · none (SPEC 9)

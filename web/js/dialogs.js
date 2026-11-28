@@ -70,12 +70,13 @@ const IDLE_NAME = { on: '20만부터', '100k': '10만부터', off: '끔' };
 const idleName = (k) => IDLE_NAME[k];
 
 /** 설정 칸: 모델 · effort · 자동 압축 · 쉴 때 압축 (세 창이 같은 것) — keep = 전체 설정 (칸마다 「그대로」가 맨 앞)
- *  쉴 때 압축은 자동 압축이 꺼져 있으면 숨긴다 (Claude Code 에서 같이 꺼진다) */
-function settingRows(f, keep = false) {
+ *  쉴 때 압축은 자동 압축이 꺼져 있으면 숨긴다 (Claude Code 에서 같이 꺼진다)
+ *  model = false: 모델 칸을 뺀다 (전체 설정 — 전체의 모델은 계기판의 모델 고르기 하나로 · SPEC 7.2 · 2026-11-28) */
+function settingRows(f, keep = false, model = true) {
   const list = (xs) => (keep ? [KEEP, ...xs] : xs);
   const label = (fn) => (keep ? keepLabel(fn) : fn);
-  return `<div class="fr"><span>모델</span>${choices('model', list(MODELS), f.model, label(modelName))}</div>
-<div class="fr"><span>effort</span>${choices('effort', list(EFFORTS), f.effort, label(effortName))}</div>
+  const modelRow = model ? `<div class="fr"><span>모델</span>${choices('model', list(MODELS), f.model, label(modelName))}</div>\n` : '';
+  return `${modelRow}<div class="fr"><span>effort</span>${choices('effort', list(EFFORTS), f.effort, label(effortName))}</div>
 <div class="fr"><span>자동 압축</span>${choices('ac', list(AC_KEYS), f.ac, label(acName))}</div>${f.ac === 'off' ? '' : `
 <div class="fr"><span>쉴 때 압축</span>${choices('idle', list(IDLE_KEYS), f.idle, label(idleName))}</div>`}`;
 }
@@ -104,11 +105,12 @@ ${settingRows(f)}
   return editor({ icon: 'list', title: esc(v.title), body, saveText: '저장', dis });
 }
 
-/** 전체 설정: 세션 하나의 창과 같은 칸 + 「그대로」 · 바뀌는 세션 · 다시 시작 · 먼저 압축 수 (L.summary) · 바뀌는 것이 없으면 저장 단추를 숨긴다 (L.off) */
+/** 전체 설정: 세션 하나의 창과 같은 칸 + 「그대로」 · 바뀌는 세션 · 다시 시작 · 먼저 압축 수 (L.summary) · 바뀌는 것이 없으면 저장 단추를 숨긴다 (L.off)
+ *  모델 칸은 묶음을 볼 때만 (그 묶음의 세션에 모델을 따로 정한다) — 전체의 모델은 계기판에서 고른다 (같은 일을 두 곳에 두지 않는다) */
 function allDialog(L, dis) {
   const f = L.form;
   const sum = L.summary ? L.summary(L) : '';
-  const body = `${settingRows(f, true)}
+  const body = `${settingRows(f, true, !!scopeName())}
 <div class="fr"><span>적용</span>${applySeg('pick', f.apply)}</div>
 ${sum ? `<div class="kv edm-sum">${sum}</div>` : ''}`;
   return editor({ icon: 'settings', title: `${esc(scopeName() || '전체')} 설정`, body, saveText: L.off && L.off(L) ? '' : '저장', dis });

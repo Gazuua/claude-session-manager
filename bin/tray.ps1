@@ -15,7 +15,7 @@
 #   powershell -STA -ExecutionPolicy Bypass -File bin\tray.ps1            운영 (config.json · 작업 claude-session-manager) — 로그인할 때
 #                                                                          작업 claude-session-manager-tray 가 창 없이 띄운다 (bin\tray.wsf · bin\install-task.ps1)
 #   … -Config <연습 설정>                연습 데몬 (시작 = node 로 직접 · 작업 스케줄러는 안 씀 · 운영 설정은 안 됨)
-#   … -Dump [-State on,off,ts-off,opus]  메뉴를 글자로 (화면에 안 띄움 · State 가 없으면 지금 상태를 재서)
+#   … -Dump [-State on,off,ts-off,opus,sonnet]  메뉴를 글자로 (화면에 안 띄움 · State 가 없으면 지금 상태를 재서)
 #   … -Render 파일.png [-State …]        아이콘 · 툴팁 · 메뉴를 그림 한 장으로 (화면에 안 띄움 · State 가 없으면 네 상태를 나란히 · live = 지금 상태)
 #   … -Render 파일.png -State toast      알림 창 보기 (라이트 · 다크 나란히 · 화면에 안 띄움)
 #   … -Do restart|start|stop             메뉴의 그 동작만 하고 끝 (화면에 안 띄움 · 메뉴와 같은 길 · 연습 데몬 시험용)
@@ -39,7 +39,7 @@ $practice = $cfgPath -ne $prodConfig
 # -File 로 부르면 「on,off」가 글자 하나로 온다
 $State = @($State | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 foreach ($s in $State) {
-  if ($s -notin 'on', 'off', 'ts-off', 'opus', 'live', 'toast') { Write-Host 'State: on · off · ts-off · opus · live · toast'; exit 1 }
+  if ($s -notin 'on', 'off', 'ts-off', 'opus', 'sonnet', 'live', 'toast') { Write-Host 'State: on · off · ts-off · opus · sonnet · live · toast'; exit 1 }
 }
 $fake = $State.Count -gt 0 -and $State -notcontains 'live'
 $paperOnly = ($Dump -or $Render) -and -not $Do -and ($fake -or ($Render -and $State.Count -eq 0))
@@ -87,10 +87,14 @@ function Write-Err($msg) {
 }
 
 # ───── 메뉴 모양 (실제 트레이 · -Dump · -Render 가 같이 씀) ─────
-# st = @{ up = 데몬 떠 있음; dry = dry-run; mode = 'fable'|'opus'|''; back = 복귀 시각 글자; ses = 세션 줄 글자; ts = Tailscale 켜짐; log = 로그 파일 있음; task = 작업이 있음; busy = 동작 중 }
+# st = @{ up = 데몬 떠 있음; dry = dry-run; mode = 'fable'|'opus'|'sonnet'|''; back = 복귀 시각 글자; ses = 세션 줄 글자; ts = Tailscale 켜짐; log = 로그 파일 있음; task = 작업이 있음; busy = 동작 중 }
+# 모드 이름 (SPEC 7 · 2026-11-28 모드는 fable · opus · sonnet): Fable 이 아니면 그 이름 — 모르는 값은 Fable
+$MODE_NAME = @{ opus = 'Opus'; sonnet = 'Sonnet' }
+function Get-ModeName($st) { if ($st.mode -and $MODE_NAME.ContainsKey([string]$st.mode)) { $MODE_NAME[[string]$st.mode] } else { '' } }
 function Get-Model($st) {
   $run = if (-not $st.up) { '멈춤' } elseif ($st.dry) { '실행 중 · dry-run' } else { '실행 중' }
-  $mode = if ($st.mode -eq 'opus') { $(if ($st.back) { "Opus · 복귀 $($st.back)" } else { 'Opus' }) } else { 'Fable' }
+  $other = Get-ModeName $st
+  $mode = if ($other) { $(if ($st.back) { "$other · 복귀 $($st.back)" } else { $other }) } else { 'Fable' }
   $canStart = $practice -or $st.task
   @(
     [pscustomobject]@{ id = 'run'; dot = $(if ($st.up) { 'green' } else { 'red' }); icon = ''; text = $run; on = $true; status = $true; vis = $true }
@@ -108,7 +112,8 @@ function Get-Model($st) {
 }
 function Get-Tip($st) {
   if (-not $st.up) { return '세션 매니저 · 멈춤' }
-  if ($st.mode -eq 'opus') { return $(if ($st.backShort) { "세션 매니저 · Opus · 복귀 $($st.backShort)" } else { '세션 매니저 · Opus' }) }
+  $other = Get-ModeName $st
+  if ($other) { return $(if ($st.backShort) { "세션 매니저 · $other · 복귀 $($st.backShort)" } else { "세션 매니저 · $other" }) }
   '세션 매니저 · Fable'
 }
 function Get-Fake($name) {
@@ -118,6 +123,7 @@ function Get-Fake($name) {
     'off' { $base.up = $false; $base.mode = ''; $base.ses = ''; $base }
     'ts-off' { $base.ts = $false; $base }
     'opus' { $base.mode = 'opus'; $base.back = '11-29 (토) 13:00'; $base.backShort = '토 13:00'; $base.ses = '세션 8 · 작업 중 3 · 셸 1'; $base }
+    'sonnet' { $base.mode = 'sonnet'; $base.back = '11-29 (토) 13:00'; $base.backShort = '토 13:00'; $base }
   }
 }
 

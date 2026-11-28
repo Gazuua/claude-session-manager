@@ -94,7 +94,7 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
         version: s.daemon.version,
         dryRun: !!s.daemon.dryRun,
         mode: s.mode.mode,
-        returnAt: s.mode.mode === 'opus' ? s.mode.fableBlockedUntil || null : null,
+        returnAt: s.mode.mode !== 'fable' ? s.mode.fableBlockedUntil || null : null,
         slots: s.slots.length,
         ask: c.ask || 0,
         busy: c.busy || 0,
@@ -176,7 +176,7 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
         return out(monitor.scheduleRecreate());
       }),
       '/api/mode': post(async ({ body: b }) => {
-        if (b.target !== 'opus' && b.target !== 'fable') return bad('target');
+        if (b.target === 'auto' || !MODEL_POLICIES.includes(b.target)) return bad('target'); // 고를 수 있는 모델: fable · opus · sonnet (SPEC 7.2)
         if (!needConfirm(b)) return bad('confirm', 428);
         return out(await monitor.mode.manual(b.target, { force: b.force === true }));
       }),
@@ -186,8 +186,12 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
         if (monitor.syncSnapFlags) monitor.syncSnapFlags(); // 화면에 바로 · 전환 판단은 바로 이어지는 점검에서
         return { ok: true, autoSwitch: monitor.state.autoSwitch };
       }),
-      // 데몬 설정 — 한 번에 하나: 이어서 진행 (all · cut · none · SPEC 9) · 재부팅 후 이어서 진행 (켬 · 끔)
+      // 데몬 설정 — 한 번에 하나: 이어서 진행 (all · cut · none · SPEC 9) · 한도 때 모델 (opus · sonnet · SPEC 7.3) · 재부팅 후 이어서 진행 (켬 · 끔)
       '/api/settings': post(async ({ body: b }) => {
+        if (b.fallbackModel !== undefined) {
+          if (typeof b.fallbackModel !== 'string') return bad('fallbackModel');
+          return out(monitor.mode.setFallback(b.fallbackModel)); // 값은 모드 엔진이 본다 (모르는 값은 400)
+        }
         if (b.resumeOnRestart !== undefined) {
           if (typeof b.resumeOnRestart !== 'string') return bad('resumeOnRestart');
           return out(monitor.setResumeOnRestart(b.resumeOnRestart)); // 값은 감시가 본다 (모르는 값은 400)

@@ -27,6 +27,22 @@ test('상태 파일: 없으면 처음(fresh) · 저장한 것은 잇고 빠진 �
   assert.equal(r.state.resumeOnRestart, 'all', '옛 파일 → 전과 같이 모두에게');
   assert.deepEqual(warns, []);
 
+  // 모드 (SPEC 7 · 2026-11-28): fable · opus · sonnet 은 그대로 · 모르는 값은 fable — 한도 때 모델: opus · sonnet · 옛 파일(없음)은 opus (조용히) · 이상한 값은 opus + 경고
+  saveState(cfg, { ...st, mode: 'sonnet', fallbackModel: 'sonnet' });
+  r = loadState(cfg, { onWarn });
+  assert.deepEqual([r.state.mode, r.state.fallbackModel], ['sonnet', 'sonnet']);
+  const old = { ...st };
+  delete old.fallbackModel;
+  saveState(cfg, old);
+  assert.equal(loadState(cfg, { onWarn }).state.fallbackModel, 'opus');
+  assert.deepEqual(warns, []);
+  saveState(cfg, { ...st, mode: 'haiku', fallbackModel: 'fable' });
+  r = loadState(cfg, { onWarn });
+  assert.deepEqual([r.state.mode, r.state.fallbackModel], ['fable', 'opus']);
+  assert.equal(warns.length, 2);
+  assert.match(warns[0], /state.mode/);
+  assert.match(warns[1], /fallbackModel/);
+  warns.length = 0;
   // 이어서 진행 (SPEC 9): 아는 값은 잇고 · 이상하면 모두(all)
   saveState(cfg, { ...st, resumeOnRestart: 'cut' });
   assert.equal(loadState(cfg, { onWarn }).state.resumeOnRestart, 'cut');

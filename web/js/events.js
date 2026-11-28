@@ -11,6 +11,7 @@ import {
   setAutoSwitch,
   setResumeOnBoot,
   setResumeOnRestart,
+  setFallbackModel,
   sendCmd,
   confirmBulkCmd,
   openRc,
@@ -206,6 +207,9 @@ function onPageClick(el, a, id) {
       break;
     case 'auto-switch':
       setAutoSwitch(!data.status.mode.autoSwitch);
+      break;
+    case 'fallback':
+      setFallbackModel(el.dataset.v);
       break;
     case 'boot':
       setResumeOnBoot(!data.status.settings.resumePromptOnBoot);

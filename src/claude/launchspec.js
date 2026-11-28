@@ -2,11 +2,11 @@
 /* 실행 사양 (SPEC 6): 슬롯 설정 + 모드 → claude 를 띄울 옵션
  * 비교(적용 대기 판단)는 모델 · effort · 자동 압축(쉴 때 압축 포함)만 — 세션 지정 · 첫 입력은 띄울 때마다 다르다 */
 const crypto = require('node:crypto');
-const { FAMILY_LABEL } = require('./models.js');
+const { FAMILY_LABEL, MODE_KEYS } = require('./models.js');
 const { normAc } = require('../slots.js');
 
-/** 모델 정책 → 목표 모델 키 (auto 는 모드를 따른다) */
-const targetModelKey = (slot, mode) => (slot.model === 'auto' ? (mode === 'opus' ? 'opus' : 'fable') : slot.model);
+/** 모델 정책 → 목표 모델 키 (auto 는 모드를 따른다 — 모드 = fable · opus · sonnet · 모르는 값이면 fable) */
+const targetModelKey = (slot, mode) => (slot.model === 'auto' ? (MODE_KEYS.includes(mode) ? mode : 'fable') : slot.model);
 
 function computeSpec(slot, mode, cfg) {
   const modelKey = targetModelKey(slot, mode);

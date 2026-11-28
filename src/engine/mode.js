@@ -1,13 +1,14 @@
 'use strict';
-/* 모드 (SPEC 7): mode = fable | opus — 「자동」 모델 슬롯이 쓸 모델
- * - 수동 전환: Opus 전환 · Fable 복귀(먼저 probe · 막혀 있으면 그대로 두고 알림 · 「그래도 복귀」면 강제)
- * - 자동 전환 스위치(autoSwitch): 켜고 끄기 · 다시 켜면 바로 재평가 (Phase 4 에서 감지 · 복귀를 붙인다)
+/* 모드 (SPEC 7): mode = fable | opus | sonnet — 「자동」 모델 슬롯이 쓸 모델 (평소는 fable)
+ * - 수동 전환 (사용자 요청 2026-11-28 · 모델을 하나로 고른다 — 그전에는 Fable ↔ Opus 만): 아무 모델로나 · Fable 복귀는 먼저 probe (막혀 있으면 그대로 두고 알림 · 「그래도 복귀」면 강제)
+ * - 자동 전환 스위치(autoSwitch): Fable 한도 → 한도 때 모델(fallbackModel · 기본 opus) · 풀리면 → Fable. 켜고 끄기 · 다시 켜면 바로 재평가
+ *   손으로 다른 모델을 골라도 (자동 전환이 켜져 있으면) 다음 초기화 때 Fable 로 돌아온다 — 계속 쓰려면 자동 전환을 끈다
  * - 모드가 바뀌면 「자동」 슬롯이 적용 대기가 되고, 재시작기가 쉴 때 다시 띄운다 · 이어서 진행 메시지는 설정을 따른다 (SPEC 9 · 사용자 결정) */
 const { computeSpec, sameSpec } = require('../claude/launchspec.js');
 const { blockedUntil, nextWeekly, fmtStamp } = require('../lib/schedule.js');
 const { probeFable } = require('../claude/probe.js');
-const { FAMILY_LABEL } = require('../claude/models.js');
-const { resumeOnRestart } = require('./state.js');
+const { FAMILY_LABEL, MODE_KEYS, FALLBACK_KEYS } = require('../claude/models.js');
+const { resumeOnRestart, fallbackModel, fableBlocked, fableLimited, limitSeen } = require('./state.js');
 
 class ModeEngine {
   constructor({ monitor, probe = (cfg) => probeFable(cfg) }) {
@@ -29,27 +30,27 @@ class ModeEngine {
     const until = this.untilOf(rec);
     if (!st.fableBlockedUntil || until > st.fableBlockedUntil) st.fableBlockedUntil = until;
     const prev = st.lastLimitEvent;
-    const burst = prev && rec.t - prev.t < 10 * 60_000 && st.mode === 'opus'; // 계정 단위라 몇십 초 사이에 몰린다 — 처음 것을 감지로 남김
+    const burst = prev && rec.t - prev.t < 10 * 60_000 && st.mode !== 'fable'; // 계정 단위라 몇십 초 사이에 몰린다 — 처음 것을 감지로 남김
     if (!burst) st.lastLimitEvent = { slot: slotId, t: rec.t, resetsAt: rec.resetsAt, rateLimitType: rec.rateLimitType, rule: rec.rule };
     st.nextProbeAt = null;
-    if (st.mode === 'fable' && st.autoSwitch) this.setMode('opus', 'auto-limit', { blockedUntilMs: until, note: `${slotId} 한도` });
+    if (st.mode === 'fable' && st.autoSwitch) this.setMode(fallbackModel(st), 'auto-limit', { blockedUntilMs: until, note: `${slotId} 한도` });
     else this.m.save();
   }
 
-  /** 점검마다: 자동 전환이 켜져 있으면 막힘 → Opus · 복귀 시각이 지나면 probe → Fable (probe 는 따로 돈다) */
+  /** 점검마다: 자동 전환이 켜져 있으면 막힘 → 한도 때 모델 · 복귀 시각이 지나면 probe → Fable (probe 는 따로 돈다) */
   tick(t = this.m.now()) {
     const st = this.state;
     if (!st.autoSwitch) return;
     if (st.mode === 'fable' && st.fableBlockedUntil && t < st.fableBlockedUntil) {
-      this.setMode('opus', 'auto-limit', { blockedUntilMs: st.fableBlockedUntil, note: st.lastLimitEvent ? `${st.lastLimitEvent.slot} 한도` : null });
+      this.setMode(fallbackModel(st), 'auto-limit', { blockedUntilMs: st.fableBlockedUntil, note: st.lastLimitEvent ? `${st.lastLimitEvent.slot} 한도` : null });
       return;
     }
-    if (st.mode !== 'opus' || !st.fableBlockedUntil) return;
+    if (st.mode === 'fable' || !st.fableBlockedUntil) return;
     const due = st.fableBlockedUntil + this.m.cfg.fableReset.bufferMinutes * 60_000;
     if (t < due || (st.nextProbeAt && t < st.nextProbeAt) || this.probing) return;
     this.runProbe()
       .then((r) => {
-        if (!st.autoSwitch || st.mode !== 'opus') return;
+        if (!st.autoSwitch || st.mode === 'fable') return;
         if (r.result === 'available') this.returnToFable('auto-reset', r.at);
         else {
           st.nextProbeAt = this.m.now() + this.m.cfg.probe.retryMinutes * 60_000;
@@ -91,7 +92,8 @@ class ModeEngine {
     st.mode = to;
     st.modeSince = t;
     st.modeReason = reasonCode;
-    if (to === 'opus') st.fableBlockedUntil = blockedUntilMs || st.fableBlockedUntil || nextWeekly(t, this.m.cfg.fableReset);
+    // Fable 이 아닌 모델로: 복귀 예정 = 알려 준 시각 · 이미 알던 시각 · 없으면 다음 초기화 (Opus ↔ Sonnet 사이로 옮길 때는 알던 시각 그대로)
+    if (to !== 'fable') st.fableBlockedUntil = blockedUntilMs || st.fableBlockedUntil || nextWeekly(t, this.m.cfg.fableReset);
     else st.fableBlockedUntil = null;
     const why = `모델 전환(${FAMILY_LABEL[from]} → ${FAMILY_LABEL[to]})`;
     const snap = this.m.snap;
@@ -100,7 +102,7 @@ class ModeEngine {
       const sst = st.slots[s.id] || (st.slots[s.id] = {});
       sst.pendingReason = why;
       // 이어서 진행 메시지 (SPEC 9)
-      // · Opus 로 갈 때: 설정(이어서 진행 · 모두 · 끊긴 세션 · 없음)을 따른다 — 여기서는 비워 두고, 재시작기가 끄는 순간의 설정과 세션 상태로 정한다
+      // · Fable 이 아닌 모델로 갈 때: 설정(이어서 진행 · 모두 · 끊긴 세션 · 없음)을 따른다 — 여기서는 비워 두고, 재시작기가 끄는 순간의 설정과 세션 상태로 정한다
       //   (한도는 계정 단위라 다른 세션은 몇십 초 뒤에 걸린다 → 지금 정하면 「끊긴 세션」을 놓친다)
       // · Fable 로 돌아올 때: 보내지 않는다 — 쉬던 세션이라 끊긴 일이 없고, 보내면 문맥 전체를 바로 읽는다 (사용자 결정 2026-11-14)
       //   한도로 멈춰 있던 세션만 예외 (설정이 「없음」이면 그것도 보내지 않는다)
@@ -113,20 +115,20 @@ class ModeEngine {
     this.m.events.append({
       kind: 'switch',
       action: `전환 · ${FAMILY_LABEL[from]} → ${FAMILY_LABEL[to]}`,
-      text: [reasonCode.startsWith('manual') ? '수동' : null, note, to === 'opus' ? `복귀 ${fmtStamp(st.fableBlockedUntil, tz)}` : null].filter(Boolean).join(' · '),
+      text: [reasonCode.startsWith('manual') ? '수동' : null, note, to !== 'fable' ? `복귀 ${fmtStamp(st.fableBlockedUntil, tz)}` : null].filter(Boolean).join(' · '),
     });
     this.m.save();
     if (this.m.kick) this.m.kick();
     return true;
   }
 
-  /** 수동 전환 (SPEC 7.2 · 14.4): Opus 전환 · Fable 복귀 */
+  /** 수동 전환 (SPEC 7.2 · 14.4): 고른 모델로 (Opus 전환 · Sonnet 전환) · Fable 복귀 */
   async manual(target, { force = false } = {}) {
-    if (target === 'opus') {
-      const changed = this.setMode('opus', 'manual-opus');
+    if (!MODE_KEYS.includes(target)) return { ok: false, error: 'target' };
+    if (target !== 'fable') {
+      const changed = this.setMode(target, `manual-${target}`);
       return { ok: true, mode: this.state.mode, changed };
     }
-    if (target !== 'fable') return { ok: false, error: 'target' };
     let probe = null;
     if (!force) {
       probe = await this.runProbe();
@@ -158,6 +160,42 @@ class ModeEngine {
     this.m.save();
     if (enabled) this.tick();
     return true;
+  }
+
+  /** 한도 때 갈 모델 (SPEC 7.3): opus · sonnet — 다음 한도 전환부터 (지금 모드는 그대로) */
+  setFallback(v) {
+    if (!FALLBACK_KEYS.includes(v)) return { ok: false, status: 400, error: 'fallbackModel' };
+    if (fallbackModel(this.state) === v) return { ok: true, changed: false };
+    this.state.fallbackModel = v;
+    this.m.events.append({ kind: 'settings', action: '한도 때 모델', text: FAMILY_LABEL[v] });
+    this.m.save();
+    if (this.m.syncSnapFlags) this.m.syncSnapFlags();
+    return { ok: true, changed: true };
+  }
+
+  /** 화면에 줄 모드 (status.mode · SPEC 14.6)
+   *  models = 고를 수 있는 모델 · fallback = 한도 때 갈 모델 · blocked = 복귀 예정 시각 전 · limited = 한도 오류를 보고 막힘 (이때 Fable 로 떠 있는 세션은 먼저 압축하지 않는다 · SPEC 8.2)
+   *  returnDue = 한도 때문에 다른 모델인데 복귀 예정 시각이 지났다 (손으로 고른 것뿐이면 아니다 — 알릴 일이 없다) */
+  view(t = this.m.now()) {
+    const st = this.state;
+    const bufMs = this.m.cfg.fableReset.bufferMinutes * 60000;
+    return {
+      mode: st.mode,
+      models: MODE_KEYS,
+      fallback: fallbackModel(st),
+      fallbacks: FALLBACK_KEYS,
+      autoSwitch: st.autoSwitch,
+      since: st.modeSince,
+      reason: st.modeReason,
+      fableBlockedUntil: st.fableBlockedUntil,
+      blocked: fableBlocked(st, t),
+      limited: fableLimited(st, t),
+      returnDue: st.mode !== 'fable' && !!st.fableBlockedUntil && t >= st.fableBlockedUntil + bufMs && limitSeen(st),
+      lastLimit: st.lastLimitEvent,
+      lastProbe: st.lastProbe,
+      nextProbeAt: st.nextProbeAt || null,
+      probing: !!this.probing,
+    };
   }
 
   /** 한도 오류를 받았을 때 복귀 예정 시각 */

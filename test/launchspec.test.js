@@ -10,6 +10,10 @@ const slot = (o = {}) => ({ id: 's', title: 's', dir: 's', order: 1, protected: 
 test('모델 정책 × 모드 (SPEC 6.1)', () => {
   assert.equal(targetModelKey(slot(), 'fable'), 'fable');
   assert.equal(targetModelKey(slot(), 'opus'), 'opus');
+  assert.equal(targetModelKey(slot(), 'sonnet'), 'sonnet', '모드는 아무 모델이나 (2026-11-28 · 그전에는 fable · opus 뿐)');
+  assert.equal(targetModelKey(slot(), 'gpt'), 'fable', '모르는 모드는 평소 모델');
+  assert.equal(targetModelKey(slot(), undefined), 'fable');
+  assert.equal(computeSpec(slot(), 'sonnet', cfg).model, cfg.models.sonnet);
   for (const m of ['fable', 'opus', 'sonnet']) {
     assert.equal(targetModelKey(slot({ model: m }), 'fable'), m, '고정 슬롯은 모드와 상관없음');
     assert.equal(targetModelKey(slot({ model: m }), 'opus'), m);

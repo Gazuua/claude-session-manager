@@ -12,6 +12,7 @@ const { blockedUntil, fmtStamp, dayKey, dayStart } = require('../lib/schedule.js
 const { OUTAGE_ERRORS } = require('./outage.js');
 const { kTok } = require('../lib/format.js');
 const { authError } = require('./login.js');
+const { fallbackModel } = require('./state.js');
 
 const KEEP_TRANSCRIPT_STATE_MS = 14 * 24 * 3600 * 1000; // 끝난 세션의 읽은 자리를 기억해 두는 기간
 
@@ -124,7 +125,7 @@ class Records {
     const until = blockedUntil(l, this.m.cfg.fableReset);
     if (until <= t) return; // 이미 풀렸을 시각 (옛 대화의 지난 한도)
     if (st.lastFableOkAt && l.t <= st.lastFableOkAt) return; // 그 뒤에 Fable 로 응답을 받았다
-    if (st.mode === 'opus' && st.fableBlockedUntil && st.fableBlockedUntil >= until) return; // 이미 알고 있음
+    if (st.mode !== 'fable' && st.fableBlockedUntil && st.fableBlockedUntil >= until) return; // 이미 알고 있음
     this.fresh.push([slot, l]);
   }
 
@@ -222,7 +223,7 @@ class Records {
       const until = blockedUntil(latest, m.cfg.fableReset);
       st.lastLimitEvent = { slot: firstSlot, t: first.t, resetsAt: latest.resetsAt, rateLimitType: latest.rateLimitType, rule: latest.rule };
       if (until > t) {
-        st.mode = 'opus';
+        st.mode = fallbackModel(st); // 한도 때 모델 (기본 opus)
         st.modeReason = 'auto-limit';
         st.modeSince = first.t;
         st.fableBlockedUntil = until;
@@ -232,7 +233,7 @@ class Records {
     m.events.append({
       kind: 'system',
       action: '기록 확인',
-      text: st.mode === 'opus' ? `Fable 한도 · 복귀 ${fmtStamp(st.fableBlockedUntil, tz)}` : 'Fable',
+      text: st.mode !== 'fable' ? `Fable 한도 · 복귀 ${fmtStamp(st.fableBlockedUntil, tz)}` : 'Fable',
     });
   }
 

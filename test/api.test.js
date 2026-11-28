@@ -39,7 +39,7 @@ function fakeMonitor() {
     },
     launchMissing: rec('missing', { launched: [] }),
     killShell: rec('shell-kill'),
-    mode: { manual: rec('mode', { ok: true }), setAutoSwitch: rec('auto') },
+    mode: { manual: rec('mode', { ok: true }), setAutoSwitch: rec('auto'), setFallback: rec('fallback', { ok: true, changed: true }) },
   };
 }
 
@@ -110,7 +110,8 @@ test('값 검사: 정해진 목록 밖은 거부 · 압축은 꺼져 있으면 �
   assert.equal((await call('/api/slots/a/settings', { effort: 'ultra' })).status, 400);
   assert.equal((await call('/api/slots/a/settings', { autocompact: { enabled: true, window: '300k' } })).status, 400);
   assert.equal((await call('/api/slots/a/settings', { apply: 'later' })).status, 400);
-  assert.equal((await call('/api/mode', { target: 'sonnet', confirm: true })).status, 400);
+  for (const target of ['auto', 'haiku', 'gpt', '', 7, null]) assert.equal((await call('/api/mode', { target, confirm: true })).status, 400, `모드 ${target}`);
+  assert.equal((await call('/api/settings', { fallbackModel: 5 })).status, 400);
   assert.equal((await call('/api/slots', { dir: 'x', title: 'bad title!' })).status, 400);
   assert.equal((await call('/api/slots', { dir: 'x', newConversation: 'yes' })).status, 400);
   assert.equal((await call('/api/slots/a/compact', { confirm: true })).status, 404, 'compactEnabled 꺼짐');
@@ -414,4 +415,17 @@ test('상태 읽기: 이 PC 의 CPU · 메모리는 읽을 때 값 (점검 사�
 test('상태 읽기: PC 값을 못 받으면 null (계기판에서 그 칸이 빠진다)', async (t) => {
   await readServer(t);
   assert.equal((await get('/api/status')).body.pc, null);
+});
+
+test('모델 전환 (SPEC 7.2 · 2026-11-28): fable · opus · sonnet 가운데 아무것이나 · confirm 필요 — 한도 때 모델은 confirm 없이 (값은 모드 엔진이 본다)', async (t) => {
+  const mon = await withServer(t);
+  for (const target of ['fable', 'opus', 'sonnet']) {
+    assert.equal((await call('/api/mode', { target })).status, 428, `${target}: confirm 없음`);
+    assert.equal((await call('/api/mode', { target, confirm: true })).status, 200);
+    assert.deepEqual(mon.calls.at(-1), ['mode', target, { force: false }]);
+  }
+  assert.equal((await call('/api/mode', { target: 'fable', confirm: true, force: true })).status, 200);
+  assert.deepEqual(mon.calls.at(-1), ['mode', 'fable', { force: true }]);
+  assert.equal((await call('/api/settings', { fallbackModel: 'sonnet' })).status, 200);
+  assert.deepEqual(mon.calls.at(-1), ['fallback', 'sonnet']);
 });

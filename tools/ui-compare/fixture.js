@@ -81,11 +81,15 @@ function status() {
     push: { publicKey: 'B' + 'A'.repeat(86), groups: { ask: true, mode: true, usage: true, warn: false }, quiet: { enabled: true, from: 23, to: 8, keep: 'ask', now: false }, devices: [{ id: 'a1b2c3d4e5f6', kind: 'app', live: true, name: 'Android · 앱', at: NOW - 3600e3 }, { id: '0123456789ab', name: 'Android · Chrome', backup: true, at: NOW - 86400e3 }, { id: 'ba9876543210', name: 'Windows · Edge', at: NOW - 2 * 86400e3 }], askDelaySec: 30 }, // 폰 알림 (SPEC 14.8)
     mode: {
       mode: 'opus',
+      models: ['fable', 'opus', 'sonnet'],
+      fallback: 'opus',
+      fallbacks: ['opus', 'sonnet'],
       autoSwitch: true,
       since: NOW - 23 * 3600e3,
       reason: 'auto-limit',
       fableBlockedUntil: Date.parse('2026-11-14T04:00:00Z'),
       blocked: true,
+      limited: true,
       returnDue: false,
       lastLimit: { slot: 'lim', t: NOW - 23 * 3600e3, resetsAt: Date.parse('2026-11-14T04:00:00Z'), rateLimitType: 'seven_day', rule: 'text' },
       lastProbe: null,
