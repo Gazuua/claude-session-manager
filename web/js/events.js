@@ -1,8 +1,9 @@
 /* 누름 · 키 · 주소 (SPEC 14.4): 문서 하나에 듣는 함수를 달고 data-* 로 나눈다
  * data-tab = 탭 · data-kind = 로그 종류 · data-theme = 테마 · data-rsr = 이어서 진행 · data-act = 동작 (창 안이면 창의 동작)
  * 메뉴(폰 아래 시트 · PC 펼침)의 줄은 본문의 같은 이름 동작으로 간다 — 세션 하나 · 전체 메뉴가 같은 이름을 쓴다 (screens/sessions.js) */
-import { ui, data, TABS, SET_PAGES, routeFromHash, scopeSlots, slotOf } from './state.js';
+import { ui, data, scopeSlots, slotOf } from './state.js';
 import { poll, loadFolders } from './api.js';
+import { setTab, route, openSetPage, closeSetPage, chartHover } from './nav.js';
 import { render, openLayer, closeLayer, renderLayer, frameKind, resetFrame } from './frame.js';
 import {
   setLogKind,
@@ -36,63 +37,6 @@ import {
 import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd, startOrdering, finishOrdering, dropOrder, keyMoveOrder, setGroupFilter, openGroupDialog, toggleMember, saveGroup, ungroup } from './actions-slots.js';
 import { dragTarget, startDrag } from './reorder.js';
 import { togglePush, setPushGroup, setPushQuiet, testPush, removePushDevice, appAsk, appUpdate } from './push.js';
-
-const scrollTop = () => {
-  const scr = document.getElementById('scr');
-  if (scr && frameKind() === 'phone') scr.scrollTop = 0;
-  else window.scrollTo(0, 0);
-};
-
-/** 탭을 바꾼다 — 탭을 누르면 그 화면의 처음으로 (설정은 항목 목록) · fromRoute = 주소가 바뀌어서 온 것 (주소 · 설정 항목은 이미 맞다) */
-function setTab(t, fromRoute = false) {
-  if (!TABS.some((x) => x[0] === t)) return;
-  ui.tab = t;
-  ui.menu = null;
-  ui.ordering = false; // 순서 편집은 그 화면에서만
-  ui.focusGrip = null;
-  if (!fromRoute) {
-    ui.setPage = null;
-    ui.setPushed = false;
-    if (location.hash !== `#${t}`) history.replaceState(null, '', `#${t}`);
-  }
-  scrollTop();
-  render(true);
-  poll();
-}
-
-/** 주소가 바뀌었다 (뒤로 · 앞으로 · 주소 창): 탭과 설정 항목을 주소대로 */
-function route() {
-  const [t, p] = routeFromHash();
-  ui.setPage = p;
-  if (!p) ui.setPushed = false;
-  setTab(t, true);
-}
-
-/** 설정의 항목을 연다 (SPEC 14.2): 폰은 들어간다 — 주소 기록에 남겨 뒤로 키로 나온다 · PC 는 옆에 펼친다 (기록을 쌓지 않는다) */
-function openSetPage(key) {
-  if (!SET_PAGES.includes(key) || ui.setPage === key) return;
-  const phone = frameKind() === 'phone';
-  if (phone && !ui.setPage) {
-    history.pushState(null, '', `#settings/${key}`);
-    ui.setPushed = true;
-  } else history.replaceState(null, '', `#settings/${key}`);
-  ui.setPage = key;
-  if (phone) scrollTop();
-  render(true);
-}
-
-/** 설정 첫 화면으로 (폰의 「‹ 설정」): 눌러 들어온 것이면 뒤로 (주소 기록이 맞게) · 주소로 바로 온 것이면 그 자리에서 */
-function closeSetPage() {
-  if (ui.setPushed) {
-    ui.setPushed = false;
-    history.back(); // → 주소가 바뀜 → route()
-    return;
-  }
-  ui.setPage = null;
-  history.replaceState(null, '', '#settings');
-  scrollTop();
-  render(true);
-}
 
 /** PC 세션 화면: 고른 세션 (null = 풀기) — 그 세션의 로그를 같이 읽는다 */
 function selectSlot(id) {
@@ -163,6 +107,10 @@ function onPageClick(el, a, id) {
       break;
     case 'set-back':
       closeSetPage();
+      break;
+    case 'res-sort': // 자원 화면: 프로세스를 무엇으로 줄 세울지
+      ui.resSort = el.dataset.v === 'cpu' ? 'cpu' : 'mem';
+      render(true);
       break;
     case 'dash':
       openLayer({ kind: 'dash' });
@@ -459,6 +407,8 @@ export function bindEvents() {
     const row = dragTarget(e);
     if (row) startDrag(e, row, dropOrder);
   });
+  document.addEventListener('pointermove', chartHover);
+  document.addEventListener('pointerdown', chartHover);
   window.addEventListener('hashchange', route);
   // 안드로이드 앱의 뒤로 단추 (SPEC 14.14): 열린 창 · 메뉴 · 순서 편집을 먼저 닫는다 → 닫았으면 true (아니면 앱이 앞 화면으로 · 끝)
   window.csmBack = () => {

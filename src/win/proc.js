@@ -113,4 +113,4 @@ function runPowerShell(script, timeoutMs) {
   });
 }
 
-module.exports = { pidExists, queryProcesses, parseQuery, processTable, parseTable, runPowerShell, ps51Env };
+module.exports = { pidExists, queryProcesses, parseQuery, processTable, parseTable, runPowerShell, ps51Env, POWERSHELL };

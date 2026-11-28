@@ -142,3 +142,20 @@ test('설정 → 알림의 지금 값: 앱 기기가 끊겼으면 그것 → 이
   assert.deepEqual(pushNote({}, false), { lv: '', kind: 'off' });
   assert.deepEqual(alertsOf({ slots: [], push: { devices: [app(false)] } }), [], '앱 끊김은 볼 일 목록에 없다 (설정 줄에만)');
 });
+
+test('이 PC 의 볼 일 (SPEC 14.15): 메모리가 90% 이상인 채로 1분 넘게 · 디스크가 5% 아래로 남음 — 잠깐 오른 것은 올리지 않는다', async () => {
+  const { alertsOf, masterOf } = await load();
+  const GB = 2 ** 30;
+  const st = (pc) => ({ now: NOW, slots: [], pc });
+  assert.deepEqual(alertsOf(st({ mem: 95, memHotAt: NOW - 30_000, disks: [] })), [], '30초째 — 아직');
+  assert.deepEqual(alertsOf(st({ mem: 95, memHotAt: 0, disks: [] })), []);
+  assert.deepEqual(alertsOf(st({ mem: 93, memHotAt: NOW - 240_000, disks: [] })), [{ lv: 'bad', kind: 'mem', pct: 93, since: NOW - 240_000 }]);
+  const disks = [
+    { name: 'C:', total: 1000 * GB, free: 40 * GB },
+    { name: 'D:', total: 1000 * GB, free: 60 * GB },
+  ];
+  assert.deepEqual(alertsOf(st({ mem: 40, memHotAt: 0, disks })), [{ lv: 'bad', kind: 'disk', name: 'C:', free: 40 * GB }], '4% 남은 것만');
+  assert.deepEqual(masterOf(alertsOf(st({ mem: 93, memHotAt: NOW - 240_000, disks }))), { lv: 'bad', n: 2 });
+  assert.deepEqual(alertsOf(st(null)), [], 'PC 값을 못 받은 데몬');
+  assert.deepEqual(alertsOf({ now: NOW, slots: [], pc: { mem: 50 } }), [], '옛 데몬 (디스크 · 시각이 없다)');
+});

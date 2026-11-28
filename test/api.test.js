@@ -276,9 +276,9 @@ function get(p) {
   });
 }
 
-async function readServer(t, { cfgExtra = {}, events = { read: () => [] }, slots = [], monitor = fakeMonitor(), pc = null } = {}) {
+async function readServer(t, { cfgExtra = {}, events = { read: () => [] }, slots = [], monitor = fakeMonitor(), pc = null, res = null } = {}) {
   const cfg = buildConfig({ port: PORT, allowedHosts: HOSTS, allowLocalUi: true, dryRun: true, ...cfgExtra });
-  const server = createServer({ cfg, api: makeApi({ cfg, monitor, events, getSlots: () => slots, token: 'x'.repeat(64), pc }) });
+  const server = createServer({ cfg, api: makeApi({ cfg, monitor, events, getSlots: () => slots, token: 'x'.repeat(64), pc, res }) });
   await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
   t.after(() => new Promise((r) => server.close(r)));
 }
@@ -414,7 +414,26 @@ test('상태 읽기: 이 PC 의 CPU · 메모리는 읽을 때 값 (점검 사�
 
 test('상태 읽기: PC 값을 못 받으면 null (계기판에서 그 칸이 빠진다)', async (t) => {
   await readServer(t);
-  assert.equal((await get('/api/status')).body.pc, null);
+  const b = (await get('/api/status')).body;
+  assert.equal(b.pc, null);
+  assert.equal(b.slotUse, null);
+  assert.equal((await get('/api/pc')).status, 503, '자원을 못 받은 데몬');
+});
+
+test('자원 (SPEC 14.15): 읽는 동안만 잰다 — 상태 읽기는 「화면이 열려 있다」 · 자원 읽기는 「자원 화면을 본다」 · 값은 그대로 준다', async (t) => {
+  const touched = [];
+  const res = { touch: (full) => touched.push(full), slotUsage: () => ({ a: { cpu: 1.5, mem: 100 } }), view: () => ({ pc: { cpu: 3 }, procs: [{ name: 'node', n: 2, cpu: 1, mem: 5 }] }) };
+  const monitor = fakeMonitor();
+  monitor.snap = { ...monitor.snap, usage: { fiveHour: { pct: 10 } } };
+  await readServer(t, { res, monitor });
+  const st = (await get('/api/status')).body;
+  assert.deepEqual(st.slotUse, { a: { cpu: 1.5, mem: 100 } });
+  assert.deepEqual(st.usage, { fiveHour: { pct: 10 } }, '사용량(세션 · 주간 한도)은 그대로 — 이름이 겹치지 않는다');
+  assert.deepEqual(touched, [false]);
+  assert.deepEqual((await get('/api/pc')).body, { pc: { cpu: 3 }, procs: [{ name: 'node', n: 2, cpu: 1, mem: 5 }] });
+  assert.deepEqual(touched, [false, true]);
+  await get('/api/events');
+  assert.deepEqual(touched, [false, true], '다른 읽기는 재게 하지 않는다');
 });
 
 test('모델 전환 (SPEC 7.2 · 2026-11-28): fable · opus · sonnet 가운데 아무것이나 · confirm 필요 — 한도 때 모델은 confirm 없이 (값은 모드 엔진이 본다)', async (t) => {

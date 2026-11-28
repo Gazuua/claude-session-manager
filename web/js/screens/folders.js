@@ -1,4 +1,4 @@
-/* 폴더 화면 (SPEC 12 · 14.2): 관리 중인 폴더(순서 · 12.6) · 추가할 폴더 고르기 (워크스페이스부터 눌러 들어간다 · 여러 단계 · 2026-11-26) · 새 폴더 (지금 보는 폴더 안에)
+/* 폴더 화면 (SPEC 12 · 14.2 · 세션 화면의 「추가」로 들어온다 — 탭 바에는 없다 · 머리의 「‹ 세션」으로 나간다): 관리 중인 폴더(순서 · 12.6) · 추가할 폴더 고르기 (워크스페이스부터 눌러 들어간다 · 여러 단계 · 2026-11-26) · 새 폴더 (지금 보는 폴더 안에)
  * 경로는 직접 받지 않는다 — 서버가 준 목록에서만 고르고, 서버가 진짜 폴더인지 다시 본다 (SPEC 12.1 · 15) */
 import { ui, data, can } from '../state.js';
 import { I, esc, pageHead, cardHead } from '../fmt.js';
@@ -49,5 +49,6 @@ export function foldersScreen(phone) {
   // 순서 (SPEC 12.6): 둘 이상일 때 · 목록 번호 = 탭 순서 (떠 있는 탭은 다음 탭 다시 만들기 때 옮겨진다) · 편집 중이면 ✓ 완료
   const orderBtn = !can() || f.managed.length < 2 ? '' : ordering ? `<button type="button" class="btn sm" data-act="order-done">${I('check')}완료</button>` : `<button type="button" class="btn sm ghost" data-act="order">${I('grip')}순서</button>`;
   const body = `<section class="card">${cardHead('folder', '관리 중', `<span class="num">${f.managed.length}</span>`, orderBtn)}<div${ordering ? ' class="nv-list"' : ''}>${managed}</div></section><section class="card">${cardHead('plus', '추가', '', newBtn)}${crumbs(f.parent || ui.folderDir || '')}${rows}</section>`;
-  return phone ? body : `${pageHead('folder', '폴더', f.managed.length)}<div class="narrow">${body}</div>`;
+  const back = `<button type="button" class="btn ghost sm" data-tab="sessions">${I('right', 'flip')}세션</button>`;
+  return phone ? `<div class="sub-h">${back}<h2>폴더</h2></div>${body}` : `<div class="ph">${back}<h1>${I('folder')}폴더</h1><span class="sub num">${f.managed.length}</span></div><div class="narrow">${body}</div>`;
 }

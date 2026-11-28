@@ -1,22 +1,24 @@
 /* 세션 상세 (SPEC 14.2 · DESIGN 7): 줄에서 뺀 것이 여기 있다 — 폰은 줄을 누르면 아래 시트 · PC 는 고른 세션이 오른쪽 열
- *   머리 (등 · 이름 · 태그) · 상태 줄 · 값 (모델 · 문맥 · 오늘 · git · 폴더) · 동작 (「전원」 스위치 + ⋯ 메뉴와 같은 줄)
+ *   머리 (등 · 이름 · 태그) · 상태 줄 · 값 (모델 · 문맥 · 자원 · 오늘 · git · 폴더) · 동작 (「전원」 스위치 + ⋯ 메뉴와 같은 줄)
  *   PC 는 설정(모델 · effort · 자동 압축)을 그 자리에서 고르고 · 그 세션의 로그를 아래에 */
 import { data, MODELS, EFFORTS, WINDOWS, WIN, modelName, policyName, can } from '../state.js';
-import { I, esc, tokens } from '../fmt.js';
+import { I, esc, tokens, size, pct1 } from '../fmt.js';
 import { slotLamp, stateLine, tagsOf, powerSwitch, modelLine, pendingModel, ctxGauge, idleCompactText, todayParts, gitLine } from './slot.js';
 import { slotMenuGroups, menuBody } from './menus.js';
 import { evRow } from './log.js';
 
-/** 값 줄: 모델 (바꿔 둔 것이 있으면 → 그것) · 문맥 (막대 · 지금 / 기준 · 곧 압축) · 오늘 · git · 폴더(PC) — 없는 것은 줄을 뺀다 */
+/** 값 줄: 모델 (바꿔 둔 것이 있으면 → 그것) · 문맥 (막대 · 지금 / 기준 · 곧 압축) · 자원 (그 세션의 프로세스 전부 · SPEC 14.15) · 오늘 · git · 폴더(PC) — 없는 것은 줄을 뺀다 */
 function infoRows(v, pc) {
   const pend = pendingModel(v);
   const ctx = v.running && v.actual && v.actual.ctx;
   const ic = idleCompactText(v);
   const today = todayParts(v);
   const git = gitLine(v);
+  const use = v.running && data.status.slotUse ? data.status.slotUse[v.id] : null;
   const rows = [
     ['모델', `<span>${modelLine(v)}${pend ? ` <span class="st-pend">→ ${pend}</span>` : ''}</span>`],
     ctx ? ['문맥', `${ctxGauge(v, 96, 6)}<span class="num">${tokens(ctx)} / ${tokens(v.ctxMax)}</span>${ic ? `<span>${ic}</span>` : ''}`] : null,
+    use ? ['자원', `<span>CPU <span class="num">${pct1(use.cpu)}</span> · 메모리 <span class="num">${size(use.mem)}</span></span>`] : null,
     today.length ? ['오늘', `<span>${today.join(' · ')}</span>`] : null,
     git ? ['git', `<span>${git}</span>`] : null,
     pc ? ['폴더', `<span class="muted">${esc(v.dir)}</span>`] : null,

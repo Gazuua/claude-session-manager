@@ -5,7 +5,7 @@
  * 이상: 볼 일이 있을 때만 · 한 줄에 하나 (점 · 이름 · 무엇 · 할 일 하나) — 무엇이 볼 일인지는 watch.js 가 정한다
  *   무엇 = 세션 이름 · 시간이 앞 (좁은 폰에서는 뒤부터 잘린다) */
 import { data, modelName, slotOf, slotTitle, can } from '../state.js';
-import { I, esc, stamp, left, ago, sw, gauge, lamp } from '../fmt.js';
+import { I, esc, stamp, left, ago, sw, gauge, lamp, size } from '../fmt.js';
 import { alertsOf, levelOf, USE_LV, PC_LV, USE_WINDOW, elapsedPct } from '../watch.js';
 import { managedRun } from './slot.js';
 
@@ -154,6 +154,11 @@ function alertParts(a, pc) {
       const btn = a.rc && v ? `<button type="button" class="btn sm" data-act="rc" data-id="${esc(v.id)}">${I('right')}열기</button>` : '';
       return ['답 대기', [title, t(a.since), pc ? esc(a.reason) : ''], btn, open]; // 이유(선택 창 등)는 폰에서는 상세에
     }
+    // 이 PC (SPEC 14.15) — 누르면 자원 화면
+    case 'mem':
+      return ['메모리', [`<span class="num">${a.pct}%</span>`, t(a.since)], '', ' data-tab="res"'];
+    case 'disk':
+      return ['디스크', [esc(a.name), `남은 <span class="num">${size(a.free)}</span>`], '', ' data-tab="res"'];
     default:
       return null;
   }

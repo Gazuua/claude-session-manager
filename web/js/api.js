@@ -1,4 +1,4 @@
-/* 서버와 주고받기 (SPEC 14.5 · 14.6 · 15): GET · POST (X-CSM-Request 머리) · 5초마다 새로 읽기 · 로그 더 보기 */
+/* 서버와 주고받기 (SPEC 14.5 · 14.6 · 15): GET · POST (X-CSM-Request 머리) · 5초마다 새로 읽기 · 자원 화면은 2초마다 · 로그 더 보기 */
 import { ui, data, net, isPhone } from './state.js';
 import { render } from './frame.js';
 
@@ -51,6 +51,20 @@ export async function poll() {
     net.inflight = false;
   }
   render();
+}
+
+/** 자원 화면 (SPEC 14.15): 그 화면을 보는 동안만 2초마다 — 서버도 누가 읽는 동안만 잰다 */
+export async function pollRes() {
+  if (ui.tab !== 'res' || document.hidden || net.resBusy) return;
+  net.resBusy = true;
+  try {
+    data.res = await getJson('api/pc');
+  } catch {
+    // 끊김은 상태 읽기(poll)가 알린다
+  } finally {
+    net.resBusy = false;
+  }
+  if (ui.tab === 'res') render();
 }
 
 /** 로그: 처음 30개 · 더 보기 = 마지막으로 본 것(시각 + 번호) 다음부터 */

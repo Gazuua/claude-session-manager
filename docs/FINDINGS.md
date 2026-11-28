@@ -658,3 +658,20 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
   - 첫 빌드 (debug) 통과 · 점검(lint) 오류 0 (뒤로 단추 · 재부팅 수신기 · 아이콘 폴더 이름을 고친 뒤) · APK 2.1MB (거의 글꼴 Pretendard 2.0MB — 못 닿을 때 화면용)
   - 서명: v2 (APK Signature Scheme v2) · `CN=csm` · 열쇠는 `data/app/release.jks`
 - 앱의 긴 요청을 tailnet 주소로 (이 PC 에서 흉내 · 시험 기기를 넣고 뺐다): 기기 넣기 200 · 걸어 둔 요청에 시험 알림을 보내자 2초 뒤(보낸 때) 그 요청이 알림과 함께 답 — tailscale serve 를 거쳐도 신원(로그인)이 붙고 답이 바로 온다. 240초를 끝까지 걸어 둔 요청: 200 · 240초 뒤 빈 답 (중간에 끊기지 않았다)
+
+### 10.49 자원 값을 읽는 비용 (2026-11-29 · 이 PC: 32코어 · 31GB · 프로세스 약 300개 · 그래픽 장치 둘)
+자원 화면(SPEC 14.15)을 만들기 전에 잰 것.
+- PC 전체의 CPU · 메모리: node 의 `os.cpus()` · `os.freemem()` — 프로세스를 띄우지 않는다 (0.1ms 수준). 디스크는 `fs.statfs`
+- 프로세스 표 (`Get-CimInstance Win32_Process` · pid · 부모 · 이름 · 메모리 · CPU 시간 · 뜬 시각)
+  | 방법 | 한 번에 |
+  |---|---|
+  | 매번 Windows PowerShell 을 새로 띄움 | 0.24초 · 그동안 PC 전체 CPU 시간 약 0.5초 |
+  | 띄워 둔 PowerShell 하나에서 되풀이 | 0.06초 · CPU 약 0.05초 (PowerShell 0.016 + WMI 0.03) |
+  - 대부분이 PowerShell 을 띄우는 비용이었다 → 하나를 띄워 두고 표준 입력으로 묻는다. 2초마다 읽어도 코어 하나의 2 ~ 3% (32코어 PC 의 0.1% 아래)
+  - `[Diagnostics.Process]::GetProcesses()`는 0.005초로 더 빠르지만 부모 pid 가 없다 (세션의 프로세스를 못 묶는다) → 안 씀
+- GPU · 네트워크: `Get-Counter` (`\GPU Engine(*engtype_3D)\Utilization Percentage` · `\GPU Adapter Memory(*)\Dedicated Usage` · `\Network Interface(*)\Bytes …/sec`) — 1초를 재므로 한 번에 약 1.04초 · CPU 0.02 ~ 0.05초. 값이 맞게 나온다 (3D 사용률은 장치 · 프로세스를 더한 값)
+  - WMI 의 성능 클래스(`Win32_PerfFormattedData_GPUPerformanceCounters_…`)는 이름이 언어를 타지 않지만, 처음 5.4초 · 그 뒤 0.3초이고 사용률이 늘 0 으로 나왔다 → 안 씀
+  - `Win32_VideoController.AdapterRAM`은 4GB 에서 잘린다 → GPU 메모리 전체는 보여 주지 않고 쓰는 양만
+  - 카운터 이름은 Windows 표시 언어에 따라 다를 수 있다 (이 PC 는 영어 이름이 통했다). 못 읽으면 그 칸을 뺀다
+- 실제 데몬에서: `/api/pc` 응답 1 ~ 2ms (재 둔 값을 준다) · 화면에 보이는 값은 2초 안쪽
+- 세션의 메모리는 쉬는 세션이면 claude 하나에 약 90 ~ 120MB (working set) — 일하는 세션은 그 아래 프로세스(셸 · node · 빌드)만큼 늘어난다

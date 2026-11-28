@@ -1,5 +1,5 @@
 /* 세션 매니저 화면 (SPEC 14 · DESIGN.md · hyper_hq 디자인 시스템 v2) — 시작점
- * 폰(폭 700px 이하) = 위 띠 + 본문 + 아래 탭 · PC = 위 줄 + 사이드바 + 본문 · 5초마다 상태를 다시 읽는다 (SPEC 14.5)
+ * 폰(폭 700px 이하) = 위 띠 + 본문 + 아래 탭 · PC = 위 줄 + 사이드바 + 본문 · 5초마다 상태를 다시 읽는다 (SPEC 14.5 · 자원 화면은 2초마다)
  * 문구는 짧은 명사 · 동사만 (DESIGN 2.1) · 할 수 없는 동작은 단추를 숨긴다 · 되돌리기 어려운 동작은 확인 창 (SPEC 14.4)
  * 세션 화면의 구역은 셋으로 고정 (계기판 · 이상 · 세션 — DESIGN 7) · 새 기능은 카드를 더하지 않는다
  * 부품은 hyper_hq 그대로: 카드 머리 .ch · 두 줄 줄 .row2 · 표 .tbl · 편집 창 .edm · 확인 창 .modal · 아래 시트 .sheet · ⋯ .mmenu · 작은 팝업 .pop · 토스트
@@ -7,16 +7,17 @@
  * 모듈 (web/js · 빌드 없이 ES 모듈 · 앞의 것이 뒤의 것을 모른다)
  *   state.js   상태 · 상수        fmt.js      글자 · HTML 조각 (아이콘 · 스위치 · 등 · 게이지)
  *   watch.js   관제: 볼 일 목록 · 종합 등 · 게이지 값 (값만 · 다른 모듈을 모른다)
- *   screens/   세션 · 폴더 · 로그 · 설정 (값 → HTML · 그리기만)
+ *   screens/   세션 · 자원 · 로그 · 설정 · 폴더(세션의 「추가」로 들어간다) (값 → HTML · 그리기만)
  *              세션 화면은 나눠 둔다: sessions(구역 셋을 놓는다) · dash(계기판 · 이상) · slot(세션 하나의 조각) · detail(상세) · menus(⋯ · 전체 · 표에서 고르기)
  *   dialogs.js 창 내용            frame.js    틀 · 그리기 · 창 여닫기 · 토스트
  *   api.js     서버 · 새로 읽기   actions.js  동작 (보내기 · 확인 창)
  *   actions-slots.js  슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작 (actions.js 에서 나눔)
  *   push.js    폰 알림 (서비스 워커 · 이 기기 구독)
  *   reorder.js 순서 끌기 (hyper_hq 편집 모드 · 놓을 자리 계산 · 자동 스크롤)
- *   events.js  누름 · 키 · 주소   main.js     시작 */
-import { POLL_MS } from './state.js';
-import { poll } from './api.js';
+ *   nav.js     화면 이동 (탭 · 설정 항목 · 주소 · 자원 화면의 선 올리기)
+ *   events.js  누름 · 키           main.js     시작 */
+import { POLL_MS, RES_MS } from './state.js';
+import { poll, pollRes } from './api.js';
 import { render, updateTop } from './frame.js';
 import { bindEvents } from './events.js';
 import { initPush, noteAppVersion } from './push.js';
@@ -24,7 +25,9 @@ import { initPush, noteAppVersion } from './push.js';
 bindEvents();
 render();
 poll().then(noteAppVersion);
+pollRes(); // 자원 화면으로 바로 열었을 때 (2초를 기다리지 않게)
 initPush();
 setInterval(poll, POLL_MS);
+setInterval(pollRes, RES_MS);
 setInterval(updateTop, 1000);
 if (window.csmTheme) window.csmTheme.apply();

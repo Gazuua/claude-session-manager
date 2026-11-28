@@ -24,7 +24,7 @@ const bad = (error, status = 400) => ({ status, body: { error } });
 const groupOf = (b) => (b.group === undefined || b.group === null ? undefined : typeof b.group === 'string' && b.group.length <= 40 ? b.group : false);
 const out = (r) => (r && r.ok === false ? { status: r.status || 400, body: { error: r.error, ...r } } : r);
 
-function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null }) {
+function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null, res = null }) {
   /** POST 는 모두 CSRF 확인을 거친다 */
   const post = (fn) => async (ctx) => {
     if (!csrfOk(ctx.req, cfg)) return bad('csrf', 403);
@@ -105,7 +105,18 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
     },
     get: {
       // pc = 이 PC 의 CPU · 메모리 (계기판 · lib/pcstat.js — 데몬이 넘긴다) · 점검(15초) 사이에도 바뀌므로 읽을 때 값
-      '/api/status': ({ who }) => (monitor.snap ? { ...monitor.snap, pc: pc ? pc.view() : null, access: who.via } : { status: 503, body: { error: 'starting' } }),
+      // slotUse = 세션마다 쓰는 CPU · 메모리 (세션 상세의 자원 줄 · engine/resources.js — 화면이 열려 있는 동안만 잰다)
+      '/api/status': ({ who }) => {
+        if (!monitor.snap) return { status: 503, body: { error: 'starting' } };
+        if (res) res.touch(false);
+        return { ...monitor.snap, pc: pc ? pc.view() : null, slotUse: res ? res.slotUsage() : null, access: who.via }; // usage(세션 · 주간 한도)와 다른 것
+      },
+      // 자원 화면 (SPEC 14.15): PC 값 · 지난 1시간 · 세션마다 · 프로세스 (이름 · 숫자만) — 읽는 동안만 2초마다 잰다
+      '/api/pc': () => {
+        if (!res) return bad('resources', 503);
+        res.touch(true);
+        return res.view();
+      },
       // 안드로이드 앱이 걸어 두는 요청 (SPEC 14.14): 알릴 것이 생기면 답한다 · ack = 거기까지 받음 · wait = 기다릴 초 · 앱이 끊으면 답하지 않는다
       '/api/app/poll': async ({ url, res }) => {
         const n = monitor.notify;

@@ -51,7 +51,8 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `lib/paths.js` | 경로 비교 `normDir` (같은 폴더인지) |
 | `lib/webpush.js` | Web Push 보내기: 내용 암호화(RFC 8291) · VAPID 서명(RFC 8292) · 정해 둔 푸시 서버 주소만 |
 | `lib/git.js` | git 상태 읽기 (브랜치 · 앞뒤 커밋 · 바뀐 파일 수) · 오늘 만든 커밋 수 (reflog · 제목 앞 18칸만) — 인덱스 잠금을 안 잡고 저장소 설정의 프로그램을 안 띄움 · 파일 이름은 안 받음 |
-| `lib/pcstat.js` | 이 PC 의 CPU · 메모리 (node 의 os 값만 · 5초마다 표본) — 세션 화면의 계기판 |
+| `lib/pcstat.js` | 이 PC 의 CPU · 메모리 · 디스크 (node 값만 · 2초마다 표본) · 지난 1시간 (30초 칸) · 메모리가 높은 채로 이어진 시각 — 계기판 · 자원 화면 |
+| `lib/proctree.js` | 프로세스 표 셈: 뿌리 아래 프로세스 모으기 · 두 표 사이의 CPU · 이름으로 묶기 (값만) |
 | `lib/woff2.js` | WOFF2 → TrueType (Brotli · glyf/loca 되돌리기) — PC 트레이 알림 창이 화면 글꼴을 쓰게 (`bin/tray-font.js`) |
 
 ### claude/ — Claude Code 를 아는 곳
@@ -78,6 +79,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `win/console-input.js` | 탭 확인(셸 · 래퍼) · 탭 콘솔에 글 · Enter · Esc · 깨우는 키(F24) |
 | `win/launcher.js` | `wt.exe` 로 창 · 탭 띄우기 (셸 탭 · 래퍼 탭 · 셸 찾기) |
 | `win/focus.js` | 세션 탭으로 가기: `bin/focus-tab.ps1` (UI Automation · 탭 이름 = 슬롯 이름 · 입력 없음) — 트레이가 앞으로 가져오기를 허락한 뒤에만 |
+| `win/usage.js` | 자원 값 읽기: 띄워 둔 PowerShell 하나(`bin/res-probe.ps1`)에 프로세스 표 · GPU · 네트워크를 묻는다 (읽기만 · 이름 · 숫자만 · 그만 볼 때는 입력을 닫는다) |
 | `win/env-path.js` | 최신 PATH: claude 를 띄울 때마다 레지스트리의 시스템 · 사용자 PATH 를 다시 읽는다 |
 
 ### engine/ — 감시 · 판단 · 동작
@@ -106,6 +108,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/git.js` | 세션 폴더의 git 상태: 1분마다 슬롯을 하나씩 (기다리지 않음) · 오늘 만든 커밋 수 (reflog) · 화면 값 |
 | `engine/outage.js` | API 장애 묶기: 10분 안에 세션 둘 이상이 API 오류 · 응답 없음 → 「API 장애 같음」 하나 · 끝나면 「API 장애 끝」 · 세션 화면 맨 위 카드 |
 | `engine/stall.js` | 멈춘 세션: 작업 중인데 기록(부속 에이전트 기록까지)이 오래 안 늘어남 · 응답 없음 15분 · 도구 실행 60분 · 카드 표시 + 경고 한 번 |
+| `engine/resources.js` | 자원: 누가 볼 때만 프로세스 표를 읽고 (자원 화면 2초 · 그 밖 5초) 세션 · 이름마다 묶어 준다 — 데몬이 만들어 API 에 넘긴다 (점검 루프와 따로) |
 | `engine/views.js` | 화면용 슬롯 상태 · 상태 이름 우선순위 · 쉴 때 압축 예정 · 오늘 한 일 (값만 받아 값만 돌려줌) |
 | `engine/state.js` | 데몬 상태 파일 `data/state.json` |
 

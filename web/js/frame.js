@@ -2,11 +2,12 @@
  * - 본문은 바뀐 것이 있을 때만 다시 그린다 · 창 · 메뉴가 열려 있거나 고르기 칸을 만지는 중이면 본문을 두고 둔다
  * - 겹치는 것(창 · 시트 · 팝업)은 한 번에 하나 (ui.layer) · 내용은 dialogs.js
  * - 토스트: 동작 · 이름 한 줄 */
-import { ui, data, net, TABS, POLL_MS, isPhone } from './state.js';
+import { ui, data, net, TABS, POLL_MS, isPhone, navTab } from './state.js';
 import { alertsOf, masterOf } from './watch.js';
 import { I, day } from './fmt.js';
 import { sessionsScreen } from './screens/sessions.js';
 import { foldersScreen } from './screens/folders.js';
+import { resScreen } from './screens/res.js';
 import { logScreen } from './screens/log.js';
 import { settingsScreen } from './screens/settings.js';
 import { layerHtml } from './dialogs.js';
@@ -32,8 +33,8 @@ export function toast(text) {
 function tabsHtml(phone) {
   return TABS.map(([k, ic, n]) =>
     phone
-      ? `<button type="button" data-tab="${k}" class="${ui.tab === k ? 'on' : ''}">${I(ic)}${n}</button>`
-      : `<a href="#${k}" data-tab="${k}" class="${ui.tab === k ? 'on' : ''}">${I(ic)}<span>${n}</span></a>`,
+      ? `<button type="button" data-tab="${k}" class="${navTab(ui.tab) === k ? 'on' : ''}">${I(ic)}${n}</button>`
+      : `<a href="#${k}" data-tab="${k}" class="${navTab(ui.tab) === k ? 'on' : ''}">${I(ic)}<span>${n}</span></a>`,
   ).join('');
 }
 
@@ -72,7 +73,7 @@ export function updateTop() {
   const d = document.getElementById('top-date');
   if (d) d.textContent = day(data.status ? data.status.now : Date.now());
   const t = document.getElementById('top-title');
-  if (t) t.textContent = TABS.find((x) => x[0] === ui.tab)[2];
+  if (t) t.textContent = TABS.find((x) => x[0] === navTab(ui.tab))[2]; // 폴더 화면은 세션 탭 밑이다
 }
 
 /** 본문을 다시 그리지 않을 때: 창 · 메뉴가 열려 있거나 · 순서를 끄는 중이거나 · 표의 고르기 칸을 만지는 중 */
@@ -87,7 +88,7 @@ export function render(force = false) {
   document.documentElement.classList.toggle('is-phone', phone);
   if (frame !== (phone ? 'phone' : 'pc')) buildFrame(phone);
   const tabs = document.getElementById('tabs');
-  if (tabs) tabs.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === ui.tab));
+  if (tabs) tabs.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === navTab(ui.tab)));
   updateTop();
   if (!force && frozen()) return;
   const html = data.status ? screen(phone) : '';
@@ -104,6 +105,8 @@ function screen(phone) {
   switch (ui.tab) {
     case 'folders':
       return foldersScreen(phone);
+    case 'res':
+      return resScreen(phone);
     case 'log':
       return logScreen(phone);
     case 'settings':

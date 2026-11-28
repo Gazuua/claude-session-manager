@@ -13,7 +13,7 @@ export function lampOf(v) {
 }
 
 /** 볼 일 목록 — 빨강(이상)이 앞 · 그 안에서는 세션 순서
- *  { lv: 'bad' | 'todo', kind, slot?, … } · kind: stall · limit · check · outage · login · daemon · return · ask */
+ *  { lv: 'bad' | 'todo', kind, slot?, … } · kind: stall · limit · check · outage · login · daemon · return · mem · disk · ask */
 export function alertsOf(s) {
   if (!s) return [];
   const bad = [];
@@ -27,6 +27,10 @@ export function alertsOf(s) {
   if (s.outage) bad.push({ lv: 'bad', kind: 'outage', since: s.outage.since, slots: s.outage.slots });
   if (s.daemon && s.daemon.procCheck && s.daemon.procCheck !== 'ok') bad.push({ lv: 'bad', kind: 'daemon' });
   if (s.mode && s.mode.returnDue) bad.push({ lv: 'bad', kind: 'return' });
+  // 이 PC (SPEC 14.15): 메모리가 90% 이상인 채로 1분 넘게 · 디스크가 거의 찼다 (5% 아래로 남음)
+  const pc = s.pc;
+  if (pc && pc.memHotAt && s.now - pc.memHotAt >= MEM_HOT_MS) bad.push({ lv: 'bad', kind: 'mem', pct: pc.mem, since: pc.memHotAt });
+  for (const d of (pc && pc.disks) || []) if (d.total > 0 && (1 - d.free / d.total) * 100 >= DISK_LV[1]) bad.push({ lv: 'bad', kind: 'disk', name: d.name, free: d.free });
   const l = s.login;
   if (l && l.level) (l.level === 'soon' ? todo : bad).push({ lv: l.level === 'soon' ? 'todo' : 'bad', kind: 'login', level: l.level, expiresAt: l.expiresAt || null });
   return bad.concat(todo);
@@ -41,7 +45,9 @@ export function masterOf(items) {
 /** 게이지 색 단계: '' (평소 · 회색) · warn (강조색) · bad (빨강) */
 export const levelOf = (pct, warn, bad) => (pct >= bad ? 'bad' : pct >= warn ? 'warn' : '');
 export const USE_LV = [50, 80]; // 사용량 (statusline 과 같은 단계 · SPEC 14.9)
-export const PC_LV = [75, 90]; // CPU · 메모리
+export const PC_LV = [75, 90]; // CPU · 메모리 · GPU
+export const DISK_LV = [90, 95]; // 디스크 (쓴 비율)
+export const MEM_HOT_MS = 60_000; // 메모리가 높은 채로 이만큼 이어지면 볼 일
 
 /** 사용량 게이지의 눈금: 그 주기가 지난 만큼 (0 ~ 100) — 채움이 눈금을 앞서면 빨리 쓰는 중 · 모르면 null */
 export const USE_WINDOW = { fiveHour: 5 * 3600_000, sevenDay: 7 * 86400_000 };

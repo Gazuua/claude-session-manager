@@ -90,6 +90,7 @@ class Monitor {
     this.regErrors = 0; // 못 읽은 세션 파일 수 (있으면 기존 탭 교체는 기다린다)
     this.procFails = 0; // 프로세스 확인이 연달아 실패한 횟수
     this.snap = null; // 화면이 읽는 묶음 (점검 때 만든다)
+    this.pids = new Map(); // 슬롯 id → 그 세션 claude 의 pid (자원 화면이 읽는다 · engine/resources.js)
     this.lastSaved = null;
     this.ticking = null;
     this.restarter = new Restarter({ monitor: this, ...(kill ? { kill } : {}), ...(endZero ? { endZero } : {}), query: procQuery, ...(readSession ? { readSession } : {}) });
@@ -166,6 +167,7 @@ class Monitor {
       rows.push({ slot, ent, live: ent ? live.get(ent.pid) : null, ...rec, wrapperAlive: tab.wrapperAlive, shellAlive: tab.shellAlive });
     }
     this.records.apply();
+    this.pids = new Map(rows.filter((r) => r.ent).map((r) => [r.slot.id, r.ent.pid]));
     if (this.fresh) {
       this.records.initialMode(t);
       this.fresh = false;

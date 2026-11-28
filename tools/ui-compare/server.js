@@ -12,6 +12,10 @@ const fx = require(process.argv[2] === 'demo' ? './demo.js' : './fixture.js');
 const ROOT = path.join(__dirname, '..', '..');
 const data = { status: fx.status(), events: fx.events(), folders: fx.folders() };
 /** 로그: 세션 하나만(slot) · 개수(limit) — 나머지 걸러 보기는 흉내 내지 않는다 */
+const { resOf, usageOf } = require('./fixture.js');
+/** 세션마다 쓰는 양 (세션 상세의 자원 줄 · SPEC 14.15) */
+const withUsage = (st) => ({ ...st, slotUse: usageOf(st) });
+
 function eventsOf(q) {
   const slot = q && q.get('slot');
   const limit = Number(q && q.get('limit')) || 30;
@@ -45,7 +49,8 @@ if (mode === 'old') {
         res.writeHead(204);
         return res.end();
       }
-      if (u.pathname === '/api/status') return json(200, data.status);
+      if (u.pathname === '/api/status') return json(200, withUsage(data.status));
+      if (u.pathname === '/api/pc') return json(200, resOf(data.status));
       if (u.pathname === '/api/events') return json(200, eventsOf(u.searchParams));
       if (u.pathname === '/api/folders') return json(200, data.folders);
       if (req.method === 'POST') {
@@ -71,7 +76,7 @@ if (mode === 'old') {
     return c === 200 ? b : { status: c, body: b };
   };
   const api = {
-    get: { '/api/status': () => data.status, '/api/events': (ctx) => eventsOf(ctx && ctx.url ? ctx.url.searchParams : null), '/api/folders': (ctx) => (fx.foldersAt ? fx.foldersAt(ctx && ctx.url && ctx.url.searchParams ? ctx.url.searchParams.get('parent') || '' : '') : data.folders) },
+    get: { '/api/status': () => withUsage(data.status), '/api/pc': () => resOf(data.status), '/api/events': (ctx) => eventsOf(ctx && ctx.url ? ctx.url.searchParams : null), '/api/folders': (ctx) => (fx.foldersAt ? fx.foldersAt(ctx && ctx.url && ctx.url.searchParams ? ctx.url.searchParams.get('parent') || '' : '') : data.folders) },
     post: new Proxy({}, { get: (_t, p) => (typeof p === 'string' && p.startsWith('/api/') ? post(p) : undefined) }),
     match: (method, p) => (method === 'POST' && p.startsWith('/api/slots/') ? post(p) : null),
   };

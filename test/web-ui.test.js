@@ -30,7 +30,7 @@ test('화면에 놓인 동작마다 누름 처리가 있다 (글자로 박힌 da
   const ev = read('events.js');
   const handled = new Set([...ev.matchAll(/case '([a-z-]+)'/g)].map((m) => m[1]).concat([...ev.matchAll(/a === '([a-z-]+)'/g)].map((m) => m[1])));
   const used = new Map();
-  for (const p of ['screens/sessions.js', 'screens/slot.js', 'screens/menus.js', 'screens/dash.js', 'screens/detail.js', 'screens/settings.js', 'screens/folders.js', 'screens/log.js', 'dialogs.js']) {
+  for (const p of ['screens/sessions.js', 'screens/slot.js', 'screens/menus.js', 'screens/dash.js', 'screens/detail.js', 'screens/settings.js', 'screens/folders.js', 'screens/log.js', 'screens/res.js', 'dialogs.js']) {
     const s = read(p);
     for (const m of s.matchAll(/data-act="([a-z-]+)"/g)) used.set(m[1], p);
     // 메뉴 줄: ['아이콘', '이름', '동작', …]
@@ -156,7 +156,7 @@ test('설정 (SPEC 14.2 · 2026-11-28 설정 뎁스): 첫 화면은 항목 목�
   assert.match(s, /const sel = cur \|\| list\[0\];/);
   assert.match(s, /<div class="set2"><section class="card set-menu">[\s\S]*?<section class="card set-page">/);
   // 주소: 폰은 들어갈 때 기록에 남긴다 (뒤로 키로 나온다) · PC 는 쌓지 않는다 · 주소가 바뀌면 그대로 따른다
-  const ev = read('events.js');
+  const ev = read('nav.js') + read('events.js'); // 화면 이동은 nav.js · 듣는 함수를 다는 곳은 events.js
   assert.match(ev, /if \(phone && !ui\.setPage\) \{\s*history\.pushState\(null, '', `#settings\/\$\{key\}`\);\s*ui\.setPushed = true;\s*\} else history\.replaceState/);
   assert.match(ev, /if \(ui\.setPushed\) \{\s*ui\.setPushed = false;\s*history\.back\(\);/);
   assert.match(ev, /window\.addEventListener\('hashchange', route\);/);
@@ -175,4 +175,46 @@ test('설정의 조작에는 이름이 붙는다 (DESIGN 7): 아이콘만 있는
   assert.ok(!/'자동',|'데몬',\s*\[/.test(s));
   assert.ok(!/모드 전환/.test(s + read('push.js')), '「모드 전환」 — 화면의 다른 곳은 모두 「모델」');
   assert.match(s, /\['모델 전환', group\('mode'\), can\(\)\]/);
+});
+
+test('탭은 넷 (SPEC 14.2 · 2026-11-29): 세션 · 자원 · 로그 · 설정 — 폴더는 세션 화면의 「추가」로 들어가고 「‹ 세션」으로 나온다', () => {
+  const st = read('state.js');
+  assert.deepEqual([...st.match(/export const TABS = \[([\s\S]*?)\n\];/)[1].matchAll(/\['([a-z]+)', '[a-z]+', '([^']+)'\]/g)].map((m) => m[1] + ' ' + m[2]), ['sessions 세션', 'res 자원', 'log 로그', 'settings 설정']);
+  assert.match(st, /export const SUB = \{ folders: 'sessions' \};/, '폴더 화면은 세션 탭 밑');
+  // 들어가는 길 · 나오는 길 (둘 다 이름이 있는 단추)
+  assert.match(read('screens/sessions.js'), /data-tab="folders" aria-label="추가"/);
+  assert.match(read('screens/sessions.js'), /data-tab="folders">\$\{I\('plus'\)\}추가</);
+  assert.equal((read('screens/folders.js').match(/data-tab="sessions">\$\{I\('right', 'flip'\)\}세션</g) || []).length, 1);
+  // 탭 바 · 위 띠의 제목은 그 탭(세션)으로
+  const fr = read('frame.js');
+  assert.match(fr, /navTab\(ui\.tab\) === k \? 'on' : ''/);
+  assert.match(fr, /TABS\.find\(\(x\) => x\[0\] === navTab\(ui\.tab\)\)/);
+  // 눌러 들어간 화면은 주소 기록에 남는다 (폰의 뒤로 키로 나온다)
+  assert.match(read('nav.js'), /if \(SUB\[t\] === from\) \{\s+history\.pushState/);
+});
+
+test('자원 화면 (SPEC 14.15 · DESIGN 8): 구역은 셋 (PC · 세션 · 프로세스) · 막대와 숫자에는 이름 · 보기만 한다', () => {
+  const s = read('screens/res.js');
+  // 폰: 카드 셋 · PC: PC 한 줄 + 세션 | 프로세스
+  assert.match(s, /if \(phone\) return `\$\{pcCard\}\$\{sessionsCard\(r\)\}\$\{procsCard\(r, true\)\}`;/, '자원 화면에 구역을 더했다 — DESIGN 8 을 먼저 본다');
+  assert.match(s, /<div class="res">\$\{pcCard\}<div class="res-2">\$\{sessionsCard\(r\)\}\$\{procsCard\(r, false\)\}<\/div><\/div>/);
+  // 막대는 이름 · 값과 같이 (모양만 두지 않는다): PC 값 칸 · 표의 칸 머리
+  assert.match(s, /<span class="rs-k">\$\{name\}<\/span><span class="rs-s num">\$\{sub\}<\/span><span class="rs-p num/);
+  assert.match(s, /<div class="rt-h">\$\{first\}<\/div><div class="rt-h n">CPU<\/div><div class="rt-h n">메모리<\/div>/);
+  assert.match(s, /<span class="num">\$\{mem\}<\/span>\$\{bar === null \? '' : gauge\(bar/, '막대는 메모리 값 바로 아래');
+  // 선에는 범례 · 축
+  assert.match(s, /<i class="l1"><\/i>CPU/);
+  assert.match(s, /<i class="l2"><\/i>메모리/);
+  assert.match(s, /<span>1시간 전<\/span><span>지금<\/span>/);
+  // 줄 세우기는 이름이 있는 고르기 단추
+  assert.match(s, /\['mem', '메모리'\],\s+\['cpu', 'CPU'\]/);
+  // 보기만 한다: 끄는 단추 · 동작이 없다 (줄 세우기뿐)
+  assert.deepEqual([...new Set([...s.matchAll(/data-act="([a-z-]+)"/g)].map((m) => m[1]))], ['res-sort']);
+  assert.ok(!/끄기|종료|kill/i.test(s.replace(/\/\*[\s\S]*?\*\//, '')), '프로세스를 끄는 길을 두지 않는다');
+  // 세션 상세에는 한 줄로
+  assert.match(read('screens/detail.js'), /use \? \['자원', /);
+  // 볼 일은 이상 줄로 (카드를 더하지 않는다) — 누르면 자원 화면
+  const d = read('screens/dash.js');
+  assert.match(d, /case 'mem':\s+return \['메모리', [^\n]+' data-tab="res"'\];/);
+  assert.match(d, /case 'disk':\s+return \['디스크', [^\n]+' data-tab="res"'\];/);
 });

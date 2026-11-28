@@ -78,7 +78,7 @@ function status() {
     usage: { fiveHour: { pct: 42, resetsAt: NOW + 2 * 3600e3 + 13 * 60e3 }, sevenDay: { pct: 83, resetsAt: NOW + 2 * 86400e3 + 3 * 3600e3 }, at: NOW - 20e3 }, // 사용량 (SPEC 14.9)
     app: { version: '1.1.0', code: 1001000 }, // 받을 수 있는 안드로이드 앱 (SPEC 14.14)
     modelNames: { fable: 'Fable 5.2', opus: 'Opus 5.5', sonnet: 'Sonnet 5.5' }, // 계열 → 최근에 본 이름 (본 적 없으면 정해 둔 이름)
-    pc: { cpu: 23, mem: 71, memUsed: 11.4 * 2 ** 30, memTotal: 16 * 2 ** 30, at: NOW - 3e3 }, // 이 PC 의 CPU · 메모리 (계기판)
+    pc: { cpu: 23, mem: 71, memUsed: 11.4 * 2 ** 30, memTotal: 16 * 2 ** 30, cores: 16, memHotAt: 0, disks: [{ name: 'C:', total: 931 * 2 ** 30, free: 412 * 2 ** 30 }], at: NOW - 3e3 }, // 이 PC 의 CPU · 메모리 · 디스크 (계기판 · 자원 화면)
     push: { publicKey: 'B' + 'A'.repeat(86), groups: { ask: true, mode: true, usage: true, warn: false }, quiet: { enabled: true, from: 23, to: 8, keep: 'ask', now: false }, devices: [{ id: 'a1b2c3d4e5f6', kind: 'app', live: true, name: 'Android · 앱', at: NOW - 3600e3 }, { id: '0123456789ab', name: 'Android · Chrome', backup: true, at: NOW - 86400e3 }, { id: 'ba9876543210', name: 'Windows · Edge', at: NOW - 2 * 86400e3 }], askDelaySec: 30 }, // 폰 알림 (SPEC 14.8)
     mode: {
       mode: 'opus',
@@ -148,4 +148,50 @@ function postReply(p, body) {
   return [200, { ok: true }];
 }
 
-module.exports = { status, events, folders, postReply, NOW, slot };
+/** 자원 화면 값 (/api/pc · SPEC 14.15) — 상태에서 꾸민다: 떠 있는 세션마다 쓰는 양 · 이름으로 묶은 프로세스 · 지난 1시간 */
+const USE = [
+  [3.1, 1.8],
+  [0.6, 1.3],
+  [1.4, 1.1],
+  [0, 0.9],
+  [0, 0.7],
+  [0.2, 0.6],
+  [0, 0.6],
+];
+function usageOf(st) {
+  const out = {};
+  st.slots.filter((v) => v.running).forEach((v, i) => {
+    const [cpu, gb] = USE[i % USE.length];
+    out[v.id] = { cpu, mem: gb * 2 ** 30 };
+  });
+  return out;
+}
+function resOf(st) {
+  const pc = st.pc || { cpu: 23, mem: 43, memUsed: 6.9 * 2 ** 30, memTotal: 16 * 2 ** 30, cores: 16, memHotAt: 0, disks: [{ name: 'C:', total: 931 * 2 ** 30, free: 412 * 2 ** 30 }], at: st.now };
+  const usage = usageOf(st);
+  const list = Object.values(usage);
+  const wave = (i, base, amp, k) => Math.max(0, Math.min(100, Math.round(base + amp * Math.sin(i / k) + (amp / 2) * Math.sin(i / 2.3))));
+  const procs = [
+    ['chrome', 24, 4.2, 2.9],
+    ['node', 31, 3.8, 2.6],
+    ['claude', 7, 1.9, 2.2],
+    ['Code', 12, 0.8, 1.7],
+    ['MsMpEng', 1, 0.3, 0.6],
+    ['explorer', 1, 0.1, 0.4],
+    ['pwsh', 9, 0, 0.4],
+    ['WindowsTerminal', 1, 0.2, 0.3],
+    ['dwm', 1, 0.6, 0.2],
+    ['SearchIndexer', 1, 5.4, 0.1],
+    ['tailscaled', 1, 0, 0.1],
+  ].map(([name, n, cpu, gb]) => ({ name, n, cpu, mem: gb * 2 ** 30 }));
+  return {
+    pc: { ...pc, gpu: { pct: 12, mem: 1.5 * 2 ** 30 }, net: { rx: 1.2 * 2 ** 20, tx: 80 * 1024 } },
+    hist: { step: 30, end: Math.floor(st.now / 30000) * 30000, cpu: Array.from({ length: 120 }, (_, i) => (i < 6 ? null : wave(i, pc.cpu || 20, 12, 7))), mem: Array.from({ length: 120 }, (_, i) => (i < 6 ? null : wave(i, pc.mem - 2, 2, 19))) },
+    slotUse: usage,
+    rest: { cpu: Math.max(0, Math.round((pc.cpu - list.reduce((a, u) => a + u.cpu, 0)) * 10) / 10), mem: Math.max(0, pc.memUsed - list.reduce((a, u) => a + u.mem, 0)) },
+    procs,
+    at: st.now,
+  };
+}
+
+module.exports = { status, events, folders, postReply, NOW, slot, resOf, usageOf };

@@ -21,6 +21,10 @@ export const day = (ms) => {
   const p = tzParts(ms);
   return `${p.y}-${p.mo}-${p.d} (${WD[p.wd]})`;
 };
+export const hm = (ms) => {
+  const p = tzParts(ms);
+  return `${p.h}:${p.mi}`;
+};
 export const stamp = (ms) => {
   const p = tzParts(ms);
   return `${p.y}-${p.mo}-${p.d} (${WD[p.wd]}) ${p.h}:${p.mi}`;
@@ -50,6 +54,21 @@ export function tokens(n) {
   if (n >= 1000) return `${Math.round(n / 1000)}k`;
   return String(n);
 }
+/** 바이트 → 1.8GB · 512MB · 1,373GB — 1GB 아래는 MB 로 (한 칸에 0.1GB 와 101MB 가 섞이지 않게) · bare = 'GB' 면 숫자만: 13.4 */
+export function size(n, bare = '') {
+  if (!Number.isFinite(n) || n < 0) return '–';
+  const gb = n / 2 ** 30;
+  const big = gb >= 100 ? Math.round(gb).toLocaleString('en-US') : gb.toFixed(1);
+  if (bare === 'GB') return big;
+  return gb >= 1 ? `${big}GB` : `${Math.round(n / 2 ** 20)}MB`;
+}
+/** 초당 바이트 → 1.2MB/s · 80KB/s */
+export function rate(n) {
+  if (!Number.isFinite(n) || n < 0) return '–';
+  return n >= 2 ** 20 ? `${(n / 2 ** 20).toFixed(1)}MB/s` : `${Math.round(n / 1024)}KB/s`;
+}
+/** % 한 낱말: 10 아래는 소수 한 자리 (3.1%) · 못 쟀으면 – */
+export const pct1 = (n) => (n === null || n === undefined || !Number.isFinite(n) ? '–' : `${n < 10 ? Math.round(n * 10) / 10 : Math.round(n)}%`);
 export const acLabel = (ac) => (ac && ac.enabled === false ? '꺼짐' : `켜짐 · ${WIN[(ac && ac.window) || 'auto']}${ac && ac.idle === 'off' ? ' · 쉴 때 압축 끔' : ac && ac.idle === '100k' ? ' · 쉴 때 10만' : ''}`);
 /** 백그라운드 셸이 얼마나 돌았나 (SPEC 18) */
 export const runFor = (since) => (!since ? '' : data.status.now - since < 60_000 ? '방금 시작' : `<span class="num">${ago(data.status.now - since)}</span>째`);
