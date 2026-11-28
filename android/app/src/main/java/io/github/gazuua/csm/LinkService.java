@@ -1,5 +1,7 @@
 package io.github.gazuua.csm;
 
+import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
@@ -27,7 +29,9 @@ import java.util.Set;
 /**
  * 상시 연결 (SPEC 14.14): tailnet 으로 데몬에 요청 하나를 길게 걸어 둔다 (GET /api/app/poll)
  * - 알릴 것이 생기면 데몬이 그 요청에 답한다 → 알림을 띄우고 곧 다음 요청 (ack = 거기까지 받음)
- * - 못 닿으면 2 · 4 · 8 … 60초 뒤에 다시 · 네트워크가 바뀌면 바로 (Tailscale 을 켠 순간)
+ * - 못 닿으면 2 · 4 · 8 … 300초 뒤에 다시 · 네트워크가 바뀌면 바로 (Tailscale 을 켠 순간)
+ * - 폰이 자는 동안에도 다시 붙게: 짧은 다시 시도(16초까지)는 깨어 있는 채로 · 긴 것은 알람이 깨운다 (자는 폰에서는 기다리는 시계가 멈춘다)
+ *   걸어 둔 요청이 너무 오래 답이 없으면(자는 사이 연결이 죽음) 알람이 끊고 다시 건다
  * - 데몬은 이 요청이 걸려 있는지로 「앱이 붙어 있다」를 안다 — 끊겨 있으면 알림을 예비 길(브라우저 웹 푸시)로 보낸다
  * - Tailscale 은 켜져 있는데 5분 넘게 못 닿으면 「PC에 못 닿음」 알림 (데몬이 멈췄거나 PC 가 꺼짐)
  * 신원은 대시보드와 같다: tailscale serve 가 붙이는 Tailscale 로그인 (앱이 따로 갖는 열쇠 없음)
@@ -38,10 +42,14 @@ public class LinkService extends Service implements Runnable {
 
     private static final int WAIT_SEC = 240;
     private static final long DOWN_MS = 5 * 60_000L;
+    private static final long MAX_BACKOFF_MS = 300_000L;
+    private static final long AWAKE_BACKOFF_MS = 16_000L; // 여기까지는 깨어 있는 채로 기다린다 (데몬을 다시 띄우는 몇 초)
+    private static final String ACT_RETRY = "retry", ACT_WATCH = "watch";
 
     private final Object lock = new Object();
     private volatile boolean run;
     private volatile HttpURLConnection cur;
+    private volatile long reqAt; // 걸어 둔 요청을 시작한 때 (elapsedRealtime · 0 = 없음)
     private ConnectivityManager.NetworkCallback netCb;
     private PowerManager.WakeLock wake;
     private long badSince;
@@ -104,6 +112,18 @@ public class LinkService extends Service implements Runnable {
             stopSelf();
             return START_NOT_STICKY;
         }
+        String a = intent == null ? null : intent.getAction();
+        if (ACT_WATCH.equals(a)) {
+            // 걸어 둔 요청이 기다릴 시간을 넘겼다 (폰이 자는 사이 연결이 죽음) → 끊으면 다시 건다
+            final HttpURLConnection c = cur;
+            long at = reqAt;
+            if (c != null && at != 0 && SystemClock.elapsedRealtime() - at > (WAIT_SEC + 30) * 1000L) {
+                wake.acquire(20_000);
+                new Thread(c::disconnect).start();
+            }
+            return START_STICKY;
+        }
+        if (ACT_RETRY.equals(a)) wake.acquire(20_000); // 다시 붙는 동안 깨어 있게
         wakeUp();
         return START_STICKY;
     }
@@ -119,11 +139,34 @@ public class LinkService extends Service implements Runnable {
                 // 이미 풀림
             }
         }
+        cancelAlarm(ACT_RETRY);
+        cancelAlarm(ACT_WATCH);
         final HttpURLConnection c = cur;
         if (c != null) new Thread(c::disconnect).start(); // 걸어 둔 요청을 끊는다 (메인 스레드에서 네트워크를 건드리지 않게)
         wakeUp();
         Notices.down(this, false);
         super.onDestroy();
+    }
+
+    private PendingIntent alarmIntent(String action) {
+        return PendingIntent.getService(this, ACT_RETRY.equals(action) ? 1 : 2, new Intent(this, LinkService.class).setAction(action), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** ms 뒤에 이 서비스를 깨운다 (폰이 자고 있어도 · 같은 action 의 앞 알람은 바뀐다) */
+    private void alarm(String action, long ms) {
+        try {
+            getSystemService(AlarmManager.class).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + ms, alarmIntent(action));
+        } catch (Exception e) {
+            // 알람을 못 걸면 폰이 깰 때 다시 붙는다
+        }
+    }
+
+    private void cancelAlarm(String action) {
+        try {
+            getSystemService(AlarmManager.class).cancel(alarmIntent(action));
+        } catch (Exception e) {
+            // 걸린 알람이 없다
+        }
     }
 
     private void wakeUp() {
@@ -170,6 +213,8 @@ public class LinkService extends Service implements Runnable {
         long ack = Prefs.ack(this);
         HttpURLConnection c = (HttpURLConnection) new URL(Net.SERVER + "/api/app/poll?id=" + id + "&ack=" + ack + "&wait=" + WAIT_SEC).openConnection();
         cur = c;
+        reqAt = SystemClock.elapsedRealtime();
+        alarm(ACT_WATCH, (WAIT_SEC + 45) * 1000L);
         try {
             c.setConnectTimeout(15_000);
             c.setReadTimeout((WAIT_SEC + 30) * 1000);
@@ -181,7 +226,7 @@ public class LinkService extends Service implements Runnable {
                 try (InputStream in = c.getInputStream()) {
                     body = read(in);
                 }
-                wake.acquire(10_000); // 알림을 다 띄울 때까지 깨어 있게
+                wake.acquire(5_000); // 알림을 띄우고 다음 요청을 걸 때까지 깨어 있게
                 JSONObject j = new JSONObject(body);
                 setState("ok");
                 JSONArray ns = j.optJSONArray("notices");
@@ -216,6 +261,7 @@ public class LinkService extends Service implements Runnable {
             return false;
         } finally {
             cur = null;
+            reqAt = 0;
             c.disconnect();
         }
     }
@@ -233,11 +279,17 @@ public class LinkService extends Service implements Runnable {
             }
             if (!run) break;
             if (ok) {
+                if (backoff != 0) cancelAlarm(ACT_RETRY);
                 backoff = 0;
                 continue;
             }
-            setState(Net.tailscaleOn(this) ? "pc" : "ts");
-            backoff = backoff == 0 ? 2_000 : Math.min(backoff * 2, 60_000);
+            boolean ts = Net.tailscaleOn(this);
+            setState(ts ? "pc" : "ts");
+            backoff = backoff == 0 ? 2_000 : Math.min(backoff * 2, MAX_BACKOFF_MS);
+            // 폰이 자면 아래의 기다림이 멈춘다 → 짧은 것은 깨어 있는 채로 · 긴 것은 알람으로
+            // Tailscale 이 꺼져 있으면 깨우지 않는다 (켜는 순간 네트워크 알림이 깨운다)
+            if (backoff <= AWAKE_BACKOFF_MS) wake.acquire(backoff + 3_000);
+            else if (ts) alarm(ACT_RETRY, backoff);
             synchronized (lock) {
                 try {
                     lock.wait(backoff);
