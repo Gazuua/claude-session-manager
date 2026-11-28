@@ -1,7 +1,7 @@
 /* 누름 · 키 · 주소 (SPEC 14.4): 문서 하나에 듣는 함수를 달고 data-* 로 나눈다
  * data-tab = 탭 · data-kind = 로그 종류 · data-theme = 테마 · data-rsr = 이어서 진행 · data-act = 동작 (창 안이면 창의 동작)
  * 메뉴(폰 아래 시트 · PC 펼침)의 줄은 본문의 같은 이름 동작으로 간다 — 세션 하나 · 전체 메뉴가 같은 이름을 쓴다 (screens/sessions.js) */
-import { ui, data, TABS, tabFromHash } from './state.js';
+import { ui, data, TABS, tabFromHash, scopeSlots, slotOf } from './state.js';
 import { poll, loadFolders } from './api.js';
 import { render, openLayer, closeLayer, renderLayer, frameKind, resetFrame } from './frame.js';
 import {
@@ -23,6 +23,7 @@ import {
   openSlotDialog,
   saveSlot,
   onTableSelect,
+  pickSetting,
   checkUpdates,
   confirmUpdate,
   confirmRestartOutdated,
@@ -47,6 +48,22 @@ function setTab(t) {
   else window.scrollTo(0, 0);
   render(true);
   poll();
+}
+
+/** PC 세션 화면: 고른 세션 (null = 풀기) — 그 세션의 로그를 같이 읽는다 */
+function selectSlot(id) {
+  ui.sel = id;
+  if (!id) data.slotLog = null;
+  render(true);
+  poll();
+}
+
+/** ↑ · ↓ 로 고른 세션을 옮긴다 (PC 세션 화면 · 보이는 세션 안에서 · 끝에서 멈춘다) */
+function moveSel(d) {
+  const ids = scopeSlots().map((v) => v.id);
+  if (!ids.length) return;
+  const i = ids.indexOf(ui.sel);
+  selectSlot(ids[i < 0 ? (d > 0 ? 0 : ids.length - 1) : Math.max(0, Math.min(ids.length - 1, i + d))]);
 }
 
 /** 편집 창(세션 하나 · 전체 · 폴더 추가 · 묶음)의 저장 */
@@ -77,8 +94,8 @@ function onLayerClick(L, el, a, id) {
   } else if (a === 'save') saveLayer(L);
   else if (L.kind === 'shells' && a === 'shell-kill') {
     confirmShellKill(L.id, Number(el.dataset.pid), el.dataset.start);
-  } else if (L.kind === 'sheet') {
-    // 아래 시트의 줄: 시트를 닫고 본문의 같은 동작
+  } else if (L.kind === 'sheet' || L.kind === 'dash') {
+    // 아래 시트(세션 상세 · 전체 · 모델 상세)의 줄 · 스위치 · 단추: 시트를 닫고 본문의 같은 동작
     ui.layer = null;
     renderLayer();
     onPageClick(el, a, id);
@@ -95,6 +112,20 @@ function onPageClick(el, a, id) {
       break;
     case 'sheet':
       openLayer({ kind: 'sheet', id });
+      break;
+    case 'dash':
+      openLayer({ kind: 'dash' });
+      break;
+    // PC: 세션을 고른다 (오른쪽 열의 상세 · 같은 줄을 다시 누르면 풀림 — 이상 줄에서 오면 늘 고름) · 표에서 바로 고르기
+    case 'pick':
+      selectSlot(el.dataset.on || ui.sel !== id ? id : null);
+      break;
+    case 'unpick':
+      selectSlot(null);
+      break;
+    case 'set':
+      pickSetting(id, el.dataset.field, el.dataset.v);
+      render(true);
       break;
     // 세션 하나
     case 'edit':
@@ -300,6 +331,9 @@ function onInput(e) {
   if (L && L.kind === 'group' && e.target.dataset.name === 'gname') L.form.name = e.target.value;
 }
 
+/** PC 의 세션 화면인가 (순서 편집 중이 아닐 때) */
+const pcSessions = () => frameKind() === 'pc' && ui.tab === 'sessions' && !ui.ordering;
+
 function onKey(e) {
   const L = ui.layer;
   // 순서 편집: 손잡이에서 ↑ · ↓ = 한 칸 · Esc = 완료
@@ -319,8 +353,22 @@ function onKey(e) {
     } else if (ui.menu) {
       ui.menu = null;
       render(true);
-    }
+    } else if (ui.sel && pcSessions()) selectSlot(null);
     return;
+  }
+  // PC 세션 화면 (창 · 메뉴가 없고 입력 칸 · 단추에 있지 않을 때): ↑ · ↓ = 세션 고르기 · Enter = 고른 세션 열기 (Remote Control)
+  if (!L && !ui.menu && pcSessions() && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(e.target.tagName)) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      moveSel(e.key === 'ArrowDown' ? 1 : -1);
+      return;
+    }
+    const v = e.key === 'Enter' && ui.sel ? slotOf(ui.sel) : null;
+    if (v && v.rc) {
+      e.preventDefault();
+      openRc(v.id);
+      return;
+    }
   }
   if (e.key === 'Enter' && L && !L.busy && !e.isComposing) {
     const t = e.target;

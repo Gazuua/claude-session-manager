@@ -19,6 +19,7 @@ const { makeApi } = require('./server/api.js');
 const updater = require('./claude/releases.js');
 const { authStatus } = require('./claude/auth.js');
 const { sendPush } = require('./lib/webpush.js');
+const { PcStat } = require('./lib/pcstat.js');
 
 const VERSION = require('../package.json').version;
 
@@ -134,7 +135,9 @@ async function start(cfg, { boot = false } = {}) {
   await monitor.tick();
 
   let stopRef = null; // 아래에서 정한다 (트레이의 데몬 끄기 · /internal/quit)
-  const api = makeApi({ cfg, monitor, events, getSlots: () => monitor.slots, token, quit: (why) => stopRef && stopRef(why) });
+  const pc = new PcStat(); // 계기판의 CPU · 메모리 (5초마다 표본 · node 값만 · SPEC 14.2)
+  pc.start();
+  const api = makeApi({ cfg, monitor, events, getSlots: () => monitor.slots, token, quit: (why) => stopRef && stopRef(why), pc });
   const server = createServer({ cfg, api, onError: (e) => console.error('[http]', e && e.stack ? e.stack : e) });
   await new Promise((resolve, reject) => {
     server.once('error', reject);

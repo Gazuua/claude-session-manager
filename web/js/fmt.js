@@ -62,3 +62,17 @@ export const cardHead = (icon, title, meta, act) =>
  *  글자를 붙이려면 <label>${sw(…)} 글자</label> (글자를 눌러도 바뀐다) · 글자가 없으면 attrs 에 aria-label
  *  attrs: data-act · data-id · data-name · data-v · aria-label · disabled (속성 글자 그대로) */
 export const sw = (on, attrs = '') => `<button type="button" role="switch" aria-checked="${on ? 'true' : 'false'}" class="tgl"${attrs ? ` ${attrs}` : ''}></button>`;
+
+/** 등 (상태 점 · DESIGN 7): kind = bad · ask · pend · run · idle · off (watch.js lampOf) */
+export const lamp = (kind) => `<span class="lamp l-${kind}"></span>`;
+
+/** 게이지 (DESIGN 7 · SVG — CSP 가 style= 를 막아 폭을 속성으로 준다): 채움 % · lv 색 단계('' · warn · bad) · tick = 눈금 % · w 폭(px · 없으면 칸 폭) · h 두께 */
+export function gauge(pct, { w = '100%', h = 6, lv = '', tick = null } = {}) {
+  const t = tick !== null && Number.isFinite(tick);
+  const H = t ? h + 4 : h;
+  const y = t ? 2 : 0;
+  const p = Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 0;
+  const fill = p > 0 ? `<rect class="gg-v" y="${y}" width="${Math.max(3, Math.round(p * 10) / 10)}%" height="${h}" rx="${h / 2}"/>` : '';
+  const mark = t ? `<rect class="gg-t" x="${Math.max(0, Math.min(99, tick))}%" width="2" height="${H}" rx="1"/>` : '';
+  return `<svg class="gg${lv ? ` gg-${lv}` : ''}" width="${w}" height="${H}" aria-hidden="true"><rect class="gg-b" y="${y}" width="100%" height="${h}" rx="${h / 2}"/>${fill}${mark}</svg>`;
+}

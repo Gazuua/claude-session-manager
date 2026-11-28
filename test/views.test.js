@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { buildConfig } = require('../src/config.js');
-const { slotView, statusOf } = require('../src/engine/views.js');
+const { slotView, statusOf, ctxMaxOf } = require('../src/engine/views.js');
 const { askView } = require('../src/engine/asks.js');
 
 const cfg = buildConfig({ workspace: 'C:\\w' });
@@ -118,4 +118,20 @@ test('꺼 둠 · 켜는 중 · 지난 대화 (SPEC 12.4): 슬롯의 parked 그�
   assert.deepEqual([plain.parked, plain.starting, plain.conv], [false, false, false]);
   const up = wrapped({ starting: true, conv: true });
   assert.deepEqual([up.running, up.starting, up.conv], [true, false, false], '떠 있으면 켜는 중이 아니다');
+});
+
+test('문맥 막대의 100%: 뜰 때 받은 자동 압축 기준 · auto · 꺼짐 · 손으로 띄운 탭은 문맥 100만 (SPEC 14.2)', () => {
+  assert.equal(ctxMaxOf({ enabled: true, window: '200k' }), 200_000);
+  assert.equal(ctxMaxOf({ enabled: true, window: '500k' }), 500_000);
+  assert.equal(ctxMaxOf({ enabled: true, window: '1m' }), 1_000_000);
+  assert.equal(ctxMaxOf({ enabled: true, window: 'auto' }), 1_000_000);
+  assert.equal(ctxMaxOf({ enabled: false, window: '200k' }), 1_000_000, '꺼져 있으면 기준이 없다');
+  assert.equal(ctxMaxOf(null), 1_000_000);
+  // 래퍼 탭: 뜰 때 받은 사양 (목표를 바꿔도 다시 뜨기 전까지는 그대로)
+  const half = { modelKey: 'fable', effort: null, autocompact: { enabled: true, window: '500k', idle: 'on' } };
+  assert.equal(wrapped({ st: { wrapperPid: 900, claudePid: 11, launchedSpec: half } }).ctxMax, 500_000);
+  assert.equal(wrapped().ctxMax, 1_000_000, '뜰 때 사양을 모르면 문맥 100만');
+  // 꺼진 세션: 다음에 뜰 목표
+  const off = slotView({ slot: { ...slot, autocompact: { enabled: true, window: '200k' } }, mode: 'fable', cfg });
+  assert.equal(off.ctxMax, 200_000);
 });

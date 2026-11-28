@@ -275,9 +275,9 @@ function get(p) {
   });
 }
 
-async function readServer(t, { cfgExtra = {}, events = { read: () => [] }, slots = [], monitor = fakeMonitor() } = {}) {
+async function readServer(t, { cfgExtra = {}, events = { read: () => [] }, slots = [], monitor = fakeMonitor(), pc = null } = {}) {
   const cfg = buildConfig({ port: PORT, allowedHosts: HOSTS, allowLocalUi: true, dryRun: true, ...cfgExtra });
-  const server = createServer({ cfg, api: makeApi({ cfg, monitor, events, getSlots: () => slots, token: 'x'.repeat(64) }) });
+  const server = createServer({ cfg, api: makeApi({ cfg, monitor, events, getSlots: () => slots, token: 'x'.repeat(64), pc }) });
   await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
   t.after(() => new Promise((r) => server.close(r)));
 }
@@ -291,6 +291,9 @@ test('로그 읽기: 종류 · 경고만 · 개수는 1 ~ 200 · 더 보기 커�
   await get('/api/events?kind=evil&before=1794445634621&beforeId=0300259f5c');
   await get('/api/events?before=1794445634621&beforeId=..%2F..%2Fx');
   await get('/api/events?beforeId=0300259f5c&before=-5');
+  await get('/api/events?limit=4&slot=wt-2');
+  await get('/api/events?slot=..%2Fx');
+  assert.deepEqual(seen.splice(6), [{ limit: 4, slot: 'wt-2' }, { limit: 50 }], '세션 하나의 로그: 이름 형식이 맞을 때만');
   assert.deepEqual(seen, [
     { limit: 50 },
     { limit: 200, level: 'warn' },
@@ -399,4 +402,16 @@ test('폰 알림 · 조용한 시간: 준 칸만 감시로 (값 검사는 감시
   mon.notify = { on: true, setQuiet: (o) => (calls.push(o), { ok: true, changed: true }) };
   assert.equal((await call('/api/push', { action: 'quiet', enabled: true, from: 22 })).status, 200);
   assert.deepEqual(calls[0], { enabled: true, from: 22, to: undefined, keep: undefined });
+});
+
+test('상태 읽기: 이 PC 의 CPU · 메모리는 읽을 때 값 (점검 사이에도 바뀐다)', async (t) => {
+  let cpu = 30;
+  await readServer(t, { pc: { view: () => ({ cpu: cpu++, mem: 50 }) } });
+  assert.deepEqual((await get('/api/status')).body.pc, { cpu: 30, mem: 50 });
+  assert.deepEqual((await get('/api/status')).body.pc, { cpu: 31, mem: 50 });
+});
+
+test('상태 읽기: PC 값을 못 받으면 null (계기판에서 그 칸이 빠진다)', async (t) => {
+  await readServer(t);
+  assert.equal((await get('/api/status')).body.pc, null);
 });

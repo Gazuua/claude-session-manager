@@ -38,7 +38,12 @@ export async function poll() {
     data.status = await getJson('api/status');
     if (ui.tab === 'log') await loadEvents(false);
     if (ui.tab === 'folders') await loadFolders();
-    if (ui.tab === 'sessions' && !isPhone()) data.recent = (await getJson('api/events?limit=3')).events;
+    if (ui.tab === 'sessions' && !isPhone()) {
+      // PC 오른쪽 열: 고른 세션이 있으면 그 세션의 로그 · 없으면 최근 로그
+      const sel = ui.sel;
+      if (sel) data.slotLog = { id: sel, events: (await getJson(`api/events?limit=4&slot=${encodeURIComponent(sel)}`)).events };
+      else data.recent = (await getJson('api/events?limit=8')).events;
+    }
     net.ok = Date.now();
   } catch {
     net.fail = Date.now();

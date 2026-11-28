@@ -29,6 +29,14 @@ function statusOf({ st, ent, cur, pending, stopped = (cur && cur.stoppedByLimit)
   return ent.statusRaw === 'shell' ? 'shell' : 'busy';
 }
 
+/** 문맥 막대의 100% (SPEC 14.2): 그 세션이 뜰 때 받은 자동 압축 기준(20만 · 50만 · 100만) — auto · 꺼짐 · 손으로 띄운 탭은 문맥 창 100만
+ *  (auto 는 Claude Code 가 문맥이 거의 찼을 때 압축한다 — 실제 96만 ~ 97만 · FINDINGS 10.9) */
+const CTX_WINDOW = 1_000_000;
+const WIN_TOKENS = { '200k': 200_000, '500k': 500_000, '1m': 1_000_000 };
+function ctxMaxOf(ac) {
+  return (ac && ac.enabled !== false && WIN_TOKENS[ac.window]) || CTX_WINDOW;
+}
+
 /** 화면의 실제 모델 · effort · 문맥: 기록이 기준. 다만 이번에 띄운 뒤 아직 응답이 없으면 띄울 때 쓴 모델(버전은 응답 뒤에 앎) */
 function actualOf(cur, st, wrapper, manual) {
   const fromCur = cur ? { model: cur.model ? cur.model.label : null, family: cur.model ? cur.model.family : null, effort: cur.effort, ctx: cur.ctx, lastAt: cur.lastAt } : null;
@@ -102,6 +110,7 @@ function slotView({ slot, ent = null, live = null, cur = null, summary = null, w
     startedAt: ent ? ent.startedAt || null : null,
     verified: live ? !!live.verified : false,
     actual: actualOf(cur, st, wrapper, manual),
+    ctxMax: ctxMaxOf(wrapper && st.launchedSpec ? st.launchedSpec.autocompact : running ? null : spec.autocompact), // 문맥 막대의 100%
     stopped: stopped ? { fable: stopped.fable, t: stopped.t } : null,
     target: { model: spec.modelKey, effort: spec.effort, autocompact: spec.autocompact },
     launched: st.launchedSpec ? { model: st.launchedSpec.modelKey, effort: st.launchedSpec.effort, autocompact: st.launchedSpec.autocompact } : null,
@@ -136,4 +145,4 @@ function todayOf(d, git, tz, t) {
   return work >= 60_000 || compacts || commits ? { work, compacts, commits } : null;
 }
 
-module.exports = { slotView, statusOf, stoppedOf, idleCompactAt, todayOf };
+module.exports = { slotView, statusOf, stoppedOf, idleCompactAt, todayOf, ctxMaxOf };

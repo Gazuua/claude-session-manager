@@ -24,7 +24,7 @@ const bad = (error, status = 400) => ({ status, body: { error } });
 const groupOf = (b) => (b.group === undefined || b.group === null ? undefined : typeof b.group === 'string' && b.group.length <= 40 ? b.group : false);
 const out = (r) => (r && r.ok === false ? { status: r.status || 400, body: { error: r.error, ...r } } : r);
 
-function makeApi({ cfg, monitor, events, getSlots, token, quit = null }) {
+function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null }) {
   /** POST 는 모두 CSRF 확인을 거친다 */
   const post = (fn) => async (ctx) => {
     if (!csrfOk(ctx.req, cfg)) return bad('csrf', 403);
@@ -103,7 +103,8 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null }) {
       };
     },
     get: {
-      '/api/status': ({ who }) => (monitor.snap ? { ...monitor.snap, access: who.via } : { status: 503, body: { error: 'starting' } }),
+      // pc = 이 PC 의 CPU · 메모리 (계기판 · lib/pcstat.js — 데몬이 넘긴다) · 점검(15초) 사이에도 바뀌므로 읽을 때 값
+      '/api/status': ({ who }) => (monitor.snap ? { ...monitor.snap, pc: pc ? pc.view() : null, access: who.via } : { status: 503, body: { error: 'starting' } }),
       // 안드로이드 앱이 걸어 두는 요청 (SPEC 14.14): 알릴 것이 생기면 답한다 · ack = 거기까지 받음 · wait = 기다릴 초 · 앱이 끊으면 답하지 않는다
       '/api/app/poll': async ({ url, res }) => {
         const n = monitor.notify;
@@ -119,6 +120,8 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null }) {
         const opts = { limit: intParam(q.get('limit'), 1, 200, 50) };
         if (kind === 'warn') opts.level = 'warn';
         else if (KINDS.has(kind)) opts.kind = kind;
+        const slot = q.get('slot'); // 세션 하나의 로그 (PC 세션 상세 · SPEC 14.2)
+        if (slot && /^[A-Za-z0-9_-]{1,64}$/.test(slot)) opts.slot = slot;
         const before = Number(q.get('before'));
         if (Number.isFinite(before) && before > 0) {
           opts.before = before;

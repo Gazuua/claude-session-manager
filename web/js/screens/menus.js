@@ -1,0 +1,136 @@
+/* ⋯ 메뉴 (SPEC 14.2 · 2026-11-26 사용성 정리) — 줄 = [아이콘, 이름, 동작, 빨강, 대상 수] · 지금 할 수 없는 것은 숨김 · 묶음이 비면 머리도 숨김
+ *   세션 하나 (상세의 동작 · PC 줄 끝 ⋯) = 작업 · 세션 · 빼기
+ *   전체 (세션 카드 머리 「전체」) = 작업 · 세션 · 탭 · 묶음 — 같은 이름에 대상 수만 붙는다 · 한꺼번에 하는 것은 모두 여기
+ * 폰은 아래 시트(dialogs.js) · PC 는 펼침 메뉴 — 줄은 여기서 정한다
+ * PC 표의 고르기 (모델 · effort · 자동 압축): 칸은 평소 글자 · 누르면 같은 펼침 메뉴에 고를 값 (DESIGN 7) */
+import { ui, data, POLICY, FAMILY, MODELS, EFFORTS, WINDOWS, WIN, can, scopeName, scopeSlots } from '../state.js';
+import { I, esc } from '../fmt.js';
+import { canOn, managedRun } from './slot.js';
+
+/** 전체 메뉴 · 시트의 id (세션 id 는 영문 숫자 _ - 라서 겹치지 않는다) */
+export const ALL = '*';
+
+/** 세션 하나: 「작업」(세션 안에서 하던 일 · 그 탭에 입력) / 「세션」(Claude 프로세스 자체) / 빼기 (SPEC 14.2 · 18.1)
+ *  켜고 끄는 것은 스위치 — 메뉴에는 스위치로 할 수 없는 것만 (새 대화로 켜기 · 꺼 두기) */
+export function slotMenuGroups(v) {
+  const cmds = v.cmds || []; // 서버가 정한 지금 보낼 수 있는 작업 명령
+  const work = [];
+  if (cmds.includes('resume')) work.push(['play', '재개', 'cmd-resume']);
+  if (cmds.includes('finish')) work.push(['pause', '마치고 중단', 'cmd-finish']);
+  if (cmds.includes('stop')) work.push(['stop', '즉시 중단', 'cmd-stop', true]);
+  const ses = [];
+  if (v.rc) ses.push(['right', '열기', 'rc']); // Remote Control 로 그 세션 (claude.ai)
+  if (managedRun(v)) {
+    ses.push(['refresh', '재시작', 'restart']);
+    if (data.status.caps.compact) ses.push(['compact', '지금 압축', 'compact']);
+  }
+  if (canOn(v) && v.conv) ses.push(['plus', '새 대화로 켜기', 'on-new']); // 지난 대화를 잇지 않고 (SPEC 12.4)
+  if (v.shells && v.shells.length) ses.push(['power', '셸 종료', 'shells']); // 백그라운드 셸 (SPEC 18)
+  // 꺼 두기: 이미 꺼진 세션을 재부팅 · 배치로도 안 뜨게 (탭은 그대로) — 스위치는 이미 꺼짐이라 할 수 없다
+  if (!v.running && !v.starting && !v.parked) ses.push(['power', '꺼 두기', 'off']);
+  const danger = v.protected ? [] : [['x', '빼기', 'remove', true]];
+  return [
+    ['작업', work],
+    ['세션', ses],
+    [null, danger],
+  ];
+}
+
+/** 전체 켜기 · 끄기의 대상 (SPEC 12.4 · 서버 slot-actions.js 의 onAll · offAll 과 같다)
+ *  켜기 = 꺼져 있고 켜는 중이 아닌 것 (꺼 둔 것도) · 끄기 = 떠 있는 것 · 꺼졌는데 꺼 둔 것은 아닌 것 (보호 슬롯 · 기존 탭은 빼고) */
+export const powerTargets = () => ({
+  on: scopeSlots().filter(canOn),
+  off: scopeSlots().filter((v) => !v.protected && !(v.running && !v.wrapper) && (v.running || !v.parked)),
+});
+
+/** 전체 작업 명령을 보낼 세션 (서버가 정한 슬롯마다의 cmds) */
+export const cmdTargets = (k) => scopeSlots().filter((v) => (v.cmds || []).includes(k));
+
+/** 전체: 세션 하나의 메뉴와 같은 묶음 · 같은 이름 (대상 수가 붙는다) + 탭 (기존 탭 교체 · 탭 다시 만들기 — 예약 중이면 취소 · 전체를 볼 때만) + 묶음 (새 묶음 · 고치기 · 풀기) */
+function bulkMenuGroups() {
+  const s = data.status;
+  const work = [];
+  for (const [k, ic, n, del] of [
+    ['resume', 'play', '재개'],
+    ['finish', 'pause', '마치고 중단'],
+    ['stop', 'stop', '즉시 중단', true],
+  ]) {
+    const c = cmdTargets(k).length;
+    if (c) work.push([ic, n, `all-cmd-${k}`, del, c]);
+  }
+  const p = powerTargets();
+  const ses = [];
+  if (scopeSlots().length) ses.push(['settings', '설정', 'all-edit']);
+  if (p.on.length) ses.push(['power', '켜기', 'all-on', false, p.on.length]);
+  if (p.off.length) ses.push(['power', '끄기', 'all-off', false, p.off.length]);
+  // 탭 (SPEC 11 · 11.1): 기존 탭이 있으면 교체 · 없고 탭이 하나라도 있으면 다시 만들기 (교체를 예약해 두었으면 그 뒤에) · 예약 중이면 취소
+  const tabs = [];
+  const cut = s.cutover || {};
+  const rec = s.recreate || {};
+  const g = scopeName();
+  if (!g && s.caps.cutover && s.legacy > 0 && !cut.pending) tabs.push(['swap', '기존 탭 교체', 'cutover', false, s.legacy]);
+  if (!g && cut.pending) tabs.push(['x', '교체 취소', 'cutover-cancel']);
+  if (!g && s.caps.recreate && (!s.legacy || cut.pending) && !rec.pending && !rec.running && !cut.running && s.slots.some((v) => v.tab)) tabs.push(['refresh', '탭 다시 만들기', 'recreate']);
+  if (!g && rec.pending) tabs.push(['x', '다시 만들기 취소', 'recreate-cancel']);
+  // 묶음 (SPEC 12.7): 전체를 볼 때 새 묶음 · 묶음을 볼 때 그 묶음 고치기 · 풀기
+  const grp = g ? [['settings', '묶음 고치기', 'group-edit'], ['x', '묶음 풀기', 'group-del']] : s.slots.length > 1 ? [['plus', '새 묶음', 'group-new']] : [];
+  return [
+    ['작업', work],
+    ['세션', ses],
+    ['탭', tabs],
+    ['묶음', grp],
+  ];
+}
+
+function groupsHtml(groups, id) {
+  const row = ([ic, n, act, del, count]) => `<button type="button" class="mm-i${del ? ' del' : ''}" data-act="${act}" data-id="${esc(id)}">${I(ic)}<span>${n}</span>${count ? `<span class="mm-n num">${count}</span>` : ''}</button>`;
+  return groups
+    .filter(([, rows]) => rows.length)
+    .map(([head, rows]) => `${head ? `<div class="mm-h">${head}</div>` : ''}${rows.map(row).join('')}`)
+    .join('<hr>');
+}
+
+/** 메뉴 안 (폰 상세 시트 · PC 펼침이 같이 씀) — 세션 하나: 폰에는 「설정」이 든다 (PC 는 표 · 상세에서 바로 고른다) */
+export function menuBody(v, withSettings) {
+  const groups = slotMenuGroups(v);
+  if (withSettings) groups[1][1].unshift(['settings', '설정', 'edit']);
+  return groupsHtml(groups, v.id);
+}
+export const bulkMenuBody = () => groupsHtml(bulkMenuGroups(), ALL);
+
+/** PC 펼침 메뉴 (줄 끝 ⋯ · 카드 머리 「전체」 · 표의 고르기 칸 — 같은 부품) · left = 왼쪽에 맞춰 펼침 · up = 위로 펼침 (표의 아래쪽 줄) */
+export function pcMenu(id, body, btn, left = false, up = false) {
+  if (!body) return '';
+  const open = ui.menu === id;
+  return `<span class="more${left ? ' mm-l' : ''}${up ? ' mm-up' : ''}${open ? ' mm-open' : ''}">${btn(open)}<span class="mmenu">${body}</span></span>`;
+}
+export const rowMenu = (v) =>
+  can() ? pcMenu(v.id, menuBody(v, false), (open) => `<button type="button" class="ic" data-act="menu" data-id="${esc(v.id)}" aria-label="${esc(v.title)} 더보기" aria-haspopup="menu" aria-expanded="${open}">${I('more')}</button>`) : '';
+
+/** 세션 카드 머리의 「전체」 — 폰은 아래 시트 · PC 는 펼침 메뉴 */
+export function bulkButton(phone) {
+  if (!can() || !data.status.slots.length) return '';
+  const label = `${I('more')}${esc(scopeName() || '전체')}`;
+  if (phone) return `<button type="button" class="btn sm ghost" data-act="sheet" data-id="${ALL}">${label}</button>`;
+  return pcMenu(ALL, bulkMenuBody(), (open) => `<button type="button" class="btn sm ghost" data-act="menu" data-id="${ALL}" aria-haspopup="menu" aria-expanded="${open}">${label}</button>`);
+}
+
+/* ───── PC 표에서 바로 고르기: 값 목록 (고른 것에 ✓) — 고르면 「쉴 때 · 지금」 팝업 (actions.js pickSetting) ───── */
+
+const opt = (id, field, value, name, on) => `<button type="button" class="mm-i${on ? ' on' : ''}" data-act="set" data-id="${esc(id)}" data-field="${field}" data-v="${value}"><span>${name}</span>${on ? I('check', 'chk') : ''}</button>`;
+
+/** 모델 · effort (표의 모델 칸) */
+export function modelMenuBody(v) {
+  const auto = `자동 · ${esc((v.actual && v.model === 'auto' && v.actual.model) || FAMILY[v.target.model] || '')}`;
+  const eff = (v.actual && v.actual.effort) || v.target.effort;
+  const models = MODELS.map((m) => opt(v.id, 'model', m, m === 'auto' ? auto : POLICY[m], v.model === m)).join('');
+  const efforts = EFFORTS.map((e) => opt(v.id, 'effort', e, e === 'auto' ? (eff ? `자동 · ${esc(eff)}` : '자동') : e, v.effort === e)).join('');
+  return `<div class="mm-h">모델</div>${models}<hr><div class="mm-h">effort</div>${efforts}`;
+}
+
+/** 자동 압축 (표의 문맥 칸) */
+export function acMenuBody(v) {
+  const cur = v.autocompact.enabled ? v.autocompact.window : 'off';
+  const rows = [...WINDOWS.map((w) => [w, `켜짐 · ${WIN[w]}`]), ['off', '꺼짐']];
+  return `<div class="mm-h">자동 압축</div>${rows.map(([k, n]) => opt(v.id, 'ac', k, n, cur === k)).join('')}`;
+}

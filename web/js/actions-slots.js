@@ -6,7 +6,7 @@ import { esc } from './fmt.js';
 import { postJson, loadFolders, poll } from './api.js';
 import { moveAt } from './reorder.js';
 import { render, openLayer, toast } from './frame.js';
-import { powerTargets } from './screens/sessions.js';
+import { powerTargets } from './screens/menus.js';
 import { act, acOf } from './actions.js';
 
 /* ───── 켜기 · 끄기 (SPEC 12.4) — 켜기는 바로 · 새 대화로 켜기와 끄기는 확인 창 ───── */

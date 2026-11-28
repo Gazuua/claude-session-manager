@@ -13,9 +13,9 @@ const opus = (ctx, ago) => ({ model: 'Opus 5.5', family: 'opus', effort: 'max', 
 
 function slots() {
   const list = [
-    slot(1, 'sm', 'session_manager', { dir: 'claude-session-manager', protected: true, status: 'busy', busy: true, since: NOW - 6 * MIN, actual: opus(182000, 20e3) }),
-    slot(2, 'web', 'web', { dir: 'shop/web', status: 'busy', busy: true, since: NOW - 14 * MIN, actual: opus(512000, 40e3) }),
-    slot(3, 'api', 'api', { dir: 'shop/api', status: 'ask', busy: true, since: NOW - 3 * MIN, ask: { reason: '선택 창' }, actual: opus(305000, 3 * MIN) }),
+    slot(1, 'sm', 'session_manager', { dir: 'claude-session-manager', protected: true, status: 'busy', busy: true, since: NOW - 6 * MIN, actual: opus(182000, 20e3), git: { branch: 'main', detached: false, upstream: 'origin/main', ahead: 1, behind: 0, changed: 3, untracked: 0, conflicts: 0, today: 4 }, today: { work: 151 * MIN, commits: 4, compacts: 1 } }),
+    slot(2, 'web', 'web', { dir: 'shop/web', status: 'busy', busy: true, since: NOW - 14 * MIN, actual: opus(512000, 40e3), git: { branch: 'feat/cart', detached: false, upstream: 'origin/feat/cart', ahead: 0, behind: 0, changed: 6, untracked: 0, conflicts: 0, today: 2 }, today: { work: 96 * MIN, commits: 2, compacts: 0 } }),
+    slot(3, 'api', 'api', { dir: 'shop/api', status: 'ask', busy: true, since: NOW - 3 * MIN, ask: { reason: '선택 창' }, actual: opus(305000, 3 * MIN), git: { branch: 'main', detached: false, upstream: 'origin/main', ahead: 0, behind: 0, changed: 1, untracked: 0, conflicts: 0, today: 1 }, today: { work: 42 * MIN, commits: 1, compacts: 0 } }),
     slot(4, 'mobile', 'mobile', {
       dir: 'shop/mobile',
       status: 'shell',
@@ -43,6 +43,7 @@ function status() {
     ...base,
     daemon: { ...base.daemon, claudeVersion: '2.1.332', workspace: 'C:\\Users\\dev\\.workspace' },
     updates: { channel: 'latest', installed: '2.1.332', latest: '2.1.332', checkedAt: NOW - 5 * MIN, error: null, checking: false, updating: false, outdated: 0 },
+    outage: null,
     login: { loggedIn: true, expiresAt: NOW + 25 * 86400e3, checkedAt: NOW - 5 * MIN, error: null, checking: false, level: null },
     usage: { fiveHour: { pct: 31, resetsAt: NOW + 3 * 3600e3 + 20 * 60e3 }, sevenDay: { pct: 64, resetsAt: NOW + 1 * 86400e3 + 9 * 3600e3 }, at: NOW - 15e3 },
     push: { publicKey: 'B' + 'A'.repeat(86), groups: { ask: true, mode: true, usage: true, warn: true }, quiet: { enabled: false, from: 23, to: 8, keep: 'ask', now: false }, devices: [{ id: '0123456789ab', name: 'Android · Chrome', at: NOW - 86400e3 }], askDelaySec: 30 },

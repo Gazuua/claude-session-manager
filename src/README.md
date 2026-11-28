@@ -51,6 +51,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `lib/paths.js` | 경로 비교 `normDir` (같은 폴더인지) |
 | `lib/webpush.js` | Web Push 보내기: 내용 암호화(RFC 8291) · VAPID 서명(RFC 8292) · 정해 둔 푸시 서버 주소만 |
 | `lib/git.js` | git 상태 읽기 (브랜치 · 앞뒤 커밋 · 바뀐 파일 수) · 오늘 만든 커밋 수 (reflog · 제목 앞 18칸만) — 인덱스 잠금을 안 잡고 저장소 설정의 프로그램을 안 띄움 · 파일 이름은 안 받음 |
+| `lib/pcstat.js` | 이 PC 의 CPU · 메모리 (node 의 os 값만 · 5초마다 표본) — 세션 화면의 계기판 |
 | `lib/woff2.js` | WOFF2 → TrueType (Brotli · glyf/loca 되돌리기) — PC 트레이 알림 창이 화면 글꼴을 쓰게 (`bin/tray-font.js`) |
 
 ### claude/ — Claude Code 를 아는 곳

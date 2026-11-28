@@ -54,18 +54,9 @@
   vertical-align: 1px;
 }
 
-/* 카드 사이 · 두 칸 */
+/* 카드 사이 */
 .card + .card {
   margin-top: var(--gap-card);
-}
-.grid2 {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--gap-card);
-  margin-bottom: var(--gap-card);
-}
-.grid2 .card + .card {
-  margin-top: 0;
 }
 
 /* 모델 카드 */
@@ -145,20 +136,6 @@
   background: var(--pen-soft);
   pointer-events: none;
 }
-.row2-m1.st-run,
-.row2-m1.st-idle,
-.row2-m1.st-pend,
-.row2-m1.st-ask,
-.row2-m1.st-bad {
-  font-size: 13px;
-}
-/* 답 대기 카드: 맨 위 · 머리 아이콘을 강조색으로 (있을 때만 뜬다) */
-.ask-card .ch .hqi {
-  color: var(--pen);
-}
-.ask-card .row2-s {
-  color: var(--pen);
-}
 /* 링크로 된 단추 (열기 = Remote Control): 단추 모양 그대로 · 밑줄 없음 */
 a.btn {
   text-decoration: none;
@@ -194,67 +171,6 @@ a.btn {
   width: 100%;
 }
 
-/* PC 세션 표: 열 너비 고정 (값이 바뀌어도 흔들리지 않게 · hyper_hq 5장) · 너비는 머리 칸에
- * 표를 담은 카드가 좁으면(배율 120% · 좁은 창) 폴더 열을 숨기고 고르기 칸을 넓힌다 — 창 폭이 아니라 칸 폭 기준 (hyper_hq 6.2.2) */
-.ses-card {
-  container: ses / inline-size;
-}
-.tbl.ses {
-  table-layout: fixed;
-}
-.tbl.ses .h-n {
-  width: 32px;
-}
-.tbl.ses .h-name {
-  width: 18%;
-}
-.tbl.ses .h-dir {
-  width: 12%;
-}
-.tbl.ses .h-st {
-  width: 14%;
-}
-.tbl.ses .h-model {
-  width: 17%;
-}
-.tbl.ses .h-eff,
-.tbl.ses .h-ac {
-  width: 13%;
-}
-.tbl.ses .h-ctx {
-  width: 56px;
-}
-.tbl.ses .h-ops {
-  width: 40px;
-}
-@container ses (max-width: 1000px) {
-  .tbl.ses .h-dir,
-  .tbl.ses td.dir {
-    display: none;
-  }
-  .tbl.ses .h-name {
-    width: 20%;
-  }
-  .tbl.ses .h-st {
-    width: 15%;
-  }
-  .tbl.ses .h-model {
-    width: 20%;
-  }
-  .tbl.ses .h-eff,
-  .tbl.ses .h-ac {
-    width: 15%;
-  }
-}
-.tbl.ses td {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tbl .dir {
-  color: var(--ink2);
-  font-size: 13px;
-}
 
 /* 설정: 폰은 묶음 머리 + 묶음 상자 (hyper_hq 6.4 폰 「설정 묶음 제목」) · PC 는 카드 */
 .ph-group-h {
@@ -358,21 +274,6 @@ a.btn {
 .modal .seg {
   margin: 0 0 10px;
 }
-/* 줄을 누르면 설정 창 (폰) */
-.row2.row2-go .row2-ops {
-  cursor: default;
-}
-/* 표 안 고르기 칸 */
-.tbl.ses .sel {
-  height: 32px;
-  font-size: 13.5px;
-  padding: 0 8px;
-  width: 100%;
-  min-width: 0;
-}
-.tbl.ses td.ops {
-  overflow: visible;
-}
 .btn:disabled,
 .ic:disabled {
   opacity: 0.5;
@@ -410,22 +311,9 @@ a.btn {
 .phone .ch .act .sw-l {
   font-size: 14px;
 }
-/* 세션 줄 끝: 전원 스위치 · ⋯ — 스위치 둘레에 숨 쉴 자리 (폰은 누르는 자리가 42px 로 넓다) */
+/* 줄 끝의 단추들 (폴더 줄 · 셸 목록) */
 .row2-ops {
   align-items: center;
-}
-.row2-ops > .tgl {
-  margin: 0 8px 0 4px;
-}
-/* PC 표 끝 칸: 스위치 · ⋯ 를 한 줄로 오른쪽에 */
-.tbl.ses .h-ops {
-  width: 84px;
-}
-.tbl.ses td.ops {
-  text-align: right;
-}
-.tbl.ses td.ops > .tgl {
-  margin-right: 10px;
 }
 /* 메뉴 줄의 대상 수 (전체 메뉴 · 「켜기 3」) */
 .mm-i .mm-n {
@@ -519,8 +407,8 @@ label.set-row {
 .grp-row .grp-seg button {
   white-space: nowrap;
 }
-/* 사용량 (모델 카드 · SPEC 14.9): 이름 · 막대 · 사용률 / 초기화까지 — statusline 과 같은 색 단계 (50% 강조색 · 80% 빨강)
- * 막대는 <progress> (CSP 가 style= 를 막아서 폭을 글자로 줄 수 없다) */
+/* 사용량 (모델 상세 · SPEC 14.9): 이름 · 게이지 · 사용률 / 초기화까지 — statusline 과 같은 색 단계 (50% 강조색 · 80% 빨강)
+ * 게이지는 SVG (fmt.js gauge — CSP 가 style= 를 막아서 폭을 속성으로 준다) */
 .use {
   margin-top: 12px;
   padding-top: 10px;
@@ -551,49 +439,6 @@ label.set-row {
 .use > .use-s {
   margin-left: 0;
 }
-.use-bar {
-  appearance: none;
-  -webkit-appearance: none;
-  width: 100%;
-  height: 8px;
-  border: 0;
-  border-radius: 4px;
-  background: var(--s3);
-  overflow: hidden;
-}
-.use-bar::-webkit-progress-bar {
-  background: var(--s3);
-  border-radius: 4px;
-}
-.use-bar::-webkit-progress-value {
-  border-radius: 4px;
-  background: var(--green);
-}
-.use-bar::-moz-progress-bar {
-  border-radius: 4px;
-  background: var(--green);
-}
-.use-bar.use-warn::-webkit-progress-value {
-  background: var(--pen);
-}
-.use-bar.use-warn::-moz-progress-bar {
-  background: var(--pen);
-}
-.use-bar.use-bad::-webkit-progress-value {
-  background: var(--red);
-}
-.use-bar.use-bad::-moz-progress-bar {
-  background: var(--red);
-}
-.use-p.use-ok {
-  color: var(--green);
-}
-.use-p.use-warn {
-  color: var(--pen);
-}
-.use-p.use-bad {
-  color: var(--red);
-}
 /* 조용한 시간의 시각 (몇 시 ~ 몇 시): 줄 끝에 고르기 칸 둘 */
 .qt {
   margin-left: auto;
@@ -622,32 +467,722 @@ label.set-row {
   min-width: 0;
 }
 
-/* git 상태 (SPEC 14.11): 폰 줄의 셋째 줄 · PC 표 폴더 칸 아래 — 작은 흐린 글자 한 줄 */
-.row2-g,
-.git-l {
-  font-size: 12px;
-  color: var(--ink3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin-top: 1px;
-}
-/* 오늘 한 일 · git 상태 (SPEC 14.13): 한 줄에 들어가면 나란히 · 안 들어가면 두 줄로 (덩어리마다 한 줄 · 넘치면 …) */
-.row2-g:has(.g-b),
-.git-l:has(.g-b) {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 10px;
-}
-.row2-g .g-b,
-.git-l .g-b {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
 /* 설정 → 알림 기기 줄의 앱 연결 상태 (SPEC 14.14): 이름 뒤에 한 칸 띄워 */
 .dev-st {
   margin-left: 8px;
   font-size: 13px;
+}
+
+/* ═════ 관제 화면 (SPEC 14.2 · DESIGN 7 · 2026-11-28): 계기판 · 이상 · 세션 줄 · 상세 ═════ */
+
+/* 등 (상태 점): 색 = 볼 일의 무게 · 빨강 이상 / 강조색 내 차례 / 초록 일함 / 빈 고리 쉼 */
+.lamp {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+  box-sizing: border-box;
+}
+.l-run {
+  background: var(--green);
+}
+.l-ask,
+.l-pend {
+  background: var(--pen);
+}
+.l-bad {
+  background: var(--red);
+}
+.l-idle {
+  border: 1.5px solid var(--ink4);
+}
+.l-off {
+  border: 1.5px solid var(--rule2);
+}
+/* 상태 낱말: 정상(일함 · 쉼)은 흐리게 · 볼 일만 색 */
+.w-run {
+  color: var(--ink2);
+}
+.w-idle,
+.w-off {
+  color: var(--ink3);
+}
+.w-ask,
+.w-pend {
+  color: var(--pen);
+  font-weight: 600;
+}
+.w-bad {
+  color: var(--red);
+  font-weight: 600;
+}
+
+/* 게이지 (SVG · fmt.js gauge): 평소 회색 · 가까워지면 강조색 · 넘치면 빨강 · 눈금 = 주기가 지난 만큼 */
+.gg {
+  display: block;
+  overflow: visible;
+}
+.gg-b {
+  fill: var(--s3);
+}
+.gg-v {
+  fill: var(--ink4);
+}
+.gg-warn .gg-v {
+  fill: var(--pen);
+}
+.gg-bad .gg-v {
+  fill: var(--red);
+}
+.gg-t {
+  fill: var(--ink);
+}
+.gg-none {
+  display: block;
+  height: 4px;
+}
+.p-warn {
+  color: var(--pen);
+}
+.p-bad {
+  color: var(--red);
+}
+
+/* ───── 계기판 (폰): 모드 + 게이지 넷 — 누르면 모델 상세 ───── */
+.dash {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
+.phone .dash {
+  padding: 12px 16px 13px;
+  cursor: pointer;
+}
+.dash-m {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.dash-mode {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+.dash-s {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.dash-m .dash-s:last-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.dash-m .dash-go {
+  margin-left: auto;
+  color: var(--ink4);
+  align-self: center;
+  display: inline-flex;
+}
+.dash-g {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 20px;
+  margin-top: 10px;
+}
+.gc {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.gc-k {
+  color: var(--ink2);
+  white-space: nowrap;
+}
+.gc-p {
+  text-align: right;
+  font-weight: 600;
+}
+/* 오래된 값 (도는 세션이 없어 새 사용량이 안 온다): 흐리게 */
+.gc.old .gg,
+.pg.old .gg {
+  opacity: 0.45;
+}
+.gc.old .gc-p,
+.pg.old .pg-p {
+  color: var(--ink3);
+}
+
+/* ───── 이상 (있을 때만): 한 줄에 하나 · 점 · 이름 · 무엇 · 할 일 하나 ───── */
+.alist {
+  padding: 2px 16px;
+}
+.arow {
+  display: grid;
+  grid-template-columns: 9px auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 14.5px;
+}
+.arow:last-child {
+  border-bottom: 0;
+}
+.arow[data-act] {
+  cursor: pointer;
+}
+.arow b {
+  font-weight: 650;
+  white-space: nowrap;
+}
+.arow-s {
+  color: var(--ink2);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.arow-go {
+  color: var(--ink4);
+  display: inline-flex;
+}
+.pc .arow {
+  min-height: 40px;
+}
+.pc .alist {
+  padding: 2px 18px;
+}
+
+/* ───── 세션 줄 (폰): 높이가 같은 한 줄 + 이름 아래 문맥 막대 ───── */
+.scard {
+  padding: 8px 16px 6px;
+}
+.shead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  margin-bottom: 2px;
+}
+.shead-n {
+  font-size: 15.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.shead-m {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.shead-r {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.shead .grp-row {
+  margin: 0;
+  min-width: 0;
+}
+.srow {
+  display: grid;
+  grid-template-columns: 9px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 48px;
+  padding: 7px 0 8px;
+  border-top: 1px solid var(--rule);
+  text-align: left;
+}
+.srow-a {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+.srow-n {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.srow-st {
+  font-size: 13px;
+  white-space: nowrap;
+  text-align: right;
+}
+.srow-off .srow-n {
+  color: var(--ink3);
+  font-weight: 500;
+}
+.scard .empty {
+  border-top: 1px solid var(--rule);
+  padding: 12px 2px 8px;
+}
+
+/* ───── 상세 (폰 = 아래 시트 · PC = 오른쪽 열): 머리 · 상태 · 값 · 동작 ───── */
+.sheet.dsheet {
+  max-height: 88vh;
+}
+.ds-h {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 14px 0;
+  min-height: 44px;
+}
+.ds-n {
+  font-size: 17px;
+  font-weight: 700;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ds-h .tg {
+  margin-left: 0;
+  flex: none;
+}
+.ds-h .ds-sw {
+  margin-left: auto;
+  flex: none;
+  display: inline-flex;
+}
+.ds-st {
+  padding: 0 14px 8px 32px;
+  font-size: 13.5px;
+  color: var(--ink2);
+}
+.ds-kv {
+  margin: 0;
+  padding: 2px 14px 8px;
+  display: grid;
+}
+.ds-kv > div {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  font-size: 13.5px;
+}
+.ds-kv dt {
+  color: var(--ink3);
+}
+.ds-kv dd {
+  margin: 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  overflow-wrap: anywhere;
+}
+.ds-kv dd .gg {
+  flex: none;
+}
+/* 모델 상세 (폰 계기판을 누르면) */
+.dsheet .use {
+  margin: 4px 14px 10px;
+}
+.dsheet .mode-big,
+.dsheet .kv {
+  padding: 0 14px;
+}
+.dsheet .use > .use-s {
+  margin-left: 0;
+}
+.dsheet .ds-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px 0;
+  font-size: 15px;
+}
+.dsheet .ds-btn {
+  padding: 6px 14px 8px;
+}
+.dsheet .ds-btn .btn {
+  width: 100%;
+  justify-content: center;
+  height: 40px;
+}
+
+/* ───── PC: 위 줄의 종합 등 ───── */
+.proto .sync-st.warn {
+  color: var(--pen);
+  font-weight: 600;
+}
+.proto .sync-st.warn::before,
+.proto .sync-st.bad::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: 1px;
+  background: var(--pen);
+}
+.proto .sync-st.bad::before {
+  background: var(--red);
+}
+.proto .sync-sub {
+  font-size: 12.5px;
+  color: var(--ink3);
+}
+
+/* ───── PC: 왼쪽 (계기판 · 이상 · 세션 표) + 오른쪽 열 (고른 세션의 상세 · 안 골랐으면 로그) ───── */
+.con {
+  container: con / inline-size;
+  margin-top: -6px;
+}
+.con-2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-card);
+  align-items: start;
+}
+.con-main {
+  min-width: 0;
+  container: conm / inline-size;
+}
+@container con (min-width: 1240px) {
+  .con-2 {
+    grid-template-columns: minmax(0, 1fr) 344px;
+  }
+  .con-side {
+    position: sticky;
+    top: calc(var(--stick-top) + 18px);
+    max-height: calc(100vh - var(--top-h) - 36px);
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+}
+/* 계기판 한 줄 (모드 · 게이지 넷) */
+.pc .dash {
+  padding: 13px 18px 14px;
+}
+.pd {
+  display: grid;
+  grid-template-columns: minmax(250px, auto) minmax(0, 1fr);
+  gap: 14px 28px;
+  align-items: center;
+}
+.pd-m1 {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+}
+.pd-m1 .dash-mode {
+  font-size: 22px;
+}
+.pd-m2 {
+  font-size: 12.5px;
+  color: var(--ink3);
+  margin-top: 1px;
+}
+.pd-m3 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+.pd-m3 .sw-l {
+  font-size: 13.5px;
+  color: var(--ink2);
+}
+.pd-g {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0 26px;
+}
+.pg {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.pg-h {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.pg-k {
+  color: var(--ink2);
+}
+.pg-p {
+  font-weight: 650;
+  font-size: 14px;
+}
+.pg-s {
+  font-size: 12.5px;
+  color: var(--ink3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  height: 19px;
+}
+@container conm (max-width: 1040px) {
+  .pd {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pd-m {
+    display: flex;
+    align-items: center;
+    gap: 6px 14px;
+    flex-wrap: wrap;
+  }
+  .pd-m3 {
+    margin: 0 0 0 auto;
+  }
+  .pd-m2 {
+    margin: 0;
+  }
+}
+/* 세션 표: 세션마다 한 줄 · 열 너비 고정 (값이 바뀌어도 흔들리지 않게 · hyper_hq 5장) — 좁아지면 오늘 → git 순으로 숨긴다 (상세에는 늘 있다 · 칸 폭 기준 · hyper_hq 6.2.2) */
+.ses-card {
+  container: ses / inline-size;
+}
+.con .ses-card {
+  padding: 10px 18px 8px;
+}
+.con .ses-card .ch {
+  margin-bottom: 4px;
+  min-height: 34px;
+}
+.tbl.con-t {
+  table-layout: fixed;
+}
+.tbl.con-t td {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13.5px;
+}
+.tbl.con-t td:has(.mm-open) {
+  overflow: visible;
+}
+.tbl.con-t tbody tr {
+  cursor: pointer;
+}
+.tbl.con-t tbody tr:hover td {
+  background: var(--s2);
+}
+.tbl.con-t tbody tr.on td {
+  background: var(--pen-soft);
+}
+.tbl.con-t tbody tr:last-child td {
+  border-bottom: 0;
+}
+.con-t .c-n {
+  width: 24%;
+}
+.con-t .c-st {
+  width: 14%;
+}
+.con-t .c-md {
+  width: 17%;
+}
+.con-t .c-cx {
+  width: 14%;
+}
+.con-t .c-git {
+  width: 20%;
+}
+.con-t .c-td {
+  width: 11%;
+}
+.con-t .c-op {
+  width: 84px;
+}
+.con-t td.c-n {
+  font-size: 14.5px;
+}
+.con-t td.c-n .lamp {
+  margin-right: 10px;
+}
+.con-t td.c-n b {
+  font-weight: 600;
+}
+.con-t tr.off td.c-n b {
+  color: var(--ink3);
+  font-weight: 500;
+}
+.con-t td.c-git,
+.con-t td.c-td {
+  color: var(--ink2);
+}
+.con-t td.ops {
+  text-align: right;
+  overflow: visible;
+}
+.con-t .ops-in {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  vertical-align: middle;
+}
+@container ses (max-width: 820px) {
+  .con-t .c-td {
+    display: none;
+  }
+  .con-t .c-n {
+    width: 28%;
+  }
+  .con-t .c-git {
+    width: 22%;
+  }
+}
+@container ses (max-width: 680px) {
+  .con-t .c-git {
+    display: none;
+  }
+  .con-t .c-n {
+    width: 34%;
+  }
+}
+/* 표 안에서 바로 고르는 칸: 평소에는 글자 · 올리면 칸 · 누르면 고르는 메뉴 (왼쪽에 맞춰 펼친다) */
+.cellb,
+.cellt {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  height: 28px;
+  font-size: 13.5px;
+}
+.cellb {
+  padding: 0 7px;
+  margin-left: -7px;
+  border-radius: var(--r-s);
+  border: 1px solid transparent;
+}
+.cellb:hover,
+.cellb.open {
+  border-color: var(--rule2);
+  background: var(--paper);
+}
+.cellb.pend {
+  color: var(--pen);
+  font-weight: 600;
+}
+.cellb .gg,
+.cellt .gg {
+  flex: none;
+}
+.more.mm-l {
+  max-width: 100%;
+}
+.more.mm-l .mmenu {
+  left: -7px;
+  right: auto;
+}
+.mm-i.on {
+  font-weight: 600;
+}
+.mm-i .hqi.chk {
+  margin-left: auto;
+  padding-left: 0;
+  color: var(--pen);
+}
+/* 오른쪽 열: 상세 카드 · 로그 카드 */
+.con-2 .card + .card {
+  margin-top: var(--gap-card);
+}
+.dcard {
+  padding: 12px 16px 14px;
+}
+.dcard .ch {
+  margin-bottom: 2px;
+  flex-wrap: nowrap;
+}
+.dcard .ch h3 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+}
+.dcard .ch .tg {
+  margin-left: 0;
+  flex: none;
+}
+.dcard .ch .act {
+  gap: 10px;
+  flex: none;
+}
+.dcard .ds-st {
+  padding: 0 0 8px 18px;
+}
+.dcard .ds-kv {
+  padding: 0 0 2px;
+}
+.dcard .ds-kv > div {
+  min-height: 27px;
+}
+.dc-h {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink3);
+  margin: 10px 0 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+}
+.dc-set {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 13.5px;
+  color: var(--ink2);
+}
+.dc-set .sel {
+  height: 32px;
+  font-size: 13.5px;
+  width: 100%;
+}
+.dc-act {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dcard .ev {
+  padding: 7px 0;
+}
+.dcard .ev-t {
+  font-size: 13.5px;
+}
+.dcard .ev-s {
+  font-size: 12.5px;
+}
+.lcard .ev {
+  padding: 8px 0;
+}
+.lcard .ev-t {
+  font-size: 14px;
+}
+/* 좁은 창: 오른쪽 열이 없다 → 상세는 겹쳐 뜨는 패널 (떠 있는 것만 그림자) · 로그는 표 아래 */
+@container con (max-width: 1239px) {
+  .con-side .dcard {
+    position: fixed;
+    right: 18px;
+    top: calc(var(--top-h) + 14px);
+    width: 360px;
+    max-height: calc(100vh - var(--top-h) - 28px);
+    overflow: auto;
+    background: var(--float);
+    box-shadow: var(--sh-pop);
+    z-index: 30;
+  }
 }

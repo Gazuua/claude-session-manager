@@ -20,8 +20,8 @@ test('켜고 끄는 칸은 스위치: 체크 칸이 없다 · 스위치는 fmt.j
   }
   assert.match(read('fmt.js'), /role="switch" aria-checked=/);
   // 스위치를 쓰는 곳 (2026-11-26): 세션 줄 전원 · 자동 전환(모델 카드 · 설정) · 재부팅 후 이어서 진행 · 폴더 추가의 새 대화 · 바로 켜기
-  assert.match(read('screens/sessions.js'), /data-act="power"/);
-  assert.match(read('screens/sessions.js'), /data-act="auto-switch"/);
+  assert.match(read('screens/slot.js'), /data-act="power"/);
+  assert.match(read('screens/dash.js'), /data-act="auto-switch"/);
   assert.match(read('screens/settings.js'), /toggle\('boot'/);
   assert.match(read('dialogs.js'), /switchRow\('launchNow'/);
 });
@@ -30,7 +30,7 @@ test('화면에 놓인 동작마다 누름 처리가 있다 (글자로 박힌 da
   const ev = read('events.js');
   const handled = new Set([...ev.matchAll(/case '([a-z-]+)'/g)].map((m) => m[1]).concat([...ev.matchAll(/a === '([a-z-]+)'/g)].map((m) => m[1])));
   const used = new Map();
-  for (const p of ['screens/sessions.js', 'screens/settings.js', 'screens/folders.js', 'screens/log.js', 'dialogs.js']) {
+  for (const p of ['screens/sessions.js', 'screens/slot.js', 'screens/menus.js', 'screens/dash.js', 'screens/detail.js', 'screens/settings.js', 'screens/folders.js', 'screens/log.js', 'dialogs.js']) {
     const s = read(p);
     for (const m of s.matchAll(/data-act="([a-z-]+)"/g)) used.set(m[1], p);
     // 메뉴 줄: ['아이콘', '이름', '동작', …]
@@ -43,17 +43,44 @@ test('화면에 놓인 동작마다 누름 처리가 있다 (글자로 박힌 da
 });
 
 test('세션 하나 · 전체 메뉴는 같은 묶음 이름을 쓴다 (작업 · 세션) · 전체 메뉴에만 탭', () => {
-  const s = read('screens/sessions.js');
+  const s = read('screens/menus.js');
   const one = /function slotMenuGroups[\s\S]*?return \[\s*\['작업', work\],\s*\['세션', ses\],/.test(s);
   const all = /function bulkMenuGroups[\s\S]*?return \[\s*\['작업', work\],\s*\['세션', ses\],\s*\['탭', tabs\],/.test(s);
   assert.ok(one && all);
   // 「전체」로 옮긴 것이 다른 화면에 남아 있지 않다 (설정 화면의 작업 묶음 · 모델 카드의 전체 모델 · 세션 카드의 전체 켜기 · 끄기)
   assert.ok(!/launch-missing|cutover|recreate/.test(read('screens/settings.js')));
-  assert.ok(!/model-all|power-all/.test(s));
+  assert.ok(!/model-all|power-all/.test(s + read('screens/sessions.js')));
 });
 
 test('설정 줄이 <label>(스위치 줄)이어도 줄 전체 폭 · dry-run 이면 새 폴더 단추를 숨긴다 (코드 리뷰 2026-11-26)', () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'web', 'app.css'), 'utf8');
   assert.match(css, /label\.set-row \{\s*display: flex;/);
   assert.match(read('screens/folders.js'), /daemon\.dryRun[\s\S]{0,40}new-folder|!\(data\.status && data\.status\.daemon\.dryRun\)/);
+});
+
+test('세션 화면의 구역은 셋으로 고정 (DESIGN 7): 계기판 · 이상 · 세션 — 새 기능은 카드를 더하지 않고 이상의 한 줄(watch.js) · 세션 줄 · 상세에 넣는다', () => {
+  const s = read('screens/sessions.js');
+  // 폰: 계기판 → 이상 → 세션 카드 하나
+  assert.match(s, /if \(phone\) return `\$\{phoneDash\(\)\}\$\{alertsCard\(false\)\}<section class="card scard">[^`]*<\/section>`;/, '폰 세션 화면에 구역을 더했다 — DESIGN 7 을 먼저 본다');
+  // PC: 왼쪽 (계기판 → 이상 → 세션 표) + 오른쪽 열 (고른 세션의 상세 · 아니면 로그)
+  assert.match(s, /<div class="con-main">\$\{pcDash\(\)\}\$\{alertsCard\(true\)\}\$\{sessionsTable\(\)\}<\/div><aside class="con-side">\$\{sel \? detailCard\(sel\) : logCard\(\)\}<\/aside>/, 'PC 세션 화면에 구역을 더했다 — DESIGN 7 을 먼저 본다');
+  // 볼 일은 한 곳에서 정한다 (화면 · 위 줄의 종합 등이 같은 목록)
+  assert.match(read('screens/dash.js'), /alertsOf\(data\.status\)/);
+  assert.match(read('frame.js'), /masterOf\(alertsOf\(data\.status\)\)/);
+});
+
+test('폰 세션 줄은 한 줄 (DESIGN 7): 등 · 이름 · 문맥 막대 · 상태 — 스위치 · ⋯ · 태그 · git 은 상세에', () => {
+  const s = read('screens/sessions.js');
+  const row = /function sessionRow\(v\) \{[\s\S]*?\n\}/.exec(s)[0];
+  assert.match(row, /slotLamp\(v\)[\s\S]*srow-n[\s\S]*ctxGauge\(v, 112\)[\s\S]*stateWord\(v\)/);
+  assert.ok(!/powerSwitch|tagsOf|gitLine|todayParts|rowMenu|I\('more'\)/.test(row), '줄에 무엇을 더했다 — 상세(screens/detail.js)에 넣는다');
+  const d = read('screens/detail.js');
+  for (const k of ['powerSwitch(v)', 'tagsOf(v)', 'gitLine(v)', 'todayParts(v)', 'menuBody(v, true)']) assert.ok(d.includes(k), `상세에 ${k}`);
+});
+
+test('화면은 style= 을 쓰지 않는다 (CSP) — 게이지의 폭 · 눈금은 SVG 속성으로', () => {
+  for (const f of files()) assert.ok(!/style="/.test(fs.readFileSync(f, 'utf8')), `${path.relative(WEB, f)}: style= (CSP 가 막는다)`);
+  const g = /export function gauge[\s\S]*?\n\}/.exec(read('fmt.js'))[0];
+  assert.match(g, /<svg class="gg/);
+  assert.match(g, /width="\$\{Math\.max\(3, [^}]*\}%"/);
 });

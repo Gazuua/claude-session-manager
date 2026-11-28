@@ -1,0 +1,163 @@
+/* 계기판 · 이상 (SPEC 14.2 · DESIGN 7) — 세션 화면의 위 두 구역
+ * 계기판: 모드 한 낱말 + 게이지 넷 (5시간 · 주간 · CPU · 메모리) — 폰은 누르면 상세(아래 시트) · PC 는 한 줄에 조작까지
+ *   사용량 게이지의 눈금 = 그 주기가 지난 만큼 (채움이 눈금을 앞서면 빨리 쓰는 중) · 색은 평소 회색 · 가까워지면 강조색 · 빨강
+ * 이상: 볼 일이 있을 때만 · 한 줄에 하나 (점 · 이름 · 무엇 · 할 일 하나) — 무엇이 볼 일인지는 watch.js 가 정한다
+ *   무엇 = 세션 이름 · 시간이 앞 (좁은 폰에서는 뒤부터 잘린다) */
+import { data, slotOf, slotTitle, can } from '../state.js';
+import { I, esc, stamp, left, ago, sw, gauge, lamp } from '../fmt.js';
+import { alertsOf, levelOf, USE_LV, PC_LV, USE_WINDOW, elapsedPct } from '../watch.js';
+import { managedRun } from './slot.js';
+
+const STALE_MS = 10 * 60_000; // 사용량 값이 이보다 오래됐으면 흐리게 (도는 세션이 없으면 새 값이 안 온다)
+
+function modeButton(cls) {
+  const m = data.status.mode;
+  return m.mode === 'opus'
+    ? `<button type="button" class="btn ghost ${cls}" data-act="mode" data-target="fable">${I('redo')}Fable 복귀</button>`
+    : `<button type="button" class="btn ghost ${cls}" data-act="mode" data-target="opus">${I('swap')}Opus 전환</button>`;
+}
+
+/** 자동 전환 스위치 (글자를 눌러도 바뀐다 · 설정 화면과 같은 것) */
+const autoSwitchCtl = () => `<label class="sw-l">${sw(data.status.mode.autoSwitch, 'data-act="auto-switch"')}자동 전환</label>`;
+
+/** 모드 옆 상태: Fable 한도(남은 시간) · 복귀 시각 지남 · 자동 전환을 꺼 두었으면 그것 — 평소에는 없다 */
+function modeState() {
+  const s = data.status;
+  const m = s.mode;
+  const out = [];
+  if (m.blocked) {
+    out.push('<span class="dash-s w-bad">Fable 한도</span>');
+    if (m.fableBlockedUntil) out.push(`<span class="dash-s muted num">${left(m.fableBlockedUntil - s.now)}</span>`);
+  } else if (m.returnDue) out.push('<span class="dash-s w-bad">복귀 시각 지남</span>');
+  if (!m.autoSwitch) out.push('<span class="dash-s muted">자동 전환 끔</span>');
+  return out.join('');
+}
+
+const gb = (n) => (n / 2 ** 30).toFixed(n >= 10 * 2 ** 30 ? 0 : 1);
+
+/** 게이지 넷의 값: { name, pct, lv, tick, sub, when, old } — 값이 없는 칸은 none (— · 초기화됨) */
+function gaugeCells() {
+  const s = data.status;
+  const cells = [];
+  const u = s.usage;
+  if (u) {
+    const old = s.now - u.at > STALE_MS;
+    for (const [k, name] of [
+      ['fiveHour', '5시간'],
+      ['sevenDay', '주간'],
+    ]) {
+      const x = u[k];
+      if (!x || x.pct == null) cells.push({ name, none: x && x.reset ? '초기화됨' : '—' });
+      else cells.push({ name, pct: Math.round(x.pct), lv: levelOf(x.pct, ...USE_LV), tick: elapsedPct(x.resetsAt, s.now, USE_WINDOW[k]), sub: x.resetsAt ? left(x.resetsAt - s.now) : '', when: x.resetsAt || null, old });
+    }
+  }
+  if (s.pc) {
+    cells.push(s.pc.cpu == null ? { name: 'CPU', none: '—' } : { name: 'CPU', pct: s.pc.cpu, lv: levelOf(s.pc.cpu, ...PC_LV) });
+    cells.push({ name: '메모리', pct: s.pc.mem, lv: levelOf(s.pc.mem, ...PC_LV), sub: `${gb(s.pc.memUsed)} / ${gb(s.pc.memTotal)}GB` });
+  }
+  return cells;
+}
+
+const pctText = (c) => (c.none ? `<span class="muted">${c.none}</span>` : `${c.pct}%`);
+
+/** 폰: 계기판 카드 — 누르면 모델 상세 (아래 시트) */
+export function phoneDash() {
+  const m = data.status.mode;
+  const cells = gaugeCells()
+    .map((c) => `<span class="gc${c.old ? ' old' : ''}"><span class="gc-k">${c.name}</span>${gauge(c.none ? 0 : c.pct, { lv: c.lv, tick: c.tick ?? null })}<span class="gc-p num${c.lv ? ` p-${c.lv}` : ''}">${pctText(c)}</span></span>`)
+    .join('');
+  return `<button type="button" class="card dash" data-act="dash"><span class="dash-m"><b class="dash-mode">${m.mode === 'opus' ? 'Opus' : 'Fable'}</b>${modeState()}<span class="dash-go">${I('right')}</span></span>${cells ? `<span class="dash-g">${cells}</span>` : ''}</button>`;
+}
+
+/** PC: 계기판 한 줄 — 모드 · 복귀 시각 · 자동 전환 · 수동 전환 / 게이지 넷 (아래 줄에 남은 시간 · 쓰는 양) */
+export function pcDash() {
+  const s = data.status;
+  const m = s.mode;
+  const back = m.fableBlockedUntil && (m.blocked || m.mode === 'opus') ? `<div class="pd-m2">복귀 <span class="num nobr">${stamp(m.fableBlockedUntil)}</span></div>` : '';
+  const ctl = can() ? `<div class="pd-m3">${autoSwitchCtl()}${modeButton('sm')}</div>` : '';
+  const cells = gaugeCells()
+    .map((c) => {
+      const sub = c.old ? `값 <span class="num">${ago(s.now - s.usage.at)}</span> 전` : c.sub ? `<span class="num">${c.sub}</span>` : '';
+      const tip = c.when ? ` title="${stamp(c.when)}"` : '';
+      return `<div class="pg${c.old ? ' old' : ''}"${tip}><div class="pg-h"><span class="pg-k">${c.name}</span><span class="pg-p num${c.lv ? ` p-${c.lv}` : ''}">${pctText(c)}</span></div>${gauge(c.none ? 0 : c.pct, { lv: c.lv, tick: c.tick ?? null, h: 7 })}<div class="pg-s">${sub}</div></div>`;
+    })
+    .join('');
+  return `<section class="card dash"><div class="pd"><div class="pd-m"><div class="pd-m1"><b class="dash-mode">${m.mode === 'opus' ? 'Opus' : 'Fable'}</b>${modeState()}</div>${back}${ctl}</div>${cells ? `<div class="pd-g">${cells}</div>` : ''}</div></section>`;
+}
+
+/** 폰: 모델 상세 (아래 시트 안) — 복귀 · 감지 시각 · 사용량 (초기화 시각까지) · 자동 전환 · 수동 전환 */
+export function dashSheetBody() {
+  const s = data.status;
+  const m = s.mode;
+  let st = '';
+  if (m.blocked) st = '<span class="st-bad">Fable 한도</span>';
+  else if (m.returnDue) st = '<span class="st-bad">복귀 시각 지남</span>';
+  const lines = [];
+  if (m.fableBlockedUntil) lines.push(`<div class="kv">복귀 <span class="num nobr">${stamp(m.fableBlockedUntil)}</span>${m.blocked ? ` · ${left(m.fableBlockedUntil - s.now)}` : ''}</div>`);
+  if ((m.mode === 'opus' || m.blocked) && m.lastLimit) lines.push(`<div class="kv muted">감지 <span class="num nobr">${stamp(m.lastLimit.t)}</span> · ${esc(slotTitle(m.lastLimit.slot))}</div>`);
+  const u = s.usage;
+  const rows = gaugeCells()
+    .filter((c) => c.name === '5시간' || c.name === '주간')
+    .map((c) => {
+      const when = c.when ? `<div class="use-s">${c.sub} · <span class="num nobr">${stamp(c.when)}</span></div>` : '';
+      return `<div class="use-r"><div class="use-a"><span class="use-k">${c.name}</span>${gauge(c.none ? 0 : c.pct, { lv: c.lv, tick: c.tick ?? null, h: 8 })}<span class="use-p num${c.lv ? ` p-${c.lv}` : ''}">${pctText(c)}</span></div>${when}</div>`;
+    })
+    .join('');
+  const old = u && s.now - u.at > STALE_MS ? `<div class="use-s">값 <span class="num">${ago(s.now - u.at)}</span> 전</div>` : '';
+  const ctl = can() ? `<hr><label class="ds-row">자동 전환${sw(m.autoSwitch, 'data-act="auto-switch"')}</label><div class="ds-btn">${modeButton('')}</div>` : '';
+  return `<div class="mode-big"><b>${m.mode === 'opus' ? 'Opus' : 'Fable'}</b>${st}</div>${lines.join('')}${rows ? `<div class="use">${rows}${old}</div>` : ''}${ctl}`;
+}
+
+/* ───── 이상 (볼 일): 있을 때만 ───── */
+
+const chev = `<span class="arow-go">${I('right')}</span>`;
+
+/** 볼 일 한 줄 → [이름, 무엇(조각들), 단추, 누르면 할 일(data-act …)] */
+function alertParts(a, pc) {
+  const s = data.status;
+  const v = a.slot ? slotOf(a.slot) : null;
+  const title = v ? esc(v.title) : '';
+  const t = (ms) => (ms ? `<span class="num">${ago(s.now - ms)}</span>` : '');
+  const open = v ? ` data-act="${pc ? 'pick' : 'sheet'}" data-id="${esc(v.id)}"${pc ? ' data-on="1"' : ''}` : '';
+  switch (a.kind) {
+    case 'stall': {
+      const btn = pc && can() && v && managedRun(v) ? `<button type="button" class="btn ghost sm" data-act="restart" data-id="${esc(v.id)}">${I('refresh')}재시작</button>` : '';
+      return ['멈춘 듯', [title, t(a.since), pc ? (a.what === 'tool' ? '도구 실행' : '응답 없음') : ''], btn, open];
+    }
+    case 'limit':
+      return [a.fable ? 'Fable 한도' : '한도', [title, t(a.since)], '', open];
+    case 'check':
+      return ['확인 필요', [title], '', open];
+    case 'outage':
+      return ['API 장애 같음', [`세션 <span class="num">${a.slots}</span>`, t(a.since), ...(pc && s.outage ? s.outage.why.map(esc) : [])], '', ''];
+    case 'daemon':
+      return ['데몬', ['확인 필요'], '', ''];
+    case 'return':
+      return ['복귀 시각 지남', ['Fable'], pc && can() ? modeButton('sm') : '', pc ? '' : ' data-act="dash"'];
+    case 'login': {
+      const what = a.level === 'out' ? '로그아웃' : a.level === 'expired' ? '끝남' : `<span class="num">${left(a.expiresAt - s.now)}</span>`;
+      const when = pc && a.level !== 'out' && a.expiresAt ? `<span class="num nobr">${stamp(a.expiresAt)}</span>` : '';
+      return ['로그인', [what, when, '<span class="num">claude auth login</span>'], '', ''];
+    }
+    case 'ask': {
+      const btn = a.rc && v ? `<button type="button" class="btn sm" data-act="rc" data-id="${esc(v.id)}">${I('right')}열기</button>` : '';
+      return ['답 대기', [title, t(a.since), pc ? esc(a.reason) : ''], btn, open]; // 이유(선택 창 등)는 폰에서는 상세에
+    }
+    default:
+      return null;
+  }
+}
+
+/** 이상 구역 — 볼 일이 없으면 구역이 없다 */
+export function alertsCard(pc) {
+  const rows = alertsOf(data.status)
+    .map((a) => {
+      const p = alertParts(a, pc);
+      if (!p) return '';
+      const [name, sub, btn, open] = p;
+      const kind = a.lv === 'bad' ? 'bad' : 'ask';
+      return `<div class="arow"${open}>${lamp(kind)}<b class="w-${kind}">${name}</b><span class="arow-s">${sub.filter(Boolean).join(' · ')}</span>${btn || (open ? chev : '')}</div>`;
+    })
+    .join('');
+  return rows ? `<section class="card alist">${rows}</section>` : '';
+}

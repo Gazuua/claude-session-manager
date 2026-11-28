@@ -3,7 +3,7 @@
  * - 사용: node tools/shot.js <출력 폴더> <기준 주소> [이름=경로@폭x높이[@배율][@dark] ...]
  *   예: node tools/shot.js out http://127.0.0.1:8767 phone=#sessions@390x844@2 pc=#sessions@1440x900@1.2@dark
  *   누르기: …@click=<CSS 선택자> (여러 번 · 차례대로 · 0.4초 간격) · 기다리기: …@sleep=<ms> · 그 요소까지 내리기: …@scroll=<CSS 선택자> — 예: p-sheet=#sessions@390x844@2@click=[data-act=sheet]
- * - 검사: 가로 넘침(문서 폭 > 화면 폭) · 화면 밖으로 나간 요소 · 12px 보다 작은 글자 · 콘솔 오류 */
+ * - 검사: 가로 넘침(문서 폭 > 화면 폭) · 화면 밖으로 나간 요소 · 12px 보다 작은 글자 · 잘린 글자(… 로 줄인 칸 — clipped) · 콘솔 오류 */
 const fs = require('node:fs');
 const path = require('node:path');
 const { launchEdge, emulate, click, sleep } = require('./edge.js');
@@ -28,7 +28,7 @@ function parseShot(spec) {
 }
 
 const CHECK = `(() => {
-  const out = { overflowX: document.documentElement.scrollWidth - innerWidth, offscreen: [], tiny: [] };
+  const out = { overflowX: document.documentElement.scrollWidth - innerWidth, offscreen: [], tiny: [], clipped: [] };
   for (const el of document.querySelectorAll('body *')) {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) continue;
@@ -37,9 +37,17 @@ const CHECK = `(() => {
     if (r.right > innerWidth + 1 && !el.closest('table') ) out.offscreen.push((el.className && String(el.className)) || el.tagName);
     const hasText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
     if (hasText && parseFloat(cs.fontSize) < 12) out.tiny.push(el.tagName + '.' + el.className + ' ' + cs.fontSize);
+    // 잘린 글자: … 로 줄이는 칸인데 글자가 칸보다 길다 (넘치지는 않아도 값이 안 보인다)
+    if (cs.textOverflow === 'ellipsis' && cs.overflowX !== 'visible' && !el.querySelector('.mm-open, .mmenu')) {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      if (el.scrollWidth > el.clientWidth + 1 || range.getBoundingClientRect().width > room + 1) out.clipped.push((String(el.className) || el.tagName) + ': ' + el.textContent.trim().slice(0, 24));
+    }
   }
   out.offscreen = [...new Set(out.offscreen)].slice(0, 10);
   out.tiny = [...new Set(out.tiny)].slice(0, 10);
+  out.clipped = [...new Set(out.clipped)].slice(0, 10);
   return JSON.stringify(out);
 })()`;
 

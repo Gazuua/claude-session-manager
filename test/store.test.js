@@ -60,6 +60,11 @@ test('이벤트 로그: 최근 것부터 · 걸러 보기 · 더 보기', (t) =>
     log.read({ level: 'warn' }).map((r) => r.slot),
     ['wt3'],
   );
+  assert.deepEqual(
+    log.read({ slot: 'wt2' }).map((r) => r.action),
+    ['설정', '재시작'],
+    '세션 하나의 로그 (PC 세션 상세)',
+  );
   const first = log.read({ limit: 2 });
   const more = log.read({ limit: 2, before: first.at(-1).t });
   assert.deepEqual(

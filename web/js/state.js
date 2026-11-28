@@ -59,8 +59,8 @@ export function tabFromHash() {
 // folderDir = 폴더 화면에서 보고 있는 폴더 (워크스페이스 기준 · '' = 워크스페이스)
 // push = 이 브라우저의 알림 (SPEC 14.8 · push.js 가 채운다): 되는지 · 권한 · 이 기기 번호 · 바꾸는 중
 // ordering = 순서 편집 중 (SPEC 12.6) · dragging = 줄을 끄는 중 · orderIds = 저장이 끝날 때까지 그릴 순서 · orderChanged = 이번 편집에서 바꿈 · focusGrip = 키로 옮기던 손잡이
-export const ui = { tab: tabFromHash(), logKind: 'all', layer: null, menu: null, lastFocus: null, folderDir: '', push: { supported: false, permission: 'default', id: null, busy: false, app: false, update: null }, ordering: false, dragging: false, orderIds: null, orderChanged: false, focusGrip: null, group: savedGroup() }; // group = 세션 화면에서 보는 묶음 (SPEC 12.7 · null = 전체)
-export const data = { status: null, events: null, eventsMore: [], eventsEnd: false, recent: null, folders: null };
+export const ui = { tab: tabFromHash(), logKind: 'all', layer: null, menu: null, lastFocus: null, folderDir: '', push: { supported: false, permission: 'default', id: null, busy: false, app: false, update: null }, ordering: false, dragging: false, orderIds: null, orderChanged: false, focusGrip: null, group: savedGroup(), sel: null }; // group = 세션 화면에서 보는 묶음 (SPEC 12.7 · null = 전체) · sel = PC 세션 화면에서 고른 세션 (오른쪽 열의 상세 · null = 로그)
+export const data = { status: null, events: null, eventsMore: [], eventsEnd: false, recent: null, folders: null, slotLog: null }; // slotLog = { id, events } 고른 세션의 로그 (PC 상세)
 export const net = { ok: 0, fail: 0, inflight: false };
 
 export const isPhone = () => window.matchMedia('(max-width: 700px)').matches;

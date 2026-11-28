@@ -3,6 +3,7 @@
  * - 겹치는 것(창 · 시트 · 팝업)은 한 번에 하나 (ui.layer) · 내용은 dialogs.js
  * - 토스트: 동작 · 이름 한 줄 */
 import { ui, data, net, TABS, POLL_MS, isPhone } from './state.js';
+import { alertsOf, masterOf } from './watch.js';
 import { I, day } from './fmt.js';
 import { sessionsScreen } from './screens/sessions.js';
 import { foldersScreen } from './screens/folders.js';
@@ -40,26 +41,31 @@ function buildFrame(phone) {
   const app = document.getElementById('app');
   app.innerHTML = phone
     ? `<div class="phone"><div class="ph-top"><span class="num" id="top-date"></span><span class="ph-title" id="top-title"></span><span class="sync-st" id="sync"></span></div><div class="ph-body" id="scr"></div><nav class="ph-tabs" id="tabs">${tabsHtml(true)}</nav><div id="layer"></div></div>`
-    : `<div class="pc"><div class="proto"><span class="sync-st" id="sync"></span></div><div class="app"><aside class="side"><div class="brand">세션 매니저</div><nav id="tabs">${tabsHtml(false)}</nav></aside><div class="main"><main class="content" id="scr"></main></div></div><div id="layer"></div></div>`;
+    : `<div class="pc"><div class="proto"><span class="sync-st" id="sync"></span><span class="sync-sub" id="sync-sub"></span></div><div class="app"><aside class="side"><div class="brand">세션 매니저</div><nav id="tabs">${tabsHtml(false)}</nav></aside><div class="main"><main class="content" id="scr"></main></div></div><div id="layer"></div></div>`;
   frame = phone ? 'phone' : 'pc';
   lastHtml = '';
   renderLayer();
 }
 
+/** 종합 등 (SPEC 14.2 · 어느 탭에서든 보인다): 끊김 · 연결 중 → 그것 / 붙어 있으면 볼 일 수 — 정상(초록) · 확인 n (이상이 섞였으면 빨강 · 아니면 강조색)
+ *  PC 는 옆에 「연결 · n초 전」 */
 function syncText() {
   const now = Date.now();
-  if (!net.ok) return net.fail ? ['bad', '끊김'] : ['busy', '연결 중'];
-  if (net.fail > net.ok || now - net.ok > POLL_MS * 3) return ['bad', '끊김'];
-  return ['good', frame === 'pc' ? `연결 · ${Math.max(1, Math.round((now - net.ok) / 1000))}초 전` : '연결'];
+  if (!net.ok) return net.fail ? ['bad', '끊김', ''] : ['busy', '연결 중', ''];
+  if (net.fail > net.ok || now - net.ok > POLL_MS * 3) return ['bad', '끊김', ''];
+  const m = masterOf(alertsOf(data.status));
+  return [m.lv, m.n ? `확인 ${m.n}` : '정상', `연결 · ${Math.max(1, Math.round((now - net.ok) / 1000))}초 전`];
 }
 
 export function updateTop() {
-  const [cls, txt] = syncText();
+  const [cls, txt, sub] = syncText();
   const el = document.getElementById('sync');
   if (el) {
     el.className = `sync-st ${cls}`;
     el.textContent = txt;
   }
+  const s = document.getElementById('sync-sub');
+  if (s) s.textContent = sub;
   const d = document.getElementById('top-date');
   if (d) d.textContent = day(data.status ? data.status.now : Date.now());
   const t = document.getElementById('top-title');

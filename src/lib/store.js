@@ -137,7 +137,7 @@ class EventLog {
   /** 최근 것부터. kind = 걸러 보기 · level = 'warn' 이면 경고만
    *  더 보기: before = 마지막으로 본 것의 시각 · beforeId = 그 번호 → 그것 바로 다음(더 옛것)부터
    *  (같은 밀리초에 쓴 것이 여럿이어도 건너뛰지 않는다 · beforeId 없으면 그 시각보다 앞만) */
-  read({ limit = 50, kind = null, level = null, before = null, beforeId = null } = {}) {
+  read({ limit = 50, kind = null, level = null, slot = null, before = null, beforeId = null } = {}) {
     const out = [];
     let passed = before === null; // 커서를 지났나 (여기부터 모은다)
     const files = [this.file];
@@ -168,6 +168,7 @@ class EventLog {
         }
         if (kind && r.kind !== kind) continue;
         if (level && r.level !== level) continue;
+        if (slot && r.slot !== slot) continue;
         out.push(r);
         if (out.length >= limit) return out;
       }

@@ -34,6 +34,7 @@ function slot(order, id, title, over = {}) {
     startedAt: NOW - 3 * 3600e3,
     verified: true,
     actual: { model: 'Opus 5.5', family: 'opus', effort: 'max', ctx: 433000 + order * 1000, lastAt: NOW - 2 * MIN },
+    ctxMax: 1_000_000, // 문맥 막대의 100% (자동 압축 기준 · auto 는 문맥 100만)
     stopped: null,
     target: OPUS,
     launched: OPUS,
@@ -46,10 +47,10 @@ function slot(order, id, title, over = {}) {
 
 function status() {
   const slots = [
-    slot(1, 'sm', 'manager', { protected: true, status: 'busy', busy: true, since: NOW - 40 * MIN, stall: { at: NOW - 18 * MIN, kind: 'reply' }, git: { branch: 'main', detached: false, upstream: 'origin/main', ahead: 2, behind: 0, changed: 3, untracked: 1, conflicts: 0, today: 4 }, today: { work: 211 * MIN, commits: 4, compacts: 2 } }),
+    slot(1, 'sm', 'session_manager', { protected: true, status: 'busy', busy: true, since: NOW - 40 * MIN, stall: { at: NOW - 18 * MIN, kind: 'reply' }, git: { branch: 'main', detached: false, upstream: 'origin/main', ahead: 2, behind: 0, changed: 3, untracked: 1, conflicts: 0, today: 4 }, today: { work: 211 * MIN, commits: 4, compacts: 2 } }),
     slot(2, 'ask1', 'proj-ask', { group: 'hq', status: 'ask', busy: true, since: NOW - 4 * MIN, ask: { reason: '선택 창' }, git: { branch: 'feat/tray-toast', detached: false, upstream: null, ahead: 0, behind: 0, changed: 0, untracked: 0, conflicts: 0 } }),
     slot(3, 'lim', 'proj-limit', { group: 'hq', status: 'limit', model: 'fable', target: FABLE, launched: FABLE, stopped: { fable: true, t: NOW - 30 * MIN }, actual: { model: 'Fable 5.2', family: 'fable', effort: null, ctx: 229000, lastAt: NOW - 31 * MIN } }),
-    slot(4, 'pend', 'proj-pending', { group: 'hq', status: 'pending', busy: true, pending: true, launched: FABLE, since: NOW - 2 * MIN }),
+    slot(4, 'pend', 'proj-pending', { group: 'hq', status: 'pending', busy: true, pending: true, launched: FABLE, since: NOW - 2 * MIN, ctxMax: 500_000 }),
     slot(5, 'sh', 'proj-shell', {
       status: 'shell',
       busy: true,
@@ -62,7 +63,7 @@ function status() {
     }),
     slot(6, 'off', 'proj-off', { status: 'off', running: false, wrapper: false, tab: false, since: null, actual: null, rc: null, version: null, effort: 'high', autocompact: { enabled: false, window: 'auto' } }),
     slot(7, 'leg', 'proj-legacy', { wrapper: false, legacy: true, manual: true, model: 'sonnet', target: { model: 'sonnet', effort: null, autocompact: AC }, launched: null, idleCompactAt: NOW + 7 * MIN, today: { work: 48 * MIN, commits: 0, compacts: 0 } }),
-    slot(8, 'ask2', 'proj-input', { group: '앱', status: 'ask', busy: true, since: NOW - 40e3, ask: { reason: '입력 요청' }, rc: null }),
+    slot(8, 'ask2', 'sample_virtual_drums', { group: '앱', status: 'ask', busy: true, since: NOW - 40e3, ask: { reason: '입력 요청' }, rc: null }),
   ];
   const cmdsOf = (x) => (!x.running || !x.wrapper || ['limit', 'glimit', 'check', 'off'].includes(x.status) ? [] : x.status === 'ask' ? ['stop'] : x.busy && x.status !== 'shell' ? ['finish', 'stop'] : ['resume']);
   for (const x of slots) x.cmds = cmdsOf(x);
@@ -76,6 +77,7 @@ function status() {
     login: { loggedIn: true, expiresAt: NOW + 5 * 86400e3 + 4 * 3600e3, checkedAt: NOW - MIN, error: null, checking: false, level: 'soon' }, // 로그인 만료 카드 (7일 안)
     usage: { fiveHour: { pct: 42, resetsAt: NOW + 2 * 3600e3 + 13 * 60e3 }, sevenDay: { pct: 83, resetsAt: NOW + 2 * 86400e3 + 3 * 3600e3 }, at: NOW - 20e3 }, // 사용량 (SPEC 14.9)
     app: { version: '1.1.0', code: 1001000 }, // 받을 수 있는 안드로이드 앱 (SPEC 14.14)
+    pc: { cpu: 23, mem: 71, memUsed: 11.4 * 2 ** 30, memTotal: 16 * 2 ** 30, at: NOW - 3e3 }, // 이 PC 의 CPU · 메모리 (계기판)
     push: { publicKey: 'B' + 'A'.repeat(86), groups: { ask: true, mode: true, usage: true, warn: false }, quiet: { enabled: true, from: 23, to: 8, keep: 'ask', now: false }, devices: [{ id: 'a1b2c3d4e5f6', kind: 'app', live: true, name: 'Android · 앱', at: NOW - 3600e3 }, { id: '0123456789ab', name: 'Android · Chrome', backup: true, at: NOW - 86400e3 }, { id: 'ba9876543210', name: 'Windows · Edge', at: NOW - 2 * 86400e3 }], askDelaySec: 30 }, // 폰 알림 (SPEC 14.8)
     mode: {
       mode: 'opus',

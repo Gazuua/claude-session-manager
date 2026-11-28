@@ -5,7 +5,7 @@ import { ui, data, POLICY, WIN, RESUME_RS, slotOf, scopeName, scopeSlots } from 
 import { esc, tokens, runFor } from './fmt.js';
 import { postJson, poll, loadEvents } from './api.js';
 import { render, openLayer, closeLayer, renderLayer, toast } from './frame.js';
-import { cmdTargets } from './screens/sessions.js';
+import { cmdTargets } from './screens/menus.js';
 import { KEEP } from './dialogs.js';
 
 /** 자동 압축 ↔ 한 줄 고르기 값 (auto · 200k · 500k · 1m · off — 설정 창 셋 · PC 표의 고르기 칸이 같이 쓴다)
@@ -319,23 +319,31 @@ export function saveSlot(id, form) {
   send(false);
 }
 
-/** PC 표: 고르기 칸을 바꾸면 작은 팝업으로 쉴 때 / 지금 */
+/** PC 상세의 고르기 칸을 바꿈 → 작은 팝업으로 쉴 때 / 지금 */
 export function onTableSelect(sel) {
-  const v = slotOf(sel.dataset.id);
+  sel.blur();
+  pickSetting(sel.dataset.id, sel.dataset.field, sel.value);
+}
+
+/** PC 에서 바로 고르기 (표의 모델 · 문맥 칸 메뉴 · 상세의 고르기 칸): 값 하나를 바꾼다 → 작은 팝업으로 쉴 때 / 지금 · 지금 값과 같으면 아무 일도 없다 */
+export function pickSetting(id, field, value) {
+  const v = slotOf(id);
   if (!v) return;
   const form = { model: v.model, effort: v.effort, ac: acKey(v.autocompact), idle: idleKey(v.autocompact), apply: 'idle' };
   let what = '';
-  if (sel.dataset.field === 'model') {
-    form.model = sel.value;
-    what = `모델 ${POLICY[sel.value]}`;
-  } else if (sel.dataset.field === 'effort') {
-    form.effort = sel.value;
-    what = `effort ${sel.value === 'auto' ? '자동' : sel.value}`;
-  } else {
-    form.ac = sel.value;
-    what = `자동 압축 ${sel.value === 'off' ? '꺼짐' : WIN[sel.value]}`;
-  }
-  sel.blur();
+  if (field === 'model') {
+    if (!(value in POLICY) || value === form.model) return;
+    form.model = value;
+    what = `모델 ${POLICY[value]}`;
+  } else if (field === 'effort') {
+    if (value === form.effort) return;
+    form.effort = value;
+    what = `effort ${value === 'auto' ? '자동' : value}`;
+  } else if (field === 'ac') {
+    if ((value !== 'off' && !(value in WIN)) || value === form.ac) return;
+    form.ac = value;
+    what = `자동 압축 ${value === 'off' ? '꺼짐' : WIN[value]}`;
+  } else return;
   const L = {
     kind: 'pop',
     id: v.id,

@@ -1,0 +1,112 @@
+'use strict';
+/* 관제 (web/js/watch.js · SPEC 14.2 · DESIGN 7): 볼 일 목록 · 종합 등 · 등 색 · 게이지 값
+ * 다른 모듈을 모르는 화면 모듈이라 그대로 읽는다 (브라우저 없이) · 값만 넣고 값만 본다 */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const WEB = path.join(__dirname, '..', 'web', 'js');
+const load = () => import(`data:text/javascript;base64,${fs.readFileSync(path.join(WEB, 'watch.js')).toString('base64')}`);
+
+const NOW = 1_000_000_000;
+const slot = (id, over = {}) => ({ id, status: 'idle', running: true, since: NOW - 60_000, ...over });
+
+test('watch.js 는 다른 모듈을 모른다 (값만 받아 값만 돌려준다)', () => {
+  assert.ok(!/^\s*import\s/m.test(fs.readFileSync(path.join(WEB, 'watch.js'), 'utf8')));
+});
+
+test('등: 이상(멈춘 듯 · 한도 · 확인 필요)은 bad · 답 대기 ask · 적용 대기 · 켜는 중 pend · 일함 run · 쉼 idle · 꺼짐 off', async () => {
+  const { lampOf } = await load();
+  assert.equal(lampOf(slot('a', { status: 'busy', stall: { at: 1, kind: 'reply' } })), 'bad', '작업 중이어도 멈춘 듯이면 이상');
+  assert.equal(lampOf(slot('a', { status: 'limit' })), 'bad');
+  assert.equal(lampOf(slot('a', { status: 'glimit' })), 'bad');
+  assert.equal(lampOf(slot('a', { status: 'check' })), 'bad');
+  assert.equal(lampOf(slot('a', { status: 'ask' })), 'ask');
+  assert.equal(lampOf(slot('a', { status: 'pending' })), 'pend');
+  assert.equal(lampOf(slot('a', { status: 'off', starting: true })), 'pend');
+  assert.equal(lampOf(slot('a', { status: 'busy' })), 'run');
+  assert.equal(lampOf(slot('a', { status: 'shell' })), 'run');
+  assert.equal(lampOf(slot('a')), 'idle');
+  assert.equal(lampOf(slot('a', { status: 'off' })), 'off');
+});
+
+test('볼 일: 없으면 빈 목록 · 종합 등은 good', async () => {
+  const { alertsOf, masterOf } = await load();
+  assert.deepEqual(alertsOf(null), []);
+  const s = { slots: [slot('a', { status: 'busy' }), slot('b'), slot('c', { status: 'off' }), slot('d', { status: 'pending' })], daemon: { procCheck: 'ok' }, mode: { returnDue: false }, login: { level: null }, outage: null };
+  assert.deepEqual(alertsOf(s), [], '일함 · 쉼 · 꺼짐 · 적용 대기는 볼 일이 아니다 (적용 대기는 쉬면 스스로 된다)');
+  assert.deepEqual(masterOf([]), { lv: 'good', n: 0 });
+});
+
+test('볼 일: 이상(빨강)이 앞 · 그 안에서는 세션 순서 — 멈춘 듯 · 한도 · 확인 필요 · 장애 · 데몬 · 복귀 지남 · 로그인 / 답 대기 · 로그인 곧', async () => {
+  const { alertsOf, masterOf } = await load();
+  const s = {
+    slots: [
+      slot('q', { status: 'ask', ask: { reason: '선택 창' }, since: 5, rc: 'https://x' }),
+      slot('st', { status: 'busy', stall: { at: 7, kind: 'tool' } }),
+      slot('lim', { status: 'limit', since: 8 }),
+      slot('g', { status: 'glimit', since: 9 }),
+      slot('ck', { status: 'check' }),
+      slot('q2', { status: 'ask', since: 6 }),
+    ],
+    outage: { since: 3, slots: 2, why: [] },
+    daemon: { procCheck: 'fail' },
+    mode: { returnDue: true },
+    login: { level: 'soon', expiresAt: 99 },
+  };
+  const a = alertsOf(s);
+  assert.deepEqual(
+    a.map((x) => `${x.lv}:${x.kind}${x.slot ? `:${x.slot}` : ''}`),
+    ['bad:stall:st', 'bad:limit:lim', 'bad:limit:g', 'bad:check:ck', 'bad:outage', 'bad:daemon', 'bad:return', 'todo:ask:q', 'todo:ask:q2', 'todo:login'],
+  );
+  assert.deepEqual(a[0], { lv: 'bad', kind: 'stall', slot: 'st', what: 'tool', since: 7 });
+  assert.equal(a[1].fable, true);
+  assert.equal(a[2].fable, false);
+  assert.deepEqual(a[7], { lv: 'todo', kind: 'ask', slot: 'q', reason: '선택 창', since: 5, rc: true });
+  assert.equal(a[8].rc, false);
+  assert.deepEqual(masterOf(a), { lv: 'bad', n: 10 });
+  assert.deepEqual(masterOf(a.filter((x) => x.lv === 'todo')), { lv: 'warn', n: 3 }, '이상이 없으면 강조색');
+  // 로그인이 끝났거나 로그아웃이면 이상
+  assert.equal(alertsOf({ slots: [], login: { level: 'expired', expiresAt: 1 } })[0].lv, 'bad');
+  assert.equal(alertsOf({ slots: [], login: { level: 'out' } })[0].lv, 'bad');
+});
+
+test('멈춘 세션이 답 대기이기도 하면 둘 다 뜬다 · 한도로 멈춘 세션은 멈춘 듯과 겹쳐 세지 않는다', async () => {
+  const { alertsOf } = await load();
+  const kinds = (v) => alertsOf({ slots: [v] }).map((x) => x.kind);
+  assert.deepEqual(kinds(slot('a', { status: 'ask', stall: { at: 1, kind: 'reply' } })), ['stall', 'ask']);
+  assert.deepEqual(kinds(slot('a', { status: 'limit', stall: { at: 1, kind: 'reply' } })), ['stall']);
+});
+
+test('게이지 색 단계: 평소 회색 · 사용량 50% 강조색 · 80% 빨강 (statusline 과 같다) · CPU · 메모리 75% · 90%', async () => {
+  const { levelOf, USE_LV, PC_LV } = await load();
+  assert.deepEqual([0, 49.9, 50, 79.9, 80, 100].map((p) => levelOf(p, ...USE_LV)), ['', '', 'warn', 'warn', 'bad', 'bad']);
+  assert.deepEqual([10, 74, 75, 89, 90].map((p) => levelOf(p, ...PC_LV)), ['', '', 'warn', 'warn', 'bad']);
+});
+
+test('사용량 눈금: 그 주기가 지난 만큼 · 초기화 시각을 모르거나 주기 밖이면 null', async () => {
+  const { elapsedPct, USE_WINDOW } = await load();
+  const H = 3600_000;
+  assert.equal(elapsedPct(NOW + 2.5 * H, NOW, USE_WINDOW.fiveHour), 50);
+  assert.equal(elapsedPct(NOW + 5 * H, NOW, USE_WINDOW.fiveHour), 0);
+  assert.equal(elapsedPct(NOW + 1, NOW, USE_WINDOW.fiveHour), 100);
+  assert.equal(elapsedPct(NOW + 24 * H, NOW, USE_WINDOW.sevenDay), 86, '주간: 하루 남음');
+  assert.equal(elapsedPct(null, NOW, USE_WINDOW.fiveHour), null);
+  assert.equal(elapsedPct(NOW - 1, NOW, USE_WINDOW.fiveHour), null, '지난 초기화 시각');
+  assert.equal(elapsedPct(NOW + 6 * H, NOW, USE_WINDOW.fiveHour), null, '주기보다 먼 시각');
+});
+
+test('문맥 막대: 지금 / 기준 · 꺼졌거나 값이 없으면 없음 · 기준의 90% 이상이거나 쉴 때 압축이 10분 안이면 강조색', async () => {
+  const { ctxOf } = await load();
+  const v = (over) => ({ running: true, actual: { ctx: 250_000 }, ctxMax: 1_000_000, ...over });
+  assert.deepEqual(ctxOf(v(), NOW), { pct: 25, lv: '' });
+  assert.deepEqual(ctxOf(v({ ctxMax: 500_000 }), NOW), { pct: 50, lv: '' });
+  assert.deepEqual(ctxOf(v({ actual: { ctx: 460_000 }, ctxMax: 500_000 }), NOW), { pct: 92, lv: 'warn' });
+  assert.equal(ctxOf(v({ actual: { ctx: 1_200_000 } }), NOW).pct, 100, '기준을 넘어도 막대는 끝까지만');
+  assert.equal(ctxOf(v({ idleCompactAt: NOW + 9 * 60_000 }), NOW).lv, 'warn');
+  assert.equal(ctxOf(v({ idleCompactAt: NOW + 30 * 60_000 }), NOW).lv, '');
+  assert.equal(ctxOf(v({ running: false }), NOW), null);
+  assert.equal(ctxOf(v({ actual: null }), NOW), null);
+  assert.equal(ctxOf(v({ ctxMax: undefined }), NOW), null);
+});

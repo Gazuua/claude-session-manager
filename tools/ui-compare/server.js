@@ -11,6 +11,12 @@ const fx = require(process.argv[2] === 'demo' ? './demo.js' : './fixture.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const data = { status: fx.status(), events: fx.events(), folders: fx.folders() };
+/** 로그: 세션 하나만(slot) · 개수(limit) — 나머지 걸러 보기는 흉내 내지 않는다 */
+function eventsOf(q) {
+  const slot = q && q.get('slot');
+  const limit = Number(q && q.get('limit')) || 30;
+  return { events: data.events.events.filter((e) => !slot || e.slot === slot).slice(0, limit) };
+}
 const readBody = (req) =>
   new Promise((resolve) => {
     let s = '';
@@ -40,7 +46,7 @@ if (mode === 'old') {
         return res.end();
       }
       if (u.pathname === '/api/status') return json(200, data.status);
-      if (u.pathname === '/api/events') return json(200, data.events);
+      if (u.pathname === '/api/events') return json(200, eventsOf(u.searchParams));
       if (u.pathname === '/api/folders') return json(200, data.folders);
       if (req.method === 'POST') {
         const [c, b] = fx.postReply(u.pathname, await readBody(req));
@@ -65,7 +71,7 @@ if (mode === 'old') {
     return c === 200 ? b : { status: c, body: b };
   };
   const api = {
-    get: { '/api/status': () => data.status, '/api/events': () => data.events, '/api/folders': (ctx) => (fx.foldersAt ? fx.foldersAt(ctx && ctx.url && ctx.url.searchParams ? ctx.url.searchParams.get('parent') || '' : '') : data.folders) },
+    get: { '/api/status': () => data.status, '/api/events': (ctx) => eventsOf(ctx && ctx.url ? ctx.url.searchParams : null), '/api/folders': (ctx) => (fx.foldersAt ? fx.foldersAt(ctx && ctx.url && ctx.url.searchParams ? ctx.url.searchParams.get('parent') || '' : '') : data.folders) },
     post: new Proxy({}, { get: (_t, p) => (typeof p === 'string' && p.startsWith('/api/') ? post(p) : undefined) }),
     match: (method, p) => (method === 'POST' && p.startsWith('/api/slots/') ? post(p) : null),
   };

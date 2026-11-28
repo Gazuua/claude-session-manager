@@ -1,4 +1,4 @@
-/* 겹치는 것의 내용 (SPEC 14.4): 확인 창 · 아래 시트(폰 ⋯ · 전체) · 설정 창 · 셸 목록 · 쉴 때/지금 팝업
+/* 겹치는 것의 내용 (SPEC 14.4): 확인 창 · 아래 시트(폰 세션 상세 · 전체 · 모델 상세) · 설정 창 · 셸 목록 · 쉴 때/지금 팝업
  * 설정 창은 셋이 같은 칸 · 같은 차례다 (2026-11-26 사용성 정리): 세션 하나(slot) · 전체(all — 칸마다 「그대로」가 맨 앞) · 폴더 추가(add)
  *   모델 · effort · 자동 압축(한 줄 고르기 — PC 표의 고르기 칸과 같은 목록) · 쉴 때 압축(자동 압축이 켜졌을 때만 · SPEC 6.6) · 적용(쉴 때 · 지금 — 하나 · 전체)
  * 켜고 끄는 것은 스위치 (hyper_hq 6.4.1 · fmt.js sw) — 폴더 추가의 「새 대화」 · 「바로 켜기」
@@ -6,7 +6,10 @@
  * 창이 보여 줄 계산(전체 설정의 바뀌는 세션 수 등)은 여는 쪽(actions.js)이 함수로 넘긴다 — 여기는 그리기만 */
 import { data, POLICY, MODELS, EFFORTS, WINDOWS, WIN, slotOf, scopeName } from './state.js';
 import { I, esc, runFor, sw } from './fmt.js';
-import { menuBody, bulkMenuBody, statusTime, subLine, stOf, ALL } from './screens/sessions.js';
+import { bulkMenuBody, ALL } from './screens/menus.js';
+import { statusTime, subLine, stOf } from './screens/slot.js';
+import { detailSheetBody } from './screens/detail.js';
+import { dashSheetBody } from './screens/dash.js';
 
 /** 전체 설정 창의 「그대로」 (칸마다 맨 앞 · 고르면 그 칸은 보내지 않는다) */
 export const KEEP = 'keep';
@@ -26,9 +29,12 @@ export function layerHtml(L) {
   }
   if (L.kind === 'sheet') {
     if (L.id === ALL) return sheet(scopeName() ? `${scopeName()} 세션` : '전체 세션', bulkMenuBody());
+    // 세션 하나 = 상세 (머리 · 상태 · 값 · 동작 — screens/detail.js)
     const v = slotOf(L.id);
-    return v ? sheet(v.title, menuBody(v, true)) : '';
+    return v ? `<div class="sheet-bg" data-bg="1"><div class="sheet dsheet" role="dialog" aria-modal="true" aria-label="${esc(v.title)}">${detailSheetBody(v)}</div></div>` : '';
   }
+  // 모델 상세 (폰 계기판을 누르면 — screens/dash.js)
+  if (L.kind === 'dash') return `<div class="sheet-bg" data-bg="1"><div class="sheet dsheet" role="dialog" aria-modal="true"><div class="sheet-h">모델</div>${dashSheetBody()}</div></div>`;
   if (L.kind === 'slot') return slotDialog(L, dis);
   if (L.kind === 'all') return allDialog(L, dis);
   if (L.kind === 'shells') return shellsDialog(L, dis);
