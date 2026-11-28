@@ -17,8 +17,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 알림 띄우기 (SPEC 14.14) — 묶음은 대시보드 설정과 같은 이름 (답 대기 · 모드 전환 · 사용량 · 경고) + 연결
- * 누르면: Remote Control 주소는 Claude 앱의 그 세션(claude://code/session_…) · 그 밖에는 대시보드의 그 화면
+ * 알림 띄우기 (SPEC 14.14) — 묶음은 대시보드 설정과 같은 이름 (답 대기 · 모델 전환 · 사용량 · 경고) + 연결
+ * 누르면: Remote Control 주소는 Claude 앱의 그 세션(claude://code/session_…) · 그 밖에는 대시보드의 그 화면 (탭 · 설정의 항목까지 — ./#log · ./#settings/push)
+ * 묶음(채널)의 이름은 같은 id 로 다시 만들면 바뀐다 (소리 · 진동 같은 폰 설정은 그대로) — v1.2.1: 모드 전환 → 모델 전환
  */
 final class Notices {
     private Notices() {}
@@ -28,13 +29,13 @@ final class Notices {
     private static final String DOWN_TAG = "link:down";
     private static final String CH_ASK = "ask", CH_MODE = "mode", CH_USAGE = "usage", CH_WARN = "warn", CH_LINK = "link";
     private static final Pattern RC = Pattern.compile("^https://claude\\.ai/code/(session_[A-Za-z0-9]{8,64})$");
-    private static final Pattern TAB = Pattern.compile("^\\./(#[a-z]+)$");
+    private static final Pattern TAB = Pattern.compile("^\\./(#[a-z]+(?:/[a-z]+)?)$");
     private static final String CLAUDE = "com.anthropic.claude";
 
     static void channels(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CH_ASK, "답 대기", NotificationManager.IMPORTANCE_HIGH));
-        nm.createNotificationChannel(new NotificationChannel(CH_MODE, "모드 전환", NotificationManager.IMPORTANCE_DEFAULT));
+        nm.createNotificationChannel(new NotificationChannel(CH_MODE, "모델 전환", NotificationManager.IMPORTANCE_DEFAULT));
         nm.createNotificationChannel(new NotificationChannel(CH_USAGE, "사용량", NotificationManager.IMPORTANCE_DEFAULT));
         nm.createNotificationChannel(new NotificationChannel(CH_WARN, "경고", NotificationManager.IMPORTANCE_DEFAULT));
         NotificationChannel link = new NotificationChannel(CH_LINK, "연결", NotificationManager.IMPORTANCE_LOW);
@@ -49,7 +50,7 @@ final class Notices {
         return CH_WARN;
     }
 
-    /** 대시보드의 그 화면 (#sessions · #log · #settings) */
+    /** 대시보드의 그 화면 (#sessions · #log · #settings · #settings/push) */
     private static PendingIntent dash(Context c, String hash, int code) {
         Intent i = new Intent(c, MainActivity.class).putExtra(MainActivity.EXTRA_HASH, hash).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return PendingIntent.getActivity(c, code, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);

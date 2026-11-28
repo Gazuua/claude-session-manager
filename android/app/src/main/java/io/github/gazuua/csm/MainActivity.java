@@ -98,14 +98,14 @@ public class MainActivity extends Activity {
         changed(); // 설정 화면에서 돌아옴 (알림 권한 · 배터리 제한이 바뀌었을 수 있다)
     }
 
-    /** 대시보드의 그 화면을 연다 (알림에서 오면 #log 같은 탭 · 같은 문서면 탭만 바뀐다) */
+    /** 대시보드의 그 화면을 연다 (알림에서 오면 #log 같은 탭 · #settings/push 같은 설정의 항목 · 같은 문서면 화면만 바뀐다) */
     private void open(Intent intent) {
         if (Net.SERVER.isEmpty()) {
             web.loadUrl(OFFLINE);
             return;
         }
         String hash = intent == null ? null : intent.getStringExtra(EXTRA_HASH);
-        web.loadUrl(Net.SERVER + "/" + (hash != null && hash.matches("#[a-z]+") ? hash : ""));
+        web.loadUrl(Net.SERVER + "/" + (hash != null && hash.matches("#[a-z]+(/[a-z]+)?") ? hash : ""));
     }
 
     private void applyTheme(boolean dark) {

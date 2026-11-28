@@ -167,7 +167,7 @@ test('알림: 시험은 앱이 붙어 있을 때만 · 모르는 기기의 요�
   const p = w.n.appPoll({ id: APP, ack: 0, wait: 240 });
   assert.deepEqual(await w.n.test(APP), { ok: true, app: true });
   const r = await p;
-  assert.deepEqual(r.notices.map((n) => [n.g, n.title, n.url]), [['test', '시험 알림', './#settings']]);
+  assert.deepEqual(r.notices.map((n) => [n.g, n.title, n.url]), [['test', '시험 알림', './#settings/push']] /* 누르면 설정 › 알림 (시험을 누른 그 화면) */);
   // 답 대기 목록: 점검마다 · 바뀌면 걸어 둔 요청에 답한다
   const p2 = w.n.appPoll({ id: APP, ack: r.seq, wait: 240 });
   w.n.tick({ slots: [{ id: 'a', title: 'a', ask: { reason: '선택 창' } }, { id: 'b', title: 'b' }] }, T0);
