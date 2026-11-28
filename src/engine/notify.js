@@ -213,7 +213,7 @@ class Notifier {
     const slot = rec.slot ? this.m.slots.find((s) => s.id === rec.slot) : null;
     const name = slot ? slot.title : rec.slot || '';
     const tag = g === 'mode' ? (rec.action === 'Fable 한도' ? 'fable-limit' : 'mode') : g === 'usage' ? `usage:${rec.action}` : `warn:${rec.action}:${rec.slot || ''}`;
-    this.notify({ title: name ? `${rec.action} · ${name}` : rec.action, body: rec.text || '', tag, url: g === 'warn' ? './#log' : './#sessions' }, g);
+    this.notify({ title: name ? `${rec.action} · ${name}` : rec.action, body: rec.text || '', tag, url: g === 'warn' ? './#log' : './#sessions', slot: rec.slot || '' }, g);
   }
 
   /** 점검마다 (화면 묶음을 만든 뒤): 기다린 답 대기 — 그새 답했거나 세션이 사라졌으면 보내지 않는다 */
@@ -228,7 +228,7 @@ class Notifier {
       }
       if (t < a.due) continue;
       this.asks.delete(slot);
-      this.notify({ title: `답 대기 · ${v.title}`, body: v.ask.reason || a.reason, tag: `ask:${slot}`, url: RC_RE.test(v.rc || '') ? v.rc : './#sessions' }, 'ask');
+      this.notify({ title: `답 대기 · ${v.title}`, body: v.ask.reason || a.reason, tag: `ask:${slot}`, url: RC_RE.test(v.rc || '') ? v.rc : './#sessions', slot }, 'ask');
     }
   }
 
@@ -244,14 +244,17 @@ class Notifier {
     this.lastByTag.set(msg.tag, t);
     this.sent.push(t);
     if (this.channel === 'tray') this.toTray({ ...msg, t }, g);
-    else this.deliver(this.load().devices, { ...msg, t }, g).catch(() => {});
+    else {
+      const { slot: _slot, ...payload } = msg; // 폰에는 슬롯을 안 보낸다 (누르면 Remote Control · 대시보드)
+      this.deliver(this.load().devices, { ...payload, t }, g).catch(() => {});
+    }
     return true;
   }
 
   /** 트레이로 (로컬 모드): 쌓아 두면 트레이가 가져간다 — 화면을 열어 둔 Remote Control 링크는 넣지 않는다 (폰 연결 없음) */
   toTray(msg, g = '') {
     const url = /^\.\/#[a-z]+$/.test(msg.url || '') ? msg.url : './#sessions';
-    this.trayQ.push({ seq: ++this.seq, g, title: msg.title, body: msg.body || '', tag: msg.tag || '', url, t: msg.t });
+    this.trayQ.push({ seq: ++this.seq, g, title: msg.title, body: msg.body || '', tag: msg.tag || '', url, slot: typeof msg.slot === 'string' ? msg.slot : '', t: msg.t }); // slot: 트레이가 누르면 그 탭으로 (SPEC 14.7)
     if (this.trayQ.length > 50) this.trayQ.splice(0, this.trayQ.length - 50);
   }
 

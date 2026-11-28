@@ -271,6 +271,14 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null }) {
         const n = monitor.notify;
         return json(res, 200, n ? n.notices(Number.isInteger(b.since) ? b.since : undefined) : { seq: 0, notices: [], asking: [] });
       }
+      // 세션 탭으로 (PC 트레이 · SPEC 14.7): {slot} → {result} — 트레이가 먼저 앞으로 가져오기를 허락해 둔다
+      if (url.pathname === '/internal/focus') {
+        if (typeof b.slot !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(b.slot)) return json(res, 400, { error: 'slot' });
+        const r = await monitor.focusSlot(b.slot);
+        return json(res, r.status || 200, r);
+      }
+      // 트레이 메뉴의 세션 목록 (이름 · 상태 · 탭 · SPEC 14.7)
+      if (url.pathname === '/internal/slots') return json(res, 200, { slots: monitor.traySlots ? monitor.traySlots() : [] });
       // 데몬 끄기 (PC 트레이 · SPEC 14.7): 세션 · 탭은 그대로 · 작업 스케줄러는 「끝남」으로 본다 (다시 띄우지 않음) — 응답을 보낸 뒤에 끈다
       if (url.pathname === '/internal/quit') {
         if (!quit) return json(res, 404, { error: 'not found' });

@@ -3,6 +3,8 @@
 #   알림 영역 아이콘: 데몬이 떠 있으면 강조색 · 멈췄으면 회색 (bin/tray/csm-tray.ico · csm-tray-off.ico — tools/make-icons.js)
 #     올리면 「세션 매니저 · Opus · 복귀 토 13:00」 / 「세션 매니저 · Fable」 / 「세션 매니저 · 멈춤」
 #   오른쪽 클릭 메뉴: 상태(못 누름 · 실행 · 모드 · 세션 · Tailscale) · 열기 · 로그 · 데몬 재시작 · 시작 · 종료 · 아이콘 두 번 누름 = 열기
+#     세션 줄에 올리면 세션 목록 (상태 점 · 이름 · 상태) — 누르면 그 세션 탭으로 (SPEC 14.7 · 데몬이 UI Automation 으로 · bin/focus-tab.ps1)
+#   알림 창의 답 대기 · 그 세션의 경고를 누르면 그 세션 탭으로 · 못 찾으면 대시보드
 #   상태: 5초마다 /healthz?tray=1 (모드 · 복귀 시각 · 세션 수만) · Tailscale = tailscale CLI 의 BackendState (못 읽으면 100.64/10 주소가 있는지)
 #   로컬 모드(설정 access: local · SPEC 15.1 · Tailscale · 폰을 쓰면 안 되는 PC): Tailscale 줄 · 확인 없음 · 열기 = 127.0.0.1 ·
 #     알림(답 대기 · 모드 · 사용량 · 경고 · 데몬 멈춤)을 폰 대신 알림 창으로 (데몬에서 /internal/notices 로 가져온다)
@@ -76,6 +78,8 @@ $node = Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -Firs
 if (-not $node) { $node = Join-Path $env:ProgramFiles 'nodejs\node.exe' }
 $GREEN = '#2f7a4f' # 화면 토큰 --green (라이트)
 $RED = '#c4302b' # --red
+$PEN = '#a9532e' # --pen (세션 목록: 답 대기 · 적용 대기)
+$GRAY = '#918e86' # --ink4 (세션 목록: 대기)
 $KO = [Globalization.CultureInfo]::GetCultureInfo('ko-KR')
 
 function Write-Err($msg) {
@@ -91,7 +95,7 @@ function Get-Model($st) {
   @(
     [pscustomobject]@{ id = 'run'; dot = $(if ($st.up) { 'green' } else { 'red' }); icon = ''; text = $run; on = $true; status = $true; vis = $true }
     [pscustomobject]@{ id = 'mode'; dot = ''; icon = 'sync'; text = $mode; on = $true; status = $true; vis = [bool]($st.up -and $st.mode) }
-    [pscustomobject]@{ id = 'ses'; dot = ''; icon = 'list'; text = $(if ($st.ses) { $st.ses } else { '세션' }); on = $true; status = $true; vis = [bool]($st.up -and $st.ses) }
+    [pscustomobject]@{ id = 'ses'; dot = ''; icon = 'list'; text = $(if ($st.ses) { $st.ses } else { '세션' }); on = $true; status = $false; vis = [bool]($st.up -and $st.ses) } # 올리면 세션 목록 (Update-Sessions)
     [pscustomobject]@{ id = 'ts'; dot = $(if ($st.ts) { 'green' } else { 'red' }); icon = ''; text = $(if ($st.ts) { 'Tailscale 켜짐' } else { 'Tailscale 꺼짐' }); on = $true; status = $true; vis = -not $local }
     [pscustomobject]@{ id = '-' }
     [pscustomobject]@{ id = 'open'; dot = ''; icon = 'home'; text = '열기'; on = [bool]$st.up; status = $false; vis = $true }
@@ -368,6 +372,9 @@ namespace CSMTray {
       int v = 2;
       try { DwmSetWindowAttribute(h, 33, ref v, 4); } catch { }
     }
+    // 세션 탭으로 가기 (SPEC 14.7): 방금 눌린 트레이가 다른 프로세스(데몬이 띄운 bin/focus-tab.ps1)에게 앞으로 가져오기를 허락한다 (다음 입력까지)
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
+    public static bool AllowFg() { try { return AllowSetForegroundWindow(-1); } catch { return false; } }
     // 지금 띄워도 되나 — 전체 화면(2) · D3D 전체 화면(3) · 발표 모드(4) · 스토어 앱 전체 화면(7) 이면 기다린다
     [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
     public static bool CanShow() {
@@ -499,7 +506,7 @@ namespace CSMTray {
     }
   }
   public class Card : Form {
-    public string Title, Body, Time, Url, Key, IconName;
+    public string Title, Body, Time, Url, Key, IconName, Slot = ""; // Slot: 누르면 그 세션 탭으로 (없으면 주소)
     public int Kind; // 0 그 밖 · 1 답 대기 · 2 경고
     public bool Sticky, Hover, OverX, Leaving, Out;
     public int Remain = Stack.LifeSec;
@@ -789,7 +796,7 @@ namespace CSMTray {
     public static float Scale = 1f;
     public static string IconDir = "";
     public static int LifeSec = 20; // 남지 않는 것이 떠 있는 시간
-    public static Action<string> Open; // 누르면 (그 화면 주소)
+    public static Action<string, string> Open; // 누르면 (그 화면 주소 · 슬롯 — 있으면 그 세션 탭으로)
     public const int Max = 4;
     public static IntPtr FTitle, FBody, FSmall;
     static float fontScale;
@@ -820,9 +827,10 @@ namespace CSMTray {
       return b;
     }
     static List<Card> All() { List<Card> a = new List<Card>(cards); a.AddRange(held); return a; }
-    public static void Add(string title, string body, string time, string url, string key, int kind, bool sticky, string icon) {
+    public static void Add(string title, string body, string time, string url, string key, int kind, bool sticky, string icon, string slot) {
       Card c = new Card(title, body, time, url, key, kind, sticky, icon, Scale, Palette.Of(Palette.DarkNow()));
-      c.Picked += delegate { string u = c.Url; Close(c); if (Open != null && u.Length > 0) Open(u); };
+      c.Slot = slot ?? "";
+      c.Picked += delegate { string u = c.Url, sl = c.Slot; Close(c); if (Open != null && (u.Length > 0 || sl.Length > 0)) Open(u, sl); };
       c.Dismissed += delegate { Close(c); };
       if (c.Key.Length > 0) foreach (Card o in All()) if (o.Key == c.Key) Close(o, true);
       held.Add(c);
@@ -973,7 +981,7 @@ function New-Dot($hex) {
   $g.Dispose()
   $b
 }
-$dots = @{ green = (New-Dot $GREEN); red = (New-Dot $RED) }
+$dots = @{ green = (New-Dot $GREEN); red = (New-Dot $RED); pen = (New-Dot $PEN); gray = (New-Dot $GRAY) }
 $small = [Windows.Forms.SystemInformation]::SmallIconSize
 $icoOnPath = Join-Path $PSScriptRoot 'tray\csm-tray.ico'
 $icoOffPath = Join-Path $PSScriptRoot 'tray\csm-tray-off.ico'
@@ -1004,6 +1012,16 @@ function New-Menu($model) {
     $it.Available = $m.vis
     $it.Padding = New-Object Windows.Forms.Padding(0, $pad, 0, $pad)
     if ($m.status) { $it.Tag = 'status' }
+    if ($m.id -eq 'ses') {
+      # 세션 목록 (메뉴를 열 때 데몬에서 받는다) — 비어 있어도 화살표가 보이게 자리 하나
+      $it.DropDown.Renderer = New-Object CSMTray.Renderer
+      $it.DropDown.ImageScalingSize = New-Object Drawing.Size($sz, $sz)
+      $it.DropDown.Font = $font
+      $ph = New-Object Windows.Forms.ToolStripMenuItem('…')
+      $ph.Enabled = $false
+      [void]$it.DropDownItems.Add($ph)
+      $it.DropDown.add_Opened({ param($d) [CSMTray.Win]::Round($d.Handle) })
+    }
     [void]$menu.Items.Add($it)
     $items[$m.id] = $it
   }
@@ -1105,13 +1123,18 @@ function Open-Home { if ($script:st.up) { Start-Process $openUrl } }
 # 알림 창 (로컬 모드 · SPEC 15.1 · CSMTray.Stack): 화면 오른쪽 아래 카드 · 누르면 그 화면 (이 PC 의 대시보드 · #탭만)
 #   묶음: ask = 답 대기 · warn = 경고 (닫을 때까지) · 그 밖(mode · usage · test · 데몬 다시 뜸)은 20초
 #   아이콘: 답 대기 bell · 경고 info · 데몬 power · 모드 sync · 사용량 clock · 시험 check
-[CSMTray.Stack]::Open = [Action[string]] { param($u) try { Start-Process $u } catch { Write-Err "열기 실패: $_" } }
-function Show-Tip($title, $body, $hash, $tag = '', $g = '', $t = $null) {
+#   누르면: 슬롯이 있는 것(답 대기 · 그 세션의 경고)은 그 세션 탭으로 (못 찾으면 대시보드) · 그 밖은 대시보드
+[CSMTray.Stack]::Open = [Action[string, string]] {
+  param($u, $slot)
+  try { if ($slot) { Start-Focus $slot $u } elseif ($u) { Start-Process $u } } catch { Write-Err "열기 실패: $_" }
+}
+function Show-Tip($title, $body, $hash, $tag = '', $g = '', $t = $null, $slot = '') {
   $url = if ($hash -match '^\./#[a-z]+$') { "http://127.0.0.1:$Port/$($hash.Substring(2))" } else { $openUrl }
   $at = if ($t) { [DateTimeOffset]::FromUnixTimeMilliseconds([int64]$t).LocalDateTime } else { Get-Date }
   $kind = switch ($g) { 'ask' { 1 } 'warn' { 2 } default { 0 } }
   $icon = if ($tag -eq 'daemon') { 'power' } else { switch ($g) { 'ask' { 'bell' } 'warn' { 'info' } 'mode' { 'sync' } 'usage' { 'clock' } 'test' { 'check' } default { 'bell' } } }
-  [CSMTray.Stack]::Add([string]$title, [string]$body, $at.ToString('HH:mm'), $url, [string]$tag, $kind, ($kind -gt 0), $icon)
+  $go = if ($g -eq 'ask' -or $g -eq 'warn') { [string]$slot } else { '' }
+  [CSMTray.Stack]::Add([string]$title, [string]$body, $at.ToString('HH:mm'), $url, [string]$tag, $kind, ($kind -gt 0), $icon, $go)
   Write-Err "알림 표시 · $title"
 }
 # 데몬이 쌓아 둔 알림 가져오기 (로컬 모드 · /internal/notices · 처음은 번호만 — 트레이가 뜨기 전 것은 띄우지 않는다) · 하나씩 창으로 (4개까지)
@@ -1128,12 +1151,64 @@ function Step-Notices {
   if ($null -ne $script:noteSeq -and [int]$r.seq -lt $script:noteSeq) { $script:noteSeq = [int]$r.seq; return }
   $script:noteSeq = [int]$r.seq
   if ($null -ne $r.asking) { [void][CSMTray.Stack]::Keep('ask:', [string[]]@($r.asking)) }
-  foreach ($n in @($list | Select-Object -Last ([CSMTray.Stack]::Max))) { Show-Tip $n.title $n.body $n.url $n.tag $n.g $n.t }
+  foreach ($n in @($list | Select-Object -Last ([CSMTray.Stack]::Max))) { Show-Tip $n.title $n.body $n.url $n.tag $n.g $n.t $n.slot }
+}
+# 세션 목록 (SPEC 14.7): 메뉴를 열 때 데몬에서 이름 · 상태 · 탭만 받는다 (내부 API · 0.8초) · 누르면 그 탭으로
+$slotsUrl = "http://127.0.0.1:$Port/internal/slots"
+$focusUrl = "http://127.0.0.1:$Port/internal/focus"
+$ST_TEXT = @{ ask = '답 대기'; busy = '작업 중'; shell = '셸'; idle = '대기'; pending = '적용 대기'; limit = 'Fable 한도'; glimit = '한도'; off = '꺼짐'; check = '확인 필요' }
+$ST_DOT = @{ ask = 'pen'; pending = 'pen'; busy = 'green'; shell = 'green'; limit = 'red'; glimit = 'red'; idle = 'gray'; check = 'gray' }
+function Update-Sessions {
+  $parent = $items['ses']
+  if (-not $script:st.up) { return }
+  $text = Invoke-Internal $slotsUrl '{}' 800
+  if (-not $text) { return }
+  try { $list = @(($text | ConvertFrom-Json).slots) } catch { return }
+  $parent.DropDownItems.Clear()
+  foreach ($x in $list) {
+    $st = if ($x.stall) { '멈춘 듯' } elseif ($x.status -eq 'off' -and $x.parked) { '꺼 둠' } else { $ST_TEXT[[string]$x.status] }
+    $it = New-Object Windows.Forms.ToolStripMenuItem("$($x.title) · $st")
+    $d = if ($x.stall) { 'red' } else { $ST_DOT[[string]$x.status] }
+    if ($d) { $it.Image = $dots[$d] }
+    $it.ImageScaling = 'None'
+    $it.Padding = New-Object Windows.Forms.Padding(0, $pad, 0, $pad)
+    $it.Tag = [string]$x.id
+    $it.Enabled = [bool]$x.tab
+    $it.add_Click({ param($s) Start-Focus ([string]$s.Tag) $openUrl })
+    [void]$parent.DropDownItems.Add($it)
+  }
+  if (-not $list.Count) { $e = New-Object Windows.Forms.ToolStripMenuItem('없음'); $e.Enabled = $false; [void]$parent.DropDownItems.Add($e) }
+}
+# 그 세션 탭으로: 방금 눌렸으니 앞으로 가져오기를 허락하고 데몬에게 (기다리지 않음 · 결과는 1초마다 봄 · 못 가면 대시보드)
+$script:focusJob = $null
+function Start-Focus($slot, $fallback) {
+  if (-not ($slot -match '^[A-Za-z0-9_-]{1,40}$')) { if ($fallback) { Start-Process $fallback }; return }
+  [void][CSMTray.Win]::AllowFg()
+  try {
+    $tok = (Get-Content -LiteralPath (Join-Path $cfg.dataDir 'internal-token') -Raw).Trim()
+    $req = New-Object Net.Http.HttpRequestMessage([Net.Http.HttpMethod]::Post, $focusUrl)
+    [void]$req.Headers.TryAddWithoutValidation('x-csm-token', $tok)
+    $req.Content = New-Object Net.Http.StringContent("{`"slot`":`"$slot`"}", [Text.Encoding]::UTF8, 'application/json')
+    $script:focusJob = @{ task = $httpFocus.SendAsync($req); slot = $slot; fallback = $fallback }
+  } catch {
+    Write-Err "탭으로 못 감 · $slot · $_"
+    if ($fallback) { Start-Process $fallback }
+  }
+}
+function Step-Focus {
+  $j = $script:focusJob
+  if (-not $j -or -not $j.task.IsCompleted) { return }
+  $script:focusJob = $null
+  $res = 'error'
+  try { if ($j.task.Status -eq 'RanToCompletion') { $res = [string](($j.task.Result.Content.ReadAsStringAsync().Result | ConvertFrom-Json).result) } } catch { }
+  if ($res -eq 'ok') { return }
+  Write-Err "탭으로 못 감 · $($j.slot) · $res"
+  if ($j.fallback) { Start-Process $j.fallback }
 }
 $script:clicked = $null
 $menu.add_ItemClicked({ $script:clicked = $_.ClickedItem })
 $menu.add_Closing({ if ($_.CloseReason -eq 'ItemClicked' -and $script:clicked -and $script:clicked.Tag -eq 'status') { $_.Cancel = $true } }) # 상태 줄은 눌러도 그대로
-$menu.add_Opening({ Update-Ui })
+$menu.add_Opening({ Update-Ui; try { Update-Sessions } catch { Write-Err "세션 목록: $_" } })
 $menu.add_Opened({ [CSMTray.Win]::Round($menu.Handle) })
 $items['open'].add_Click({ Open-Home })
 $items['log'].add_Click({ if (Test-Path -LiteralPath $Log) { Start-Process notepad.exe -ArgumentList "`"$Log`"" } })
@@ -1151,6 +1226,8 @@ $handler = New-Object Net.Http.HttpClientHandler
 $handler.UseProxy = $false
 $http = New-Object Net.Http.HttpClient($handler)
 $http.Timeout = [TimeSpan]::FromSeconds(3)
+$httpFocus = New-Object Net.Http.HttpClient($handler)
+$httpFocus.Timeout = [TimeSpan]::FromSeconds(12)
 $script:probe = $null
 $script:next = (Get-Date).AddSeconds(5)
 $script:upSeen = [bool]$script:st.up # 떠 있는 것을 본 뒤에만 「멈춤」을 알린다 (로그인 직후 데몬이 뜨기 전에 알리지 않게)
@@ -1200,6 +1277,7 @@ $timer.add_Tick({
         Update-Ui
       }
       Step-Probe
+      Step-Focus
       $pp = $script:pushProc
       if ($pp -and $pp.p.HasExited) {
         $o = if ($pp.out.IsCompleted) { $pp.out.Result.Trim() } else { '' }

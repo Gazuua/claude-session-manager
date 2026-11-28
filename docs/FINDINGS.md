@@ -616,3 +616,9 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
 - 기록: 압축 줄 `compactMetadata.trigger` = `idle` (쉬는 동안 · 「Compacted while idle, before the prompt cache expired」) · `precompute` (자리 비운 사이 써 둔 요약)
 - 이 PC: 최근 기록 8개 모두 1시간 캐시를 쓴다 (`ephemeral_1h_input_tokens`) · 그런데 기록 20개의 압축 161번이 모두 `auto` 142 · `manual` 19 — `idle`은 0번 (20만 문턱 · 또는 계정 쪽 기능 스위치) → 문턱을 10만으로 낮추는 칸과 일어났을 때의 로그를 넣었다 (SPEC 6.6)
 - 같이 찾음: `CLAUDE_CODE_DISABLE_TERMINAL_TITLE` — claude 가 탭 제목을 `Claude Code`로 덮어쓰지 않게 (SPEC 14.7 탭으로 가기)
+
+### 10.45 세션 탭으로 가기 (2026-11-28)
+- 탭 이름: 지금 작업 창(탭 8개)에는 슬롯 이름으로 된 탭이 0개 — claude 가 탭 제목을 덮어쓴다 (10.11) → Claude Code 2.1.332 의 `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`을 데몬이 띄우는 claude 에게만 넘긴다 (다시 뜬 세션부터 슬롯 이름)
+- 트레이는 보통 권한 · 작업 창은 관리자 권한 → 트레이가 직접 UI Automation 으로 고르지 않고, 앞으로 가져오기만 허락(`AllowSetForegroundWindow(-1)`)한 뒤 데몬(관리자)에게 맡긴다
+- `bin/focus-tab.ps1` 읽기만 (없는 이름): `notfound` 471ms · WT 창 1개
+- 실제 (hyper_hq 메인 확답 「끝」 뒤 · 시험 창 `csm-focus-test` · 탭 2개 `--suppressApplicationTitle` · `Start-Sleep 90`이라 저절로 닫힘 · 작업 창 · 세션은 그대로): 처음 b 가 골라져 있음 → `focus-tab.ps1 -Title csm-focus-a` → `ok` 357ms → a 골라짐 · 앞 창 = 시험 창. 원래 창으로 되돌리는 것은 시험 도구에 권한이 없어 안 됨 (시험 창이 닫히며 돌아감)

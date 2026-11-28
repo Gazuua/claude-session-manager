@@ -41,9 +41,10 @@ function autocompactArgs(ac) {
 
 /** 그 claude 에게만 넘길 환경 변수 (래퍼가 정해 둔 이름 · 값만 받는다 · bin/tab.js)
  *  - CLAUDE_CODE_EFFORT_LEVEL: 이 변수가 --effort 옵션보다 앞선다 (FINDINGS 10.12) → effort 를 정했으면 같은 값으로
- *  - CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: 쉴 때 압축 기준 (Claude Code 기본 20만 · 10만 아래는 Claude Code 가 10만으로 올린다 · FINDINGS 10.44) */
+ *  - CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: 쉴 때 압축 기준 (Claude Code 기본 20만 · 10만 아래는 Claude Code 가 10만으로 올린다 · FINDINGS 10.44)
+ *  - CLAUDE_CODE_DISABLE_TERMINAL_TITLE: 탭 제목을 「Claude Code」로 덮어쓰지 않는다 → 탭 이름 = 슬롯 이름 (SPEC 3 · 14.7 탭으로 가기 · FINDINGS 10.44) */
 function launchEnv(spec) {
-  const env = {};
+  const env = { CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1' };
   if (spec.effort) env.CLAUDE_CODE_EFFORT_LEVEL = spec.effort;
   if (spec.autocompact && spec.autocompact.idle === '100k') env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS = '100000';
   return env;

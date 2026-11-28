@@ -179,6 +179,7 @@ async function runClaude(plan, onSpawn) {
     const extra = {};
     if (plan.env && /^(low|medium|high|xhigh|max)$/.test(plan.env.CLAUDE_CODE_EFFORT_LEVEL || '')) extra.CLAUDE_CODE_EFFORT_LEVEL = plan.env.CLAUDE_CODE_EFFORT_LEVEL;
     if (plan.env && /^[1-9]\d{4,6}$/.test(plan.env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS || '')) extra.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS = plan.env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS;
+    if (plan.env && plan.env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE === '1') extra.CLAUDE_CODE_DISABLE_TERMINAL_TITLE = '1'; // 탭 이름 = 슬롯 이름 (탭으로 가기)
     try {
       child = spawn(plan.claudePath, plan.args, { cwd: plan.cwd, stdio: 'inherit', env: { ...base, ...extra }, windowsHide: false });
     } catch (e) {

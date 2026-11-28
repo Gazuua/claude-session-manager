@@ -17,6 +17,7 @@ const { readSessionFiles, matchSlots } = require('../claude/registry.js');
 const { launchTabs } = require('../win/launcher.js');
 const { queryProcesses, processTable } = require('../win/proc.js');
 const { sendInput } = require('../win/console-input.js');
+const { focusTab } = require('../win/focus.js');
 const { saveState, RESUME_ON_RESTART, resumeOnRestart, fableBlocked, fableLimited } = require('./state.js');
 const { Restarter } = require('./restarter.js');
 const { ModeEngine } = require('./mode.js');
@@ -38,7 +39,7 @@ const { slotView } = require('./views.js');
 const { Nudger } = require('./nudge.js');
 
 class Monitor {
-  constructor({ cfg, slots, state, fresh, events, liveness, now = Date.now, persist = (st) => saveState(cfg, st), version = '0.0.0', launch = launchTabs, procQuery = queryProcesses, procTable = processTable, kill, endZero, probe, readSession, updater = null, auth = null, pushSend = null, input = sendInput }) {
+  constructor({ cfg, slots, state, fresh, events, liveness, now = Date.now, persist = (st) => saveState(cfg, st), version = '0.0.0', launch = launchTabs, procQuery = queryProcesses, procTable = processTable, kill, endZero, probe, readSession, updater = null, auth = null, pushSend = null, input = sendInput, focus = focusTab }) {
     this.cfg = cfg;
     this.slots = slots;
     this.state = state;
@@ -68,6 +69,7 @@ class Monitor {
     this.procQuery = procQuery; // 프로세스 몇 개 (win/proc.js)
     this.procTable = procTable; // 프로세스 표 전체 (셸 찾기)
     this.sendInputFn = input; // 세션 탭에 입력 (win/console-input.js)
+    this.focusFn = focus; // 세션 탭으로 가기 (win/focus.js · 입력 없음)
     this.warned = new Set();
     this.startedAt = now();
     this.lastTickAt = null;
@@ -394,6 +396,19 @@ class Monitor {
   }
   hasConversation(dir) {
     return this.actions.hasConversation(dir);
+  }
+  /** 그 슬롯의 탭으로 (SPEC 14.7 · PC 트레이가 알림 · 메뉴를 눌렀을 때) → { ok, result: ok · notfound · notab · error } */
+  async focusSlot(id) {
+    const slot = this.slots.find((s) => s.id === id);
+    if (!slot) return { ok: false, status: 404, error: 'slot' };
+    const v = this.viewById(id);
+    if (!v || !v.tab) return { ok: true, result: 'notab' };
+    return { ok: true, result: await this.focusFn(this.cfg, slot.title) };
+  }
+  /** 트레이 메뉴의 세션 목록: 이름 · 상태 · 탭이 있는지만 */
+  traySlots() {
+    const views = (this.snap && this.snap.slots) || [];
+    return views.map((v) => ({ id: v.id, title: v.title, status: v.status, tab: !!v.tab, parked: !!v.parked, stall: !!v.stall }));
   }
 
   // 기존 탭 교체 (SPEC 11)

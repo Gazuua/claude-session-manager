@@ -95,12 +95,12 @@ test('effort: 정했으면 그 claude 에게 CLAUDE_CODE_EFFORT_LEVEL 로도 넘
   const st = initialState();
   st.mode = 'opus';
   const p = planFor({ cfg, slots, state: st, slotId: 'a', phase: 'start' });
-  assert.deepEqual(p.env, { CLAUDE_CODE_EFFORT_LEVEL: 'max' }, '자동 + Opus = max');
+  assert.deepEqual(p.env, { CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1', CLAUDE_CODE_EFFORT_LEVEL: 'max' }, '자동 + Opus = max');
   assert.ok(p.args.includes('--effort'));
   st.mode = 'fable';
-  assert.deepEqual(planFor({ cfg, slots, state: st, slotId: 'a', phase: 'start' }).env, {}, '자동 + Fable = 넘기지 않음 (사용자 환경 변수를 따름)');
+  assert.deepEqual(planFor({ cfg, slots, state: st, slotId: 'a', phase: 'start' }).env, { CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1' }, '자동 + Fable = effort 는 넘기지 않음 (사용자 환경 변수를 따름) · 탭 제목만');
   const low = [{ ...slots[0], effort: 'low' }];
-  assert.deepEqual(planFor({ cfg, slots: low, state: st, slotId: 'a', phase: 'start' }).env, { CLAUDE_CODE_EFFORT_LEVEL: 'low' });
+  assert.deepEqual(planFor({ cfg, slots: low, state: st, slotId: 'a', phase: 'start' }).env, { CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1', CLAUDE_CODE_EFFORT_LEVEL: 'low' });
 });
 
 test('전환 전 압축: 의도에 keepSpec 이 있으면 띄울 때 쓴 실행 사양 그대로 (목표가 바뀌었어도) · 없거나 모르면 지금 목표 (SPEC 8.2)', (t) => {
@@ -114,7 +114,7 @@ test('전환 전 압축: 의도에 keepSpec 이 있으면 띄울 때 쓴 실행 
   const p = planFor({ cfg, slots, state, slotId: 'a', phase: 'exit' });
   assert.equal(p.spec.modelKey, 'opus');
   assert.deepEqual(p.args.slice(-7), ['--resume', sid, '--model', 'opus', '--effort', 'max', '/compact']);
-  assert.deepEqual(p.env, { CLAUDE_CODE_EFFORT_LEVEL: 'max' });
+  assert.deepEqual(p.env, { CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1', CLAUDE_CODE_EFFORT_LEVEL: 'max' });
   assert.equal(state.slots.a.restartIntent, undefined, '의도는 한 번 쓰면 지운다');
 
   state.slots.a.restartIntent = { reason: '모델 전환(Opus → Fable)', firstInput: 'resume', sessionId: sid, requestedAt: 2 };
