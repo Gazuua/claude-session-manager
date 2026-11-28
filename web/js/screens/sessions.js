@@ -1,4 +1,4 @@
-/* 세션 화면 (SPEC 14.2): 답 대기 · 로그인 만료 · 모델 · 세션 목록(폰 = 두 줄 줄 · PC = 표) · 최근 로그(PC)
+/* 세션 화면 (SPEC 14.2): 답 대기 · 로그인 만료 · API 장애 같음 · 모델 · 세션 목록(폰 = 두 줄 줄 · PC = 표) · 최근 로그(PC)
  * 줄마다 전원 스위치 (SPEC 12.4 · DESIGN 6.4.1) — 켜기는 바로 · 끄기는 확인 창 · 기존 탭(데몬이 다룰 수 없음)은 숨김
  * ⋯ 메뉴는 두 가지가 같은 모양이다 (SPEC 14.2 · 2026-11-26 사용성 정리)
  *   세션 하나 (줄 끝 ⋯) = 작업 · 세션 · 빼기
@@ -6,7 +6,7 @@
  * 묶음 (SPEC 12.7): 카드 머리 아래 걸러 보기(전체 · 묶음 이름들) — 고른 묶음의 세션만 보이고 「전체」 메뉴도 그 묶음만 (단추 이름 = 묶음 이름)
  * 폰은 아래 시트(dialogs.js) · PC 는 펼침 메뉴 — 줄은 여기서 정한다 */
 import { ui, data, ST, POLICY, FAMILY, MODELS, EFFORTS, WINDOWS, WIN, slotTitle, can, groupNames, scopeName, scopeSlots } from '../state.js';
-import { I, esc, stamp, left, ago, tokens, acLabel, pageHead, cardHead, sw } from '../fmt.js';
+import { I, esc, stamp, left, ago, span, tokens, acLabel, pageHead, cardHead, sw } from '../fmt.js';
 import { evRow } from './log.js';
 
 /** 전체 메뉴 · 시트의 id (세션 id 는 영문 숫자 _ - 라서 겹치지 않는다) */
@@ -85,7 +85,29 @@ export function subLine(v) {
   const eff = (a && a.effort) || v.target.effort;
   if (eff) parts.push(esc(eff));
   if (a && a.ctx) parts.push(`<span class="num">${tokens(a.ctx)}</span>`);
+  const ic = idleCompactText(v);
+  if (ic) parts.push(ic);
   return parts.join(' · ');
+}
+
+/** 쉴 때 압축 예정 (SPEC 6.6): 대기 중이고 Claude Code 가 곧 스스로 압축할 세션 — 10분 안이면 강조색 */
+export function idleCompactText(v) {
+  if (!v.idleCompactAt) return '';
+  const ms = v.idleCompactAt - data.status.now;
+  const t = ms > 0 ? `압축 <span class="num">${span(ms + 59_999)}</span> 뒤` : '압축 곧';
+  return ms < 10 * 60_000 ? `<span class="st-pend">${t}</span>` : t;
+}
+
+/** 오늘 한 일 (SPEC 14.13): 「작업 중」이던 시간 · 오늘 만든 커밋 · 압축 (0 은 뺀다) — 덩어리 목록 (첫 덩어리에 「오늘」) */
+function todayParts(v) {
+  const d = v.today;
+  if (!d) return [];
+  const parts = [];
+  if (d.work >= 60_000) parts.push(`<span class="num">${span(d.work)}</span>`);
+  if (d.commits) parts.push(`커밋 <span class="num">${d.commits}</span>`);
+  if (d.compacts) parts.push(`압축 <span class="num">${d.compacts}</span>`);
+  if (parts.length) parts[0] = `오늘 ${parts[0]}`;
+  return parts;
 }
 
 /** git 상태 (SPEC 14.11): 브랜치 · 바뀐 파일(새 파일 포함) · ↑올리지 않은 · ↓받지 않은 커밋 · 충돌
@@ -114,9 +136,13 @@ export function statusTime(v) {
   return v.status === 'pending' && v.busy ? `${v.shell != null ? '셸' : '작업 중'} · ${t}` : t;
 }
 
+/** 덩어리들 — 좁으면 덩어리 사이에서 줄이 바뀐다 (.g-b · app.css) */
+const chunks = (parts) => parts.map((p) => `<span class="g-b">${p}</span>`).join('');
+
+/** 폰 줄의 셋째 줄: 오늘 한 일 · git 상태 (둘 다 없으면 없음) */
 const gitRow = (v) => {
-  const g = gitLine(v, true);
-  return g ? `<div class="row2-g">${g}</div>` : '';
+  const parts = [...todayParts(v), gitLine(v, true)].filter(Boolean);
+  return parts.length ? `<div class="row2-g">${chunks(parts)}</div>` : '';
 };
 
 function sessionRow(v) {
@@ -289,7 +315,7 @@ function sessionsTable() {
       const cells = actions
         ? `<td>${modelSelect(v)}</td><td>${effortSelect(v)}</td><td>${acSelect(v)}</td>`
         : `<td>${esc(POLICY[v.model])}</td><td>${esc(v.effort)}</td><td>${acLabel(v.autocompact)}</td>`;
-      return `<tr><td class="n num muted">${v.order}</td><td><b>${esc(v.title)}</b>${tagsOf(v)}</td><td class="dir">${esc(v.dir)}${v.git ? `<div class="git-l">${gitLine(v)}</div>` : ''}</td><td><span class="${cls}">${label}</span>${time ? ` <span class="muted">${time}</span>` : ''}</td>${cells}<td class="n num">${v.actual ? tokens(v.actual.ctx) : ''}</td>${actions ? `<td class="ops">${powerSwitch(v)}${rowMenu(v)}</td>` : ''}</tr>`;
+      return `<tr><td class="n num muted">${v.order}</td><td><b>${esc(v.title)}</b>${tagsOf(v)}</td><td class="dir">${esc(v.dir)}${v.git ? `<div class="git-l">${gitLine(v)}</div>` : ''}${v.today ? `<div class="git-l">${chunks(todayParts(v))}</div>` : ''}</td><td><span class="${cls}">${label}</span>${time ? ` <span class="muted">${time}</span>` : ''}${v.idleCompactAt ? `<div class="git-l">${idleCompactText(v)}</div>` : ''}</td>${cells}<td class="n num">${v.actual ? tokens(v.actual.ctx) : ''}</td>${actions ? `<td class="ops">${powerSwitch(v)}${rowMenu(v)}</td>` : ''}</tr>`;
     })
     .join('');
   const head = `<th class="n h-n">#</th><th class="h-name">세션</th><th class="h-dir">폴더</th><th class="h-st">상태</th><th class="h-model">모델</th><th class="h-eff">effort</th><th class="h-ac">자동 압축</th><th class="n h-ctx">문맥</th>${actions ? '<th class="h-ops"></th>' : ''}`;
@@ -317,15 +343,22 @@ function loginCard() {
   return `<section class="card ask-card">${cardHead('info', '로그인', st)}<div class="row2"><div class="row2-a"><div class="row2-t">${when}</div><div class="row2-s num">claude auth login</div></div></div></section>`;
 }
 
+/** API 장애 같음 (SPEC 14.12): 여러 세션이 한꺼번에 API 오류 · 응답 없음 — 있을 때만 맨 위 */
+function outageCard() {
+  const o = data.status.outage;
+  if (!o) return '';
+  return `<section class="card ask-card">${cardHead('info', 'API 장애 같음', `<span class="st-bad num">${ago(data.status.now - o.since)}</span>`)}<div class="row2"><div class="row2-a"><div class="row2-t">세션 <span class="num">${o.slots}</span>개</div><div class="row2-s">${o.why.map(esc).join(' · ')}</div></div></div></section>`;
+}
+
 export function sessionsScreen(phone) {
   const s = data.status;
   if (phone) {
     const list = scopeSlots();
     const meta = [`<span class="num">${list.length}</span>`, ...reservations().map((r) => `<span class="st-pend">${r}</span>`)].join(' · ');
     const seg = groupSeg();
-    return `${askCard()}${loginCard()}${modelCard(false)}<section class="card">${cardHead('list', '세션', meta, bulkButton(true))}${seg ? `<div class="grp-row">${seg}</div>` : ''}${list.map(sessionRow).join('')}</section>`;
+    return `${askCard()}${outageCard()}${loginCard()}${modelCard(false)}<section class="card">${cardHead('list', '세션', meta, bulkButton(true))}${seg ? `<div class="grp-row">${seg}</div>` : ''}${list.map(sessionRow).join('')}</section>`;
   }
   const recent = data.recent || [];
   const log = `<section class="card">${cardHead('clock', '로그', '', '<a class="lnk" href="#log" data-tab="log">전체</a>')}${recent.length ? recent.map(evRow).join('') : '<div class="empty">없음</div>'}</section>`;
-  return `${pageHead('list', '세션', s.slots.length)}${askCard()}${loginCard()}<div class="grid2">${modelCard(true)}${log}</div>${sessionsTable()}`;
+  return `${pageHead('list', '세션', s.slots.length)}${askCard()}${outageCard()}${loginCard()}<div class="grid2">${modelCard(true)}${log}</div>${sessionsTable()}`;
 }

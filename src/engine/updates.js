@@ -30,10 +30,13 @@ class UpdateManager {
       const wantLatest = this.m.cfg.updateCheck !== false;
       const [latest, installed] = await Promise.allSettled([wantLatest ? this.fns.fetchLatest(u.channel) : Promise.resolve(null), this.fns.installedVersion(this.m.cfg)]);
       const prev = u.latest;
+      const prevInstalled = u.installed;
       if (latest.status === 'fulfilled' && latest.value) u.latest = latest.value;
       if (installed.status === 'fulfilled') u.installed = installed.value;
       u.error = latest.status === 'rejected' ? `최신 확인 실패 · ${latest.reason.code || 'error'}` : installed.status === 'rejected' ? `설치 버전 확인 실패 · ${installed.reason.code || 'error'}` : null;
       u.checkedAt = this.m.now();
+      // Claude Code 가 스스로 업데이트했다 (자동 업데이트 채널) — 형식 점검이 그 버전을 본다 (SPEC 14.12)
+      if (prevInstalled && u.installed && u.installed !== prevInstalled && !u.updating) this.m.events.append({ kind: 'system', action: 'Claude Code 바뀜', text: `${prevInstalled} → ${u.installed}` });
       if (u.latest && u.installed && cmpVer(u.latest, u.installed) > 0 && u.latest !== prev) this.m.events.append({ kind: 'system', action: '업데이트 있음', text: `${u.installed} → ${u.latest}` });
     } finally {
       u.checking = false;

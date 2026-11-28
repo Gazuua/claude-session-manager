@@ -59,6 +59,7 @@ class StallWatch {
       seen.add(v.id);
       if (this.told.get(v.id) === s.at) return;
       this.told.set(v.id, s.at);
+      if (s.kind === 'reply' && this.m.outage && this.m.outage.note(v.id, 'stall', t)) return; // 여러 세션이 같이 멈춤 → 「API 장애 같음」 하나로 (outage.js)
       this.m.events.append({ kind: 'system', level: 'warn', action: '멈춘 듯', slot: v.id, text: `${LOG_TEXT[s.kind]} · ${Math.round(s.ms / 60_000)}분째 기록 없음` });
     });
     for (const id of [...this.told.keys()]) if (!seen.has(id)) this.told.delete(id); // 다시 움직였다 → 다음 멈춤은 또 알린다

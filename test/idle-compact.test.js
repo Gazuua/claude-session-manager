@@ -60,7 +60,7 @@ test('기록 (2.1.332 실제): 압축 줄은 auto · 바로 뒤 알림 줄로 �
   const sum = emptySummary();
   assert.equal(reduce(sum, boundary('2026-11-28T01:17:15.115Z')).trigger, 'auto');
   const r = reduce(sum, note('2026-11-28T01:17:15.437Z'));
-  assert.deepEqual(r, { k: 'compact', t: Date.parse('2026-11-28T01:17:15.115Z'), trigger: 'idle', pre: 566107, post: 17926 });
+  assert.deepEqual(r, { k: 'compact', t: Date.parse('2026-11-28T01:17:15.115Z'), trigger: 'idle', pre: 566107, post: 17926, note: true });
   assert.equal(sum.lastCompact.trigger, 'idle');
   assert.equal(reduce(sum, note('2026-11-28T01:17:16Z')).k, 'idleNote', '두 번 세지 않는다');
   const old = emptySummary();

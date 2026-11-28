@@ -629,3 +629,13 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
 - 언제: 마지막 요청 뒤 1시간 캐시의 0.9 (54분) · 오늘 두 번(이 세션 · 다른 세션 하나) 모두 마지막 응답 54분 뒤 · 그 사이 사람 입력 없음
 - 다시 셈: 기록 30개 · 압축 auto 144 · manual 19 · 쉴 때 압축 알림 74 · 「자리 비운 사이 써 둔 요약」 알림 0 → 10.44 의 「0번」은 틀림 (이 세션만 5번)
 - 고침: 알림 줄이 정해 둔 문구로 시작하는지만 보고(대화 내용 아님) 1분 안의 앞선 auto 압축을 쉴 때 압축으로 → 그 숫자로 로그. 실제 기록 둘에 돌려 12번 모두 잡힘. 데몬은 새 줄만 로그하므로 지나간 것은 적지 않는다
+
+### 10.47 기록 형식 점검 · API 오류 · 오늘 한 일의 근거 (2.1.332 · 2026-11-28)
+- API 오류 종류 (claude.exe 의 목록): `authentication_failed · oauth_org_not_allowed · account_on_hold · verification_required · billing_error · rate_limit · overloaded · invalid_request · model_not_found · server_error · unknown · max_output_tokens · cloud_credential_error`. 로그인이 끝나면 `authentication_failed` 「your claude.ai login expired … Run `claude auth login`」 (로그인 확인 login.js 가 이미 잡는다)
+- 이 PC 기록 30개의 API 오류 줄: `rate_limit` 17 · `invalid_request` 1 — 과부하 · 서버 오류는 한 번도 없었다 (장애 묶기는 코드의 목록으로 · 시험은 가짜 값)
+- 압축 trigger 값: `manual · auto · idle · precompute · plugin` (plugin = 플러그인이 시킨 압축)
+- 형식 점검을 실제 기록에 돌림: 2.1.317 ~ 2.1.332 응답 줄 85,686개 모두 모델 · usage 읽힘 · 모르는 압축 · 오류 종류 0 → 지금은 경고 없음
+- 턴 시간 줄(`turn_duration · durationMs`)은 사람이 친 말로 시작한 턴에만: 워크트리 세션 둘은 오늘 응답 61 · 50줄인데 턴 시간 줄 0 (알림 · 다른 세션 메시지로 시작한 턴) → 일한 시간은 감시가 `작업 중`을 잰다
+- 오늘 처음 값(응답 줄 사이 5분 이하의 합)을 실제 기록에: 이 세션 3시간 30분 · 다른 세션 1시간 23분 · 거꾸로 읽기 2 ~ 32ms (111 ~ 235MB 파일 · 오늘 것만 읽고 멈춤)
+- 캐시 길이: 응답 줄 usage 의 `cache_creation.ephemeral_1h_input_tokens` · `ephemeral_5m_input_tokens` — 오늘 떠 있는 세션 모두 1시간
+- 오늘 커밋 (reflog): 이 저장소 22 = `git rev-list --count --since=오늘 0시 HEAD` 22

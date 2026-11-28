@@ -46,7 +46,7 @@ function slot(order, id, title, over = {}) {
 
 function status() {
   const slots = [
-    slot(1, 'sm', 'manager', { protected: true, status: 'busy', busy: true, since: NOW - 40 * MIN, stall: { at: NOW - 18 * MIN, kind: 'reply' }, git: { branch: 'main', detached: false, upstream: 'origin/main', ahead: 2, behind: 0, changed: 3, untracked: 1, conflicts: 0 } }),
+    slot(1, 'sm', 'manager', { protected: true, status: 'busy', busy: true, since: NOW - 40 * MIN, stall: { at: NOW - 18 * MIN, kind: 'reply' }, git: { branch: 'main', detached: false, upstream: 'origin/main', ahead: 2, behind: 0, changed: 3, untracked: 1, conflicts: 0, today: 4 }, today: { work: 211 * MIN, commits: 4, compacts: 2 } }),
     slot(2, 'ask1', 'proj-ask', { group: 'hq', status: 'ask', busy: true, since: NOW - 4 * MIN, ask: { reason: '선택 창' }, git: { branch: 'feat/tray-toast', detached: false, upstream: null, ahead: 0, behind: 0, changed: 0, untracked: 0, conflicts: 0 } }),
     slot(3, 'lim', 'proj-limit', { group: 'hq', status: 'limit', model: 'fable', target: FABLE, launched: FABLE, stopped: { fable: true, t: NOW - 30 * MIN }, actual: { model: 'Fable 5.2', family: 'fable', effort: null, ctx: 229000, lastAt: NOW - 31 * MIN } }),
     slot(4, 'pend', 'proj-pending', { group: 'hq', status: 'pending', busy: true, pending: true, launched: FABLE, since: NOW - 2 * MIN }),
@@ -61,7 +61,7 @@ function status() {
       ],
     }),
     slot(6, 'off', 'proj-off', { status: 'off', running: false, wrapper: false, tab: false, since: null, actual: null, rc: null, version: null, effort: 'high', autocompact: { enabled: false, window: 'auto' } }),
-    slot(7, 'leg', 'proj-legacy', { wrapper: false, legacy: true, manual: true, model: 'sonnet', target: { model: 'sonnet', effort: null, autocompact: AC }, launched: null }),
+    slot(7, 'leg', 'proj-legacy', { wrapper: false, legacy: true, manual: true, model: 'sonnet', target: { model: 'sonnet', effort: null, autocompact: AC }, launched: null, idleCompactAt: NOW + 7 * MIN, today: { work: 48 * MIN, commits: 0, compacts: 0 } }),
     slot(8, 'ask2', 'proj-input', { group: '앱', status: 'ask', busy: true, since: NOW - 40e3, ask: { reason: '입력 요청' }, rc: null }),
   ];
   const cmdsOf = (x) => (!x.running || !x.wrapper || ['limit', 'glimit', 'check', 'off'].includes(x.status) ? [] : x.status === 'ask' ? ['stop'] : x.busy && x.status !== 'shell' ? ['finish', 'stop'] : ['resume']);
@@ -72,6 +72,7 @@ function status() {
     tz: 'Asia/Seoul',
     daemon: { version: '0.0.1', startedAt: NOW - 3 * 3600e3 - 5 * MIN, pid: 1234, dryRun: false, config: 'config.json', claudeVersion: '2.1.322', procCheck: 'ok' },
     updates: { channel: 'latest', installed: '2.1.322', latest: '2.1.330', checkedAt: NOW - MIN, error: null, checking: false, updating: false, outdated: 3 },
+    outage: { since: NOW - 12 * MIN, slots: 3, why: ['응답 없음', '과부하'] }, // API 장애 같음 카드 (SPEC 14.12)
     login: { loggedIn: true, expiresAt: NOW + 5 * 86400e3 + 4 * 3600e3, checkedAt: NOW - MIN, error: null, checking: false, level: 'soon' }, // 로그인 만료 카드 (7일 안)
     usage: { fiveHour: { pct: 42, resetsAt: NOW + 2 * 3600e3 + 13 * 60e3 }, sevenDay: { pct: 83, resetsAt: NOW + 2 * 86400e3 + 3 * 3600e3 }, at: NOW - 20e3 }, // 사용량 (SPEC 14.9)
     push: { publicKey: 'B' + 'A'.repeat(86), groups: { ask: true, mode: true, usage: true, warn: false }, quiet: { enabled: true, from: 23, to: 8, keep: 'ask', now: false }, devices: [{ id: '0123456789ab', name: 'Android · Chrome', at: NOW - 86400e3 }, { id: 'ba9876543210', name: 'Windows · Edge', at: NOW - 2 * 86400e3 }], askDelaySec: 30 }, // 폰 알림 (SPEC 14.8)

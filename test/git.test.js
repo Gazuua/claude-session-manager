@@ -67,7 +67,7 @@ test('감시: 1분에 한 바퀴 · 하나씩 · 겹치지 않음 · 못 읽으�
   let fail = false;
   let calls = 0;
   const m = {
-    cfg: { workspace: dir, gitStatus: true },
+    cfg: { workspace: dir, gitStatus: true, fableReset: { tz: 'Asia/Seoul' } },
     slots: [{ id: 'a', dir: 'a' }, { id: 'b', dir: 'b' }, { id: 'c', dir: 'none' }],
     now: () => t,
     warnOnce: (k, r) => warns.push([k, r.action]),
@@ -78,10 +78,12 @@ test('감시: 1분에 한 바퀴 · 하나씩 · 겹치지 않음 · 못 읽으�
       if (fail && d.endsWith('b')) throw Object.assign(new Error('x'), { code: 'ETIMEDOUT' });
       return d.endsWith('a') ? parseStatus(OUT) : null;
     },
+    commits: async (d, since) => (assert.equal(since, Date.parse('1970-01-01T15:00:00Z') - 86_400_000, '오늘 0시 (서울)'), 3),
   });
   try {
     await w.tick(t);
     assert.equal(w.view('a').branch, 'feat/tray');
+    assert.equal(w.view('a').today, 3, '오늘 커밋');
     assert.equal(w.view('b'), null, '저장소 아님');
     assert.equal(w.view('c'), null, '폴더 없음');
     assert.equal(calls, 2);

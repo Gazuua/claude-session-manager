@@ -5,7 +5,8 @@
  *   /model · /effort 결과 이름 · 압축 숫자. session-owner · last-prompt · api-request · attachment 줄은 파싱조차 하지 않는다
  * - Fable 한도: 문구(text) · apiError · rateLimitType(둘 다 그때 모델이 Fable 일 때만) 세 규칙 (SPEC 7.4 · FINDINGS 10.9 · 10.35)
  *   + 압축(/compact)이 Fable 한도로 실패한 줄 (compactErr — 그 세션이 멈춘 것은 아니다 · 압축만 안 됐다)
- * - 쉴 때 압축: 압축 줄은 trigger auto 그대로 · 바로 뒤의 Claude Code 알림 줄(informational)이 정해 둔 문구로 시작하는지만 본다 (FINDINGS 10.46) */
+ * - 쉴 때 압축: 압축 줄은 trigger auto 그대로 · 바로 뒤의 Claude Code 알림 줄(informational)이 정해 둔 문구로 시작하는지만 본다 (FINDINGS 10.46)
+ * - 형식 점검 (formatCheck · SPEC 14.12): 버전마다 응답 줄에서 모델 · 문맥을 읽었는지 · 모르는 압축 · 오류 종류 — 자동 업데이트로 형식이 바뀌면 알아채게 */
 const { modelFamily, modelLabel } = require('./models.js');
 
 // 문구는 버전마다 바뀌었다: "You've reached your Fable limit. Run /usage-credits …" (11-11) → "You've hit your Fable limit · resets Nov 28, 1pm …" (2.1.332 · 11-26)
@@ -18,6 +19,11 @@ const MARKERS = ['"type":"assistant"', '"subtype":"local_command"', '"subtype":"
 // 쉴 때 압축 뒤에 Claude Code 가 붙이는 알림 (2.1.332 · 쉬는 동안 · 자리 비운 사이 써 둔 요약) — 압축 줄 자체는 trigger auto 다 (FINDINGS 10.46)
 const IDLE_NOTES = ['Compacted while idle, before the prompt cache expired', 'Compacted using a summary written while you were away'];
 const IDLE_NOTE_GAP_MS = 60_000; // 압축 줄과 알림 줄 사이 (실제 0.3초)
+// 아는 값 (2.1.332 의 claude.exe) — 이 밖의 값이 보이면 형식 점검이 알린다
+const COMPACT_TRIGGERS = ['manual', 'auto', 'idle', 'precompute', 'plugin'];
+const API_ERRORS = ['authentication_failed', 'oauth_org_not_allowed', 'account_on_hold', 'verification_required', 'billing_error', 'rate_limit', 'overloaded', 'invalid_request', 'model_not_found', 'server_error', 'unknown', 'max_output_tokens', 'cloud_credential_error'];
+const VER_RE = /^\d{1,4}\.\d{1,4}\.\d{1,6}$/;
+const oddOf = (v) => (typeof v === 'string' ? v.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24) || '?' : typeof v);
 
 const num = (v) => (Number.isFinite(v) ? v : 0);
 const str = (v) => (typeof v === 'string' ? v : null);
@@ -70,7 +76,10 @@ function classify(j) {
     const ctx = num(u.input_tokens) + num(u.cache_creation_input_tokens) + num(u.cache_read_input_tokens);
     const content = j.message && Array.isArray(j.message.content) ? j.message.content : [];
     const tool = content.some((c) => c && c.type === 'tool_use'); // 도구 호출 (종류만 · 멈춘 세션 SPEC 14.10)
-    return { k: 'a', t, model, effort: str(j.effort), ctx: ctx || null, tool };
+    // 프롬프트 캐시 길이 (쉴 때 압축은 1시간 캐시일 때만 · SPEC 6.6) — 이번 요청이 캐시를 새로 썼을 때만 안다
+    const cc = u.cache_creation || {};
+    const ttl = num(cc.ephemeral_1h_input_tokens) > 0 ? '1h' : num(cc.ephemeral_5m_input_tokens) > 0 ? '5m' : null;
+    return { k: 'a', t, model, effort: str(j.effort), ctx: ctx || null, tool, ttl };
   }
   if (j.type === 'system') {
     if (j.subtype === 'local_command' && j.commandRun && typeof j.commandRun.command === 'string') {
@@ -113,6 +122,7 @@ function emptySummary() {
     lastEffortCmd: null, // { t, level }
     lastCompact: null, // { t, trigger, pre, post }
     lastTurn: null, // t
+    lastTtl: null, // 마지막으로 안 프롬프트 캐시 길이 '1h' · '5m'
     lastErr: null, // { t, apiError, error }
   };
 }
@@ -131,7 +141,10 @@ const later = (prev, t) => !prev || t >= (typeof prev === 'number' ? prev : prev
 function reduce(sum, r) {
   switch (r.k) {
     case 'a':
-      if (later(sum.lastAssistant, r.t)) sum.lastAssistant = { t: r.t, model: r.model, effort: r.effort, ctx: r.ctx, tool: !!r.tool };
+      if (later(sum.lastAssistant, r.t)) {
+        sum.lastAssistant = { t: r.t, model: r.model, effort: r.effort, ctx: r.ctx, tool: !!r.tool };
+        if (r.ttl) sum.lastTtl = r.ttl;
+      }
       if (modelFamily(r.model) === 'fable' && later(sum.lastFableOk, r.t)) sum.lastFableOk = r.t;
       break;
     case 'limit': {
@@ -165,7 +178,7 @@ function reduce(sum, r) {
       const c = sum.lastCompact;
       if (!c || c.trigger !== 'auto' || r.t < c.t || r.t - c.t > IDLE_NOTE_GAP_MS) break;
       c.trigger = 'idle';
-      return { k: 'compact', t: c.t, trigger: 'idle', pre: c.pre, post: c.post };
+      return { k: 'compact', t: c.t, trigger: 'idle', pre: c.pre, post: c.post, note: true }; // note = 압축 줄은 이미 셌다 (오늘 한 일)
     }
     default:
   }
@@ -188,7 +201,28 @@ function currentOf(sum) {
   const lim = sum.lastLimit;
   const after = Math.max(a ? a.t : 0, mc ? mc.t : 0);
   const stoppedByLimit = lim && lim.t > after ? lim : null;
-  return { model, effort, ctx, stoppedByLimit, lastAt: a ? a.t : null, tool: !!(a && a.tool) };
+  return { model, effort, ctx, stoppedByLimit, lastAt: a ? a.t : null, tool: !!(a && a.tool), ttl: sum.lastTtl || null, compactAt: c ? c.t : null };
 }
 
-module.exports = { parseLine, classify, reduce, emptySummary, currentOf };
+/** 형식 점검 (SPEC 14.12): JSON 한 줄 → { ver, what, ok, odd? } | null — 내용은 보지 않고 필드가 있는지 · 아는 값인지만
+ *  what: a = 이 세션의 응답 줄 (모델 · usage 를 읽었나) · compact = 압축 줄 (아는 trigger · 숫자) · err = API 오류 줄 (아는 종류) */
+function formatCheck(j) {
+  if (!j || typeof j !== 'object' || !VER_RE.test(j.version || '')) return null;
+  const ver = j.version;
+  if (j.type === 'assistant') {
+    if (j.isSidechain === true) return null;
+    if (j.isApiErrorMessage === true) return API_ERRORS.includes(j.error) || j.error === undefined ? { ver, what: 'err', ok: true } : { ver, what: 'err', ok: false, odd: oddOf(j.error) };
+    const msg = j.message || {};
+    if (msg.model === '<synthetic>') return null;
+    const u = msg.usage;
+    return { ver, what: 'a', ok: typeof msg.model === 'string' && !!msg.model && !!u && Number.isFinite(u.input_tokens) };
+  }
+  if (j.type === 'system' && j.subtype === 'compact_boundary') {
+    const m = j.compactMetadata || {};
+    if (!COMPACT_TRIGGERS.includes(m.trigger)) return { ver, what: 'compact', ok: false, odd: oddOf(m.trigger) };
+    return { ver, what: 'compact', ok: Number.isFinite(m.preTokens) };
+  }
+  return null;
+}
+
+module.exports = { parseLine, classify, reduce, emptySummary, currentOf, formatCheck };

@@ -68,10 +68,20 @@ function blockedUntil(limit, fableReset) {
 
 const pad = (n) => String(n).padStart(2, '0');
 
+/** 그 시각이 든 현지 날짜 `2026-11-28` · 그날 0시(UTC ms) — 오늘 한 일 (SPEC 14.13) */
+const dayKey = (ms, tz) => {
+  const p = tzParts(ms, tz);
+  return `${p.y}-${pad(p.mo)}-${pad(p.d)}`;
+};
+function dayStart(ms, tz) {
+  const p = tzParts(ms, tz);
+  return zonedToUtc(p.y, p.mo, p.d, 0, 0, tz);
+}
+
 /** 2026-11-14 (토) 13:00 (DESIGN 2.3 · hyper_hq 6.2.3) */
 function fmtStamp(ms, tz) {
   const p = tzParts(ms, tz);
   return `${p.y}-${pad(p.mo)}-${pad(p.d)} (${KO_WD[p.wd]}) ${pad(p.h)}:${pad(p.mi)}`;
 }
 
-module.exports = { tzParts, nextWeekly, blockedUntil, fmtStamp };
+module.exports = { tzParts, nextWeekly, blockedUntil, fmtStamp, dayKey, dayStart };

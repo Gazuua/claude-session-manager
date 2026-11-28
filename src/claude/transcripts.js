@@ -7,9 +7,13 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { modelFamily } = require('./models.js');
-const { parseLine, classify, reduce, emptySummary, currentOf } = require('./transcript-lines.js');
+const { parseLine, classify, reduce, emptySummary, currentOf, formatCheck } = require('./transcript-lines.js');
 
 const NL = 0x0a;
+// 오늘 한 일을 처음 셀 때 볼 줄 (응답 · 압축)
+const DAY_MARKERS = ['"type":"assistant"', '"subtype":"compact_boundary"'].map((s) => Buffer.from(s));
+const DAY_GAP_MS = 5 * 60_000; // 응답 줄 사이가 이보다 짧으면 일하던 시간으로 본다
+const FMT_KEEP = 4; // 형식 점검: 최근 버전 몇 개만
 
 /** 끝(endOffset)에서부터 거꾸로 줄을 넘긴다. onLine(buf) 가 false 를 돌려주면 멈춘다 */
 function scanBackward(fd, endOffset, onLine, { chunk = 4 * 1024 * 1024, maxBytes = Infinity } = {}) {
@@ -64,6 +68,58 @@ class TranscriptTracker {
     this.seen = 0; // 파싱한 줄 수
     this.lastScan = null; // { kind, bytes, ms }
     this.fileAt = null; // 기록 파일이 마지막으로 바뀐 때 (멈춘 세션 · SPEC 14.10)
+    this.fmt = new Map(); // 형식 점검 (SPEC 14.12): 버전 → { a, aOk, odd: Map('what:값' → 수) } · 새로 붙은 줄만
+  }
+
+  /** 새 줄 하나의 형식 점검을 센다 */
+  countFormat(j) {
+    const c = formatCheck(j);
+    if (!c) return;
+    let f = this.fmt.get(c.ver);
+    if (!f) {
+      f = { a: 0, aOk: 0, odd: new Map() };
+      this.fmt.set(c.ver, f);
+      if (this.fmt.size > FMT_KEEP) this.fmt.delete(this.fmt.keys().next().value);
+    }
+    if (c.what === 'a') {
+      f.a++;
+      if (c.ok) f.aOk++;
+    } else if (!c.ok) {
+      const k = `${c.what}:${c.odd || '?'}`;
+      f.odd.set(k, (f.odd.get(k) || 0) + 1);
+    }
+  }
+
+  /** 오늘 한 일 처음 세기 (SPEC 14.13 · 이 기능이 들어온 날 한 번): end(읽은 자리)에서 거꾸로 since 까지
+   *  일한 시간 = 이 세션 응답 줄 사이가 5분 이하인 구간의 합 (그 뒤로는 감시가 「작업 중」을 잰다) · 압축 수
+   *  줄은 대체로 시각 순이라 since 보다 한 시간 넘게 이른 줄이 나오면 멈춘다 */
+  scanDay(since, end = this.offset, { maxBytes = 256 * 1024 * 1024 } = {}) {
+    const out = { work: 0, compacts: 0 };
+    let next = null; // 거꾸로 읽으니 바로 뒤 응답 시각
+    if (!Number.isInteger(end) || end <= 0) return out;
+    const fd = fs.openSync(this.file, 'r');
+    try {
+      scanBackward(
+        fd,
+        end,
+        (buf) => {
+          if (!DAY_MARKERS.some((m) => buf.indexOf(m) !== -1)) return true;
+          const j = parseLine(buf);
+          const r = j && classify(j);
+          if (!r) return true;
+          if (r.t < since) return r.t >= since - 3_600_000;
+          if (r.k === 'a') {
+            if (next !== null && next - r.t <= DAY_GAP_MS && next >= r.t) out.work += next - r.t;
+            next = r.t;
+          } else if (r.k === 'compact') out.compacts++;
+          return true;
+        },
+        { maxBytes },
+      );
+    } finally {
+      fs.closeSync(fd);
+    }
+    return out;
   }
 
   /** 새 줄을 읽어 요약에 넣고, 새로 생긴 기록(처음 읽을 때는 빈 배열)을 돌려준다 */
@@ -148,6 +204,7 @@ class TranscriptTracker {
         if (j === undefined) this.parseFails++;
         else if (j) {
           this.seen++;
+          this.countFormat(j);
           const r = classify(j);
           if (r) out.push(reduce(this.summary, r));
         }

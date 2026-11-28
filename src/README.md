@@ -45,12 +45,12 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | 파일 | 하는 일 |
 |---|---|
 | `lib/store.js` | 파일 저장(임시 파일 → 이름 바꾸기) · 이벤트 로그 · 토큰 |
-| `lib/schedule.js` | 시간대 계산 · 주간 초기화 시각 · 복귀 시각 |
+| `lib/schedule.js` | 시간대 계산 · 주간 초기화 시각 · 복귀 시각 · 현지 날짜 · 그날 0시 |
 | `lib/env.js` | claude 에 넘길 환경 변수 정리 (세션 변수 빼기) |
 | `lib/format.js` | 로그 글자: 걸린 시간 · 토큰 수 |
 | `lib/paths.js` | 경로 비교 `normDir` (같은 폴더인지) |
 | `lib/webpush.js` | Web Push 보내기: 내용 암호화(RFC 8291) · VAPID 서명(RFC 8292) · 정해 둔 푸시 서버 주소만 |
-| `lib/git.js` | git 상태 읽기 (브랜치 · 앞뒤 커밋 · 바뀐 파일 수) — 인덱스 잠금을 안 잡고 저장소 설정의 프로그램을 안 띄움 · 파일 이름은 안 받음 |
+| `lib/git.js` | git 상태 읽기 (브랜치 · 앞뒤 커밋 · 바뀐 파일 수) · 오늘 만든 커밋 수 (reflog · 제목 앞 18칸만) — 인덱스 잠금을 안 잡고 저장소 설정의 프로그램을 안 띄움 · 파일 이름은 안 받음 |
 | `lib/woff2.js` | WOFF2 → TrueType (Brotli · glyf/loca 되돌리기) — PC 트레이 알림 창이 화면 글꼴을 쓰게 (`bin/tray-font.js`) |
 
 ### claude/ — Claude Code 를 아는 곳
@@ -59,7 +59,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `claude/registry.js` | 세션 목록 `~/.claude/sessions/<pid>.json` 읽기 · 생존 확인 · 슬롯 짝짓기 |
 | `claude/projects.js` | 기록 파일 찾기 `~/.claude/projects` (sessionId · 폴더의 최근 대화) |
 | `claude/transcript-lines.js` | 기록 한 줄 → 작은 기록 → 요약 · 한도 판정 (값만 · **기록 형식이 바뀌면 고칠 곳**) |
-| `claude/transcripts.js` | 기록(jsonl) 따라 읽기: 처음엔 끝에서 거꾸로 · 그다음엔 새 줄만 (대화 내용은 안 읽음) |
+| `claude/transcripts.js` | 기록(jsonl) 따라 읽기: 처음엔 끝에서 거꾸로 · 그다음엔 새 줄만 (대화 내용은 안 읽음) · 버전마다 형식 점검 수 · 오늘 한 일 처음 세기 |
 | `claude/models.js` | 모델 이름표 (`FAMILY_LABEL` · 화면 이름 · 계열) |
 | `claude/launchspec.js` | 실행 사양(모델 · effort · 자동 압축) → claude 인자 · 로그 글자 |
 | `claude/launchplan.js` | 래퍼가 무엇을 실행할지 (이어서 · 새 대화 · 첫 입력) |
@@ -85,7 +85,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | 파일 | 하는 일 |
 |---|---|
 | `engine/monitor.js` | 점검 루프 · 화면용 묶음(snapshot) · 밖에서 부르는 것(API 가 쓰는 메서드)을 한곳에 |
-| `engine/records.js` | 슬롯 세션 기록 따라가기 · Fable 한도 감지 · 처음 뜰 때 모드 판단 |
+| `engine/records.js` | 슬롯 세션 기록 따라가기 · Fable 한도 감지 · 처음 뜰 때 모드 판단 · API 오류 → 장애 묶기 · 형식 점검 경고 · 오늘 한 일(작업 중 시간 · 압축 수) |
 | `engine/mode.js` | 자동 전환(한도 → Opus · 초기화 → Fable) · 수동 전환 · probe |
 | `engine/restarter.js` | 재시작 대기열 (쉴 때 · 지금 · 횟수 제한 · 하나씩) · 켜기(꺼진 세션 띄우기 — 새 탭 · 그 탭에서) |
 | `engine/wrappers.js` | `bin/tab.js` 와 주고받기 (plan · report · 래퍼 · 셸 등록 · 손으로 띄운 claude 받아들이기) |
@@ -100,9 +100,10 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/notify.js` | 폰 알림: 로그에서 답 대기 · 모드 · 경고를 골라 알림을 켠 기기로 · 기기 구독 `data/push.json` · 쉬는 시간 · 1분 한도 |
 | `engine/usage.js` | 사용량: 파일이 바뀌면 다시 읽기 · 화면 값 · 세션 한도 90% · 주간 80% 를 넘으면 한 주기에 한 번 로그 (→ 폰 알림) |
 | `engine/login.js` | 로그인 만료: 한 시간마다 확인 · 7일 전부터 알림 · 로그는 단계가 바뀔 때 한 번 |
-| `engine/git.js` | 세션 폴더의 git 상태: 1분마다 슬롯을 하나씩 (기다리지 않음) · 화면 값 |
+| `engine/git.js` | 세션 폴더의 git 상태: 1분마다 슬롯을 하나씩 (기다리지 않음) · 오늘 만든 커밋 수 (reflog) · 화면 값 |
+| `engine/outage.js` | API 장애 묶기: 10분 안에 세션 둘 이상이 API 오류 · 응답 없음 → 「API 장애 같음」 하나 · 끝나면 「API 장애 끝」 · 세션 화면 맨 위 카드 |
 | `engine/stall.js` | 멈춘 세션: 작업 중인데 기록(부속 에이전트 기록까지)이 오래 안 늘어남 · 응답 없음 15분 · 도구 실행 60분 · 카드 표시 + 경고 한 번 |
-| `engine/views.js` | 화면용 슬롯 상태 · 상태 이름 우선순위 (값만 받아 값만 돌려줌) |
+| `engine/views.js` | 화면용 슬롯 상태 · 상태 이름 우선순위 · 쉴 때 압축 예정 · 오늘 한 일 (값만 받아 값만 돌려줌) |
 | `engine/state.js` | 데몬 상태 파일 `data/state.json` |
 
 ### server/ — HTTP

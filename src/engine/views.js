@@ -3,6 +3,7 @@
  * 상태 이름(status)과 우선순위는 여기 한 곳에서 정한다 — 화면(web/js/state.js 의 ST)은 이 이름만 안다
  * 값만 받아 값만 돌려준다 (파일 · 프로세스를 보지 않는다) */
 const { computeSpec, sameSpec } = require('../claude/launchspec.js');
+const { dayKey } = require('../lib/schedule.js');
 const { FAMILY_LABEL } = require('../claude/models.js');
 
 /** 한도 오류로 멈춰 있는가: 기록의 마지막이 한도 오류다 (cur.stoppedByLimit)
@@ -110,4 +111,29 @@ function slotView({ slot, ent = null, live = null, cur = null, summary = null, w
   };
 }
 
-module.exports = { slotView, statusOf, stoppedOf };
+/* 쉴 때 압축 예정 (SPEC 6.6 · Claude Code 2.1.332 · FINDINGS 10.46)
+ * Claude Code 는 1시간 캐시의 0.9(54분)가 지나면 압축한다 — 자동 압축 · 쉴 때 압축이 켜져 있고 문맥이 기준(20만 · 10만) 이상일 때
+ * 그 세션이 뜰 때 받은 사양으로 본다 (손으로 띄운 탭은 기본) · 대기 중일 때만 (작업 · 답 대기 중이면 Claude Code 가 하지 않는다)
+ * 실제 두 번: 마지막 응답 뒤 53분 39초 · 53분 57초 → 마지막 응답 + 54분 · 지나도 안 했으면(다른 이유로 안 함) 2분 뒤 지운다 */
+const IDLE_FIRE_MS = 54 * 60_000;
+const IDLE_MIN = { on: 200_000, '100k': 100_000 };
+function idleCompactAt(v, cur, st, t) {
+  if (!cur || v.status !== 'idle' || !cur.lastAt || cur.ttl !== '1h' || !cur.ctx) return null;
+  const ac = (v.wrapper && st.launchedSpec && st.launchedSpec.autocompact) || { enabled: true, idle: 'on' };
+  const min = ac.enabled === false ? null : IDLE_MIN[ac.idle || 'on'];
+  if (!min || cur.ctx < min) return null;
+  if (cur.compactAt && cur.compactAt >= cur.lastAt) return null; // 그 뒤 이미 압축
+  const at = cur.lastAt + IDLE_FIRE_MS;
+  return t - at > 2 * 60_000 ? null : at;
+}
+
+/** 오늘 한 일 (SPEC 14.13): 「작업 중」 시간 · 압축 수(state.days · records.js) · 오늘 만든 커밋(git reflog) — 다 0 이면 null */
+function todayOf(d, git, tz, t) {
+  const day = d && d.key === dayKey(t, tz) ? d : null;
+  const work = day ? day.work : 0;
+  const compacts = day ? day.compacts : 0;
+  const commits = git && Number.isInteger(git.today) ? git.today : 0;
+  return work >= 60_000 || compacts || commits ? { work, compacts, commits } : null;
+}
+
+module.exports = { slotView, statusOf, stoppedOf, idleCompactAt, todayOf };

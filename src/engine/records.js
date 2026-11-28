@@ -4,10 +4,12 @@
  * - 압축 · 탭에서 친 /model · /effort → 로그 · 시킨 압축이 5분 안에 안 보이면 경고
  * - 압축 실패(/compact 오류 줄) → 기한을 기다리지 않고 거둔다 (전환 전 압축이면 그대로 전환) · 이유가 Fable 한도면 Fable 한도로도 알린다 (FINDINGS 10.35)
  * - 데몬이 처음 뜰 때: 기록만 보고 지금 Fable 이 막혀 있는지 정한다 (initialMode · 관찰만)
+ * - API 오류(과부하 · 서버 오류) → 장애 묶기(outage.js) · 형식 점검(버전마다 · SPEC 14.12) · 오늘 한 일(「작업 중」 시간 · 압축 수 · state.days · SPEC 14.13)
  * 대화 내용은 읽지 않는다 — 줄의 형식 · 모델 · 시각 · 오류 종류만 (claude/transcripts.js · CLAUDE.md) */
 const { findTranscript } = require('../claude/projects.js');
 const { TranscriptTracker } = require('../claude/transcripts.js');
-const { blockedUntil, fmtStamp } = require('../lib/schedule.js');
+const { blockedUntil, fmtStamp, dayKey, dayStart } = require('../lib/schedule.js');
+const { OUTAGE_ERRORS } = require('./outage.js');
 const { kTok } = require('../lib/format.js');
 const { authError } = require('./login.js');
 
@@ -35,6 +37,8 @@ class Records {
     const tr = this.trackerFor(ent.sessionId);
     if (!tr) return { cur: null, summary: null };
     const first = tr.offset === null;
+    const days = this.m.state.days || (this.m.state.days = {});
+    if (!days[slot.id] && !first) this.fillDay(slot, tr, t); // 읽은 자리까지 · 그 뒤 새 줄은 onRecord 가 센다
     let recs = [];
     try {
       recs = tr.update();
@@ -43,8 +47,61 @@ class Records {
     }
     if (!first) for (const r of recs) this.fresh.push([slot, r]);
     else if (!initial) this.catchInitialLimit(slot, tr, t);
+    if (!days[slot.id] && first) this.fillDay(slot, tr, t); // 처음 읽은 파일 (새 줄로 넘기지 않았다)
+    this.checkFormat(slot, tr);
     if (tr.parseFails > 20 && tr.parseFails > tr.seen) this.m.warnOnce(`fmt:${slot.id}`, { kind: 'system', action: '기록 형식', slot: slot.id });
     return { cur: tr.current(), summary: tr.summary };
+  }
+
+  /** 오늘 한 일 처음 세기 (이 기능이 들어온 뒤 슬롯마다 한 번 · 지금 기록 파일에서 오늘 0시부터) */
+  fillDay(slot, tr, t) {
+    const tz = this.m.cfg.fableReset.tz;
+    let r = { work: 0, compacts: 0 };
+    try {
+      r = tr.scanDay(dayStart(t, tz));
+    } catch (e) {
+      this.m.warnOnce(`day:${slot.id}:${e.code || e.message}`, { kind: 'system', action: '기록 읽기 실패', slot: slot.id, text: e.code || '' });
+    }
+    this.m.state.days[slot.id] = { key: dayKey(t, tz), ...r };
+  }
+
+  /** 그 슬롯의 그날 칸 (날이 바뀌면 새로 · 지난 날이면 null) */
+  dayOf(id, t) {
+    const key = dayKey(t, this.m.cfg.fableReset.tz);
+    const days = this.m.state.days || (this.m.state.days = {});
+    const d = days[id];
+    if (d && d.key > key) return null; // 지난 날 줄 (늦게 읽힘)
+    return d && d.key === key ? d : (days[id] = { key, work: 0, compacts: 0 });
+  }
+
+  /** 새 줄 하나 → 오늘 압축 수 (알림 줄로 안 쉴 때 압축은 압축 줄에서 이미 셌다) */
+  countDay(slot, r) {
+    if (r.k !== 'compact' || r.note) return;
+    const d = this.dayOf(slot.id, r.t);
+    if (d) d.compacts++;
+  }
+
+  /** 점검마다: 「작업 중」인 슬롯에 지난 점검부터의 시간을 더한다 (1분까지 — 데몬이 멈췄던 시간은 넣지 않는다) */
+  countBusy(views, t) {
+    const dt = this.lastBusyAt ? Math.min(60_000, Math.max(0, t - this.lastBusyAt)) : 0;
+    this.lastBusyAt = t;
+    if (!dt) return;
+    for (const v of views) {
+      if (v.status !== 'busy') continue;
+      const d = this.dayOf(v.id, t);
+      if (d) d.work += dt;
+    }
+  }
+
+  /** 형식 점검 (SPEC 14.12): 그 버전의 응답 줄을 거의 못 읽음 · 모르는 압축 · 오류 종류 → 경고 한 번 (데몬이 뜬 동안) */
+  checkFormat(slot, tr) {
+    for (const [ver, f] of tr.fmt || []) {
+      if ((f.a >= 10 && f.aOk === 0) || (f.a >= 20 && f.aOk * 2 < f.a)) this.m.warnOnce(`fmt-a:${ver}`, { kind: 'system', action: '기록 형식', slot: slot.id, text: `Claude Code ${ver} · 응답 줄 못 읽음` });
+      for (const k of f.odd.keys()) {
+        const [what, val] = k.split(':');
+        this.m.warnOnce(`fmt-odd:${ver}:${k}`, { kind: 'system', action: '기록 형식', slot: slot.id, text: `Claude Code ${ver} · 모르는 ${what === 'compact' ? '압축' : '오류'} 종류 ${val}` });
+      }
+    }
   }
 
   trackerFor(sid) {
@@ -82,6 +139,7 @@ class Records {
   onRecord(slot, r) {
     const m = this.m;
     const tz = m.cfg.fableReset.tz;
+    this.countDay(slot, r);
     if (r.k === 'limit' && r.fable) {
       const until = blockedUntil(r, m.cfg.fableReset);
       // 어느 규칙으로 잡았는지 남긴다 (형식이 바뀌면 알아채려고 · SPEC 7.4)
@@ -119,6 +177,8 @@ class Records {
       m.events.append({ kind: 'settings', action: '탭에서 모델', slot: slot.id, text: r.label });
     } else if (r.k === 'effort') {
       m.events.append({ kind: 'settings', action: '탭에서 effort', slot: slot.id, text: r.level });
+    } else if (r.k === 'err' && OUTAGE_ERRORS.includes(r.error)) {
+      m.outage.onError(slot.id, r); // 여러 세션이면 「API 장애 같음」 하나 · 하나면 「API 오류」 (SPEC 14.12)
     } else if (authError(r)) {
       m.login.soon(m.now()); // 인증 오류 → 로그인을 곧 다시 확인 (판단은 claude auth status · SPEC 14.2)
     }

@@ -4,7 +4,9 @@
  * - --no-optional-locks (+ GIT_OPTIONAL_LOCKS=0): status 가 인덱스를 고쳐 쓰지 않는다 — 세션이 하는 git 과 잠금(index.lock)이 엇갈리지 않게
  * - -c core.fsmonitor=false: 저장소 설정이 정한 프로그램을 띄우지 않는다
  * - 셸을 거치지 않는다 (execFile) · 정한 시간이 넘으면 버린다 · 묻는 창을 띄우지 않는다 (GIT_TERMINAL_PROMPT=0)
- * 파일 이름은 받지 않는다 (줄 첫 글자로 세기만) */
+ * 파일 이름은 받지 않는다 (줄 첫 글자로 세기만)
+ * 오늘 커밋 수 (SPEC 14.13): 그 폴더(작업 트리)의 HEAD reflog 에서 오늘 0시 뒤의 「commit」 줄 — 그 폴더에서 만든 커밋만 (amend 는 빼고)
+ *   reflog 제목은 앞 18칸만 받는다 (커밋 메시지를 읽지 않게 · 종류 이름만 본다) */
 const { execFile } = require('node:child_process');
 
 /** git status --porcelain=v2 --branch 출력 → 값 */
@@ -30,6 +32,20 @@ function parseStatus(out) {
 }
 
 const ARGS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain=v2', '--branch', '--untracked-files=normal'];
+const REFLOG_ARGS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'log', '-g', '--date=unix', '--format=%gd%x09%<(18,trunc)%gs', '-n', '300', 'HEAD'];
+const COMMIT_RE = /^commit(?: \((?:initial|merge)\))?:/;
+
+/** reflog 출력 → since(ms) 뒤에 만든 커밋 수 (새것부터 적혀 있다) */
+function countCommits(out, since) {
+  let n = 0;
+  for (const line of String(out).split(/\r?\n/)) {
+    const m = /^HEAD@\{(\d+)\}\t(.*)$/.exec(line);
+    if (!m) continue;
+    if (Number(m[1]) * 1000 < since) break;
+    if (COMMIT_RE.test(m[2])) n++;
+  }
+  return n;
+}
 
 function execFileP(file, args, opts) {
   return new Promise((resolve, reject) => {
@@ -38,14 +54,11 @@ function execFileP(file, args, opts) {
 }
 
 /** 폴더 하나 → 값 · git 저장소가 아니면 null · 그 밖의 실패는 던진다 */
+const runOpts = (timeoutMs, env) => ({ timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, env: { ...env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } });
+
 async function gitStatus(dir, { run = execFileP, gitPath = 'git', timeoutMs = 8000, env = process.env } = {}) {
   try {
-    const out = await run(gitPath, ['-C', dir, ...ARGS], {
-      timeout: timeoutMs,
-      windowsHide: true,
-      maxBuffer: 16 * 1024 * 1024,
-      env: { ...env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
-    });
+    const out = await run(gitPath, ['-C', dir, ...ARGS], runOpts(timeoutMs, env));
     return parseStatus(out);
   } catch (e) {
     if (e && (e.code === 128 || /not a git repository/i.test(String(e.stderr || e.message || '')))) return null;
@@ -53,4 +66,14 @@ async function gitStatus(dir, { run = execFileP, gitPath = 'git', timeoutMs = 80
   }
 }
 
-module.exports = { parseStatus, gitStatus, ARGS };
+/** 폴더 하나 → 오늘(since 뒤) 만든 커밋 수 · reflog 가 없거나 저장소가 아니면 0 */
+async function gitTodayCommits(dir, since, { run = execFileP, gitPath = 'git', timeoutMs = 8000, env = process.env } = {}) {
+  try {
+    return countCommits(await run(gitPath, ['-C', dir, ...REFLOG_ARGS], runOpts(timeoutMs, env)), since);
+  } catch (e) {
+    if (e && (e.code === 128 || /not a git repository|does not have any commits/i.test(String(e.stderr || e.message || '')))) return 0;
+    throw e;
+  }
+}
+
+module.exports = { parseStatus, gitStatus, gitTodayCommits, countCommits, ARGS, REFLOG_ARGS };

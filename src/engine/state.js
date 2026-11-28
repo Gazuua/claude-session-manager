@@ -30,6 +30,7 @@ function initialState(now = Date.now()) {
     bootLogonId: null, // --boot 로 슬롯을 띄운 로그인 (SPEC 17 · 같은 로그인에서 두 번 띄우지 않음)
     slots: {}, // id → { launchedSpec, sessionId, wrapperPid, claudePid, procStart, restartIntent, stopIntent, pendingApply, lastRestartAt }
     transcripts: {}, // sessionId → { file, offset, summary }
+    days: {}, // 슬롯 id → 오늘 한 일 { key: 현지 날짜, work: 「작업 중」 시간 ms, compacts } (engine/records.js · SPEC 14.13)
   };
 }
 

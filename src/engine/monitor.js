@@ -11,6 +11,7 @@
  *   views.js         화면용 슬롯 상태                login.js      로그인 만료
  *   notify.js        폰 알림 (Web Push)              usage.js      5시간 · 주간 한도
  *   stall.js         멈춘 세션                       git.js        세션 폴더의 git 상태
+ *   outage.js        API 장애 묶기
  * 대시보드 · 래퍼 · 데몬이 부르는 것은 맨 아래 「밖에서 부르는 것」에 모아 둔다 */
 const path = require('node:path');
 const { readSessionFiles, matchSlots } = require('../claude/registry.js');
@@ -35,7 +36,8 @@ const { Notifier } = require('./notify.js');
 const { UsageWatch } = require('./usage.js');
 const { StallWatch } = require('./stall.js');
 const { GitWatch } = require('./git.js');
-const { slotView } = require('./views.js');
+const { OutageWatch } = require('./outage.js');
+const { slotView, idleCompactAt, todayOf } = require('./views.js');
 const { Nudger } = require('./nudge.js');
 
 class Monitor {
@@ -95,6 +97,7 @@ class Monitor {
     this.usage = new UsageWatch(this); // 5시간 · 주간 한도 (statusline 이 남긴 파일 · SPEC 14.9)
     this.stall = new StallWatch(this); // 작업 중인데 기록이 오래 안 늘어나는 세션 (SPEC 14.10)
     this.git = new GitWatch(this); // 세션 폴더의 git 상태 (SPEC 14.11 · 1분마다 · 기다리지 않음)
+    this.outage = new OutageWatch(this); // 여러 세션이 한꺼번에 막힘 → 알림 하나 (SPEC 14.12)
     this.notify = new Notifier(this, pushSend); // pushSend = lib/webpush.js 의 sendPush (데몬만 넘긴다 — 없으면 기능 꺼짐)
     if (events && typeof events.onAppend === 'function') events.onAppend((r) => this.notify.onEvent(r)); // 로그에 남는 일이 알림의 재료
   }
@@ -177,6 +180,8 @@ class Monitor {
     const views = rows.map((r) => this.viewOf(r));
     try {
       this.stall.tick(views, rows, t); // 멈춘 세션 표시 · 새로 멈춘 것은 경고 (→ 알림)
+      this.outage.tick(views, t); // 장애가 끝났는지
+      this.records.countBusy(views, t); // 오늘 한 일 (SPEC 14.13)
     } catch (e) {
       this.warnOnce(`st:${e.message}`, { kind: 'system', action: '멈춤 판단 오류', text: String(e.code || e.message).slice(0, 60) });
     }
@@ -232,6 +237,9 @@ class Monitor {
     });
     v.cmds = cmdsFor(v); // 지금 보낼 수 있는 작업 명령
     v.git = this.git.view(slot.id); // 브랜치 · 올리지 않은 커밋 · 바뀐 파일 (SPEC 14.11)
+    const t = this.now();
+    v.idleCompactAt = idleCompactAt(v, cur, this.state.slots[slot.id] || {}, t); // 쉴 때 압축 예정 (SPEC 6.6)
+    v.today = todayOf(this.state.days && this.state.days[slot.id], v.git, this.cfg.fableReset.tz, t); // 오늘 한 일 (SPEC 14.13)
     return v;
   }
 
@@ -247,6 +255,8 @@ class Monitor {
 
   persist(seenSids, t) {
     this.state.transcripts = this.records.saved(seenSids, t);
+    const ids = new Set(this.slots.map((s) => s.id));
+    for (const id of Object.keys(this.state.days || {})) if (!ids.has(id)) delete this.state.days[id]; // 뺀 슬롯
     const json = JSON.stringify(this.state);
     if (json === this.lastSaved) return;
     try {
@@ -307,6 +317,7 @@ class Monitor {
       },
       updates: this.updates.view(views),
       login: this.login.view(t), // 로그인 만료 (SPEC 14.2)
+      outage: this.outage.view(), // API 장애 같음 (SPEC 14.12)
       push: this.notify.view(), // 폰 알림 (SPEC 14.8)
       usage: this.usage.view(t), // 5시간 · 주간 한도 (SPEC 14.9)
       mode: {

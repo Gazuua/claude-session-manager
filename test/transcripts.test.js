@@ -13,7 +13,7 @@ const min = (n) => T0 + n * 60000;
 
 test('classify: 응답 줄 → 모델 · effort · 문맥 (input + cache_creation + cache_read)', () => {
   const r = classify(L.assistant(min(0), 'claude-opus-5-5', { cc: 3000, cr: 179000 }));
-  assert.deepEqual(r, { k: 'a', t: min(0), model: 'claude-opus-5-5', effort: 'max', ctx: 182002, tool: false });
+  assert.deepEqual(r, { k: 'a', t: min(0), model: 'claude-opus-5-5', effort: 'max', ctx: 182002, tool: false, ttl: null });
   assert.equal(classify(L.assistant(min(0), 'claude-haiku-5-5', { sidechain: true })), null, '부속 에이전트 줄은 뺀다');
   assert.equal(classify({ type: 'assistant', timestamp: 'x', message: { model: 'claude-opus-5-5' } }), null, '시각이 없으면 뺀다');
 });
