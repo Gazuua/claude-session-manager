@@ -75,3 +75,25 @@ test('화면 모듈: 모든 import 와 index.html 이 부르는 파일이 내보
   const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
   for (const m of html.matchAll(/(?:src|href)="([^"#]+)"/g)) assert.ok(STATIC.has(`/${m[1]}`), `index.html → /${m[1]} 가 STATIC 에 없다`);
 });
+
+test('못 읽는 요청 주소(`//` 같은)는 서버 오류가 아니라 400 · 로그에는 세션 id 를 가린 주소', async (t) => {
+  const port = PORT + 2;
+  const cfg = buildConfig({ port, allowedHosts: [`127.0.0.1:${port}`], allowLocalUi: true, dryRun: true });
+  const errs = [];
+  const server = createServer({ cfg, api: { get: {}, post: {} }, onError: (e) => errs.push(e.message) });
+  await new Promise((r) => server.listen(port, '127.0.0.1', r));
+  t.after(() => new Promise((r) => server.close(r)));
+  const raw = (p) =>
+    new Promise((resolve, reject) => {
+      http
+        .get({ host: '127.0.0.1', port, path: p, headers: { host: `127.0.0.1:${port}`, 'sec-fetch-mode': 'navigate' } }, (res) => {
+          const chunks = [];
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }));
+        })
+        .on('error', reject);
+    });
+  assert.deepEqual(await raw('//'), { status: 400, body: '{"error":"bad url"}' });
+  assert.equal((await raw('//[session_AB12cd]')).status, 400);
+  assert.deepEqual(errs, ['bad url GET "//" · navigate/-/-', 'bad url GET "//[session_…]" · navigate/-/-']);
+});

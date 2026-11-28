@@ -89,11 +89,26 @@ function readBody(req, limit = 16 * 1024) {
  *  (결과 안에 화면용 status 글자가 있어도 상태 코드로 헷갈리지 않게 — 숫자이고 body 가 있을 때만) */
 const isReply = (r) => !!r && typeof r === 'object' && Number.isInteger(r.status) && r.status >= 100 && r.status <= 599 && 'body' in r;
 
+/** 못 읽은 요청 주소를 로그용으로: 앞 120자 · 세션 id 가림 · 보이는 글자만 + 어디서 온 요청인지 (sec-fetch) */
+function badTarget(req) {
+  const s = String(req.url || '').slice(0, 120).replace(/session_[A-Za-z0-9]+/g, 'session_…').replace(/[^\x20-\x7e…]/g, '?');
+  const h = req.headers || {};
+  const f = ['sec-fetch-mode', 'sec-fetch-dest', 'sec-fetch-site'].map((k) => String(h[k] || '-').slice(0, 20)).join('/');
+  return `${JSON.stringify(s)} · ${f}`;
+}
+
 /** api = { get: { '/api/status': (ctx) => obj, … }, post: { … }, internal: (req, res, url) => … } */
 function createServer({ cfg, api, onError = () => {} }) {
   const server = http.createServer(async (req, res) => {
     try {
-      const url = new URL(req.url, 'http://localhost');
+      let url;
+      try {
+        url = new URL(req.url, 'http://localhost');
+      } catch {
+        // 못 읽는 요청 주소 (예: `//`) — 서버 오류가 아니라 400 · 어떤 주소였는지만 남긴다 (세션 id 는 가림)
+        onError(new Error(`bad url ${req.method} ${badTarget(req)}`));
+        return json(res, 400, { error: 'bad url' });
+      }
       // 생존 확인 — ?tray=1 이면 PC 트레이용 짧은 요약 (SPEC 14.7 · 이 PC 의 어느 프로세스나 읽으므로 대화 · 경로 · 세션 ID 는 넣지 않는다)
       if (req.method === 'GET' && url.pathname === '/healthz') {
         const h = url.searchParams.get('tray') === '1' && api.health ? api.health() : null;
