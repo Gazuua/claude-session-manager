@@ -117,10 +117,13 @@ export function confirmBulkCmd(k) {
 
 /* ───── 세션 ───── */
 
-/** Remote Control 로 그 세션 열기 (claude.ai/code/session_… · 새 탭) */
+/** Remote Control 로 그 세션 열기 (claude.ai/code/session_… · 새 탭)
+ * 안드로이드는 Claude 앱으로 (사용자 요청 2026-11-28 · 서비스 워커의 알림과 같은 intent 주소 · 이 화면은 그대로 · 앱이 없으면 이 탭에서 그 주소) */
 export function openRc(id) {
   const v = slotOf(id);
-  if (v && v.rc && /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+$/.test(v.rc)) window.open(v.rc, '_blank', 'noopener,noreferrer');
+  if (!v || !v.rc || !/^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+$/.test(v.rc)) return;
+  if (/Android/i.test(navigator.userAgent)) location.href = `intent://${v.rc.slice(8)}#Intent;scheme=https;package=com.anthropic.claude;S.browser_fallback_url=${encodeURIComponent(v.rc)};end`;
+  else window.open(v.rc, '_blank', 'noopener,noreferrer');
 }
 
 export function confirmShellKill(id, pid, start) {

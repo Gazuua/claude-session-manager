@@ -34,6 +34,14 @@ self.addEventListener('push', function (e) {
   );
 });
 
+/* 안드로이드는 Remote Control 을 Claude 앱으로 (사용자 요청 2026-11-28 · SPEC 14.8)
+ * 크롬은 알림에서 연 https 주소를 앱에 넘기지 않고 제 탭에서 연다 → 앱을 콕 집은 intent 주소로 연다
+ * 앱(com.anthropic.claude)은 claude.ai 링크를 받는다 (claude.ai/.well-known/assetlinks.json) · 앱이 없거나 못 받으면 크롬이 그 주소를 연다 */
+var ANDROID = /Android/i.test((self.navigator && self.navigator.userAgent) || '');
+function appIntent(rc) {
+  return 'intent://' + rc.slice(8) + '#Intent;scheme=https;package=com.anthropic.claude;S.browser_fallback_url=' + encodeURIComponent(rc) + ';end';
+}
+
 /** 열 주소: Remote Control 이면 그대로 · 아니면 이 화면 안의 #탭만 */
 function target(raw) {
   if (RC_RE.test(raw)) return raw;
@@ -55,6 +63,13 @@ self.addEventListener('notificationclick', function (e) {
             if (list[i].navigate) await list[i].navigate(url).catch(function () {});
             return;
           }
+        }
+      } else if (ANDROID) {
+        try {
+          await self.clients.openWindow(appIntent(url));
+          return;
+        } catch (err) {
+          // 크롬이 intent 주소를 거절하면 전처럼 그 주소로
         }
       }
       await self.clients.openWindow(url);
