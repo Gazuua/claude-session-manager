@@ -3,7 +3,7 @@
  *   전체 (세션 카드 머리 「전체」) = 작업 · 세션 · 탭 · 묶음 — 같은 이름에 대상 수만 붙는다 · 한꺼번에 하는 것은 모두 여기
  * 폰은 아래 시트(dialogs.js) · PC 는 펼침 메뉴 — 줄은 여기서 정한다
  * PC 표의 고르기 (모델 · effort · 자동 압축): 칸은 평소 글자 · 누르면 같은 펼침 메뉴에 고를 값 (DESIGN 7) */
-import { ui, data, POLICY, FAMILY, MODELS, EFFORTS, WINDOWS, WIN, can, scopeName, scopeSlots } from '../state.js';
+import { ui, data, MODELS, EFFORTS, WINDOWS, WIN, modelName, policyName, can, scopeName, scopeSlots } from '../state.js';
 import { I, esc } from '../fmt.js';
 import { canOn, managedRun, powerSwitch } from './slot.js';
 
@@ -130,9 +130,9 @@ const opt = (id, field, value, name, on) => `<button type="button" class="mm-i${
 
 /** 모델 · effort (표의 모델 칸) */
 export function modelMenuBody(v) {
-  const auto = `자동 · ${esc((v.actual && v.model === 'auto' && v.actual.model) || FAMILY[v.target.model] || '')}`;
+  const auto = `자동 · ${esc((v.actual && v.model === 'auto' && v.actual.model) || modelName(v.target.model))}`;
   const eff = (v.actual && v.actual.effort) || v.target.effort;
-  const models = MODELS.map((m) => opt(v.id, 'model', m, m === 'auto' ? auto : POLICY[m], v.model === m)).join('');
+  const models = MODELS.map((m) => opt(v.id, 'model', m, m === 'auto' ? auto : esc(policyName(m)), v.model === m)).join('');
   const efforts = EFFORTS.map((e) => opt(v.id, 'effort', e, e === 'auto' ? (eff ? `자동 · ${esc(eff)}` : '자동') : e, v.effort === e)).join('');
   return `<div class="mm-h">모델</div>${models}<hr><div class="mm-h">effort</div>${efforts}`;
 }

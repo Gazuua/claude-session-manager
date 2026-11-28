@@ -77,6 +77,7 @@ function status() {
     login: { loggedIn: true, expiresAt: NOW + 5 * 86400e3 + 4 * 3600e3, checkedAt: NOW - MIN, error: null, checking: false, level: 'soon' }, // 로그인 만료 카드 (7일 안)
     usage: { fiveHour: { pct: 42, resetsAt: NOW + 2 * 3600e3 + 13 * 60e3 }, sevenDay: { pct: 83, resetsAt: NOW + 2 * 86400e3 + 3 * 3600e3 }, at: NOW - 20e3 }, // 사용량 (SPEC 14.9)
     app: { version: '1.1.0', code: 1001000 }, // 받을 수 있는 안드로이드 앱 (SPEC 14.14)
+    modelNames: { fable: 'Fable 5.2', opus: 'Opus 5.5', sonnet: 'Sonnet' }, // 계열 → 최근에 본 이름 (Sonnet 은 본 적 없음)
     pc: { cpu: 23, mem: 71, memUsed: 11.4 * 2 ** 30, memTotal: 16 * 2 ** 30, at: NOW - 3e3 }, // 이 PC 의 CPU · 메모리 (계기판)
     push: { publicKey: 'B' + 'A'.repeat(86), groups: { ask: true, mode: true, usage: true, warn: false }, quiet: { enabled: true, from: 23, to: 8, keep: 'ask', now: false }, devices: [{ id: 'a1b2c3d4e5f6', kind: 'app', live: true, name: 'Android · 앱', at: NOW - 3600e3 }, { id: '0123456789ab', name: 'Android · Chrome', backup: true, at: NOW - 86400e3 }, { id: 'ba9876543210', name: 'Windows · Edge', at: NOW - 2 * 86400e3 }], askDelaySec: 30 }, // 폰 알림 (SPEC 14.8)
     mode: {

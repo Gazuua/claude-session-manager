@@ -836,6 +836,20 @@ label.set-row {
 .dsheet .ds-row + .ds-row {
   padding-bottom: 6px;
 }
+/* 이름표 아래에 조작을 폭 가득 (모델 고르기 — 이름에 버전이 붙어 한 줄에 안 들어간다) */
+.dsheet .ds-row.ds-col {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.dsheet .ds-col .seg {
+  display: flex;
+}
+.dsheet .ds-col .seg button {
+  flex: 1;
+  height: 38px;
+  padding: 0 6px;
+}
 
 /* ───── PC: 위 줄의 종합 등 ───── */
 .proto .sync-st.warn {

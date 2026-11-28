@@ -27,6 +27,7 @@ function initialState(now = Date.now()) {
     lastLimitEvent: null,
     lastFableOkAt: null,
     lastProbe: null,
+    modelSeen: {}, // 계열 → 최근에 본 실제 모델 이름 { label: 'Fable 5.2', t } (engine/modelnames.js · 화면의 모델 이름)
     resumePromptOnBoot: false,
     resumeOnRestart: 'all',
     cutoverPending: false,

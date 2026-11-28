@@ -184,7 +184,8 @@ test('없음: 한도로 끊긴 세션도 메시지 없이 Opus 로만 바꾼다 
   x.advance(15e3);
   await x.mon.tick();
   const v = x.view('main');
-  assert.deepEqual([v.status, v.stopped, v.actual.model, v.pending], ['idle', null, 'Opus', false], 'Fable 한도 뒤에 Opus 로 다시 띄웠다 — 응답이 없어도 멈춘 것이 아니다');
+  assert.deepEqual([v.status, v.stopped, v.actual.family, v.pending], ['idle', null, 'opus', false], 'Fable 한도 뒤에 Opus 로 다시 띄웠다 — 응답이 없어도 멈춘 것이 아니다');
+  assert.match(v.actual.model, /^Opus( \d|$)/, '이름은 그 계열에서 최근에 본 버전까지 (없으면 계열 이름)');
   assert.ok(v.cmds.includes('resume'), '대시보드에서 작업 재개를 보낼 수 있다');
   assert.deepEqual(x.restarts(), [['main', 'Opus · max']]);
 });

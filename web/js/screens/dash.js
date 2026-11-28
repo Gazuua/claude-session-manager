@@ -4,20 +4,20 @@
  *   사용량 게이지의 눈금 = 그 주기가 지난 만큼 (채움이 눈금을 앞서면 빨리 쓰는 중 — 뜻은 모델 상세의 범례 「지난 시간」 · PC 는 올리면) · 색은 평소 회색 · 가까워지면 강조색 · 빨강
  * 이상: 볼 일이 있을 때만 · 한 줄에 하나 (점 · 이름 · 무엇 · 할 일 하나) — 무엇이 볼 일인지는 watch.js 가 정한다
  *   무엇 = 세션 이름 · 시간이 앞 (좁은 폰에서는 뒤부터 잘린다) */
-import { data, FAMILY, slotOf, slotTitle, can } from '../state.js';
+import { data, modelName, slotOf, slotTitle, can } from '../state.js';
 import { I, esc, stamp, left, ago, sw, gauge, lamp } from '../fmt.js';
 import { alertsOf, levelOf, USE_LV, PC_LV, USE_WINDOW, elapsedPct } from '../watch.js';
 import { managedRun } from './slot.js';
 
 const STALE_MS = 10 * 60_000; // 사용량 값이 이보다 오래됐으면 흐리게 (도는 세션이 없으면 새 값이 안 온다)
 
-/** 지금 모드의 이름 (「자동」 세션이 쓰는 모델): Fable · Opus · Sonnet */
-const modeName = () => FAMILY[data.status.mode.mode] || 'Fable';
+/** 지금 모드의 이름 (「자동」 세션이 쓰는 모델) — 버전까지: Fable 5.2 · Opus 5.5 */
+const modeName = () => modelName(data.status.mode.mode);
 
 /** 모델 고르기 (SPEC 7.2 · 사용자 요청 2026-11-28 — Fable ↔ Opus 단추와 전체 설정의 모델 칸을 하나로): 고를 수 있는 모델들 · 지금 것이 켜짐 · 다른 것을 누르면 확인 창 */
 function modeSeg() {
   const m = data.status.mode;
-  return `<span class="seg mode-seg" role="group" aria-label="모델">${(m.models || ['fable', 'opus']).map((k) => `<button type="button" data-act="mode" data-target="${k}" class="${m.mode === k ? 'on' : ''}">${FAMILY[k] || k}</button>`).join('')}</span>`;
+  return `<span class="seg mode-seg" role="group" aria-label="모델">${(m.models || ['fable', 'opus']).map((k) => `<button type="button" data-act="mode" data-target="${k}" class="${m.mode === k ? 'on' : ''}">${esc(modelName(k))}</button>`).join('')}</span>`;
 }
 
 /** Fable 복귀 단추 (「복귀 시각 지남」 줄의 할 일) */
@@ -74,7 +74,7 @@ export function phoneDash() {
   const cells = gaugeCells()
     .map((c) => `<span class="gc${c.old ? ' old' : ''}"><span class="gc-h"><span class="gc-k">${c.name}</span><span class="gc-p num${c.lv ? ` p-${c.lv}` : ''}">${pctText(c)}</span></span>${gauge(c.none ? 0 : c.pct, { lv: c.lv, tick: c.tick ?? null })}</span>`)
     .join('');
-  return `<button type="button" class="card dash" data-act="dash"><span class="dash-m"><b class="dash-mode">${modeName()}</b>${modeState()}<span class="dash-go">${I('right')}</span></span>${cells ? `<span class="dash-g">${cells}</span>` : ''}</button>`;
+  return `<button type="button" class="card dash" data-act="dash"><span class="dash-m"><b class="dash-mode">${esc(modeName())}</b>${modeState()}<span class="dash-go">${I('right')}</span></span>${cells ? `<span class="dash-g">${cells}</span>` : ''}</button>`;
 }
 
 /** PC: 계기판 한 줄 — 모드 · 복귀 시각 · 자동 전환 · 수동 전환 / 게이지 넷 (아래 줄에 남은 시간 · 쓰는 양) */
@@ -90,7 +90,7 @@ export function pcDash() {
       return `<div class="pg${c.old ? ' old' : ''}"${tip}><div class="pg-h"><span class="pg-k">${c.name}</span><span class="pg-p num${c.lv ? ` p-${c.lv}` : ''}">${pctText(c)}</span></div>${gauge(c.none ? 0 : c.pct, { lv: c.lv, tick: c.tick ?? null, h: 7 })}<div class="pg-s">${sub}</div></div>`;
     })
     .join('');
-  return `<section class="card dash"><div class="pd"><div class="pd-m"><div class="pd-m1"><b class="dash-mode">${modeName()}</b>${modeState()}</div>${back}${ctl}</div>${cells ? `<div class="pd-g">${cells}</div>` : ''}</div></section>`;
+  return `<section class="card dash"><div class="pd"><div class="pd-m"><div class="pd-m1"><b class="dash-mode">${esc(modeName())}</b>${modeState()}</div>${back}${ctl}</div>${cells ? `<div class="pd-g">${cells}</div>` : ''}</div></section>`;
 }
 
 /** 폰: 모델 상세 (아래 시트 안) — 복귀 · 감지 시각 · 사용량 (초기화 시각까지) · 자동 전환 · 수동 전환 */
@@ -115,8 +115,8 @@ export function dashSheetBody() {
   // 범례: 막대 위의 눈금이 무엇인지 (눈금이 하나라도 그려졌을 때만)
   const legend = gaugeCells().some((c) => c.use && c.tick != null) ? `<div class="use-lg"><svg class="gg" width="2" height="12" aria-hidden="true"><rect class="gg-t" width="2" height="12" rx="1"/></svg>지난 시간</div>` : '';
   // 조작: 모델 고르기 (이름표 「모델」 + 세그먼트) · 자동 전환 (스위치)
-  const ctl = can() ? `<hr><div class="ds-row">모델${modeSeg()}</div><label class="ds-row">자동 전환${sw(m.autoSwitch, 'data-act="auto-switch"')}</label>` : '';
-  return `<div class="mode-big"><b>${modeName()}</b>${st}</div>${lines.join('')}${rows ? `<div class="use">${rows}${legend}${old}</div>` : ''}${ctl}`;
+  const ctl = can() ? `<hr><div class="ds-row ds-col">모델${modeSeg()}</div><label class="ds-row">자동 전환${sw(m.autoSwitch, 'data-act="auto-switch"')}</label>` : '';
+  return `<div class="mode-big"><b>${esc(modeName())}</b>${st}</div>${lines.join('')}${rows ? `<div class="use">${rows}${legend}${old}</div>` : ''}${ctl}`;
 }
 
 /* ───── 이상 (볼 일): 있을 때만 ───── */

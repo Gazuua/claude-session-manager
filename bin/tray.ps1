@@ -89,12 +89,14 @@ function Write-Err($msg) {
 # ───── 메뉴 모양 (실제 트레이 · -Dump · -Render 가 같이 씀) ─────
 # st = @{ up = 데몬 떠 있음; dry = dry-run; mode = 'fable'|'opus'|'sonnet'|''; back = 복귀 시각 글자; ses = 세션 줄 글자; ts = Tailscale 켜짐; log = 로그 파일 있음; task = 작업이 있음; busy = 동작 중 }
 # 모드 이름 (SPEC 7 · 2026-11-28 모드는 fable · opus · sonnet): Fable 이 아니면 그 이름 — 모르는 값은 Fable
+#   이름은 데몬이 버전까지 준다 (modeName · 「Fable 5.2」) — 없으면 계열 이름
 $MODE_NAME = @{ opus = 'Opus'; sonnet = 'Sonnet' }
-function Get-ModeName($st) { if ($st.mode -and $MODE_NAME.ContainsKey([string]$st.mode)) { $MODE_NAME[[string]$st.mode] } else { '' } }
+function Get-ModeName($st) { if ($st.mode -and $MODE_NAME.ContainsKey([string]$st.mode)) { $(if ($st.modeName) { [string]$st.modeName } else { $MODE_NAME[[string]$st.mode] }) } else { '' } }
+function Get-FableName($st) { if ($st.modeName -and $st.mode -eq 'fable') { [string]$st.modeName } else { 'Fable' } }
 function Get-Model($st) {
   $run = if (-not $st.up) { '멈춤' } elseif ($st.dry) { '실행 중 · dry-run' } else { '실행 중' }
   $other = Get-ModeName $st
-  $mode = if ($other) { $(if ($st.back) { "$other · 복귀 $($st.back)" } else { $other }) } else { 'Fable' }
+  $mode = if ($other) { $(if ($st.back) { "$other · 복귀 $($st.back)" } else { $other }) } else { Get-FableName $st }
   $canStart = $practice -or $st.task
   @(
     [pscustomobject]@{ id = 'run'; dot = $(if ($st.up) { 'green' } else { 'red' }); icon = ''; text = $run; on = $true; status = $true; vis = $true }
@@ -114,7 +116,7 @@ function Get-Tip($st) {
   if (-not $st.up) { return '세션 매니저 · 멈춤' }
   $other = Get-ModeName $st
   if ($other) { return $(if ($st.backShort) { "세션 매니저 · $other · 복귀 $($st.backShort)" } else { "세션 매니저 · $other" }) }
-  '세션 매니저 · Fable'
+  "세션 매니저 · $(Get-FableName $st)"
 }
 function Get-Fake($name) {
   $base = @{ up = $true; dry = $false; mode = 'fable'; back = ''; backShort = ''; ses = '세션 8 · 답 대기 1 · 작업 중 2'; ts = $true; log = $true; task = $true; busy = $false }
@@ -145,7 +147,7 @@ function Read-Health($text) {
   if ($h.ask) { $parts += "답 대기 $($h.ask)" }
   if ($h.busy) { $parts += "작업 중 $($h.busy)" }
   if ($h.shell) { $parts += "셸 $($h.shell)" }
-  @{ up = $true; dry = [bool]$h.dryRun; mode = [string]$h.mode; back = $back; backShort = $backShort; ses = ($parts -join ' · ') }
+  @{ up = $true; dry = [bool]$h.dryRun; mode = [string]$h.mode; modeName = [string]$h.modeName; back = $back; backShort = $backShort; ses = ($parts -join ' · ') }
 }
 $tsExe = @((Get-Command tailscale.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source), (Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe')) |
   Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
@@ -195,7 +197,7 @@ function Get-HealthNow([int]$ms = 2500) {
 }
 function Test-Task { [bool](Get-ScheduledTask -TaskName $Task -ErrorAction SilentlyContinue) }
 function New-State($h, $ts) {
-  @{ up = $h.up; dry = $h.dry; mode = $h.mode; back = $h.back; backShort = $h.backShort; ses = $h.ses; ts = $ts; log = (Test-Path -LiteralPath $Log); task = (Test-Task); busy = $false }
+  @{ up = $h.up; dry = $h.dry; mode = $h.mode; modeName = $h.modeName; back = $h.back; backShort = $h.backShort; ses = $h.ses; ts = $ts; log = (Test-Path -LiteralPath $Log); task = (Test-Task); busy = $false }
 }
 function Get-StateNow {
   $t = Start-TsProbe

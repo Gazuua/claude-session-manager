@@ -4,7 +4,7 @@
  * 켜고 끄는 것은 스위치 (hyper_hq 6.4.1 · fmt.js sw) — 폴더 추가의 「새 대화」 · 「바로 켜기」
  * ui.layer = { kind, …, busy } — busy 동안은 단추를 막는다 · 여닫기는 frame.js · 누름은 events.js
  * 창이 보여 줄 계산(전체 설정의 바뀌는 세션 수 등)은 여는 쪽(actions.js)이 함수로 넘긴다 — 여기는 그리기만 */
-import { data, POLICY, MODELS, EFFORTS, WINDOWS, WIN, slotOf, scopeName } from './state.js';
+import { data, MODELS, EFFORTS, WINDOWS, WIN, policyName, slotOf, scopeName } from './state.js';
 import { I, esc, runFor, sw } from './fmt.js';
 import { bulkMenuBody, ALL } from './screens/menus.js';
 import { statusTime, subLine, stOf } from './screens/slot.js';
@@ -63,7 +63,7 @@ function applySeg(act, cur) {
 }
 
 const keepLabel = (f) => (x) => (x === KEEP ? '그대로' : f(x));
-const modelName = (m) => POLICY[m];
+const modelChoice = (m) => policyName(m); // 자동 · Fable 5.2 · Opus 5.5 · Sonnet (버전까지)
 const effortName = (e) => (e === 'auto' ? '자동' : e);
 const acName = (k) => (k === 'off' ? '꺼짐' : WIN[k]);
 const IDLE_NAME = { on: '20만부터', '100k': '10만부터', off: '끔' };
@@ -75,7 +75,7 @@ const idleName = (k) => IDLE_NAME[k];
 function settingRows(f, keep = false, model = true) {
   const list = (xs) => (keep ? [KEEP, ...xs] : xs);
   const label = (fn) => (keep ? keepLabel(fn) : fn);
-  const modelRow = model ? `<div class="fr"><span>모델</span>${choices('model', list(MODELS), f.model, label(modelName))}</div>\n` : '';
+  const modelRow = model ? `<div class="fr"><span>모델</span>${choices('model', list(MODELS), f.model, label(modelChoice))}</div>\n` : '';
   return `${modelRow}<div class="fr"><span>effort</span>${choices('effort', list(EFFORTS), f.effort, label(effortName))}</div>
 <div class="fr"><span>자동 압축</span>${choices('ac', list(AC_KEYS), f.ac, label(acName))}</div>${f.ac === 'off' ? '' : `
 <div class="fr"><span>쉴 때 압축</span>${choices('idle', list(IDLE_KEYS), f.idle, label(idleName))}</div>`}`;

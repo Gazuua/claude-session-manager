@@ -48,6 +48,7 @@ const { StallWatch } = require('./stall.js');
 const { GitWatch } = require('./git.js');
 const { OutageWatch } = require('./outage.js');
 const { slotView, idleCompactAt, todayOf } = require('./views.js');
+const { modelNames } = require('./modelnames.js');
 const { Nudger } = require('./nudge.js');
 
 class Monitor {
@@ -244,6 +245,7 @@ class Monitor {
       queued: !!this.restarter.pendingOf(slot.id),
       starting: this.restarter.startingOf(slot.id) && !slot.parked, // 꺼 둔 슬롯은 탭이 와도 claude 가 안 뜬다
       conv: !ent && this.convOf(slot.dir), // 꺼져 있을 때만 본다 (「새 대화로 켜기」)
+      names: modelNames(this.state),
     });
     v.cmds = cmdsFor(v); // 지금 보낼 수 있는 작업 명령
     v.git = this.git.view(slot.id); // 브랜치 · 올리지 않은 커밋 · 바뀐 파일 (SPEC 14.11)
@@ -330,6 +332,7 @@ class Monitor {
       push: this.notify.view(), // 폰 알림 (SPEC 14.8)
       app: appFile(cfg.dataDir), // 받을 수 있는 안드로이드 앱 (SPEC 14.14 · 없으면 null)
       usage: this.usage.view(t), // 5시간 · 주간 한도 (SPEC 14.9)
+      modelNames: modelNames(st), // 계열 → 최근에 본 실제 이름 「Fable 5.2」 (화면이 모델을 가리킬 때 쓴다 · SPEC 6.1)
       mode: this.mode.view(t), // 모드 · 고를 수 있는 모델 · 한도 때 모델 · 복귀 예정 (engine/mode.js)
       settings: {
         resumePromptOnBoot: st.resumePromptOnBoot,

@@ -1,6 +1,6 @@
 /* 설정 화면 (SPEC 14.2 · 14.3): 화면(테마) · 자동 · 알림(14.8) · 데몬(Claude Code 버전 · 업데이트 · 로그인)
  * 켜고 끄는 칸은 스위치 (hyper_hq 6.4.1 · 줄 글자를 눌러도 바뀐다) · 세션을 한꺼번에 하는 일(기존 탭 교체 · 탭 다시 만들기)은 세션 카드의 「전체」 메뉴 (2026-11-26) */
-import { ui, data, WD, RESUME_RS, FAMILY, can, pushOn, appState, appNewer } from '../state.js';
+import { ui, data, WD, RESUME_RS, modelName, can, pushOn, appState, appNewer } from '../state.js';
 import { I, esc, span, stamp, pageHead, cardHead, sw } from '../fmt.js';
 
 /** 버전 비교 (서버 claude/releases.js cmpVer 와 같은 규칙) */
@@ -138,8 +138,8 @@ export function settingsScreen(phone) {
   // 한도 때 모델 (SPEC 7.3): Fable 한도에 걸리면 갈 모델
   const fbs = s.mode.fallbacks || [];
   const fbCell = can()
-    ? `<span class="seg">${fbs.map((k) => `<button type="button" data-act="fallback" data-v="${k}" class="${s.mode.fallback === k ? 'on' : ''}">${FAMILY[k] || k}</button>`).join('')}</span>`
-    : `<span class="muted">${FAMILY[s.mode.fallback] || ''}</span>`;
+    ? `<span class="seg">${fbs.map((k) => `<button type="button" data-act="fallback" data-v="${k}" class="${s.mode.fallback === k ? 'on' : ''}">${esc(modelName(k))}</button>`).join('')}</span>`
+    : `<span class="muted">${esc(modelName(s.mode.fallback))}</span>`;
   const groups = [
     ['sun', '화면', [['테마', theme]]],
     [

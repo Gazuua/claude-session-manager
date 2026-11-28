@@ -1,7 +1,7 @@
 /* 동작 (SPEC 14.4 · 18.1): 서버에 보내고 토스트 · 되돌리기 어려운 것은 먼저 확인 창
  * 확인 창의 경고만 문장 예외 (DESIGN 2.1) · 보내고 나면 바로 다시 읽는다 (poll)
  * 슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작은 actions-slots.js (파일 하나 500줄까지) */
-import { ui, data, POLICY, FAMILY, WIN, RESUME_RS, slotOf, scopeName, scopeSlots } from './state.js';
+import { ui, data, POLICY, WIN, RESUME_RS, modelName, policyName, slotOf, scopeName, scopeSlots } from './state.js';
 import { esc, tokens, runFor } from './fmt.js';
 import { postJson, poll, loadEvents } from './api.js';
 import { render, openLayer, closeLayer, renderLayer, toast } from './frame.js';
@@ -89,7 +89,7 @@ export function setFallbackModel(v) {
   if (!(m.fallbacks || []).includes(v) || m.fallback === v) return;
   m.fallback = v;
   render(true);
-  act(postJson('api/settings', { fallbackModel: v }), `한도 때 모델 · ${FAMILY[v] || v}`, '실패');
+  act(postJson('api/settings', { fallbackModel: v }), `한도 때 모델 · ${modelName(v)}`, '실패');
 }
 
 /* ───── 작업 명령 (SPEC 18.1) — 재개 · 마치고 중단은 바로 · 즉시 중단은 확인 창 · 전체는 언제나 확인 창 ───── */
@@ -187,8 +187,8 @@ export function confirmMode(target) {
   if (!target || target === m.mode || !(m.models || []).includes(target)) return;
   const n = autoCount();
   if (target !== 'fable') {
-    const name = FAMILY[target] || target;
-    openLayer({ kind: 'confirm', title: `${name} 전환`, detail: `${esc(restartDetail(n))}${preText(preCompactCount(target))}${fixedText()}`, ok: '전환', run: () => act(postJson('api/mode', { target, confirm: true }), `전환 · ${name}`, '전환 실패') });
+    const name = modelName(target);
+    openLayer({ kind: 'confirm', title: `${esc(name)} 전환`, detail: `${esc(restartDetail(n))}${preText(preCompactCount(target))}${fixedText()}`, ok: '전환', run: () => act(postJson('api/mode', { target, confirm: true }), `전환 · ${name}`, '전환 실패') });
     return;
   }
   const pre = preCompactCount('fable');
@@ -353,7 +353,7 @@ export function pickSetting(id, field, value) {
   if (field === 'model') {
     if (!(value in POLICY) || value === form.model) return;
     form.model = value;
-    what = `모델 ${POLICY[value]}`;
+    what = `모델 ${policyName(value)}`;
   } else if (field === 'effort') {
     if (value === form.effort) return;
     form.effort = value;

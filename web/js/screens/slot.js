@@ -1,7 +1,7 @@
 /* 세션 하나를 그리는 조각 (SPEC 14.2 · DESIGN 7) — 줄(폰) · 표(PC) · 상세 · 설정 창이 같이 쓴다
  * 등(색 점) · 상태 낱말 + 시간 · 문맥 막대 · 전원 스위치 · 태그 · 모델 · git · 오늘 한 일
  * 정상(일함 · 쉼)은 흐리게 · 볼 일(답 대기 · 적용 대기 · 이상)만 색 — 색이 보이면 볼 일이 있다 */
-import { data, ST, FAMILY, can } from '../state.js';
+import { data, ST, modelName, can } from '../state.js';
 import { esc, ago, span, tokens, sw, lamp, gauge } from '../fmt.js';
 import { lampOf, ctxOf } from '../watch.js';
 
@@ -60,18 +60,18 @@ export function tagsOf(v) {
     .join('');
 }
 
-/** 실제 모델 · effort (기록이 없으면 띄울 모델) */
+/** 실제 모델 · effort (기록이 없으면 띄울 모델 — 버전까지 · state.js modelName) */
 export function modelLine(v) {
   const a = v.actual;
   const eff = (a && a.effort) || v.target.effort;
-  return `${esc(a && a.model ? a.model : FAMILY[v.target.model] || v.target.model)}${eff ? ` · ${esc(eff)}` : ''}`;
+  return `${esc(a && a.model ? a.model : modelName(v.target.model))}${eff ? ` · ${esc(eff)}` : ''}`;
 }
 
 /** 바꿔 둔 모델 · effort (다시 뜰 때 적용 — 적용 대기) → 「Sonnet · high」 · 같으면 '' */
 export function pendingModel(v) {
   const l = v.launched;
   if (!l || !v.running || (l.model === v.target.model && (l.effort || null) === (v.target.effort || null))) return '';
-  return `${esc(FAMILY[v.target.model] || v.target.model)}${v.target.effort ? ` · ${esc(v.target.effort)}` : ''}`;
+  return `${esc(modelName(v.target.model))}${v.target.effort ? ` · ${esc(v.target.effort)}` : ''}`;
 }
 
 /** 실제 모델 · effort · 문맥 · 쉴 때 압축 예정 (설정 창의 지금 상태 줄) */

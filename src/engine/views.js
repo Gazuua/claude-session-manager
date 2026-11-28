@@ -37,12 +37,13 @@ function ctxMaxOf(ac) {
   return (ac && ac.enabled !== false && WIN_TOKENS[ac.window]) || CTX_WINDOW;
 }
 
-/** 화면의 실제 모델 · effort · 문맥: 기록이 기준. 다만 이번에 띄운 뒤 아직 응답이 없으면 띄울 때 쓴 모델(버전은 응답 뒤에 앎) */
-function actualOf(cur, st, wrapper, manual) {
+/** 화면의 실제 모델 · effort · 문맥: 기록이 기준. 다만 이번에 띄운 뒤 아직 응답이 없으면 띄울 때 쓴 모델
+ *  — 버전은 응답 뒤에 알지만, 그 계열에서 최근에 본 이름이 있으면 그것으로 (names · 「Fable 5.2」 — 화면에 「Fable」과 섞여 나오지 않게) */
+function actualOf(cur, st, wrapper, manual, names) {
   const fromCur = cur ? { model: cur.model ? cur.model.label : null, family: cur.model ? cur.model.family : null, effort: cur.effort, ctx: cur.ctx, lastAt: cur.lastAt } : null;
   const ls = st.launchedSpec;
   if (wrapper && ls && st.claudeStartedAt && !manual && (!cur || !cur.lastAt || cur.lastAt < st.claudeStartedAt)) {
-    return { model: FAMILY_LABEL[ls.modelKey] || ls.model, family: ls.modelKey, effort: ls.effort || (fromCur && fromCur.effort) || null, ctx: fromCur ? fromCur.ctx : null, lastAt: fromCur ? fromCur.lastAt : null };
+    return { model: (names && names[ls.modelKey]) || FAMILY_LABEL[ls.modelKey] || ls.model, family: ls.modelKey, effort: ls.effort || (fromCur && fromCur.effort) || null, ctx: fromCur ? fromCur.ctx : null, lastAt: fromCur ? fromCur.lastAt : null };
   }
   return fromCur;
 }
@@ -64,8 +65,9 @@ function actualOf(cur, st, wrapper, manual) {
  * @param o.queued       재시작 대기열에 있음
  * @param o.starting     켜기를 눌러 띄우는 중 (재시작기 · SPEC 12.4)
  * @param o.conv         그 폴더에 지난 대화가 있음 (꺼져 있을 때만 본다 — 「새 대화로 켜기」를 보일지)
+ * @param o.names        계열 → 최근에 본 모델 이름 (engine/modelnames.js)
  */
-function slotView({ slot, ent = null, live = null, cur = null, summary = null, wrapperAlive = false, shellAlive = false, st = {}, mode, cfg, shell = { shell: null, shells: null }, ask = null, queued = false, starting = false, conv = false }) {
+function slotView({ slot, ent = null, live = null, cur = null, summary = null, wrapperAlive = false, shellAlive = false, st = {}, mode, cfg, shell = { shell: null, shells: null }, ask = null, queued = false, starting = false, conv = false, names = null }) {
   const spec = computeSpec(slot, mode, cfg);
   const running = !!ent;
   // 관리 탭의 세션 (데몬이 다시 띄울 수 있다) — 둘 중 하나
@@ -109,7 +111,7 @@ function slotView({ slot, ent = null, live = null, cur = null, summary = null, w
     since: ent ? ent.statusUpdatedAt || ent.updatedAt || ent.startedAt || null : null,
     startedAt: ent ? ent.startedAt || null : null,
     verified: live ? !!live.verified : false,
-    actual: actualOf(cur, st, wrapper, manual),
+    actual: actualOf(cur, st, wrapper, manual, names),
     ctxMax: ctxMaxOf(wrapper && st.launchedSpec ? st.launchedSpec.autocompact : running ? null : spec.autocompact), // 문맥 막대의 100%
     stopped: stopped ? { fable: stopped.fable, t: stopped.t } : null,
     target: { model: spec.modelKey, effort: spec.effort, autocompact: spec.autocompact },

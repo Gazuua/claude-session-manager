@@ -94,6 +94,7 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
         version: s.daemon.version,
         dryRun: !!s.daemon.dryRun,
         mode: s.mode.mode,
+        modeName: (s.modelNames && s.modelNames[s.mode.mode]) || null, // 「Fable 5.2」 (트레이의 모드 글자)
         returnAt: s.mode.mode !== 'fable' ? s.mode.fableBlockedUntil || null : null,
         slots: s.slots.length,
         ask: c.ask || 0,

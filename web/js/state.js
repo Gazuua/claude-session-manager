@@ -30,6 +30,12 @@ export const ST = {
 export const POLICY = { auto: '자동', fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet' };
 export const FAMILY = { fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
 export const MODELS = ['auto', 'fable', 'opus', 'sonnet'];
+/** 모델 이름 — 버전까지 (SPEC 6.1 · 사용자 요청 2026-11-28): 서버가 그 계열에서 최근에 본 이름 「Fable 5.2」 · 「Opus 5.5」 · 본 적이 없으면 계열 이름만
+ *  화면에서 모델을 가리킬 때는 이것만 쓴다 (FAMILY · POLICY 를 직접 쓰지 않는다 — 「Fable」과 「Fable 5.2」가 섞이지 않게 · test/web-ui.test.js)
+ *  한도의 이름(「Fable 한도」 · 「Fable 복귀」 · 「Fable 초기화」)은 버전과 상관없어 그대로 둔다 */
+export const modelName = (k) => (data.status && data.status.modelNames && data.status.modelNames[k]) || FAMILY[k] || k || '';
+/** 슬롯의 모델 정책 이름: 자동 · Fable 5.2 · Opus 5.5 · Sonnet */
+export const policyName = (k) => (k === 'auto' ? POLICY.auto : modelName(k));
 export const EFFORTS = ['auto', 'low', 'medium', 'high', 'xhigh', 'max'];
 export const WINDOWS = ['auto', '200k', '500k', '1m'];
 export const WIN = { auto: 'auto', '200k': '200k', '500k': '500k', '1m': '1M' };

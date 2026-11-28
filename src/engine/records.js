@@ -13,6 +13,7 @@ const { OUTAGE_ERRORS } = require('./outage.js');
 const { kTok } = require('../lib/format.js');
 const { authError } = require('./login.js');
 const { fallbackModel } = require('./state.js');
+const { noteModel, seedModels } = require('./modelnames.js');
 
 const KEEP_TRANSCRIPT_STATE_MS = 14 * 24 * 3600 * 1000; // 끝난 세션의 읽은 자리를 기억해 두는 기간
 
@@ -23,6 +24,7 @@ class Records {
     this.trackers = new Map(); // sessionId → TranscriptTracker
     this.slotOfSid = new Map(); // sessionId → slot id (이번 점검에서 본 것)
     this.fresh = []; // 이번 점검에서 새로 붙은 줄 [slot, r] — 모든 슬롯 것을 모아 시각 순으로 처리한다 (한꺼번에 몰린 한도)
+    seedModels(m.state); // 저장해 둔 기록 요약에서 계열별 모델 이름 (Fable 5.2 · Opus 5.5 — 화면이 쓴다)
   }
 
   /** 점검 시작 */
@@ -51,6 +53,8 @@ class Records {
     if (!days[slot.id] && first) this.fillDay(slot, tr, t); // 처음 읽은 파일 (새 줄로 넘기지 않았다)
     this.checkFormat(slot, tr);
     if (tr.parseFails > 20 && tr.parseFails > tr.seen) this.m.warnOnce(`fmt:${slot.id}`, { kind: 'system', action: '기록 형식', slot: slot.id });
+    const last = tr.summary.lastAssistant;
+    if (last && last.model) noteModel(this.m.state, last.model, last.t); // 그 계열의 실제 버전 이름을 적어 둔다
     return { cur: tr.current(), summary: tr.summary };
   }
 

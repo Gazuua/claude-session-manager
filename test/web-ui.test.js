@@ -110,17 +110,32 @@ test('모든 세션의 모델은 한 곳에서 고른다 (SPEC 7.2 · 사용자 
   // 고를 수 있는 모델은 서버가 준다 (mode.models) · 지금 것이 켜짐 · 누르면 mode 동작 (확인 창)
   assert.match(dash, /function modeSeg\(\)[\s\S]*?m\.models[\s\S]*?data-act="mode" data-target="\$\{k\}" class="\$\{m\.mode === k \? 'on' : ''\}"/);
   assert.match(dash, /\$\{autoSwitchCtl\(\)\}\$\{modeSeg\(\)\}/, 'PC 계기판: 자동 전환 + 모델 고르기');
-  assert.match(dash, /<div class="ds-row">모델\$\{modeSeg\(\)\}<\/div>/, '폰 모델 상세: 이름표 「모델」 + 고르기');
+  assert.match(dash, /<div class="ds-row ds-col">모델\$\{modeSeg\(\)\}<\/div>/, '폰 모델 상세: 이름표 「모델」 + 고르기');
   assert.ok(!/Opus 전환<\/button>/.test(dash), '옛 단추 (Opus 전환 · Fable 복귀를 번갈아 보이던 것)');
   // 전체 설정: 묶음일 때만 모델 칸
   assert.match(read('dialogs.js'), /settingRows\(f, true, !!scopeName\(\)\)/);
   // 확인 창: 고른 모델 이름 · 따로 정한 세션은 빠진다는 것 · 지금 모델이면 아무 일도 없다
   const act = read('actions.js');
   assert.match(act, /if \(!target \|\| target === m\.mode \|\| !\(m\.models \|\| \[\]\)\.includes\(target\)\) return;/);
-  assert.match(act, /title: \`\$\{name\} 전환\`/);
+  assert.match(act, /title: \`\$\{esc\(name\)\} 전환\`/);
   assert.match(act, /따로 정한 세션/);
   // 한도 때 모델 (설정 → 자동)
   assert.match(read('screens/settings.js'), /\['한도 때 모델', fbCell\]/);
   // 계기판의 「Fable 한도」는 한도를 봤을 때만 (손으로 고른 것뿐이면 아니다)
   assert.match(dash, /if \(m\.limited\) \{\s*out\.push\('<span class="dash-s w-bad">Fable 한도<\/span>'\);/);
+});
+
+test('모델 이름은 버전까지 한 가지로 (SPEC 6.1 · 사용자 요청 2026-11-28): 화면은 state.js 의 modelName · policyName 만 쓴다 — 「Fable」과 「Fable 5.2」가 섞이지 않게', () => {
+  const st = read('state.js');
+  assert.match(st, /export const modelName = \(k\) => \(data\.status && data\.status\.modelNames && data\.status\.modelNames\[k\]\) \|\| FAMILY\[k\]/);
+  assert.match(st, /export const policyName = \(k\) => \(k === 'auto' \? POLICY\.auto : modelName\(k\)\);/);
+  for (const f of files()) {
+    if (f.endsWith('state.js')) continue;
+    const s = fs.readFileSync(f, 'utf8');
+    assert.ok(!/\bFAMILY\b/.test(s), `${path.relative(WEB, f)}: FAMILY 를 직접 씀 — modelName(계열) 으로`);
+    assert.ok(!/POLICY\[/.test(s), `${path.relative(WEB, f)}: POLICY[…] 를 직접 씀 — policyName(정책) 으로`);
+  }
+  // 한도의 이름은 버전과 상관없다 (그대로)
+  assert.match(read('screens/dash.js'), /Fable 한도/);
+  assert.match(read('screens/dash.js'), /Fable 복귀/);
 });

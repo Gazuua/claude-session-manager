@@ -1,7 +1,7 @@
 /* 세션 상세 (SPEC 14.2 · DESIGN 7): 줄에서 뺀 것이 여기 있다 — 폰은 줄을 누르면 아래 시트 · PC 는 고른 세션이 오른쪽 열
  *   머리 (등 · 이름 · 태그) · 상태 줄 · 값 (모델 · 문맥 · 오늘 · git · 폴더) · 동작 (「전원」 스위치 + ⋯ 메뉴와 같은 줄)
  *   PC 는 설정(모델 · effort · 자동 압축)을 그 자리에서 고르고 · 그 세션의 로그를 아래에 */
-import { data, POLICY, FAMILY, MODELS, EFFORTS, WINDOWS, WIN, can } from '../state.js';
+import { data, MODELS, EFFORTS, WINDOWS, WIN, modelName, policyName, can } from '../state.js';
 import { I, esc, tokens } from '../fmt.js';
 import { slotLamp, stateLine, tagsOf, powerSwitch, modelLine, pendingModel, ctxGauge, idleCompactText, todayParts, gitLine } from './slot.js';
 import { slotMenuGroups, menuBody } from './menus.js';
@@ -32,9 +32,9 @@ export function detailSheetBody(v) {
 
 /* PC 상세의 설정: 고르기 칸 셋 (바꿔서 적용 대기인 칸은 강조색) — 고르면 「쉴 때 · 지금」 팝업 */
 function modelSelect(v) {
-  const auto = `자동 · ${(v.actual && v.model === 'auto' && v.actual.model) || FAMILY[v.target.model]}`;
+  const auto = `자동 · ${(v.actual && v.model === 'auto' && v.actual.model) || modelName(v.target.model)}`;
   const on = v.launched && v.launched.model !== v.target.model ? ' sel-on' : '';
-  return `<select class="sel${on}" data-field="model" data-id="${esc(v.id)}" aria-label="${esc(v.title)} 모델">${MODELS.map((m) => `<option value="${m}"${v.model === m ? ' selected' : ''}>${m === 'auto' ? esc(auto) : POLICY[m]}</option>`).join('')}</select>`;
+  return `<select class="sel${on}" data-field="model" data-id="${esc(v.id)}" aria-label="${esc(v.title)} 모델">${MODELS.map((m) => `<option value="${m}"${v.model === m ? ' selected' : ''}>${esc(m === 'auto' ? auto : policyName(m))}</option>`).join('')}</select>`;
 }
 function effortSelect(v) {
   const eff = (v.actual && v.actual.effort) || v.target.effort;
