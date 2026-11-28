@@ -19,9 +19,13 @@ function modelFamily(s) {
 
 const FAMILY_LABEL = { fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
 
+/** 아직 응답을 본 적이 없는 계열의 이름 (사용자 지시 2026-11-28 — 「Sonnet」만 두지 말고 버전까지 · 그날의 최신)
+ *  이름표일 뿐이다: 띄울 때는 별칭(fable · opus · sonnet)을 넘기므로 새 버전이 나오면 새 버전으로 뜨고, 그 응답을 보면 이름도 그 버전으로 바뀐다 (engine/modelnames.js) */
+const DEFAULT_MODEL_NAME = { fable: 'Fable 5.2', opus: 'Opus 5.5', sonnet: 'Sonnet 5.5' };
+
 /** 모드로 고를 수 있는 모델 (SPEC 7 · 「자동」 슬롯이 쓸 모델 · config 의 models 와 같은 이름) — 평소는 fable */
 const MODE_KEYS = ['fable', 'opus', 'sonnet'];
 /** Fable 한도 때 갈 수 있는 모델 (자동 전환 · 기본 opus) */
 const FALLBACK_KEYS = ['opus', 'sonnet'];
 
-module.exports = { modelLabel, modelFamily, FAMILY_LABEL, MODE_KEYS, FALLBACK_KEYS };
+module.exports = { modelLabel, modelFamily, FAMILY_LABEL, DEFAULT_MODEL_NAME, MODE_KEYS, FALLBACK_KEYS };

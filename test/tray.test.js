@@ -30,7 +30,7 @@ function request(p, { method = 'GET', headers = {}, body = null } = {}) {
 const SNAP = {
   daemon: { version: '1.2.3', dryRun: false },
   mode: { mode: 'opus', fableBlockedUntil: 1795838400000 },
-  modelNames: { fable: 'Fable 5.2', opus: 'Opus 5.5', sonnet: 'Sonnet' },
+  modelNames: { fable: 'Fable 5.2', opus: 'Opus 5.5', sonnet: 'Sonnet 5.5' },
   counts: { ask: 1, busy: 2, shell: 0 },
   login: { level: 'soon' },
   slots: [
