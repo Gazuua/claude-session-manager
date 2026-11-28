@@ -97,3 +97,27 @@ test('못 읽는 요청 주소(`//` 같은)는 서버 오류가 아니라 400 ·
   assert.equal((await raw('//[session_AB12cd]')).status, 400);
   assert.deepEqual(errs, ['bad url GET "//" · navigate/-/-', 'bad url GET "//[session_…]" · navigate/-/-']);
 });
+
+test('알림 → Claude 앱: /open/session_… 은 앱 주소(claude://code/…)로 넘기고 · 못 가면 대시보드 · 형식이 다르면 404', async (t) => {
+  const port = PORT + 3;
+  const cfg = buildConfig({ port, allowedHosts: [`127.0.0.1:${port}`], allowLocalUi: true, dryRun: true });
+  const server = createServer({ cfg, api: { get: {}, post: {} } });
+  await new Promise((r) => server.listen(port, '127.0.0.1', r));
+  t.after(() => new Promise((r) => server.close(r)));
+  const head = (p) =>
+    new Promise((resolve, reject) => {
+      http
+        .get({ host: '127.0.0.1', port, path: p, headers: { host: `127.0.0.1:${port}` } }, (res) => {
+          res.resume();
+          res.on('end', () => resolve({ status: res.statusCode, loc: res.headers.location || null }));
+        })
+        .on('error', reject);
+    });
+  assert.deepEqual(await head('/open/session_AB12cd34'), {
+    status: 302,
+    loc: `intent://code/session_AB12cd34#Intent;scheme=claude;package=com.anthropic.claude;S.browser_fallback_url=${encodeURIComponent(`https://127.0.0.1:${port}/#sessions`)};end`,
+  });
+  assert.equal((await head('/open/session_AB')).status, 404, '짧은 id');
+  assert.equal((await head('/open/other_AB12cd34')).status, 404);
+  assert.equal((await head('/open/session_AB12cd34/x')).status, 404);
+});

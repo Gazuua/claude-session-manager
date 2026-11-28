@@ -120,6 +120,10 @@ function createServer({ cfg, api, onError = () => {} }) {
       const who = identify(req, cfg);
       if (!who.ok) return json(res, 403, { error: 'forbidden' });
       if (req.method === 'GET' && STATIC.has(url.pathname)) return serveStatic(res, STATIC.get(url.pathname));
+      // 알림 → Claude 앱 (안드로이드 · SPEC 14.8): 서비스 워커가 연 /open/session_… 을 서버가 앱 주소로 넘긴다
+      // (화면 스크립트로 넘기면 크롬이 막았다 — 누르지 않은 이동) · 앱으로 못 가면 대시보드 세션 화면 (답 대기 카드의 열기)
+      const rc = req.method === 'GET' && /^\/open\/(session_[A-Za-z0-9]{8,64})$/.exec(url.pathname);
+      if (rc) return send(res, 302, '', 'text/plain', { Location: `intent://code/${rc[1]}#Intent;scheme=claude;package=com.anthropic.claude;S.browser_fallback_url=${encodeURIComponent(`https://${req.headers.host}/#sessions`)};end`, 'Cache-Control': 'no-store' });
       if (url.pathname.startsWith('/api/')) {
         const table = req.method === 'GET' ? api.get : req.method === 'POST' ? api.post : null;
         const h = (table && table[url.pathname]) || (api.match && api.match(req.method, url.pathname));

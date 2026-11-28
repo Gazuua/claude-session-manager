@@ -133,15 +133,6 @@ export function openRc(id) {
   else window.open(v.rc, '_blank', 'noopener,noreferrer');
 }
 
-/** 알림에서 온 Remote Control 열기: 서비스 워커가 이 화면을 `?rc=session_…#sessions` 로 연다 → 주소를 지우고 앱으로 · 크롬이 막으면 이 화면 그대로 (답 대기 카드의 열기) */
-export function openRcFromNotice() {
-  if (!location.search) return;
-  const id = new URLSearchParams(location.search).get('rc');
-  history.replaceState(null, '', location.pathname + location.hash);
-  const rc = `https://claude.ai/code/${id}`;
-  if (ANDROID && id && RC_RE.test(rc)) location.href = rcIntent(rc);
-}
-
 export function confirmShellKill(id, pid, start) {
   const v = slotOf(id);
   if (!v) return;

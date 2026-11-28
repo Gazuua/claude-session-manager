@@ -17,9 +17,7 @@ import { poll } from './api.js';
 import { render, updateTop } from './frame.js';
 import { bindEvents } from './events.js';
 import { initPush } from './push.js';
-import { openRcFromNotice } from './actions.js';
 
-openRcFromNotice();
 bindEvents();
 render();
 poll();

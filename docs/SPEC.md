@@ -762,6 +762,7 @@ wt1 ~ wt4 처럼 같이 움직이는 세션을 묶어 한꺼번에 다룬다. �
 |---|---|---|
 | GET | `/api/status` | 모드, 자동 전환, 슬롯별 상태와 실행 사양, 데몬 정보. 슬롯마다 `parked`(꺼 둠) · `starting`(켜는 중) · `conv`(꺼져 있고 지난 대화가 있음) · `missing`은 꺼 둔 세션을 뺀 수 (12.4) |
 | GET | `/api/events?limit=N&kind=K` | 이벤트 로그 |
+| GET | `/open/session_…` | 알림 → Claude 앱 (안드로이드 · 14.8): 302 → `intent://code/session_…#Intent;scheme=claude;package=com.anthropic.claude;S.browser_fallback_url=<대시보드 #sessions>;end` · id 형식이 다르면 404 |
 | POST | `/api/mode` | `{target: "opus"\|"fable", force?: bool, confirm: true}` |
 | POST | `/api/auto-switch` | `{enabled: bool}` |
 | POST | `/api/settings` | `{resumePromptOnBoot: bool}` 또는 `{resumeOnRestart: "all" \| "cut" \| "none"}` (한 번에 하나) |
@@ -933,7 +934,7 @@ Claude Code 는 자동 업데이트(latest)라 기록 형식이 말없이 바뀐
   - 세션 목록의 `bridgeSessionId`는 형식(`session_` + 영문 · 숫자)이 맞을 때만 `열기` 링크(`https://claude.ai/code/<id>`)로 화면에 준다 (사용자 요청 2026-11-12). 링크는 claude.ai 로그인이 있어야 열리고, 화면은 Tailscale 로그인 확인을 거친다. 로그에는 남기지 않는다
   - `waitingFor`는 Claude Code가 정한 이름표(`dialog open` 등)라 대화 내용이 아니다. 질문 글 자체는 읽지 않는다
   - `claude auth status`는 로그인했는지 · 끝나는 시각만 꺼낸다. 함께 나오는 메일 · 조직 · 요금제는 남기지 않는다 (2026-11-28)
-- **밖으로 보내는 것** (2026-11-28 · 14.8): 이 데몬이 먼저 바깥으로 나가는 요청은 Claude Code 최신 버전 확인(14.2)과 폰 알림뿐이다. 폰 알림은 정해 둔 푸시 서버(`fcm.googleapis.com` · `*.push.services.mozilla.com` · `*.notify.windows.com` · `*.push.apple.com`)의 https 주소로만 보낸다 — 구독 주소는 화면(브라우저)이 주는 값이라, 아무 주소나 받으면 데몬이 이 PC · tailnet 안의 주소로 요청하게 만들 수 있다 (`src/lib/webpush.js` `endpointOk` · 시험). 내용은 그 기기만 풀 수 있게 암호화하고, 제목 · 한 줄 · 열 주소(대시보드의 #탭 · 그 세션의 Remote Control)만 담는다 — 대화 내용 · 경로는 넣지 않는다. 서비스 워커는 이 화면의 #탭과 `https://claude.ai/code/session_…`만 연다 (안드로이드는 이 화면을 `?rc=session_…` 로 열고 화면이 Claude 앱의 자기 주소 `claude://code/<세션 id>` 로 넘긴다 — 앱은 https 세션 주소를 받지 않았다 · 앱이 없으면 https 주소)
+- **밖으로 보내는 것** (2026-11-28 · 14.8): 이 데몬이 먼저 바깥으로 나가는 요청은 Claude Code 최신 버전 확인(14.2)과 폰 알림뿐이다. 폰 알림은 정해 둔 푸시 서버(`fcm.googleapis.com` · `*.push.services.mozilla.com` · `*.notify.windows.com` · `*.push.apple.com`)의 https 주소로만 보낸다 — 구독 주소는 화면(브라우저)이 주는 값이라, 아무 주소나 받으면 데몬이 이 PC · tailnet 안의 주소로 요청하게 만들 수 있다 (`src/lib/webpush.js` `endpointOk` · 시험). 내용은 그 기기만 풀 수 있게 암호화하고, 제목 · 한 줄 · 열 주소(대시보드의 #탭 · 그 세션의 Remote Control)만 담는다 — 대화 내용 · 경로는 넣지 않는다. 서비스 워커는 이 화면의 #탭과 `https://claude.ai/code/session_…`만 연다 (안드로이드는 Claude 앱의 자기 주소 `claude://code/<세션 id>` — 앱은 https 세션 주소를 받지 않았다. `열기`는 그 주소로 바로 · 알림은 서버의 `/open/session_…` 을 열어 서버가 넘긴다 (화면 스크립트로 넘기면 크롬이 막았다) · 못 가면 대시보드)
 - **로그**: 개인정보나 대화 내용을 남기지 않는다.
 - **응답 헤더**: `Content-Security-Policy`(스크립트 · 스타일 · 글꼴 · 매니페스트 · 서비스 워커는 이 서버의 파일만 · 인라인 금지), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`. 화면은 인라인 스크립트와 `style=` 속성을 쓰지 않는다.
 - **파일**: 내보내는 파일은 정해 둔 목록(`index.html` · 화면 모듈 `js/*.js` · `js/screens/*.js` · `theme.js` · `icons.js` · `app.css` · `base.css` · `tokens.css` · 글꼴 · 서비스 워커 `sw.js` · `manifest.webmanifest` · 아이콘 PNG)뿐이다 (`src/server/http.js` `STATIC`). 경로를 받아 파일을 찾지 않는다. 화면 모듈이 부르는 파일이 모두 목록에 있는지는 `test/http.test.js`가 본다.
