@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const { buildConfig } = require('../src/config.js');
 const { computeSpec, sameSpec, launchEnv, buildArgs } = require('../src/claude/launchspec.js');
 const { newSlot, validateSlot, normAc } = require('../src/slots.js');
-const { classify } = require('../src/claude/transcript-lines.js');
+const { classify, reduce, emptySummary } = require('../src/claude/transcript-lines.js');
 const { makeMonitor } = require('./kit.js');
 
 const cfg = buildConfig({});
@@ -48,6 +48,30 @@ test('기록: compact_boundary 의 trigger idle · precompute = 쉴 때 압축 �
   mon.records.onRecord({ id: 'a' }, line('idle'));
   const last = events.read({ limit: 1 })[0];
   assert.deepEqual([last.action, last.slot, last.text], ['쉴 때 압축', 'a', '320k → 41k']);
+});
+
+test('기록 (2.1.332 실제): 압축 줄은 auto · 바로 뒤 알림 줄로 쉴 때 압축을 안다 → 그 압축의 숫자로 로그 · 알림만 · 오래된 압축 · 다른 알림은 아님', (t) => {
+  const boundary = (ts) => classify({ type: 'system', subtype: 'compact_boundary', timestamp: ts, compactMetadata: { trigger: 'auto', preTokens: 566107, postTokens: 17926 } });
+  const note = (ts, content = 'Compacted while idle, before the prompt cache expired · turn off with "idleCompaction": false in settings.json') =>
+    classify({ type: 'system', subtype: 'informational', level: 'notice', timestamp: ts, content });
+  assert.deepEqual(note('2026-11-28T01:17:15.437Z'), { k: 'idleNote', t: Date.parse('2026-11-28T01:17:15.437Z') });
+  assert.equal(note('2026-11-28T01:17:15Z', 'Compacted using a summary written while you were away · turn off …').k, 'idleNote');
+  assert.equal(note('2026-11-28T01:17:15Z', 'Something else'), null);
+  const sum = emptySummary();
+  assert.equal(reduce(sum, boundary('2026-11-28T01:17:15.115Z')).trigger, 'auto');
+  const r = reduce(sum, note('2026-11-28T01:17:15.437Z'));
+  assert.deepEqual(r, { k: 'compact', t: Date.parse('2026-11-28T01:17:15.115Z'), trigger: 'idle', pre: 566107, post: 17926 });
+  assert.equal(sum.lastCompact.trigger, 'idle');
+  assert.equal(reduce(sum, note('2026-11-28T01:17:16Z')).k, 'idleNote', '두 번 세지 않는다');
+  const old = emptySummary();
+  reduce(old, boundary('2026-11-28T01:00:00Z'));
+  assert.equal(reduce(old, note('2026-11-28T01:17:15Z')).k, 'idleNote', '1분 넘게 떨어진 압축은 아님');
+  assert.equal(reduce(emptySummary(), note('2026-11-28T01:17:15Z')).k, 'idleNote', '압축 없음');
+  const { mon, events } = makeMonitor(t, {});
+  mon.records.onRecord({ id: 'a' }, r);
+  mon.records.onRecord({ id: 'a' }, { k: 'idleNote', t: 1 });
+  const got = events.read({ limit: 5 }).filter((e) => e.action === '쉴 때 압축');
+  assert.deepEqual(got.map((e) => e.text), ['566k → 18k']);
 });
 
 test('설정: 하나 · 전체 — 안 보낸 쉴 때 압축은 그대로 · 바꾸면 로그 · 전체는 idle 만 따로', (t) => {

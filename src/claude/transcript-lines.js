@@ -4,7 +4,8 @@
  * - 대화 내용은 꺼내지 않는다. 줄마다 정해 둔 필드만: 종류 · 시각 · 모델 · effort · 문맥 크기(usage 합) · 한도 오류 종류 ·
  *   /model · /effort 결과 이름 · 압축 숫자. session-owner · last-prompt · api-request · attachment 줄은 파싱조차 하지 않는다
  * - Fable 한도: 문구(text) · apiError · rateLimitType(둘 다 그때 모델이 Fable 일 때만) 세 규칙 (SPEC 7.4 · FINDINGS 10.9 · 10.35)
- *   + 압축(/compact)이 Fable 한도로 실패한 줄 (compactErr — 그 세션이 멈춘 것은 아니다 · 압축만 안 됐다) */
+ *   + 압축(/compact)이 Fable 한도로 실패한 줄 (compactErr — 그 세션이 멈춘 것은 아니다 · 압축만 안 됐다)
+ * - 쉴 때 압축: 압축 줄은 trigger auto 그대로 · 바로 뒤의 Claude Code 알림 줄(informational)이 정해 둔 문구로 시작하는지만 본다 (FINDINGS 10.46) */
 const { modelFamily, modelLabel } = require('./models.js');
 
 // 문구는 버전마다 바뀌었다: "You've reached your Fable limit. Run /usage-credits …" (11-11) → "You've hit your Fable limit · resets Nov 28, 1pm …" (2.1.332 · 11-26)
@@ -13,7 +14,10 @@ const FABLE_TEXT_RE = /\bFable limit\b/;
 // Fable 주간 한도의 rateLimitType (11-11 · 11-26 둘 다 이 값) — 문구가 또 바뀌어도 잡게 · 그때 모델이 Fable 일 때만 (reduce)
 const FABLE_RATE_TYPE = 'seven_day_overage_included';
 // 이 글자가 든 줄만 파싱한다 (JSON 안의 같은 글자는 \" 로 escape 돼 있어 걸리지 않는다)
-const MARKERS = ['"type":"assistant"', '"subtype":"local_command"', '"subtype":"compact_boundary"', '"subtype":"turn_duration"'].map((s) => Buffer.from(s));
+const MARKERS = ['"type":"assistant"', '"subtype":"local_command"', '"subtype":"compact_boundary"', '"subtype":"turn_duration"', '"subtype":"informational"'].map((s) => Buffer.from(s));
+// 쉴 때 압축 뒤에 Claude Code 가 붙이는 알림 (2.1.332 · 쉬는 동안 · 자리 비운 사이 써 둔 요약) — 압축 줄 자체는 trigger auto 다 (FINDINGS 10.46)
+const IDLE_NOTES = ['Compacted while idle, before the prompt cache expired', 'Compacted using a summary written while you were away'];
+const IDLE_NOTE_GAP_MS = 60_000; // 압축 줄과 알림 줄 사이 (실제 0.3초)
 
 const num = (v) => (Number.isFinite(v) ? v : 0);
 const str = (v) => (typeof v === 'string' ? v : null);
@@ -88,11 +92,12 @@ function classify(j) {
     }
     if (j.subtype === 'compact_boundary') {
       const m = j.compactMetadata || {};
-      // idle = Claude Code 의 쉴 때 압축 (2.1.332: trigger idle · 자리 비운 사이 써 둔 요약으로 하면 precompute · FINDINGS 10.44)
+      // idle · precompute: 코드에는 있는 값 (2.1.332 의 쉴 때 압축은 auto 로 적고 알림 줄을 붙인다 → idleNote · FINDINGS 10.46)
       const trigger = m.trigger === 'manual' || m.trigger === 'auto' ? m.trigger : m.trigger === 'idle' || m.trigger === 'precompute' ? 'idle' : 'other';
       return { k: 'compact', t, trigger, pre: num(m.preTokens) || null, post: num(m.postTokens) || null };
     }
     if (j.subtype === 'turn_duration') return { k: 'turn', t };
+    if (j.subtype === 'informational' && typeof j.content === 'string' && IDLE_NOTES.some((p) => j.content.startsWith(p))) return { k: 'idleNote', t };
   }
   return null;
 }
@@ -155,6 +160,13 @@ function reduce(sum, r) {
     case 'turn':
       if (later(sum.lastTurn, r.t)) sum.lastTurn = r.t;
       break;
+    case 'idleNote': {
+      // 바로 앞 auto 압축이 쉴 때 압축이었다 → 그 압축을 idle 로 (감시가 로그 · 이미 idle 로 적힌 압축이면 그대로)
+      const c = sum.lastCompact;
+      if (!c || c.trigger !== 'auto' || r.t < c.t || r.t - c.t > IDLE_NOTE_GAP_MS) break;
+      c.trigger = 'idle';
+      return { k: 'compact', t: c.t, trigger: 'idle', pre: c.pre, post: c.post };
+    }
     default:
   }
   return r;

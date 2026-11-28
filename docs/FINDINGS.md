@@ -613,8 +613,8 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
 - 사용자 질문: 「한가할 때 압축」은 Claude Code 에 내장된 idle compaction 과 같지 않나 → 설치된 claude.exe 에서 확인
 - 설정 `idleCompaction` (기본 켜짐 · 끄는 법이 화면 문구에 있다: `turn off with "idleCompaction": false in settings.json`) · `/config` 의 「Idle compaction」
 - 하는 조건 (안 하는 이유 이름): 자동 압축 켜짐(compaction_off) · idleCompaction 켜짐(idle_compaction_off) · 프롬프트 캐시 1시간(not_one_hour) · 캐시가 아직 살아 있음(lapsed) · 문맥 ≥ max(10만, `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` ?? 20만)(small) · 한도 가까움 아님(near_limit)
-- 기록: 압축 줄 `compactMetadata.trigger` = `idle` (쉬는 동안 · 「Compacted while idle, before the prompt cache expired」) · `precompute` (자리 비운 사이 써 둔 요약)
-- 이 PC: 최근 기록 8개 모두 1시간 캐시를 쓴다 (`ephemeral_1h_input_tokens`) · 그런데 기록 20개의 압축 161번이 모두 `auto` 142 · `manual` 19 — `idle`은 0번 (20만 문턱 · 또는 계정 쪽 기능 스위치) → 문턱을 10만으로 낮추는 칸과 일어났을 때의 로그를 넣었다 (SPEC 6.6)
+- 기록: 압축 줄 `compactMetadata.trigger` = `idle` (쉬는 동안 · 「Compacted while idle, before the prompt cache expired」) · `precompute` (자리 비운 사이 써 둔 요약) — **틀림: 실제로는 `auto` + 뒤의 알림 줄 (10.46)**
+- 이 PC: 최근 기록 8개 모두 1시간 캐시를 쓴다 (`ephemeral_1h_input_tokens`) · 그런데 기록 20개의 압축 161번이 모두 `auto` 142 · `manual` 19 — `idle`은 0번 (20만 문턱 · 또는 계정 쪽 기능 스위치 — **틀림: auto 중 74번이 쉴 때 압축이었다 · 10.46**) → 문턱을 10만으로 낮추는 칸과 일어났을 때의 로그를 넣었다 (SPEC 6.6)
 - 같이 찾음: `CLAUDE_CODE_DISABLE_TERMINAL_TITLE` — claude 가 탭 제목을 `Claude Code`로 덮어쓰지 않게 (SPEC 14.7 탭으로 가기)
 
 ### 10.45 세션 탭으로 가기 (2026-11-28)
@@ -622,3 +622,10 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
 - 트레이는 보통 권한 · 작업 창은 관리자 권한 → 트레이가 직접 UI Automation 으로 고르지 않고, 앞으로 가져오기만 허락(`AllowSetForegroundWindow(-1)`)한 뒤 데몬(관리자)에게 맡긴다
 - `bin/focus-tab.ps1` 읽기만 (없는 이름): `notfound` 471ms · WT 창 1개
 - 실제 (hyper_hq 메인 확답 「끝」 뒤 · 시험 창 `csm-focus-test` · 탭 2개 `--suppressApplicationTitle` · `Start-Sleep 90`이라 저절로 닫힘 · 작업 창 · 세션은 그대로): 처음 b 가 골라져 있음 → `focus-tab.ps1 -Title csm-focus-a` → `ok` 357ms → a 골라짐 · 앞 창 = 시험 창. 원래 창으로 되돌리는 것은 시험 도구에 권한이 없어 안 됨 (시험 창이 닫히며 돌아감)
+
+### 10.46 쉴 때 압축은 기록에 auto 로 적힌다 (2.1.332 · 2026-11-28)
+- 사용자: 이 세션이 쉴 때 압축(화면 548.2k = 566,107 − 17,926 줄어든 양)이 됐는데 로그가 없다 → 데몬 로그에 「쉴 때 압축」 0줄 · 그 압축 줄은 `trigger: auto`
+- claude.exe 코드: 쉴 때 압축은 `compactConversation`을 origin 없이 부른다 → `trigger: origin === undefined ? "auto" : "plugin"`. 끝나면 알림 `Compacted while idle, before the prompt cache expired · turn off with …`을 붙인다 (기록에 `system · informational · level notice` · 압축 줄 0.3초 뒤). 10.44 의 `trigger: idle`은 다른 길(문턱 압축에 넘기는 값)이었다
+- 언제: 마지막 요청 뒤 1시간 캐시의 0.9 (54분) · 오늘 두 번(이 세션 · 다른 세션 하나) 모두 마지막 응답 54분 뒤 · 그 사이 사람 입력 없음
+- 다시 셈: 기록 30개 · 압축 auto 144 · manual 19 · 쉴 때 압축 알림 74 · 「자리 비운 사이 써 둔 요약」 알림 0 → 10.44 의 「0번」은 틀림 (이 세션만 5번)
+- 고침: 알림 줄이 정해 둔 문구로 시작하는지만 보고(대화 내용 아님) 1분 안의 앞선 auto 압축을 쉴 때 압축으로 → 그 숫자로 로그. 실제 기록 둘에 돌려 12번 모두 잡힘. 데몬은 새 줄만 로그하므로 지나간 것은 적지 않는다
