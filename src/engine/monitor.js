@@ -10,7 +10,7 @@
  *   commands.js      작업 명령                       updates.js    Claude Code 업데이트
  *   views.js         화면용 슬롯 상태                login.js      로그인 만료
  *   notify.js        폰 알림 (Web Push)              usage.js      5시간 · 주간 한도
- *   stall.js         멈춘 세션
+ *   stall.js         멈춘 세션                       git.js        세션 폴더의 git 상태
  * 대시보드 · 래퍼 · 데몬이 부르는 것은 맨 아래 「밖에서 부르는 것」에 모아 둔다 */
 const path = require('node:path');
 const { readSessionFiles, matchSlots } = require('../claude/registry.js');
@@ -33,6 +33,7 @@ const { LoginWatch } = require('./login.js');
 const { Notifier } = require('./notify.js');
 const { UsageWatch } = require('./usage.js');
 const { StallWatch } = require('./stall.js');
+const { GitWatch } = require('./git.js');
 const { slotView } = require('./views.js');
 const { Nudger } = require('./nudge.js');
 
@@ -91,6 +92,7 @@ class Monitor {
     this.login = new LoginWatch(this, auth); // auth = claude/auth.js 의 authStatus (데몬만 넘긴다 — 없으면 기능 꺼짐)
     this.usage = new UsageWatch(this); // 5시간 · 주간 한도 (statusline 이 남긴 파일 · SPEC 14.9)
     this.stall = new StallWatch(this); // 작업 중인데 기록이 오래 안 늘어나는 세션 (SPEC 14.10)
+    this.git = new GitWatch(this); // 세션 폴더의 git 상태 (SPEC 14.11 · 1분마다 · 기다리지 않음)
     this.notify = new Notifier(this, pushSend); // pushSend = lib/webpush.js 의 sendPush (데몬만 넘긴다 — 없으면 기능 꺼짐)
     if (events && typeof events.onAppend === 'function') events.onAppend((r) => this.notify.onEvent(r)); // 로그에 남는 일이 알림의 재료
   }
@@ -162,6 +164,7 @@ class Monitor {
     }
     if (this.updates.due(t)) this.updates.check().catch(() => {});
     if (this.login.due(t)) this.login.check().catch(() => {});
+    this.git.tick(t);
     try {
       this.usage.tick(t);
     } catch (e) {
@@ -226,6 +229,7 @@ class Monitor {
       conv: !ent && this.convOf(slot.dir), // 꺼져 있을 때만 본다 (「새 대화로 켜기」)
     });
     v.cmds = cmdsFor(v); // 지금 보낼 수 있는 작업 명령
+    v.git = this.git.view(slot.id); // 브랜치 · 올리지 않은 커밋 · 바뀐 파일 (SPEC 14.11)
     return v;
   }
 

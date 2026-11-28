@@ -88,6 +88,21 @@ export function subLine(v) {
   return parts.join(' · ');
 }
 
+/** git 상태 (SPEC 14.11): 브랜치 · 바뀐 파일(새 파일 포함) · ↑올리지 않은 · ↓받지 않은 커밋 · 충돌
+ *  quiet = 폰 줄: 기본 브랜치(main · master)에 할 일이 없으면 안 보인다 (줄을 늘리지 않게) */
+export function gitLine(v, quiet = false) {
+  const g = v.git;
+  if (!g) return '';
+  const files = g.changed + g.untracked;
+  const parts = [esc(g.detached ? '분리된 HEAD' : g.branch || '')];
+  if (g.conflicts) parts.push(`<span class="st-bad">충돌 <span class="num">${g.conflicts}</span></span>`);
+  if (files) parts.push(`변경 <span class="num">${files}</span>`);
+  if (g.ahead) parts.push(`<span class="num">↑${g.ahead}</span>`);
+  if (g.behind) parts.push(`<span class="num">↓${g.behind}</span>`);
+  if (quiet && parts.length === 1 && /^(main|master)$/.test(g.branch || '')) return '';
+  return parts.join(' · ');
+}
+
 /** 상태가 이어진 시간 (답 대기면 이유 · 시킨 압축이 도는 중이면 그것 · 적용 대기인데 작업 중이면 그것도)
  *  멈춘 듯 (SPEC 14.10): 작업 중인데 기록이 오래 안 늘었다 — 무엇을 기다리는지 · 마지막 움직임부터 */
 export function statusTime(v) {
@@ -99,10 +114,15 @@ export function statusTime(v) {
   return v.status === 'pending' && v.busy ? `${v.shell != null ? '셸' : '작업 중'} · ${t}` : t;
 }
 
+const gitRow = (v) => {
+  const g = gitLine(v, true);
+  return g ? `<div class="row2-g">${g}</div>` : '';
+};
+
 function sessionRow(v) {
   const [label, cls] = stOf(v);
   const ops = can() ? `<div class="row2-ops">${powerSwitch(v)}<button type="button" class="ic" data-act="sheet" data-id="${esc(v.id)}" aria-label="${esc(v.title)} 더보기">${I('more')}</button></div>` : '';
-  return `<div class="row2${can() ? ' row2-go' : ''}" ${can() ? `data-act="edit" data-id="${esc(v.id)}"` : ''}><div class="row2-a"><div class="row2-t">${esc(v.title)}${tagsOf(v)}</div><div class="row2-s">${subLine(v)}</div></div><div class="row2-m"><div class="row2-m1 ${cls}">${label}</div><div class="row2-m2">${statusTime(v)}</div></div>${ops}</div>`;
+  return `<div class="row2${can() ? ' row2-go' : ''}" ${can() ? `data-act="edit" data-id="${esc(v.id)}"` : ''}><div class="row2-a"><div class="row2-t">${esc(v.title)}${tagsOf(v)}</div><div class="row2-s">${subLine(v)}</div>${gitRow(v)}</div><div class="row2-m"><div class="row2-m1 ${cls}">${label}</div><div class="row2-m2">${statusTime(v)}</div></div>${ops}</div>`;
 }
 
 /** 상태별 수 (묶음을 보면 그 묶음만 · 서버 counts 와 같은 셈) */
@@ -269,7 +289,7 @@ function sessionsTable() {
       const cells = actions
         ? `<td>${modelSelect(v)}</td><td>${effortSelect(v)}</td><td>${acSelect(v)}</td>`
         : `<td>${esc(POLICY[v.model])}</td><td>${esc(v.effort)}</td><td>${acLabel(v.autocompact)}</td>`;
-      return `<tr><td class="n num muted">${v.order}</td><td><b>${esc(v.title)}</b>${tagsOf(v)}</td><td class="dir">${esc(v.dir)}</td><td><span class="${cls}">${label}</span>${time ? ` <span class="muted">${time}</span>` : ''}</td>${cells}<td class="n num">${v.actual ? tokens(v.actual.ctx) : ''}</td>${actions ? `<td class="ops">${powerSwitch(v)}${rowMenu(v)}</td>` : ''}</tr>`;
+      return `<tr><td class="n num muted">${v.order}</td><td><b>${esc(v.title)}</b>${tagsOf(v)}</td><td class="dir">${esc(v.dir)}${v.git ? `<div class="git-l">${gitLine(v)}</div>` : ''}</td><td><span class="${cls}">${label}</span>${time ? ` <span class="muted">${time}</span>` : ''}</td>${cells}<td class="n num">${v.actual ? tokens(v.actual.ctx) : ''}</td>${actions ? `<td class="ops">${powerSwitch(v)}${rowMenu(v)}</td>` : ''}</tr>`;
     })
     .join('');
   const head = `<th class="n h-n">#</th><th class="h-name">세션</th><th class="h-dir">폴더</th><th class="h-st">상태</th><th class="h-model">모델</th><th class="h-eff">effort</th><th class="h-ac">자동 압축</th><th class="n h-ctx">문맥</th>${actions ? '<th class="h-ops"></th>' : ''}`;

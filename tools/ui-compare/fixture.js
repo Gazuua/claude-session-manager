@@ -46,8 +46,8 @@ function slot(order, id, title, over = {}) {
 
 function status() {
   const slots = [
-    slot(1, 'sm', 'manager', { protected: true, status: 'busy', busy: true, since: NOW - 40 * MIN, stall: { at: NOW - 18 * MIN, kind: 'reply' } }),
-    slot(2, 'ask1', 'proj-ask', { group: 'hq', status: 'ask', busy: true, since: NOW - 4 * MIN, ask: { reason: '선택 창' } }),
+    slot(1, 'sm', 'manager', { protected: true, status: 'busy', busy: true, since: NOW - 40 * MIN, stall: { at: NOW - 18 * MIN, kind: 'reply' }, git: { branch: 'main', detached: false, upstream: 'origin/main', ahead: 2, behind: 0, changed: 3, untracked: 1, conflicts: 0 } }),
+    slot(2, 'ask1', 'proj-ask', { group: 'hq', status: 'ask', busy: true, since: NOW - 4 * MIN, ask: { reason: '선택 창' }, git: { branch: 'feat/tray-toast', detached: false, upstream: null, ahead: 0, behind: 0, changed: 0, untracked: 0, conflicts: 0 } }),
     slot(3, 'lim', 'proj-limit', { group: 'hq', status: 'limit', model: 'fable', target: FABLE, launched: FABLE, stopped: { fable: true, t: NOW - 30 * MIN }, actual: { model: 'Fable 5.2', family: 'fable', effort: null, ctx: 229000, lastAt: NOW - 31 * MIN } }),
     slot(4, 'pend', 'proj-pending', { group: 'hq', status: 'pending', busy: true, pending: true, launched: FABLE, since: NOW - 2 * MIN }),
     slot(5, 'sh', 'proj-shell', {

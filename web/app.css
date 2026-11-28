@@ -621,3 +621,14 @@ label.set-row {
   overflow-wrap: anywhere;
   min-width: 0;
 }
+
+/* git 상태 (SPEC 14.11): 폰 줄의 셋째 줄 · PC 표 폴더 칸 아래 — 작은 흐린 글자 한 줄 */
+.row2-g,
+.git-l {
+  font-size: 12px;
+  color: var(--ink3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}

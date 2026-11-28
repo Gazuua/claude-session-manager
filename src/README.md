@@ -50,6 +50,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `lib/format.js` | 로그 글자: 걸린 시간 · 토큰 수 |
 | `lib/paths.js` | 경로 비교 `normDir` (같은 폴더인지) |
 | `lib/webpush.js` | Web Push 보내기: 내용 암호화(RFC 8291) · VAPID 서명(RFC 8292) · 정해 둔 푸시 서버 주소만 |
+| `lib/git.js` | git 상태 읽기 (브랜치 · 앞뒤 커밋 · 바뀐 파일 수) — 인덱스 잠금을 안 잡고 저장소 설정의 프로그램을 안 띄움 · 파일 이름은 안 받음 |
 | `lib/woff2.js` | WOFF2 → TrueType (Brotli · glyf/loca 되돌리기) — PC 트레이 알림 창이 화면 글꼴을 쓰게 (`bin/tray-font.js`) |
 
 ### claude/ — Claude Code 를 아는 곳
@@ -98,6 +99,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/notify.js` | 폰 알림: 로그에서 답 대기 · 모드 · 경고를 골라 알림을 켠 기기로 · 기기 구독 `data/push.json` · 쉬는 시간 · 1분 한도 |
 | `engine/usage.js` | 사용량: 파일이 바뀌면 다시 읽기 · 화면 값 · 세션 한도 90% · 주간 80% 를 넘으면 한 주기에 한 번 로그 (→ 폰 알림) |
 | `engine/login.js` | 로그인 만료: 한 시간마다 확인 · 7일 전부터 알림 · 로그는 단계가 바뀔 때 한 번 |
+| `engine/git.js` | 세션 폴더의 git 상태: 1분마다 슬롯을 하나씩 (기다리지 않음) · 화면 값 |
 | `engine/stall.js` | 멈춘 세션: 작업 중인데 기록(부속 에이전트 기록까지)이 오래 안 늘어남 · 응답 없음 15분 · 도구 실행 60분 · 카드 표시 + 경고 한 번 |
 | `engine/views.js` | 화면용 슬롯 상태 · 상태 이름 우선순위 (값만 받아 값만 돌려줌) |
 | `engine/state.js` | 데몬 상태 파일 `data/state.json` |
