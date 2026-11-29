@@ -78,6 +78,7 @@ function makeMonitor(
     ...over,
   });
   mon.kick = () => {}; // 시험에서는 점검을 직접 부른다
+  mon.wake = () => {}; // 조금 뒤 점검(재시작기의 깨우기)도 — 진짜 타이머를 걸지 않는다
   return { mon, cfg, home: h, events, state, calls, ws: cfg.workspace, setNow: (v) => (now = v), getNow: clock };
 }
 

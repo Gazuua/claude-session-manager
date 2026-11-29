@@ -49,6 +49,7 @@ test('설정: 바꾸면 적용 대기 이유 · 언제 · 로그 · slots.json �
   assert.deepEqual(w.mon.updateSlotSettings('a', { model: 'opus', effort: 'high', autocompact: { enabled: false, window: 'auto' } }), { ok: true, changed: true });
   assert.equal(w.state.slots.a.pendingReason, '설정 변경(모델 Opus · effort high · 자동 압축 꺼짐)');
   assert.equal(w.state.slots.a.applyWhen, 'idle');
+  assert.equal(w.state.slots.a.applyBy, 'user', '사용자가 바꾼 것 — 횟수 제한에서 뺀다');
   const a = saved(w).find((s) => s.id === 'a');
   assert.deepEqual([a.model, a.effort, a.autocompact.enabled], ['opus', 'high', false], 'slots.json 에 저장');
   assert.equal(w.mon.slots.find((s) => s.id === 'a').model, 'opus');
@@ -57,6 +58,8 @@ test('설정: 바꾸면 적용 대기 이유 · 언제 · 로그 · slots.json �
   w.mon.kick = () => kicked++;
   w.mon.updateSlotSettings('a', { model: 'sonnet', apply: 'now' });
   assert.deepEqual([w.state.slots.a.applyWhen, kicked], ['now', 1], '지금 적용은 다음 점검을 당긴다');
+  w.mon.updateSlotSettings('a', { model: 'opus' });
+  assert.deepEqual([w.state.slots.a.applyWhen, kicked], ['idle', 2], '쉴 때 적용도 — 이미 충분히 쉰 세션은 바로 다시 뜬다');
 });
 
 test('재시작 · 지금 압축 요청: 래퍼 탭만 · 사용자가 누른 것으로 큐에 (쉴 때 · 지금)', async (t) => {

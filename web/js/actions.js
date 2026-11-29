@@ -1,9 +1,9 @@
 /* 동작 (SPEC 14.4 · 18.1): 서버에 보내고 토스트 · 되돌리기 어려운 것은 먼저 확인 창
- * 확인 창의 경고만 문장 예외 (DESIGN 2.1) · 보내고 나면 바로 다시 읽는다 (poll)
+ * 확인 창의 경고만 문장 예외 (DESIGN 2.1) · 보내고 나면 바로 · 1초 · 3초 뒤에 다시 읽는다 (pollSoon)
  * 슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작은 actions-slots.js (파일 하나 500줄까지) */
 import { ui, data, POLICY, WIN, RESUME_RS, modelName, policyName, slotOf, scopeName, scopeSlots } from './state.js';
 import { esc, tokens, runFor } from './fmt.js';
-import { postJson, poll, loadEvents } from './api.js';
+import { postJson, poll, pollSoon, loadEvents } from './api.js';
 import { render, openLayer, closeLayer, renderLayer, toast } from './frame.js';
 import { cmdTargets } from './screens/menus.js';
 import { KEEP } from './dialogs.js';
@@ -34,7 +34,7 @@ export async function act(promise, okText, failText) {
     if (ui.layer) renderLayer();
     toast((typeof failText === 'function' ? failText(r) : failText) || '실패');
   }
-  poll();
+  pollSoon();
   return r;
 }
 

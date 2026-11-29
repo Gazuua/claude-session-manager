@@ -77,6 +77,7 @@ class ModeEngine {
       sst.pendingReason = 'Fable 한도 풀림';
       sst.pendingResume = true; // 한도에 걸려 멈춘 세션 — 끊긴 일을 잇게 이어서 진행 메시지를 보낸다
       sst.applyWhen = 'idle';
+      this.markBy(sst, reasonCode);
     }
     this.m.save();
     if (this.m.kick) this.m.kick();
@@ -110,6 +111,7 @@ class ModeEngine {
       if (to === 'fable') sst.pendingResume = resumeOnRestart(st) !== 'none' && !!(v && v.stopped);
       else delete sst.pendingResume;
       sst.applyWhen = 'idle';
+      this.markBy(sst, reasonCode);
     }
     const tz = this.m.cfg.fableReset.tz;
     this.m.events.append({
@@ -120,6 +122,12 @@ class ModeEngine {
     this.m.save();
     if (this.m.kick) this.m.kick();
     return true;
+  }
+
+  /** 누가 바꿨나: 손으로 고른 모델(manual-*)은 사용자가 누른 것 — 재시작 횟수 제한에서 뺀다 · 자동 전환은 센다 (restarter.js) */
+  markBy(sst, reasonCode) {
+    if (String(reasonCode).startsWith('manual')) sst.applyBy = 'user';
+    else delete sst.applyBy;
   }
 
   /** 수동 전환 (SPEC 7.2 · 14.4): 고른 모델로 (Opus 전환 · Sonnet 전환) · Fable 복귀 */

@@ -66,7 +66,7 @@ test('Fable 복귀: 큰 문맥은 바뀌기 전 모델(Opus)로 먼저 압축 �
   assert.deepEqual([x.view().wrapper, x.view().pending, x.view().actual.ctx], [true, false, 400_000], '시험 준비');
   assert.deepEqual(x.mon.snap.caps.preCompact, { minTokens: 200_000 });
 
-  await x.mon.mode.manual('fable', { force: true }); // 복귀 (probe 는 건너뜀)
+  x.mon.mode.returnToFable('auto-reset'); // 자동 복귀 (초기화 뒤 — 손으로 고른 것은 재시작 횟수에 넣지 않는다)
   await x.mon.tick();
   // ① Opus 그대로 /compact — 아직 Fable 로 띄우지 않는다
   assert.deepEqual(x.calls.kills, [100]);
@@ -99,7 +99,7 @@ test('Fable 복귀: 큰 문맥은 바뀌기 전 모델(Opus)로 먼저 압축 �
   assert.equal(x.st().restartHistory.length, 1, '두 번 띄웠지만 재시작 횟수는 한 번');
   assert.deepEqual(x.evs(), [
     ['띄움', ''],
-    ['전환 · Opus → Fable', '수동'],
+    ['전환 · Opus → Fable', ''],
     ['전환 전 압축', '문맥 400k'],
     ['재시작', 'Opus · max · 압축'],
     ['압축', '400k → 12k'],

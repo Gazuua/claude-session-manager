@@ -125,14 +125,10 @@ test('하이브리드 · 끊긴 세션만: Fable 한도 → 「자동」 메인�
   assert.deepEqual([x.state.mode, x.state.modeReason], ['opus', 'auto-limit']);
   assert.deepEqual([x.view('sm').pending, x.view('main').status, x.view('inv').pending, x.view('wt').pending], [true, 'limit', true, false]);
   assert.equal(x.st('main').pendingResume, undefined, '누구에게 보낼지는 끄는 순간에 정한다');
-  // 한 번에 하나: sm (쉬던 세션 — 메시지 없이)
-  assert.deepEqual(x.killed(), ['sm']);
+  // 한꺼번에: sm (쉬던 세션 — 메시지 없이) · main (한도로 멈춘 세션 — 기다리지 않고 · 이어서 진행)
+  assert.deepEqual(x.killed(), ['sm', 'main']);
   const pSm = await x.relaunch('sm');
   assert.deepEqual([pSm.spec.modelKey, pSm.firstInput, pSm.args.slice(-4)], ['opus', null, ['--model', 'opus', '--effort', 'max']]);
-  // main (한도로 멈춘 세션 — 기다리지 않고 · 이어서 진행)
-  x.advance(15e3);
-  await x.mon.tick();
-  assert.deepEqual(x.killed(), ['sm', 'main']);
   const pMain = await x.relaunch('main');
   assert.deepEqual([pMain.spec.modelKey, pMain.firstInput, prompted(pMain)], ['opus', 'resume', true]);
   assert.match(pMain.args.at(-1), /모델 전환\(Fable → Opus\) 때문에/);
@@ -167,7 +163,7 @@ test('모두 (기본 · 전과 같음): 쉬던 세션에도 보낸다', async (t
   x.advance(15e3);
   x.add('main', [L.fableLimit(x.getNow() - 5e3, RESET)]);
   await x.mon.tick();
-  assert.deepEqual(x.killed(), ['sm']);
+  assert.deepEqual(x.killed(), ['sm', 'main', 'inv'], '쉬던 세션 · 한도로 멈춘 세션 모두 한꺼번에');
   assert.equal(prompted(await x.relaunch('sm')), true);
 });
 

@@ -37,7 +37,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 ### 묶는 곳
 | 파일 | 하는 일 |
 |---|---|
-| `daemon.js` | 진입점: 설정 · 잠금 · HTTP · 점검 루프 · 기동 때 띄우기 · 부모(작업 스케줄러) 감시 |
+| `daemon.js` | 진입점: 설정 · 잠금 · HTTP · 점검 루프 (주기 + 세션 목록 폴더가 바뀌면 바로) · 기동 때 띄우기 · 부모(작업 스케줄러) 감시 |
 | `config.js` | 설정 읽기 · 검사 (틀리면 뜨지 않음 · SPEC 16) |
 | `slots.js` | 관리 슬롯 목록 `data/slots.json` · 폴더 후보 · `slotPath` |
 
@@ -58,7 +58,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 ### claude/ — Claude Code 를 아는 곳
 | 파일 | 하는 일 |
 |---|---|
-| `claude/registry.js` | 세션 목록 `~/.claude/sessions/<pid>.json` 읽기 · 생존 확인 · 슬롯 짝짓기 |
+| `claude/registry.js` | 세션 목록 `~/.claude/sessions/<pid>.json` 읽기 · 생존 확인 · 슬롯 짝짓기 · 그 폴더 지켜보기 (바뀌면 알림) · 못 읽은 파일은 이어질 때만 |
 | `claude/projects.js` | 기록 파일 찾기 `~/.claude/projects` (sessionId · 폴더의 최근 대화) |
 | `claude/transcript-lines.js` | 기록 한 줄 → 작은 기록 → 요약 · 한도 판정 (값만 · **기록 형식이 바뀌면 고칠 곳**) |
 | `claude/transcripts.js` | 기록(jsonl) 따라 읽기: 처음엔 끝에서 거꾸로 · 그다음엔 새 줄만 (대화 내용은 안 읽음) · 버전마다 형식 점검 수 · 오늘 한 일 처음 세기 |
@@ -88,9 +88,10 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | 파일 | 하는 일 |
 |---|---|
 | `engine/monitor.js` | 점검 루프 · 화면용 묶음(snapshot) · 밖에서 부르는 것(API 가 쓰는 메서드)을 한곳에 |
+| `engine/pace.js` | 점검 당기기: 지금 한 번 더 (사용자 동작 · 래퍼의 알림 · 세션 목록이 바뀜 — 몰려 와도 한 번 · 돌고 있는 점검이 끝난 뒤에) · 조금 뒤에 (재시작기가 기다리는 때) |
 | `engine/records.js` | 슬롯 세션 기록 따라가기 · Fable 한도 감지 · 처음 뜰 때 모드 판단 · API 오류 → 장애 묶기 · 형식 점검 경고 · 오늘 한 일(작업 중 시간 · 압축 수) |
 | `engine/mode.js` | 자동 전환(한도 → Opus · 초기화 → Fable) · 수동 전환 · probe |
-| `engine/restarter.js` | 재시작 대기열 (쉴 때 · 지금 · 횟수 제한 · 하나씩) · 켜기(꺼진 세션 띄우기 — 새 탭 · 그 탭에서) |
+| `engine/restarter.js` | 재시작 대기열 (쉴 때 · 지금 · 실행할 수 있는 것은 한꺼번에 · 횟수 제한은 자동 전환만) · 켜기(꺼진 세션 띄우기 — 새 탭 · 그 탭에서) |
 | `engine/wrappers.js` | `bin/tab.js` 와 주고받기 (plan · report · 래퍼 · 셸 등록 · 손으로 띄운 claude 받아들이기) |
 | `engine/nudge.js` | 셸 탭 깨우기: 평소 프롬프트에 있는 탭에 재시작 · 종료 의도를 키(F24)로 전한다 |
 | `engine/slot-actions.js` | 슬롯 설정 · 재시작 · 압축 · 켜기 · 끄기(꺼 둠) · 전체 켜기 · 끄기 · 빼기 · 추가 · 새 폴더 · 빠진 세션 띄우기 |
@@ -101,7 +102,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/commands.js` | 작업 명령 (작업 재개 · 마치고 중단 · 즉시 중단) |
 | `engine/updates.js` | Claude Code 업데이트 확인 · 설치 · 옛 버전 세션 재시작 |
 | `engine/notify.js` | 폰 알림: 로그에서 답 대기 · 모드 · 경고를 골라 알림을 켠 기기로 · 기기 구독 `data/push.json` · 쉬는 시간 · 1분 한도 · 안드로이드 앱이 붙어 있으면 앱으로 (그 폰의 브라우저 구독은 예비) |
-| `engine/applink.js` | 안드로이드 앱으로 가는 알림 길: 앱이 걸어 둔 요청에 답하기 · 받았다는 답(ack) · 답이 없으면 예비 길 · 지금 붙어 있나 (값만 · 기기 목록은 notify.js) |
+| `engine/applink.js` | 안드로이드 앱으로 가는 알림 길: 앱이 걸어 둔 요청에 답하기 · 받았다는 답(ack) · 답이 없으면 예비 길 · 지금 붙어 있나 (값만 · 기기 목록은 notify.js) · 받을 수 있는 앱 파일 읽기 |
 | `engine/modelnames.js` | 모델 이름: 계열마다 최근에 본 실제 버전 이름 (`Fable 5.2`) — 기록에서 적어 두고 화면 · 트레이에 준다 |
 | `engine/usage.js` | 사용량: 파일이 바뀌면 다시 읽기 · 화면 값 · 세션 한도 90% · 주간 80% 를 넘으면 한 주기에 한 번 로그 (→ 폰 알림) |
 | `engine/login.js` | 로그인 만료: 한 시간마다 확인 · 7일 전부터 알림 · 로그는 단계가 바뀔 때 한 번 |
@@ -110,7 +111,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/stall.js` | 멈춘 세션: 작업 중인데 기록(부속 에이전트 기록까지)이 오래 안 늘어남 · 응답 없음 15분 · 도구 실행 60분 · 카드 표시 + 경고 한 번 |
 | `engine/resources.js` | 자원: 누가 볼 때만 프로세스 표를 읽고 (자원 화면은 화면이 고른 주기 1 · 2 · 5초 · 그 밖 5초) 세션 · 이름마다 묶어 준다 — 데몬이 만들어 API 에 넘긴다 (점검 루프와 따로) |
 | `engine/views.js` | 화면용 슬롯 상태 · 상태 이름 우선순위 · 쉴 때 압축 예정 · 오늘 한 일 (값만 받아 값만 돌려줌) |
-| `engine/state.js` | 데몬 상태 파일 `data/state.json` |
+| `engine/state.js` | 데몬 상태 파일 `data/state.json` · 언제 쓰는가 (바뀌었을 때만 · 점검마다 바뀌는 값은 15초에 한 번) |
 
 ### server/ — HTTP
 | 파일 | 하는 일 |
@@ -126,7 +127,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | 슬롯 카드에 값 하나 더 | `engine/views.js` → `web/js/screens/sessions.js` |
 | 새 상태 이름 | `engine/views.js` `statusOf` → `web/js/state.js` `ST` → `test/views.test.js` |
 | 새 작업 명령 | `engine/commands.js` `CMDS` → `server/api.js` 검사 → `web/js/screens/sessions.js` (메뉴 줄) · `web/js/actions.js` |
-| 새 대시보드 동작 | 기능 모듈 → `engine/monitor.js` 「밖에서 부르는 것」 → `server/api.js` (되돌리기 어려우면 `confirm`) → `web/js/actions.js` (확인 창) · `web/js/events.js` (누름) |
+| 새 대시보드 동작 | 기능 모듈 (끝에 `m.kick()` — 다음 점검을 기다리지 않게) → `engine/monitor.js` 「밖에서 부르는 것」 → `server/api.js` (되돌리기 어려우면 `confirm`) → `web/js/actions.js` (확인 창) · `web/js/events.js` (누름) |
 | 새 창 · 시트 | `web/js/dialogs.js` (내용) · `web/js/actions.js` (여는 곳) |
 | 새 화면 파일 | `web/js/` 에 모듈 → `server/http.js` `STATIC` 에 한 줄 (빠지면 `test/http.test.js` 가 잡는다) |
 | 기록에서 새 줄 종류 | `claude/transcript-lines.js` (분류 · 요약) → `engine/records.js` `onRecord` (반응) |

@@ -55,10 +55,11 @@ class SlotActions {
     st.pendingReason = `설정 변경(${parts.join(' · ')})`;
     delete st.pendingResume; // 앞서 모드 전환이 정해 둔 것(복귀 때는 보내지 않음)은 새 이유에 맞지 않는다 → 설정(이어서 진행)을 따른다 (SPEC 9)
     st.applyWhen = apply === 'now' ? 'now' : 'idle';
+    st.applyBy = 'user'; // 사용자가 바꾼 것 — 재시작 횟수 제한에서 뺀다 (쉴 때 적용도 · restarter.js)
     m.restarter.cancel(id);
     if (log) m.events.append({ kind: 'settings', action: '설정', slot: id, text: `${parts.join(' · ')} · ${apply === 'now' ? '지금' : '쉴 때'}` });
     m.save();
-    if (apply === 'now') m.kick();
+    m.kick(); // 쉴 때 적용도 바로 본다 — 이미 충분히 쉰 세션은 다음 점검을 기다리지 않고 다시 뜬다
     return { ok: true, changed: true };
   }
 

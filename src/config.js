@@ -34,9 +34,9 @@ const DEFAULTS = {
   fableReset: { weekday: 6, time: '13:00', tz: 'Asia/Seoul', bufferMinutes: 2 },
   probe: { retryMinutes: 15, timeoutSec: 60 },
   idleDebounceSec: 45,
-  restartGapSec: 5,
+  restartGapSec: 0, // 0 = 실행할 수 있는 재시작을 한꺼번에 · n = n초 간격으로 하나씩
   restartLimits: { minIntervalMin: 10, maxPerHour: 3 },
-  tickSec: 15,
+  tickSec: 5,
   // 접속 (SPEC 15.1 · 사용자 승인 2026-11-28): tailscale = tailnet 신원(tailscale serve)으로만 · local = 이 PC 브라우저(127.0.0.1)만 — Tailscale · 폰을 쓰면 안 되는 PC (회사)
   //   local 이면 폰 알림(Web Push)을 끄고 알림은 PC 트레이로 · allowedHosts 는 127.0.0.1 · localhost 만
   access: 'tailscale',

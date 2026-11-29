@@ -1,5 +1,5 @@
 'use strict';
-/* 상태 파일 data/state.json (SPEC 7.1 · 16): 모드 · 자동 전환 · 복귀 예정 · 슬롯별 실행 정보 · 기록을 읽은 위치 */
+/* 상태 파일 data/state.json (SPEC 7.1 · 16): 모드 · 자동 전환 · 복귀 예정 · 슬롯별 실행 정보 · 기록을 읽은 위치 · 언제 쓰는가 (StateSaver) */
 const path = require('node:path');
 const { readJsonOrQuarantine, writeJsonAtomic } = require('../lib/store.js');
 const { MODE_KEYS, FALLBACK_KEYS } = require('../claude/models.js');
@@ -66,6 +66,48 @@ function loadState(cfg, { now = Date.now(), onWarn = () => {} } = {}) {
 
 const saveState = (cfg, state) => writeJsonAtomic(stateFile(cfg), state);
 
+const PERSIST_MS = 15_000; // 점검마다 바뀌는 값만 바뀌었을 때 쓰는 간격
+const coreOf = (state) => JSON.stringify({ ...state, transcripts: null, days: null });
+
+/** 상태 파일 쓰기 — 바뀌었을 때만 · 점검마다 바뀌는 값(기록을 읽은 위치 · 오늘 작업 시간)만 바뀌었으면 15초에 한 번
+ *  (점검 주기가 짧아져도 디스크에 쓰는 횟수는 그대로 · 의도 · 설정 같은 그 밖의 것은 바로) */
+class StateSaver {
+  /** write(state): 실제로 쓰기 · onError(e): 못 썼을 때 */
+  constructor({ write, now = Date.now, onError = () => {} }) {
+    this.write = write;
+    this.now = now;
+    this.onError = onError;
+    this.last = null; // 마지막으로 쓴 것 · lastCore = 그중 자주 바뀌는 값을 뺀 것 · at = 쓴 때
+    this.lastCore = null;
+    this.at = 0;
+  }
+
+  /** 점검마다: 바뀌었으면 쓴다 */
+  changed(state, t = this.now()) {
+    const json = JSON.stringify(state);
+    if (json === this.last) return;
+    const core = coreOf(state);
+    if (core === this.lastCore && t - this.at < PERSIST_MS) return;
+    this.put(state, json, core, t);
+  }
+
+  /** 지금 쓴다 (의도 · 설정을 바꾼 자리에서) */
+  save(state, t = this.now()) {
+    this.put(state, JSON.stringify(state), coreOf(state), t);
+  }
+
+  put(state, json, core, t) {
+    try {
+      this.write(state);
+      this.last = json;
+      this.lastCore = core;
+      this.at = t;
+    } catch (e) {
+      this.onError(e);
+    }
+  }
+}
+
 /** 지금 Fable 이 막혀 있는가 (알고 있는 한도 · 복귀 시각 전) */
 const fableBlocked = (st, t) => !!st.fableBlockedUntil && t < st.fableBlockedUntil;
 /** 한도 오류를 봤고 그 뒤에 Fable 응답이 없다 (시각과 상관없이) — 손으로 다른 모델을 고른 것만으로는 아니다 */
@@ -73,4 +115,4 @@ const limitSeen = (st) => !!st.lastLimitEvent && !(st.lastFableOkAt && st.lastLi
 /** 지금 한도 오류를 보고 막혀 있는가 — 손으로 다른 모델로 바꾼 것만으로는 아니다 (그때 Fable 은 아직 쓸 수 있다) */
 const fableLimited = (st, t) => fableBlocked(st, t) && limitSeen(st);
 
-module.exports = { initialState, loadState, saveState, RESUME_ON_RESTART, resumeOnRestart, fallbackModel, fableBlocked, fableLimited, limitSeen };
+module.exports = { initialState, loadState, saveState, StateSaver, PERSIST_MS, RESUME_ON_RESTART, resumeOnRestart, fallbackModel, fableBlocked, fableLimited, limitSeen };

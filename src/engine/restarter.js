@@ -1,7 +1,8 @@
 'use strict';
-/* 재시작 (SPEC 8): 적용 대기 · 사용자 요청을 큐에 넣고, 한 번에 하나씩 같은 탭에서 다시 띄운다
+/* 재시작 (SPEC 8): 적용 대기 · 사용자 요청을 큐에 넣고, 같은 탭에서 다시 띄운다
  * - 쉴 때: idle 이 idleDebounceSec 이상 이어졌을 때 (한도로 멈춘 세션은 기다리지 않음) · 지금: 바로
- * - 한 번에 하나 · restartGapSec 간격 · 횟수 제한(같은 슬롯 minIntervalMin · 한 시간 maxPerHour — 사용자가 누른 것은 빼고)
+ * - 실행할 수 있는 일은 한꺼번에 (restartGapSec 이 0 보다 크면 그 간격으로 하나씩) · 횟수 제한(같은 슬롯 minIntervalMin · 한 시간 maxPerHour — 사용자가 누른 것은 빼고:
+ *   재시작 · 압축 · 「지금」 적용 · 대시보드에서 바꾼 설정 · 손으로 고른 모델 — 자동 전환만 센다 · 2026-11-29)
  * - 전환 전 압축 (SPEC 8.2): 모델이 바뀔 때(모드 전환 · 슬롯 설정 · 전체 모델) 문맥이 크면 두 번에 나눠 띄운다 —
  *   ① 바뀌기 전 모델 그대로 /compact (state.slots[id].preCompact = running) → 기록에 압축 흔적(done) 또는 기한 · 한도(failed) → ② 새 모델로
  * - 이어서 진행 메시지 (SPEC 9): 슬롯에 정해 둔 것(Fable 복귀 · Fable 한도 풀림)이 없으면 설정(이어서 진행 · 모두 · 끊긴 세션 · 없음)을 따른다
@@ -131,9 +132,10 @@ class Restarter {
         this.m.events.append({ kind: 'restart', level: 'warn', action: '전환 전 압축 실패', slot: v.id, text: `${v.stopped ? '한도로 멈춤' : `압축 흔적 없음 · ${Math.round(this.cfg.preSwitchCompact.timeoutSec / 60)}분`} · 그대로 전환` });
         this.m.save();
       }
+      // 사용자가 누른 것인가 (횟수 제한에서 뺀다 · SPEC 8): 「지금」 적용 · 대시보드에서 바꾼 설정 · 손으로 고른 모델 (applyBy) — 자동 전환만 센다
       if (!pc && this.wantsPreCompact(v, t)) {
         const when = st.applyWhen === 'now' ? 'now' : 'idle';
-        this.enqueue({ slot: v.id, reason: '전환 전 압축', firstInput: 'compact', keepSpec: true, pre: true, when, user: when === 'now' });
+        this.enqueue({ slot: v.id, reason: '전환 전 압축', firstInput: 'compact', keepSpec: true, pre: true, when, user: when === 'now' || st.applyBy === 'user' });
         continue;
       }
       // 압축을 마쳤거나(done) 못 했으면(failed) 그 전환을 잇는다 — 이유 · 언제 · 이어서 진행 메시지 여부는 압축 전에 적어 둔 것
@@ -142,7 +144,8 @@ class Restarter {
       // · 없으면 설정(이어서 진행)을 따른다 (bySetting — 끄는 순간에 정한다 · runJob)
       const fixed = pc ? pc.resume : st.pendingResume;
       const resume = typeof fixed === 'boolean' ? { firstInput: fixed ? 'resume' : null } : { bySetting: true };
-      this.enqueue({ slot: v.id, reason: (pc && pc.reason) || st.pendingReason || '설정 변경', ...resume, when, user: when === 'now', afterPre: !!pc });
+      const byUser = pc ? !!pc.user : st.applyBy === 'user';
+      this.enqueue({ slot: v.id, reason: (pc && pc.reason) || st.pendingReason || '설정 변경', ...resume, when, user: when === 'now' || byUser, afterPre: !!pc });
     }
     await this.pumpStarts(snap);
     await this.pump(snap);
@@ -201,26 +204,60 @@ class Restarter {
     return { ok: true };
   }
 
+  /** 지금 실행할 수 있는 일인가: 다시 뜨기를 기다리는 슬롯이 아니고 · 「지금」이거나 충분히 쉬었거나 꺼져 있다
+   *  켜기(start)는 pumpStarts 만 한다 — 여기서 집으면 탭이 없는 슬롯은 「재시작 보류 · 탭 없음」으로 사라진다 (코드 리뷰 2026-11-26) */
+  runnable(j, snap, t) {
+    if (j.start || this.inflight.has(j.slot)) return false;
+    const v = snap.slots.find((x) => x.id === j.slot);
+    return !!v && (j.when === 'now' || this.idleEnough(v, t) || !v.running);
+  }
+
+  /** 실행할 수 있는 일을 모두 한꺼번에 한다 (쉴 때를 기다리는 것은 남긴다 · 2026-11-29 — 전에는 점검 한 번에 하나라 8개에 2분 · FINDINGS 10.53)
+   *  restartGapSec 이 0 보다 크면 그 간격으로 하나씩 — 간격도 · 쉴 때를 기다리는 것도 점검 주기를 기다리지 않고 그때에 깨운다 (monitor.wake) */
   async pump(snap) {
     if (this.busy || !this.queue.length) return;
     const t = this.now();
-    if (t - this.lastRunAt < this.cfg.restartGapSec * 1000) return;
-    // 실행할 수 있는 첫 일 (쉴 때 기다리는 것은 건너뛰고 뒤의 것을 본다)
-    // 켜기(start)는 pumpStarts 만 한다 — 여기서 집으면 탭이 없는 슬롯은 「재시작 보류 · 탭 없음」으로 사라진다 (코드 리뷰 2026-11-26)
-    const idx = this.queue.findIndex((j) => {
-      if (j.start) return false;
-      const v = snap.slots.find((x) => x.id === j.slot);
-      return v && !this.inflight.has(j.slot) && (j.when === 'now' || this.idleEnough(v, t) || !v.running);
-    });
-    if (idx < 0) return;
-    const job = this.queue.splice(idx, 1)[0];
-    this.busy = true;
-    try {
-      await this.runJob(job, snap);
-    } finally {
-      this.busy = false;
-      this.lastRunAt = this.now();
+    const gap = this.cfg.restartGapSec * 1000;
+    let ready = this.queue.filter((j) => this.runnable(j, snap, t));
+    if (ready.length && gap > 0) {
+      const wait = this.lastRunAt + gap - t;
+      if (wait > 0) this.wake(wait);
+      ready = wait > 0 ? [] : ready.slice(0, 1);
     }
+    if (ready.length) {
+      this.queue = this.queue.filter((j) => !ready.includes(j));
+      this.busy = true;
+      try {
+        const done = await Promise.allSettled(ready.map((job) => this.runJob(job, snap)));
+        const bad = done.find((d) => d.status === 'rejected');
+        if (bad) throw bad.reason;
+      } finally {
+        this.busy = false;
+        this.lastRunAt = this.now();
+      }
+      // 간격을 두는 설정이면 남은 일은 간격 뒤에 (횟수 제한으로 되돌아온 일은 빼고 — 그것은 점검마다 다시 본다)
+      if (gap > 0 && this.queue.some((j) => !ready.includes(j) && this.runnable(j, snap, this.now()))) this.wake(gap);
+    }
+    this.wakeWhenIdle(snap);
+  }
+
+  /** 쉴 때를 기다리는 일: 쉰 지 idleDebounceSec 가 차는 가장 이른 때에 깨운다 (그사이 일을 시작하면 그때 다시 잰다) */
+  wakeWhenIdle(snap) {
+    const t = this.now();
+    let due = Infinity;
+    for (const j of this.queue) {
+      if (j.start || j.when === 'now' || this.inflight.has(j.slot)) continue;
+      const v = snap.slots.find((x) => x.id === j.slot);
+      if (!v || !v.running || v.busy || !v.since || (v.status !== 'idle' && v.status !== 'pending')) continue;
+      const at = v.since + this.cfg.idleDebounceSec * 1000;
+      if (at > t) due = Math.min(due, at);
+    }
+    if (due !== Infinity) this.wake(due - t);
+  }
+
+  /** ms 뒤에 한 번 더 점검 (시험의 가짜 감시에는 없다) */
+  wake(ms) {
+    if (typeof this.m.wake === 'function') this.m.wake(ms);
   }
 
   async runJob(job, snap) {
@@ -277,7 +314,7 @@ class Restarter {
     if (job.pre) {
       // 원래 전환의 이유 · 언제 · 이어서 진행 메시지(정해 둔 것이 있을 때만 — 없으면 전환할 때의 설정)를 적어 둔다 (다시 띄우면 슬롯의 적용 대기 이유는 지워진다)
       // · 기한 안에 압축 흔적이 없으면 그대로 전환한다
-      st.preCompact = { phase: 'running', at: t, deadline: t + cfg.preSwitchCompact.timeoutSec * 1000, reason: st.pendingReason || '설정 변경', when: st.applyWhen === 'now' ? 'now' : 'idle', ...(typeof st.pendingResume === 'boolean' ? { resume: st.pendingResume } : {}) };
+      st.preCompact = { phase: 'running', at: t, deadline: t + cfg.preSwitchCompact.timeoutSec * 1000, reason: st.pendingReason || '설정 변경', when: st.applyWhen === 'now' ? 'now' : 'idle', ...(typeof st.pendingResume === 'boolean' ? { resume: st.pendingResume } : {}), ...(st.applyBy === 'user' ? { user: true } : {}) };
       ev.append({ kind: 'restart', action: '전환 전 압축', slot: slot.id, text: ctxText });
     }
     st.applyWhen = null;

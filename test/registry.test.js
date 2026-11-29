@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { readSessionFiles, Liveness, matchSlots } = require('../src/claude/registry.js');
+const { readSessionFiles, lastingErrors, Liveness, matchSlots } = require('../src/claude/registry.js');
 const { fakeHome, sessionFile, uuid } = require('./helpers.js');
 
 test('세션 목록: 숫자.json 만 · 필요한 필드만 · .key 파일은 열지 않는다', (t) => {
@@ -52,6 +52,26 @@ test('status 가 처음 보는 값이면 버리지 않고 작업 중으로 본�
     ],
   );
   assert.deepEqual(r.notices.map((n) => n.status).sort(), ['number', 'pondering']);
+  // 상태 값이 아예 없으면 막 뜬 세션 — 작업 중으로 보되 알리지 않는다 (파일을 만들고 곧 상태를 적는다)
+  const home2 = fakeHome(t);
+  sessionFile(home2, { pid: 203, sessionId: uuid(), cwd: 'C:\\w\\c' });
+  const f = path.join(home2, 'sessions', '203.json');
+  const j = JSON.parse(fs.readFileSync(f, 'utf8'));
+  delete j.status;
+  fs.writeFileSync(f, JSON.stringify(j));
+  const r2 = readSessionFiles(home2);
+  assert.deepEqual([r2.entries.map((e) => [e.pid, e.status]), r2.notices], [[[203, 'busy']], []]);
+});
+
+test('못 읽은 파일: 이어질 때만 알린다 (써지는 순간에 읽으면 한 번은 깨져 보인다)', () => {
+  const seen = new Map();
+  const bad = [{ file: '7.json', error: 'parse' }];
+  assert.deepEqual(lastingErrors(seen, bad, 1000), [], '처음 본 것은 아직');
+  assert.deepEqual(lastingErrors(seen, bad, 6000), [], '5초 — 아직');
+  assert.deepEqual(lastingErrors(seen, bad, 11_000), bad, '10초 넘게 이어지면 알린다');
+  assert.deepEqual(lastingErrors(seen, [], 12_000), []);
+  assert.equal(seen.size, 0, '나았으면 잊는다');
+  assert.deepEqual(lastingErrors(seen, bad, 13_000), [], '다시 깨지면 처음부터 잰다');
 });
 
 test('아는 값 waiting(답 대기) · shell(백그라운드 셸)은 경고 없이 작업 중 + 이유 · Remote Control id 는 형식이 맞을 때만', (t) => {
@@ -124,4 +144,53 @@ test('슬롯 짝짓기: 폴더(대소문자 무시) · 대화형(cli)만 · 같�
   assert.equal(bySlot.get('c').pid, 4);
   assert.deepEqual(warnings.map((w) => w.slot), ['c']);
   assert.deepEqual(others.map((e) => e.pid).sort(), [2, 5]);
+});
+
+test('세션 목록 폴더 지켜보기: 바뀌면 알린다 (몰려 와도 한 번) · 못 지켜보면 조금 뒤 다시 건다 · 그만두면 조용하다', async (t) => {
+  const { watchSessions } = require('../src/claude/registry.js');
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // 진짜 폴더: 파일을 쓰면 알림이 온다
+  const home = fakeHome(t);
+  fs.mkdirSync(path.join(home, 'sessions'), { recursive: true });
+  let n = 0;
+  const stop = watchSessions(home, () => n++, { debounceMs: 30 });
+  await wait(50);
+  for (let i = 0; i < 3; i++) fs.writeFileSync(path.join(home, 'sessions', '11.json'), JSON.stringify({ i }));
+  await wait(200);
+  assert.equal(n, 1, '몰려 온 변화는 한 번으로');
+  fs.rmSync(path.join(home, 'sessions', '11.json'));
+  await wait(200);
+  assert.equal(n, 2, '없어진 것도 알린다');
+  stop();
+  fs.writeFileSync(path.join(home, 'sessions', '12.json'), '{}');
+  await wait(120);
+  assert.equal(n, 2, '그만둔 뒤에는 알리지 않는다');
+
+  // 가짜 watch: 처음엔 못 건다(폴더 없음) → 다시 건다 → 오류가 나면 또 다시 건다
+  const made = [];
+  let failFirst = true;
+  const fake = (dir, opts, onEvent) => {
+    if (failFirst) {
+      failFirst = false;
+      throw Object.assign(new Error('x'), { code: 'ENOENT' });
+    }
+    const w = { dir, onEvent, closed: false, handlers: {}, on: (ev, fn) => (w.handlers[ev] = fn), close: () => (w.closed = true) };
+    made.push(w);
+    return w;
+  };
+  let m = 0;
+  const stop2 = watchSessions('C:\\h', () => m++, { debounceMs: 10, retryMs: 20, watch: fake });
+  assert.equal(made.length, 0);
+  await wait(60);
+  assert.equal(made.length, 1, '조금 뒤 다시 걸었다');
+  assert.equal(made[0].dir, path.join('C:\\h', 'sessions'));
+  made[0].onEvent('change', '1.json');
+  await wait(40);
+  assert.equal(m, 1);
+  made[0].handlers.error(new Error('gone'));
+  assert.equal(made[0].closed, true);
+  await wait(60);
+  assert.equal(made.length, 2, '오류 뒤에도 다시 건다');
+  stop2();
+  assert.equal(made[1].closed, true);
 });

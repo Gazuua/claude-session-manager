@@ -49,14 +49,14 @@ JavaScript 약 12,000줄(데몬 7,800, 화면 2,800, 탭 · 도구 1,600), 시�
 flowchart LR
     P["폰 브라우저"] -- "tailnet" --> S["tailscale serve"]
     S --> H["데몬 HTTP<br/>127.0.0.1"]
-    H --> M["감시 · 판단<br/>15초마다"]
+    H --> M["감시 · 판단<br/>5초마다 · 세션 상태가 바뀌면 바로"]
     M -- "읽기만" --> C["~/.claude<br/>세션 목록 · 대화 기록"]
     M -- "wt.exe · 키 입력" --> T["Windows Terminal 탭<br/>PowerShell 7 → claude"]
 ```
 
 ### 감시는 읽기만
 
-- 데몬은 15초마다 Claude Code의 세션 목록(`~/.claude/sessions/<pid>.json`)과 대화 기록(jsonl)을 읽어 세션 상태를 만듭니다. 기록에서는 줄의 종류, 모델, 시각, 오류 종류만 보고 대화 내용은 읽지 않습니다.
+- 데몬은 5초마다, 그리고 세션 상태가 바뀌면 바로 Claude Code의 세션 목록(`~/.claude/sessions/<pid>.json`)과 대화 기록(jsonl)을 읽어 세션 상태를 만듭니다. 기록에서는 줄의 종류, 모델, 시각, 오류 종류만 보고 대화 내용은 읽지 않습니다.
 - 기록은 처음에 끝에서부터 거꾸로 읽고, 그다음부터는 새로 붙은 줄만 따라 읽습니다.
 - Fable 한도는 기록의 오류 줄로 알아봅니다(문구, rate limit 종류, API 오류, 압축 실패). Claude Code가 자동 업데이트로 형식을 바꾸면 그 기능만 멈추고 알립니다.
 - 한도가 풀렸는지는 따로 마련한 폴더에서 `claude -p --no-session-persistence`로 확인합니다. 세션 폴더에서 돌리면 나중에 엉뚱한 대화가 이어질 수 있어서입니다.

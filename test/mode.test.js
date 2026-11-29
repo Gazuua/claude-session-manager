@@ -34,6 +34,10 @@ test('Opus 전환 (수동): 자동 슬롯만 적용 대기 이유 · 복귀 예�
   assert.equal(m.state.fableBlockedUntil, Date.parse('2026-11-14T13:00:00+09:00'));
   assert.equal(m.state.slots.a.pendingReason, '모델 전환(Fable → Opus)');
   assert.equal(m.state.slots.a.applyWhen, 'idle');
+  assert.equal(m.state.slots.a.applyBy, 'user', '손으로 고른 모델은 사용자가 누른 것 — 재시작 횟수 제한에서 뺀다');
+  me.setMode('fable', 'auto-reset');
+  assert.equal(m.state.slots.a.applyBy, undefined, '자동 전환은 센다');
+  me.setMode('opus', 'manual-opus');
   assert.equal(m.state.slots.f, undefined, 'Fable 고정 슬롯은 그대로');
   assert.equal(m.state.slots.s, undefined, 'Sonnet 고정 슬롯은 그대로');
   assert.ok(events.some((e) => e.action === '전환 · Fable → Opus'));

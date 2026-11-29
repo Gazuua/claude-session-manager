@@ -11,15 +11,15 @@
  *   views.js         화면용 슬롯 상태                login.js      로그인 만료
  *   notify.js        폰 알림 (Web Push)              usage.js      5시간 · 주간 한도
  *   stall.js         멈춘 세션                       git.js        세션 폴더의 git 상태
- *   outage.js        API 장애 묶기
+ *   outage.js        API 장애 묶기                   pace.js       점검 당기기 (지금 · 조금 뒤)
  * 대시보드 · 래퍼 · 데몬이 부르는 것은 맨 아래 「밖에서 부르는 것」에 모아 둔다 */
 const path = require('node:path');
-const { readSessionFiles, matchSlots } = require('../claude/registry.js');
+const { readSessionFiles, lastingErrors, matchSlots } = require('../claude/registry.js');
 const { launchTabs } = require('../win/launcher.js');
 const { queryProcesses, processTable } = require('../win/proc.js');
 const { sendInput } = require('../win/console-input.js');
 const { focusTab } = require('../win/focus.js');
-const { saveState, RESUME_ON_RESTART, resumeOnRestart } = require('./state.js');
+const { saveState, StateSaver, RESUME_ON_RESTART, resumeOnRestart } = require('./state.js');
 const { Restarter } = require('./restarter.js');
 const { ModeEngine } = require('./mode.js');
 const { Records } = require('./records.js');
@@ -34,15 +34,8 @@ const { UpdateManager } = require('./updates.js');
 const { LoginWatch } = require('./login.js');
 const { Notifier } = require('./notify.js');
 
-/** 받을 수 있는 안드로이드 앱 (tools/apk.js 가 <dataDir>/app/csm.json 에 적는다) → { version, code } | null */
-function appFile(dataDir) {
-  try {
-    const j = JSON.parse(require('node:fs').readFileSync(require('node:path').join(dataDir, 'app', 'csm.json'), 'utf8'));
-    return typeof j.version === 'string' && /^[0-9A-Za-z._-]{1,40}$/.test(j.version) && Number.isInteger(j.code) ? { version: j.version, code: j.code } : null;
-  } catch {
-    return null;
-  }
-}
+const { appFile } = require('./applink.js');
+const { Pacer } = require('./pace.js');
 const { UsageWatch } = require('./usage.js');
 const { StallWatch } = require('./stall.js');
 const { GitWatch } = require('./git.js');
@@ -50,6 +43,8 @@ const { OutageWatch } = require('./outage.js');
 const { slotView, idleCompactAt, todayOf } = require('./views.js');
 const { modelNames } = require('./modelnames.js');
 const { Nudger } = require('./nudge.js');
+
+const PROC_FAIL_MS = 30_000; // 프로세스 확인이 이만큼 이어서 실패하면 경고
 
 class Monitor {
   constructor({ cfg, slots, state, fresh, events, liveness, now = Date.now, persist = (st) => saveState(cfg, st), version = '0.0.0', launch = launchTabs, procQuery = queryProcesses, procTable = processTable, kill, endZero, probe, readSession, updater = null, auth = null, pushSend = null, input = sendInput, focus = focusTab }) {
@@ -60,7 +55,8 @@ class Monitor {
     this.events = events;
     this.liveness = liveness;
     this.now = now;
-    this.persistFn = persist;
+    // 상태 파일 쓰기: 바뀌었을 때만 · 점검마다 바뀌는 값만 바뀌었으면 15초에 한 번 (state.js)
+    this.saver = new StateSaver({ write: persist, now, onError: (e) => this.warnOnce(`save:${e.code}`, { kind: 'system', action: '상태 저장 실패', text: e.code || '' }) });
     this.version = version;
     // 바깥과 닿는 함수 (테스트는 가짜를 넘긴다)
     // 탭 띄우기 (win/launcher.js) — 띄운 때를 슬롯마다 적어 둔다 (그 탭이 데몬에 닿기 전: 켜는 중 · 또 띄우지 않게 · 그 사이에 끄면 닿자마자 닫히게)
@@ -87,12 +83,16 @@ class Monitor {
     this.startedAt = now();
     this.lastTickAt = null;
     this.lastBySlot = null; // 마지막 점검의 슬롯 → 세션 목록 항목
-    this.regErrors = 0; // 못 읽은 세션 파일 수 (있으면 기존 탭 교체는 기다린다)
-    this.procFails = 0; // 프로세스 확인이 연달아 실패한 횟수
+    this.regErrors = 0; // 못 읽은 세션 파일 수 (있으면 기존 탭 교체는 기다린다) · regSeen = 못 읽기 시작한 때 (이어질 때만 알린다)
+    this.regSeen = new Map();
+    this.procFails = 0; // 프로세스 확인이 연달아 실패한 횟수 · procFailAt = 처음 실패한 때 · procBad = 30초 넘게 이어짐 (경고함)
+    this.procFailAt = 0;
+    this.procBad = false;
     this.snap = null; // 화면이 읽는 묶음 (점검 때 만든다)
     this.pids = new Map(); // 슬롯 id → 그 세션 claude 의 pid (자원 화면이 읽는다 · engine/resources.js)
-    this.lastSaved = null;
     this.ticking = null;
+    this.tickMs = null; // 지난 점검에 걸린 시간
+    this.pacer = new Pacer({ tick: () => this.tick(), ticking: () => this.ticking, now });
     this.restarter = new Restarter({ monitor: this, ...(kill ? { kill } : {}), ...(endZero ? { endZero } : {}), query: procQuery, ...(readSession ? { readSession } : {}) });
     this.mode = new ModeEngine({ monitor: this, ...(probe ? { probe } : {}) });
     this.records = new Records(this);
@@ -122,28 +122,39 @@ class Monitor {
 
   /** 점검 한 번 (겹쳐 부르면 진행 중인 것을 기다린다) */
   tick() {
-    if (!this.ticking) this.ticking = this.runTick().finally(() => (this.ticking = null));
+    if (this.ticking) return this.ticking;
+    const t0 = Date.now();
+    this.ticking = this.runTick().finally(() => {
+      this.tickMs = Date.now() - t0;
+      this.ticking = null;
+    });
     return this.ticking;
   }
 
   async runTick() {
     const cfg = this.cfg;
     const t = this.now();
-    if (this.lastTickAt && t - this.lastTickAt > cfg.tickSec * 1000 * 4) {
+    if (this.lastTickAt && t - this.lastTickAt > Math.max(cfg.tickSec * 4000, 60_000)) {
       this.events.append({ kind: 'system', action: '깨어남', text: `공백 ${Math.round((t - this.lastTickAt) / 60000)}분` });
     }
     this.lastTickAt = t;
 
     // 1. 세션 목록 → 생존 확인(래퍼도 같이) → 슬롯 짝짓기
     const reg = readSessionFiles(cfg.claudeHome);
-    for (const e of reg.errors) this.warnOnce(`reg:${e.file}:${e.error}`, { kind: 'system', action: '세션 목록 형식', text: `${e.file} · ${e.error}` });
+    // 못 읽은 파일은 10초 넘게 이어질 때만 알린다 (써지는 순간에 읽으면 한 번은 깨져 보인다) · 기존 탭 교체는 한 번이라도 못 읽으면 기다린다 (regErrors)
+    for (const e of lastingErrors(this.regSeen, reg.errors, t)) this.warnOnce(`reg:${e.file}:${e.error}`, { kind: 'system', action: '세션 목록 형식', text: `${e.file} · ${e.error}` });
     for (const n of reg.notices || []) this.warnOnce(`regst:${n.status}`, { kind: 'system', action: '세션 상태 값', text: `${n.status} → 작업 중으로 봄` });
     this.regErrors = reg.errors.length;
     await this.wrappers.retryAdopt();
     const live = await this.liveness.check([...reg.entries, ...this.wrappers.liveTargets()]);
-    // 프로세스 확인(PowerShell)은 바쁜 순간 한 번씩 실패할 수 있다 → 세 번 연달아일 때만 경고 (그동안은 확인 안 된 것으로 둔다)
-    this.procFails = this.liveness.lastError ? this.procFails + 1 : 0;
-    if (this.procFails === 3) this.events.append({ kind: 'system', level: 'warn', action: '프로세스 확인 실패', text: String(this.liveness.lastError).replace(/\s+/g, ' ').slice(0, 60) });
+    // 프로세스 확인(PowerShell)은 바쁜 순간 한 번씩 실패할 수 있다 → 세 번 넘게 · 30초 넘게 이어질 때만 경고 (그동안은 확인 안 된 것으로 둔다)
+    // 횟수만 세지 않는다 — 당긴 점검은 몇 초 사이에 여러 번 돈다 (pace.js)
+    if (!this.liveness.lastError) this.procFails = 0;
+    else if (!this.procFails++) this.procFailAt = t;
+    const procBad = this.procFails >= 3 && t - this.procFailAt >= PROC_FAIL_MS;
+    const procWarn = procBad && !this.procBad;
+    this.procBad = procBad;
+    if (procWarn) this.events.append({ kind: 'system', level: 'warn', action: '프로세스 확인 실패', text: String(this.liveness.lastError).replace(/\s+/g, ' ').slice(0, 60) });
     const { bySlot, warnings } = matchSlots(this.slots, reg.entries, live, cfg.workspace);
     this.lastBySlot = bySlot;
     for (const w of warnings) this.warnOnce(`dup:${w.slot}`, { kind: 'system', action: '세션 겹침', slot: w.slot, text: w.text });
@@ -271,28 +282,20 @@ class Monitor {
     this.state.transcripts = this.records.saved(seenSids, t);
     const ids = new Set(this.slots.map((s) => s.id));
     for (const id of Object.keys(this.state.days || {})) if (!ids.has(id)) delete this.state.days[id]; // 뺀 슬롯
-    const json = JSON.stringify(this.state);
-    if (json === this.lastSaved) return;
-    try {
-      this.persistFn(this.state);
-      this.lastSaved = json;
-    } catch (e) {
-      this.warnOnce(`save:${e.code}`, { kind: 'system', action: '상태 저장 실패', text: e.code || '' });
-    }
+    this.saver.changed(this.state, t);
   }
 
   save() {
-    try {
-      this.persistFn(this.state);
-      this.lastSaved = JSON.stringify(this.state);
-    } catch (e) {
-      this.warnOnce(`save:${e.code}`, { kind: 'system', action: '상태 저장 실패', text: e.code || '' });
-    }
+    this.saver.save(this.state);
   }
 
-  /** 사용자 동작 뒤: 다음 점검을 기다리지 않고 한 번 더 점검해 재시작기를 돌린다 */
+  /** 다음 점검을 기다리지 않고 한 번 더 점검한다 — 사용자 동작 · 래퍼의 알림 · 세션 목록이 바뀜 (돌고 있는 점검이 있으면 끝난 뒤에 · pace.js) */
   kick() {
-    setImmediate(() => this.tick().catch(() => {}));
+    this.pacer.kick();
+  }
+  /** ms 뒤에 한 번 더 점검 (재시작기가 기다리는 때) */
+  wake(ms) {
+    this.pacer.wake(ms);
   }
 
   viewById(id) {
@@ -326,7 +329,9 @@ class Monitor {
         config: path.basename(cfg.configFile || ''),
         workspace: cfg.workspace, // 설정 화면에 보여 준다 (바꾸는 것은 설정 파일 · 데몬 재시작)
         claudeVersion,
-        procCheck: this.procFails >= 3 ? 'fail' : 'ok',
+        procCheck: this.procBad ? 'fail' : 'ok',
+        tickSec: cfg.tickSec, // 점검 주기 · tickMs = 지난 점검에 걸린 시간 (느려졌는지 볼 때)
+        tickMs: this.tickMs,
       },
       updates: this.updates.view(views),
       login: this.login.view(t), // 로그인 만료 (SPEC 14.2)

@@ -53,6 +53,12 @@ export async function poll() {
   render();
 }
 
+/** 동작을 보낸 뒤: 바로 한 번 · 1초 · 3초 뒤에 한 번씩 더 읽는다 — 그 결과(다시 뜨는 중 · 떴음)가 다음 5초 읽기를 기다리지 않게 */
+export function pollSoon() {
+  poll();
+  for (const ms of [1000, 3000]) setTimeout(poll, ms);
+}
+
 /** 자원 화면 (SPEC 14.15): 그 화면을 보는 동안만 · 고른 주기로 (ui.resEvery 초 · 기본 1초) — 서버도 누가 읽는 동안만 · 그 주기로 잰다
  *  자주 불려도 때가 됐을 때만 읽는다 (now = 기다리지 않고 지금) · 지난 1시간은 칸이 바뀔 때만 다시 받는다 */
 export async function pollRes(now = false) {

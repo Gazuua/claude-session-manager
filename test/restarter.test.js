@@ -183,3 +183,82 @@ test('같은 슬롯은 큐에 하나 · 사용자 요청이 자동 요청을 이
   assert.equal(x.r.queue.length, 1);
   assert.equal(x.r.queue[0].reason, '수동 재시작');
 });
+
+/** 슬롯 여럿 (a · b · c): 래퍼 100+i 가 claude 200+i 를 띄워 둔 탭 · wakes = 재시작기가 부탁한 「ms 뒤 점검」 */
+function many({ gap = 0, n = 3 } = {}) {
+  const ids = ['a', 'b', 'c'].slice(0, n);
+  const cfg = buildConfig({ workspace: WS, dryRun: false, idleDebounceSec: 45, restartGapSec: gap, restartLimits: { minIntervalMin: 10, maxPerHour: 3 } });
+  let t = 1_000_000_000;
+  const state = initialState(t);
+  const kills = [];
+  const wakes = [];
+  ids.forEach((id, i) => (state.slots[id] = { claudePid: 200 + i, wrapperPid: 100 + i, sessionId: `sid-${id}` }));
+  const m = { cfg, state, slots: ids.map((id, i) => ({ ...SLOT, id, title: id, dir: `proj-${id}`, order: i + 1 })), events: { append: () => {} }, save() {}, now: () => t, wake: (ms) => wakes.push(ms) };
+  const r = new Restarter({
+    monitor: m,
+    kill: async (pid) => kills.push(pid),
+    endZero: async () => {},
+    query: async (pids) => new Map(pids.filter((p) => p >= 200 && p < 200 + n).map((p) => [p, { start: '555', name: 'claude', ppid: p - 100 }])),
+    readSession: (home, pid) => (pid >= 200 && pid < 200 + n ? { pid, sessionId: `sid-${ids[pid - 200]}`, cwd: path.join(WS, `proj-${ids[pid - 200]}`), procStart: '555', entrypoint: 'cli' } : null),
+    now: () => t,
+  });
+  const snap = (o = {}) => ({ slots: ids.map((id) => ({ id, tab: true, running: true, wrapper: true, status: 'idle', busy: false, since: t - 60_000, pending: false, stopped: null, ...(o[id] || {}) })) });
+  return { r, kills, wakes, state, snap, advance: (ms) => (t += ms), now: () => t };
+}
+
+test('실행할 수 있는 일은 한꺼번에: 점검 한 번에 모두 끈다 · 쉴 때를 기다리는 것만 남는다', async () => {
+  const x = many();
+  for (const id of ['a', 'b', 'c']) x.r.enqueue({ slot: id, reason: '설정 변경', when: 'idle' });
+  await x.r.tick(x.snap({ b: { status: 'busy', busy: true } }));
+  assert.deepEqual(x.kills, [200, 202], 'a · c 는 한 번에 · 작업 중인 b 는 기다린다');
+  assert.deepEqual([x.r.queue.map((j) => j.slot), [...x.r.inflight.keys()]], [['b'], ['a', 'c']]);
+  assert.ok(x.state.slots.a.restartIntent && x.state.slots.c.restartIntent && !x.state.slots.b.restartIntent);
+  // 사용자가 누른 것도 앞의 일을 기다리지 않는다 (전에는 줄 맨 뒤에서 점검마다 하나씩)
+  x.r.enqueue({ slot: 'b', reason: '압축', firstInput: 'compact', when: 'now', user: true });
+  await x.r.tick(x.snap({ b: { status: 'busy', busy: true } }));
+  assert.deepEqual(x.kills, [200, 202, 201]);
+});
+
+test('간격을 두는 설정 (restartGapSec > 0): 하나씩 · 남은 일은 간격 뒤에 깨운다 (점검 주기를 기다리지 않는다)', async () => {
+  const x = many({ gap: 5 });
+  for (const id of ['a', 'b', 'c']) x.r.enqueue({ slot: id, reason: '수동 재시작', when: 'now', user: true });
+  await x.r.tick(x.snap());
+  assert.deepEqual([x.kills, x.wakes], [[200], [5000]], '하나 하고 5초 뒤를 부탁한다');
+  x.advance(2000);
+  await x.r.tick(x.snap());
+  assert.deepEqual([x.kills, x.wakes.at(-1)], [[200], 3000], '간격 전에 온 점검은 하지 않고 남은 3초를 부탁한다');
+  x.advance(3000);
+  await x.r.tick(x.snap());
+  assert.deepEqual(x.kills, [200, 201]);
+  x.advance(5000);
+  await x.r.tick(x.snap());
+  assert.deepEqual(x.kills, [200, 201, 202]);
+});
+
+test('쉴 때를 기다리는 일: 쉰 지 45초가 차는 때에 깨운다 · 작업 중이면 부탁하지 않는다 (쉬게 되면 세션 목록이 알린다)', async () => {
+  const x = many({ n: 2 });
+  x.r.enqueue({ slot: 'a', reason: '설정 변경', when: 'idle' });
+  x.r.enqueue({ slot: 'b', reason: '설정 변경', when: 'idle' });
+  await x.r.tick(x.snap({ a: { since: x.now() - 10_000 }, b: { status: 'busy', busy: true, since: x.now() - 1000 } }));
+  assert.deepEqual([x.kills, x.wakes], [[], [35_000]], 'a 가 45초를 채우는 35초 뒤');
+  x.advance(35_000);
+  await x.r.tick(x.snap({ a: { since: x.now() - 45_000 }, b: { status: 'busy', busy: true, since: x.now() - 36_000 } }));
+  assert.deepEqual([x.kills, x.wakes.length], [[200], 1], 'a 는 그때 · b 는 여전히 기다린다 (부탁 없음)');
+});
+
+test('횟수 제한은 자동 전환만: 대시보드에서 바꾼 설정 · 손으로 고른 모델(applyBy user)은 쉴 때 적용이어도 10분을 기다리지 않는다', async () => {
+  const x = rig();
+  x.state.slots.a.restartHistory = [x.now() - 60_000]; // 1분 전에 자동으로 다시 띄웠다
+  x.state.slots.a.pendingReason = '설정 변경(effort high)';
+  x.state.slots.a.applyWhen = 'idle';
+  x.state.slots.a.applyBy = 'user';
+  await x.r.tick({ slots: [x.view({ pending: true })] });
+  assert.deepEqual(x.kills, [200], '사용자가 바꾼 것은 바로');
+  assert.equal(x.state.slots.a.restartHistory.length, 1, '횟수에도 넣지 않는다');
+  const y = rig();
+  y.state.slots.a.restartHistory = [y.now() - 60_000];
+  y.state.slots.a.pendingReason = '모델 전환(Fable → Opus)';
+  y.state.slots.a.applyWhen = 'idle';
+  await y.r.tick({ slots: [y.view({ pending: true })] });
+  assert.deepEqual(y.kills, [], '자동 전환은 10분 안에 다시 하지 않는다');
+});

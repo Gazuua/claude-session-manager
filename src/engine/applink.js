@@ -5,7 +5,10 @@
  * 놓치지 않게: 붙어 있는 앱이 없으면 넣지 않는다 (부르는 쪽이 예비 길 = 웹 푸시로) · 넣었는데 ACK_MS 안에 ack 가 없으면 onMiss 로 예비 길
  *   붙어 있음 = 걸어 둔 요청이 있다 · 또는 마지막 요청이 끝난 지 LIVE_MS 안 (요청과 요청 사이)
  * 지금 답 대기(asking)가 바뀌면 걸어 둔 요청에 답한다 — 앱이 그새 답한 답 대기 알림을 스스로 지운다
- * 여기는 값만: 기기 목록 · 무엇을 알릴지 · 예비 길은 engine/notify.js */
+ * 여기는 값만: 기기 목록 · 무엇을 알릴지 · 예비 길은 engine/notify.js (받을 수 있는 앱 파일을 읽는 appFile 만 빼고) */
+const fs = require('node:fs');
+const path = require('node:path');
+
 const ACK_MS = 15_000;
 const LIVE_MS = 10_000;
 const KEEP_MS = 120_000; // 못 가져간 알림을 줄에 두는 시간 (예비 길 없이 넣은 것 · 시험 알림)
@@ -144,4 +147,14 @@ class AppLink {
   }
 }
 
-module.exports = { AppLink, ACK_MS, LIVE_MS, KEEP_MS, WAIT_SEC };
+/** 받을 수 있는 안드로이드 앱 (tools/apk.js 가 <dataDir>/app/csm.json 에 적는다) → { version, code } | null */
+function appFile(dataDir) {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(dataDir, 'app', 'csm.json'), 'utf8'));
+    return typeof j.version === 'string' && /^[0-9A-Za-z._-]{1,40}$/.test(j.version) && Number.isInteger(j.code) ? { version: j.version, code: j.code } : null;
+  } catch {
+    return null;
+  }
+}
+
+module.exports = { AppLink, appFile, ACK_MS, LIVE_MS, KEEP_MS, WAIT_SEC };

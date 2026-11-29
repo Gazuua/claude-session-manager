@@ -69,13 +69,24 @@ function readSessionFiles(claudeHome) {
       continue;
     }
     if (!KNOWN_STATUS.has(e.status)) {
-      if (!BUSY_LIKE.has(e.status)) notices.push({ file: name, status: typeof e.status === 'string' ? e.status.slice(0, 40) : typeof e.status });
+      // 상태 값이 아예 없는 것은 막 뜬 세션이다 (파일을 만들고 곧 상태를 적는다 · 폴더가 바뀌는 순간에 읽으면 보인다) → 알리지 않는다
+      if (!BUSY_LIKE.has(e.status) && e.status !== undefined) notices.push({ file: name, status: typeof e.status === 'string' ? e.status.slice(0, 40) : typeof e.status });
       e.statusRaw = e.status;
       e.status = 'busy';
     }
     entries.push(e);
   }
   return { entries, errors, notices };
+}
+
+/** 읽기 오류 가운데 이어지는 것만 고른다 — 파일이 써지는 순간에 읽으면 한 번은 깨져 보일 수 있다 (폴더가 바뀌면 바로 읽는다 · watchSessions)
+ *  seen: Map(파일:오류 → 처음 본 때) 을 고쳐 쓴다 · holdMs 넘게 이어진 것만 돌려준다 */
+function lastingErrors(seen, errors, t, holdMs = 10_000) {
+  const keyOf = (e) => `${e.file}:${e.error}`;
+  const keys = new Set(errors.map(keyOf));
+  for (const k of [...seen.keys()]) if (!keys.has(k)) seen.delete(k);
+  for (const k of keys) if (!seen.has(k)) seen.set(k, t);
+  return errors.filter((e) => t - seen.get(keyOf(e)) >= holdMs);
 }
 
 /** 세션 목록 파일 하나 (필요한 필드만) */
@@ -165,4 +176,55 @@ function matchSlots(slots, entries, live, workspace) {
   return { bySlot, others, warnings };
 }
 
-module.exports = { UUID_RE, readSessionFiles, readSessionFile, Liveness, matchSlots };
+/** 세션 목록 폴더를 지켜본다 — 파일이 생기거나 · 바뀌거나 · 없어지면 onChange (몰려 와도 debounceMs 에 한 번 · 파일은 열지 않는다)
+ *  Claude Code 는 상태가 바뀔 때만 이 파일을 쓴다 (가만히 있는 20초 동안 0번 · FINDINGS 10.53) → 세션이 뜸 · 끝남 · 작업 중 · 쉼을 점검 주기보다 먼저 안다
+ *  못 지켜보면(폴더 없음 · 오류) retryMs 뒤에 다시 건다 — 그동안은 점검 주기가 대신한다 → 그만 지켜보는 함수 */
+function watchSessions(claudeHome, onChange, { debounceMs = 200, retryMs = 60_000, watch = fs.watch } = {}) {
+  const dir = path.join(claudeHome, 'sessions');
+  let w = null;
+  let timer = null;
+  let retry = null;
+  let closed = false;
+  const fire = () => {
+    if (timer || closed) return;
+    timer = setTimeout(() => {
+      timer = null;
+      if (!closed) onChange();
+    }, debounceMs);
+  };
+  const drop = () => {
+    try {
+      if (w) w.close();
+    } catch {
+      // 이미 닫힘
+    }
+    w = null;
+  };
+  const rearm = () => {
+    drop();
+    if (closed || retry) return;
+    retry = setTimeout(() => {
+      retry = null;
+      arm();
+    }, retryMs);
+    if (typeof retry.unref === 'function') retry.unref();
+  };
+  const arm = () => {
+    if (closed) return;
+    try {
+      w = watch(dir, { persistent: false }, fire);
+      w.on('error', rearm);
+    } catch {
+      rearm();
+    }
+  };
+  arm();
+  return () => {
+    closed = true;
+    clearTimeout(timer);
+    clearTimeout(retry);
+    drop();
+  };
+}
+
+module.exports = { UUID_RE, readSessionFiles, readSessionFile, lastingErrors, Liveness, matchSlots, watchSessions };

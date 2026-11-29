@@ -42,6 +42,7 @@ class Wrappers {
       st.forceRelaunch = false;
       st.pendingReason = null;
       delete st.pendingResume;
+      delete st.applyBy;
       if (p.firstInput === 'compact') st.compactWatch = { since: m.now(), deadline: m.now() + COMPACT_WATCH_MS };
     }
     if (phase !== 'poll' || p.action !== 'prompt') m.save();
@@ -182,6 +183,7 @@ class Wrappers {
       st.claudePid = null;
     } else return { ok: false };
     m.save();
+    if (m.kick) m.kick(); // 화면 · 재시작기가 다음 점검을 기다리지 않게 (claude 가 뜸 · 끝남)
     return { ok: true };
   }
 }

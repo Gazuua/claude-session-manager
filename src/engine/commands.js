@@ -51,7 +51,7 @@ class Commands {
     return { ok: true };
   }
 
-  /** 전체 — 한 번 다시 보고, 지금 보낼 수 있는 세션에만 차례로 */
+  /** 전체 — 한 번 다시 보고, 지금 보낼 수 있는 세션에만 한꺼번에 (세션마다 1초쯤 걸려 차례로 하면 8개에 10초 · 2026-11-29) */
   /** group = 묶음 하나만 (SPEC 12.7 · 없으면 전체) */
   async sendAll(cmd, { group } = {}) {
     const m = this.m;
@@ -60,10 +60,9 @@ class Commands {
     await m.tick();
     const targets = (m.snap ? m.snap.slots : []).filter((v) => cmdsFor(v).includes(cmd) && (group === undefined || group === null || v.group === group));
     if (!targets.length) return { ok: false, status: 409, error: '보낼 세션 없음' };
-    const done = [];
-    const failed = [];
-    for (const v of targets) ((await this.send(v.id, cmd, { fresh: false })).ok ? done : failed).push(v.id);
-    return { ok: true, done, failed };
+    const res = await Promise.all(targets.map((v) => this.send(v.id, cmd, { fresh: false }).catch(() => ({ ok: false }))));
+    const pick = (ok) => targets.filter((_, i) => !!res[i].ok === ok).map((v) => v.id);
+    return { ok: true, done: pick(true), failed: pick(false) };
   }
 }
 

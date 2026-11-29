@@ -1,7 +1,7 @@
 'use strict';
 /* 데몬 진입점 (SPEC 17 기동 순서) — 여기서 모듈을 묶는다 (코드 지도: src/README.md)
  *   1. 설정 · 슬롯 · 상태 읽기  2. 하나만 도는지 (잠금 파일 + pid + 시작 시각)  3. HTTP 서버
- *   4. 세션 목록 훑기  5. --boot 면 안 떠 있는 슬롯 띄우기 (로그인 한 번에 한 번)  6. 점검 루프 (tickSec 마다)
+ *   4. 세션 목록 훑기  5. --boot 면 안 떠 있는 슬롯 띄우기 (로그인 한 번에 한 번)  6. 점검 루프 (tickSec 마다 · 세션 목록 폴더가 바뀌면 바로)
  *   부모(작업 스케줄러의 conhost)가 없어지면 스스로 끝난다 */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -10,7 +10,7 @@ const { loadConfig, resolveConfigPath, ConfigError } = require('./config.js');
 const { EventLog, ensureToken } = require('./lib/store.js');
 const { loadSlots } = require('./slots.js');
 const { loadState, saveState } = require('./engine/state.js');
-const { Liveness } = require('./claude/registry.js');
+const { Liveness, watchSessions } = require('./claude/registry.js');
 const { queryProcesses, pidExists } = require('./win/proc.js');
 const { resolveTabShell } = require('./win/launcher.js');
 const { Monitor } = require('./engine/monitor.js');
@@ -161,6 +161,8 @@ async function start(cfg, { boot = false } = {}) {
       events.append({ kind: 'system', level: 'warn', action: '점검 실패', text: String(e && e.code ? e.code : 'error') });
     });
   }, cfg.tickSec * 1000);
+  // 세션 목록 폴더가 바뀌면 바로 점검한다 (세션이 뜸 · 끝남 · 작업 중 · 쉼) — 주기는 그 밖의 것과 못 지켜볼 때를 맡는다
+  const unwatch = watchSessions(cfg.claudeHome, () => monitor.kick());
 
   let stopping = false;
   let parentWatch = null;
@@ -168,6 +170,8 @@ async function start(cfg, { boot = false } = {}) {
     if (stopping) return;
     stopping = true;
     clearInterval(timer);
+    unwatch();
+    monitor.pacer.stop();
     res.stop(); // 띄워 둔 PowerShell 은 입력이 닫히면 스스로 끝난다
     if (parentWatch) clearInterval(parentWatch);
     events.append({ kind: 'system', action: '종료', text: sig });
