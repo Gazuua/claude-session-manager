@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { parseUsage, readUsage } = require('../src/claude/usage.js');
 const { groupOf } = require('../src/engine/notify.js');
+const { mergeUsage } = require('../src/engine/usage.js');
 const { makeMonitor } = require('./kit.js');
 const { tmp } = require('./helpers.js');
 
@@ -72,6 +73,57 @@ test('감시: 화면 값 · 넘으면(5시간 90% · 주간 80%) 로그 한 번 
   await mon.tick();
   assert.equal(usageEvents().length, 3);
   assert.equal(mon.state.usageWarned.fiveHour, String(T0 + 7 * HOUR));
+});
+
+test('옛 값 거르기: 같은 주기에서는 큰 쪽 · 초기화 시각이 뒤면 새 주기 · 앞이면 지난 주기 · 주기가 끝난 값은 버린다 (FINDINGS 10.51)', () => {
+  const W = T0 + 100 * HOUR;
+  const u = (pct, resetsAt, at, five = null) => ({ fiveHour: five, sevenDay: pct == null ? null : { pct, resetsAt }, at, keys: ['seven_day'] });
+  const cur = u(13, W, T0);
+  assert.equal(mergeUsage(null, cur, T0), cur, '처음 본 값은 그대로');
+  // 쉬던 세션이 옛 값(0%)을 지금 시각으로 썼다 → 값도 · 값의 시각도 그대로
+  assert.deepEqual(mergeUsage(cur, u(0, W, T0 + 5000), T0 + 5000), u(13, W, T0));
+  assert.deepEqual(mergeUsage(cur, u(13, W + 30_000, T0 + 5000), T0 + 5000), u(13, W + 30_000, T0 + 5000), '같은 값 = 새로 확인됨 (초기화 시각 1분 안은 같은 주기)');
+  assert.deepEqual(mergeUsage(cur, u(14.5, W, T0 + 5000), T0 + 5000), u(14.5, W, T0 + 5000));
+  // 지난 주기의 값 (초기화 시각이 더 앞) → 버린다 · 새 주기의 값 (더 뒤) → 낮아도 받는다
+  assert.deepEqual(mergeUsage(cur, u(100, W - 168 * HOUR, T0 + 5000), T0 + 5000), u(13, W, T0));
+  assert.deepEqual(mergeUsage(cur, u(0, W + 168 * HOUR, T0 + 5000), T0 + 5000), u(0, W + 168 * HOUR, T0 + 5000));
+  // 믿던 값의 주기가 끝났다 → 온 값 그대로 (낮아도)
+  assert.deepEqual(mergeUsage(cur, u(0, W, W + 1000), W + 1000).sevenDay, { pct: 0, resetsAt: W });
+  // 온 값에 그 칸이 없다 → 믿던 값을 그 주기가 끝날 때까지 · 끝났으면 비운다
+  const five = { pct: 40, resetsAt: T0 + 2 * HOUR };
+  const both = u(13, W, T0, five);
+  assert.deepEqual(mergeUsage(both, u(13, W, T0 + 5000), T0 + 5000).fiveHour, five);
+  assert.equal(mergeUsage(both, u(13, W, T0 + 3 * HOUR), T0 + 3 * HOUR).fiveHour, null);
+  assert.deepEqual(mergeUsage(both, u(null, W, T0 + 5000, { pct: 10, resetsAt: T0 + 2 * HOUR }), T0 + 5000), u(13, W, T0, five), '둘 다 옛 값');
+  // 초기화 시각이 없는 값은 견줄 수 없다 → 온 값 그대로
+  assert.deepEqual(mergeUsage(u(50, null, T0), u(3, null, T0 + 5000), T0 + 5000).sevenDay, { pct: 3, resetsAt: null });
+});
+
+test('감시: 쉬던 세션이 옛 값을 덮어써도 화면 값은 그대로 · Fable 복귀를 지시하면 파일의 값부터 다시 (초기화권)', async (t) => {
+  const { mon, home } = makeMonitor(t, { now: T0 });
+  const f = path.join(home, 'csm-rate-limits.json');
+  let n = 0;
+  const write = (pct, at) => {
+    fs.writeFileSync(f, body({ seven_day: { used_percentage: pct, resets_at: (T0 + 100 * HOUR) / 1000 } }, at / 1000));
+    const m = new Date(Date.now() + (n += 2000));
+    fs.utimesSync(f, m, m);
+  };
+  write(13, T0);
+  await mon.tick();
+  write(0, T0 + 60_000);
+  await mon.tick();
+  assert.deepEqual(mon.snap.usage.sevenDay, { pct: 13, resetsAt: T0 + 100 * HOUR });
+  assert.equal(mon.snap.usage.at, T0, '값의 시각은 받아들인 값이 써진 때');
+  write(14, T0 + 120_000);
+  await mon.tick();
+  assert.equal(mon.snap.usage.sevenDay.pct, 14);
+  // 초기화권: 같은 주기 안에서 내려간다 → 사용자가 손으로 Fable 복귀 → 믿던 값을 버리고 파일의 값부터
+  write(0, T0 + 180_000);
+  await mon.tick();
+  assert.equal(mon.snap.usage.sevenDay.pct, 14);
+  assert.equal((await mon.mode.manual('fable', { force: true })).ok, true);
+  await mon.tick();
+  assert.equal(mon.snap.usage.sevenDay.pct, 0);
 });
 
 test('사용량 파일이 깨졌으면 경고 한 번 · 화면은 마지막 값', async (t) => {

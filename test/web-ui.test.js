@@ -79,11 +79,13 @@ test('보기만 해도 무엇인지 안다 (DESIGN 7 · 사용자 지적 2026-11
   assert.match(read('screens/sessions.js'), /<th class="c-op">전원<\/th>/);
   // 문맥 막대 (폰 줄): 지금 크기가 같이 나온다
   assert.match(read('screens/slot.js'), /export function ctxMeter[\s\S]*?ctxGauge\(v, 112\)\}<span class="num">\$\{tokens\(ctx\)\}<\/span>/);
-  // 계기판: 이름을 풀어 쓴다 · 사용량 눈금의 범례 (모델 상세) · PC 는 올리면
+  // 계기판: 이름을 풀어 쓴다 · 사용량 눈금의 범례 — 모델 상세(폰)에도 · PC 계기판에도 늘 보인다 (올려야 보이는 글만으로는 모른다 · 사용자 질문 2026-11-29)
   const dash = read('screens/dash.js');
   assert.match(dash, /\['fiveHour', '세션 한도'\],\s*\['sevenDay', '주간 한도'\]/);
-  assert.match(dash, /class="use-lg">[^`]*지난 시간/);
-  assert.match(dash, /눈금 = 지난 시간/);
+  assert.match(dash, /const tickMark = '<svg class="gg"[^']*<rect class="gg-t"[^']*<\/svg>지난 시간';/);
+  assert.match(dash, /class="use-lg">\$\{tickMark\}/);
+  assert.match(dash, /const lg = c\.tick != null \? `<span class="pg-lg">\$\{tickMark\}<\/span>` : '';/);
+  assert.ok(!/title="[^"]*눈금/.test(dash), '눈금의 뜻을 올려야 보이는 글에만 두지 않는다');
   // 종합 등: 볼 일이 있으면 누를 수 있다 (→ 세션 화면)
   assert.match(read('frame.js'), /el\.dataset\.tab = 'sessions'/);
 });

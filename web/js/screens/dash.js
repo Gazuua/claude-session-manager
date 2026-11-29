@@ -68,6 +68,9 @@ function gaugeCells() {
 
 const pctText = (c) => (c.none ? `<span class="muted">${c.none}</span>` : `${c.pct}%`);
 
+/** 눈금의 범례: 사용량 막대 위의 세로 눈금 = 그 주기에서 지난 시간 (모양 + 이름 — 눌러 보기 전에 안다) */
+const tickMark = '<svg class="gg" width="2" height="12" aria-hidden="true"><rect class="gg-t" width="2" height="12" rx="1"/></svg>지난 시간';
+
 /** 폰: 계기판 카드 — 누르면 모델 상세 (아래 시트) */
 export function phoneDash() {
   const m = data.status.mode;
@@ -77,7 +80,7 @@ export function phoneDash() {
   return `<button type="button" class="card dash" data-act="dash"><span class="dash-m"><b class="dash-mode">${esc(modeName())}</b>${modeState()}<span class="dash-go">${I('right')}</span></span>${cells ? `<span class="dash-g">${cells}</span>` : ''}</button>`;
 }
 
-/** PC: 계기판 한 줄 — 모드 · 복귀 시각 · 자동 전환 · 수동 전환 / 게이지 넷 (아래 줄에 남은 시간 · 쓰는 양) */
+/** PC: 계기판 한 줄 — 모드 · 복귀 시각 · 자동 전환 · 수동 전환 / 게이지 넷 (아래 줄에 남은 시간 · 쓰는 양 · 눈금이 있으면 그 범례) */
 export function pcDash() {
   const s = data.status;
   const m = s.mode;
@@ -86,8 +89,9 @@ export function pcDash() {
   const cells = gaugeCells()
     .map((c) => {
       const sub = c.old ? `값 <span class="num">${ago(s.now - s.usage.at)}</span> 전` : c.sub ? `<span class="num">${c.sub}</span>` : '';
-      const tip = c.when ? ` title="초기화 ${stamp(c.when)}${c.tick != null ? ' · 눈금 = 지난 시간' : ''}"` : '';
-      return `<div class="pg${c.old ? ' old' : ''}"${tip}><div class="pg-h"><span class="pg-k">${c.name}</span><span class="pg-p num${c.lv ? ` p-${c.lv}` : ''}">${pctText(c)}</span></div>${gauge(c.none ? 0 : c.pct, { lv: c.lv, tick: c.tick ?? null, h: 7 })}<div class="pg-s">${sub}</div></div>`;
+      const tip = c.when ? ` title="초기화 ${stamp(c.when)}"` : '';
+      const lg = c.tick != null ? `<span class="pg-lg">${tickMark}</span>` : '';
+      return `<div class="pg${c.old ? ' old' : ''}"${tip}><div class="pg-h"><span class="pg-k">${c.name}</span><span class="pg-p num${c.lv ? ` p-${c.lv}` : ''}">${pctText(c)}</span></div>${gauge(c.none ? 0 : c.pct, { lv: c.lv, tick: c.tick ?? null, h: 7 })}<div class="pg-s"><span class="pg-st">${sub}</span>${lg}</div></div>`;
     })
     .join('');
   return `<section class="card dash"><div class="pd"><div class="pd-m"><div class="pd-m1"><b class="dash-mode">${esc(modeName())}</b>${modeState()}</div>${back}${ctl}</div>${cells ? `<div class="pd-g">${cells}</div>` : ''}</div></section>`;
@@ -113,7 +117,7 @@ export function dashSheetBody() {
     .join('');
   const old = u && s.now - u.at > STALE_MS ? `<div class="use-s">값 <span class="num">${ago(s.now - u.at)}</span> 전</div>` : '';
   // 범례: 막대 위의 눈금이 무엇인지 (눈금이 하나라도 그려졌을 때만)
-  const legend = gaugeCells().some((c) => c.use && c.tick != null) ? `<div class="use-lg"><svg class="gg" width="2" height="12" aria-hidden="true"><rect class="gg-t" width="2" height="12" rx="1"/></svg>지난 시간</div>` : '';
+  const legend = gaugeCells().some((c) => c.use && c.tick != null) ? `<div class="use-lg">${tickMark}</div>` : '';
   // 조작: 모델 고르기 (이름표 「모델」 + 세그먼트) · 자동 전환 (스위치)
   const ctl = can() ? `<hr><div class="ds-row ds-col">모델${modeSeg()}</div><label class="ds-row">자동 전환${sw(m.autoSwitch, 'data-act="auto-switch"')}</label>` : '';
   return `<div class="mode-big"><b>${esc(modeName())}</b>${st}</div>${lines.join('')}${rows ? `<div class="use">${rows}${legend}${old}</div>` : ''}${ctl}`;

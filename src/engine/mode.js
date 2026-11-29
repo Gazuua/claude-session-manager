@@ -136,6 +136,7 @@ class ModeEngine {
     }
     const was = this.state.mode;
     this.returnToFable('manual-fable', probe && probe.result === 'available' ? probe.at : this.m.now());
+    if (this.m.usage) this.m.usage.forget(); // 초기화권을 쓴 뒤의 복귀일 수 있다 — 사용량은 파일의 값부터 다시 (engine/usage.js)
     return { ok: true, mode: this.state.mode, changed: was !== 'fable', probe: probe ? probe.result : 'skipped' };
   }
 

@@ -2,7 +2,9 @@
 /* 사용량 (5시간 · 주간 한도 · 사용자 요청 2026-11-28 · SPEC 14.9)
  * statusline 이 남긴 rate_limits 파일을 점검마다 본다 (바뀌었을 때만 읽음 · claude/usage.js) → 화면은 모델 카드
  * 넘으면 로그 한 번 — 세션 한도(5시간) 90% · 주간 한도 80% — 한 주기(초기화 시각)에 한 번 · 데몬을 다시 띄워도 되풀이 안 함 (state.usageWarned)
- *   → 폰 알림 「사용량」 묶음 (engine/notify.js) */
+ *   → 폰 알림 「사용량」 묶음 (engine/notify.js)
+ * 파일은 세션마다 번갈아 쓴다 — 쉬던 세션은 제가 마지막으로 받은 옛 값을 지금 시각으로 쓴다 (statusline 이 다시 그려질 때 · FINDINGS 10.51)
+ *   → 옛 값을 거른다 (mergeUsage): 같은 주기 안에서 사용률은 줄지 않는다 · 초기화 시각이 더 앞이면 지난 주기의 값 */
 const path = require('node:path');
 const { readUsage } = require('../claude/usage.js');
 const { fmtStamp } = require('../lib/schedule.js');
@@ -12,6 +14,28 @@ const LIMITS = [
   ['fiveHour', '세션 한도', 90],
   ['sevenDay', '주간 한도', 80],
 ];
+
+const SAME_MS = 60_000; // 초기화 시각이 이 안에서 같으면 같은 주기
+
+/** 한 칸: 믿던 값(a) · 새로 온 값(b) → [믿을 값, b 를 받아들였나]
+ *  같은 주기면 큰 쪽 (낮은 값 = 쉬던 세션의 옛 값) · 초기화 시각이 더 뒤면 새 주기 · 더 앞이면 지난 주기
+ *  믿던 값의 주기가 끝났거나 견줄 초기화 시각이 없으면 온 값 그대로 · 온 값에 그 칸이 없으면 믿던 값을 주기가 끝날 때까지 */
+function pickLimit(a, b, t) {
+  const live = !!a && !!a.resetsAt && a.resetsAt > t;
+  if (!b) return [live ? a : null, false];
+  if (!live || !b.resetsAt) return [b, true];
+  if (b.resetsAt > a.resetsAt + SAME_MS) return [b, true];
+  if (b.resetsAt < a.resetsAt - SAME_MS) return [a, false];
+  return b.pct >= a.pct ? [b, true] : [a, false];
+}
+
+/** 믿던 값(prev) + 파일에서 새로 읽은 값(next) → 믿을 값 · at = 마지막으로 받아들인 값이 써진 때 (옛 값만 오면 그대로 — 화면이 「값 N 전」으로 흐리게) */
+function mergeUsage(prev, next, t) {
+  if (!prev) return next;
+  const [fiveHour, a] = pickLimit(prev.fiveHour, next.fiveHour, t);
+  const [sevenDay, b] = pickLimit(prev.sevenDay, next.sevenDay, t);
+  return { fiveHour, sevenDay, at: a || b ? next.at : prev.at, keys: next.keys };
+}
 
 class UsageWatch {
   /** read: 시험이 바꿔 끼운다 */
@@ -32,10 +56,17 @@ class UsageWatch {
     if (r) {
       this.mtime = r.mtime;
       if (r.mtime === null) this.cur = null;
-      else if (r.usage) this.cur = r.usage;
+      else if (r.usage) this.cur = mergeUsage(this.cur, r.usage, t);
       else this.m.warnOnce('usage-format', { kind: 'system', action: '사용량 파일 형식', text: path.basename(this.file()) });
     }
     this.judge(t);
+  }
+
+  /** 믿던 값을 버린다 — 다음 점검에 파일의 값을 그대로 받는다
+   *  사용자가 Fable 복귀를 지시했을 때 (초기화권을 쓰면 같은 주기 안에서 사용률이 내려간다 — 그 뒤에 손으로 복귀한다 · CLAUDE.md) */
+  forget() {
+    this.cur = null;
+    this.mtime = null;
   }
 
   /** 넘은 한도 → 로그 한 번 (그 주기 · 그 한도) */
@@ -65,4 +96,4 @@ class UsageWatch {
   }
 }
 
-module.exports = { UsageWatch, LIMITS };
+module.exports = { UsageWatch, LIMITS, mergeUsage };

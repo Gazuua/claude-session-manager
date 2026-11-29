@@ -1082,12 +1082,30 @@ label.set-row {
   font-size: 14px;
 }
 .pg-s {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   font-size: 12.5px;
   color: var(--ink3);
   white-space: nowrap;
+  height: 19px;
+}
+.pg-st {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  height: 19px;
+}
+/* 눈금의 범례 (사용량 칸의 아래 줄 오른쪽 · 폰의 모델 상세와 같은 모양) */
+.pg-lg {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+.pg-lg .gg {
+  flex: none;
 }
 @container conm (max-width: 1040px) {
   .pd {
