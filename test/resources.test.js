@@ -153,7 +153,8 @@ function fakeProbe(tables, counters = { gpu: 12, gpuMem: 1.5 * GB, rx: 1000, tx:
   return p;
 }
 const PCV = { cpu: 20, mem: 50, memUsed: 8 * GB, memTotal: 16 * GB, cores: 4, memHotAt: 0, disks: [], at: 1 };
-const table = (ticks, cpuA) => ({ ticks, rows: [row(10, 1, 'claude', 1 * GB, cpuA, 5), row(11, 10, 'node', 0.5 * GB, 0, 6), row(50, 1, 'chrome', 2 * GB, 0, 2)] });
+// pid 0 = System Idle Process (쉬는 시간 — CPU 시간이 가장 많다 · 프로세스 표에서는 뺀다)
+const table = (ticks, cpuA) => ({ ticks, rows: [row(0, 0, 'System Idle Process', 8192, ticks * 3, 0), row(10, 1, 'claude', 1 * GB, cpuA, 5), row(11, 10, 'node', 0.5 * GB, 0, 6), row(50, 1, 'chrome', 2 * GB, 0, 2)] });
 
 test('볼 때만 읽는다: 아무도 안 보면 읽지 않는다 · 자원 화면이면 표 + 카운터 · 화면만 열려 있으면 표만', async () => {
   let now = 100_000;
@@ -185,7 +186,7 @@ test('볼 때만 읽는다: 아무도 안 보면 읽지 않는다 · 자원 화�
   assert.deepEqual(v.pc.net, { rx: 1000, tx: 200 });
   assert.deepEqual(v.slotUse, { a: { cpu: 0, mem: 1.5 * GB } });
   assert.deepEqual(v.rest, { cpu: 20, mem: 6.5 * GB }, '세션이 아닌 나머지 = PC 값 − 세션들');
-  assert.deepEqual(v.procs.map((p) => [p.name, p.n]), [['chrome', 1], ['claude', 1], ['node', 1]]);
+  assert.deepEqual(v.procs.map((p) => [p.name, p.n]), [['chrome', 1], ['claude', 1], ['node', 1]], '쉬는 시간(pid 0)은 프로세스가 아니다');
 
   now += 31_000; // 그 뒤로 못 읽었다
   assert.equal(res.slotUsage(), null, '오래된 값은 내놓지 않는다');

@@ -133,7 +133,8 @@ class Resources {
       hist: this.pc ? this.pc.history() : null,
       slotUse: usage,
       rest,
-      procs: tab ? topOf(byName(tab.rows, tab.share), TOP) : null,
+      // pid 0 (System Idle Process)은 뺀다 — 쉬는 시간이지 쓰는 양이 아니다 (CPU 순으로 세우면 97% 로 맨 위에 왔다 · 폰에서 확인 2026-11-29)
+      procs: tab ? topOf(byName(tab.rows.filter((r) => r.pid !== 0), tab.share), TOP) : null,
       at: tab ? tab.at : 0,
     };
   }
