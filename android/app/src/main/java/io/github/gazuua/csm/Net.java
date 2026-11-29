@@ -5,12 +5,13 @@ import android.net.ConnectivityManager;
 import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 
 import java.net.Inet4Address;
 import java.net.InetAddress;
 
-/** 서버 주소 · Tailscale 이 켜져 있나 (SPEC 14.14) */
+/** 서버 주소 · Tailscale 이 켜져 있나 · 폰이 인터넷에 닿아 있나 (SPEC 14.14) */
 final class Net {
     private Net() {}
 
@@ -48,5 +49,20 @@ final class Net {
             // 못 읽으면 꺼진 것으로 본다
         }
         return false;
+    }
+
+    /** 폰이 인터넷에 닿아 있나 (VPN 이 아닌 네트워크 하나가 인터넷을 확인받았다) — 아니면 못 닿는 까닭은 PC 가 아니라 폰이다 */
+    @SuppressWarnings("deprecation")
+    static boolean online(Context c) {
+        try {
+            ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                if (nc != null && nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) && nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return true;
+            }
+            return false;
+        } catch (Exception e) {
+            return true; // 못 읽으면 닿아 있는 것으로 (PC 쪽을 본다 · 전과 같다)
+        }
     }
 }

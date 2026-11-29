@@ -5,6 +5,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const { AppLink, ACK_MS, LIVE_MS, KEEP_MS } = require('../src/engine/applink.js');
 const { createServer } = require('../src/server/http.js');
 const { makeApi } = require('../src/server/api.js');
@@ -58,6 +60,7 @@ test('앱 길: 받았다는 답이 없으면 예비 길로 (줄에서도 뺀다)
   at(ACK_MS + 1000);
   assert.deepEqual(l.devs.get(APP).q, [], '예비 길로 간 것은 앱에 다시 주지 않는다 (두 번 울리지 않게)');
   // 받았다는 답
+  await l.poll(APP, r.seq, 240); // 요청 사이가 길었다 → 바로 답한다 (아래 「다시 붙은 요청」)
   const p2 = l.poll(APP, r.seq, 240);
   l.push([APP], msg('ask:b'), 'ask');
   const r2 = await p2;
@@ -68,6 +71,7 @@ test('앱 길: 받았다는 답이 없으면 예비 길로 (줄에서도 뺀다)
   // 끊김
   let closed = null;
   at(ACK_MS * 3 + 1);
+  await l.poll(APP, r2.seq, 240); // 걸어 둔 것이 있는데 또 왔다 → 바로 답한다 (아래 「다시 붙은 요청」)
   const p3 = l.poll(APP, r2.seq, 240, (fn) => (closed = fn));
   assert.equal(l.live(APP), true);
   closed();
@@ -102,6 +106,51 @@ test('앱 길: 답 대기가 바뀌면 걸어 둔 요청에 답한다 · 같은 
   assert.deepEqual(l.devs.get(APP).q, []);
   at(KEEP_MS + LIVE_MS);
   assert.equal(l.live(APP), false, '마지막 요청이 끝나고 10초');
+});
+
+test('앱 길: 다시 붙은 요청에는 바로 답한다 (앱이 「닿았다」를 바로 알게) · 이어지는 요청은 기다린다', async () => {
+  const { l, at } = link();
+  const held = async (p) => {
+    let done = false;
+    p.then(() => (done = true));
+    await flush();
+    return !done;
+  };
+  await l.poll(APP, NaN, 240);
+  // 답 없이 끊겼다 (폰의 네트워크가 바뀜 · 데몬이 끊긴 것을 안 경우) → 다음 요청에 바로
+  let closed = null;
+  l.poll(APP, 0, 240, (fn) => (closed = fn));
+  closed();
+  at(2000);
+  assert.deepEqual(await l.poll(APP, 0, 240), { seq: 0, notices: [], asking: [] });
+  const next = l.poll(APP, 0, 240);
+  assert.equal(await held(next), true, '바로 이어진 요청은 기다린다 (돌지 않는다)');
+  // 폰 쪽에서 먼저 죽었다 (데몬은 아직 걸어 둔 줄 안다) → 새 요청이 오면 옛 것도 새 것도 바로
+  at(3000);
+  const neu = l.poll(APP, 0, 240);
+  assert.deepEqual((await next).notices, []);
+  assert.deepEqual(await neu, { seq: 0, notices: [], asking: [] });
+  // 답은 갔는데 다음 요청이 늦었다 (답이 가다 사라짐 · 폰이 잠듦) → 붙어 있지 않던 기기 → 바로
+  at(3000 + LIVE_MS - 1);
+  const soon = l.poll(APP, 0, 240);
+  assert.equal(await held(soon), true, '10초 안에 이어진 요청은 기다린다');
+  l.flush(APP);
+  await soon;
+  at(3000 + LIVE_MS * 2);
+  assert.deepEqual(await l.poll(APP, 0, 240), { seq: 0, notices: [], asking: [] });
+});
+
+test('앱 소스: 닿으면 경고를 늘 지운다 · 화면을 켜면 바로 다시 붙는다 · 폰이 인터넷에 없으면 PC 탓으로 세지 않는다 (FINDINGS 10.50)', () => {
+  const src = (f) => fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'java', 'io', 'github', 'gazuua', 'csm', f), 'utf8');
+  const has = (s, re, why) => assert.ok(re.test(s), why);
+  const link = src('LinkService.java');
+  has(link, /if \("ok"\.equals\(s\)\) Notices\.down\(this, false\);/, '닿으면 누가 띄운 경고든 지운다');
+  has(link, /^(?![\s\S]*"ok"\.equals\(s\) && downShown)/, '이 서비스가 띄운 것만 지우던 조건이 없다');
+  has(link, /Intent\.ACTION_SCREEN_ON/, '화면을 켜면 다시 붙는다');
+  has(link, /if \(poked\) \{\s*poked = false;\s*backoff = 0;/, '밖에서 깨웠으면 짧은 간격부터');
+  has(link, /setState\(!ts \? "ts" : Net\.online\(this\) \? "pc" : "wait"\)/, '폰이 인터넷에 없으면 연결 중');
+  has(src('Net.java'), /NET_CAPABILITY_NOT_VPN\)[^\n]*NET_CAPABILITY_VALIDATED\)/, 'VPN 이 아닌 네트워크의 확인된 인터넷');
+  has(src('Notices.java'), /"PC에 못 닿음"\)\.setContentText\("세션 매니저"\)\.setAutoCancel\(true\)\.setOnlyAlertOnce\(true\)/, '떠 있는 경고는 다시 울리지 않는다');
 });
 
 function world(t, config = {}) {

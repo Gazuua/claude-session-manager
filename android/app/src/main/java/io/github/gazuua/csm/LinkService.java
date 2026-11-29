@@ -3,8 +3,10 @@ package io.github.gazuua.csm;
 import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -29,15 +31,17 @@ import java.util.Set;
 /**
  * 상시 연결 (SPEC 14.14): tailnet 으로 데몬에 요청 하나를 길게 걸어 둔다 (GET /api/app/poll)
  * - 알릴 것이 생기면 데몬이 그 요청에 답한다 → 알림을 띄우고 곧 다음 요청 (ack = 거기까지 받음)
- * - 못 닿으면 2 · 4 · 8 … 300초 뒤에 다시 · 네트워크가 바뀌면 바로 (Tailscale 을 켠 순간)
+ * - 못 닿으면 2 · 4 · 8 … 300초 뒤에 다시 · 네트워크가 바뀌거나(Tailscale 을 켠 순간) 화면을 켜거나 앱을 열면 바로 · 짧은 간격부터 다시 (poke)
  * - 폰이 자는 동안에도 다시 붙게: 짧은 다시 시도(16초까지)는 깨어 있는 채로 · 긴 것은 알람이 깨운다 (자는 폰에서는 기다리는 시계가 멈춘다)
  *   걸어 둔 요청이 너무 오래 답이 없으면(자는 사이 연결이 죽음) 알람이 끊고 다시 건다
  * - 데몬은 이 요청이 걸려 있는지로 「앱이 붙어 있다」를 안다 — 끊겨 있으면 알림을 예비 길(브라우저 웹 푸시)로 보낸다
  * - Tailscale 은 켜져 있는데 5분 넘게 못 닿으면 「PC에 못 닿음」 알림 (데몬이 멈췄거나 PC 가 꺼짐)
+ *   폰이 인터넷에 없는 동안은 세지 않는다 (PC 탓이 아니다 — 「연결 중」) · 닿으면 늘 지운다 (앞선 서비스가 띄운 것까지 · v1.2.2)
+ *   「닿았다」는 답을 받아야 안다 — 다시 붙은 요청에는 데몬이 바로 답한다 (engine/applink.js)
  * 신원은 대시보드와 같다: tailscale serve 가 붙이는 Tailscale 로그인 (앱이 따로 갖는 열쇠 없음)
  */
 public class LinkService extends Service implements Runnable {
-    /** ok 연결됨 · ts Tailscale 꺼짐 · pc PC 에 못 닿음 · wait 연결 중 · off 꺼짐 */
+    /** ok 연결됨 · ts Tailscale 꺼짐 · pc PC 에 못 닿음 · wait 연결 중 (처음 · 폰이 인터넷에 없음) · off 꺼짐 */
     static volatile String state = "off";
 
     private static final int WAIT_SEC = 240;
@@ -50,7 +54,9 @@ public class LinkService extends Service implements Runnable {
     private volatile boolean run;
     private volatile HttpURLConnection cur;
     private volatile long reqAt; // 걸어 둔 요청을 시작한 때 (elapsedRealtime · 0 = 없음)
+    private volatile boolean poked; // 밖에서 깨웠다 (네트워크 · 화면 켜짐 · 앱 열기) → 기다리지 않고 · 짧은 간격부터 다시
     private ConnectivityManager.NetworkCallback netCb;
+    private BroadcastReceiver awake;
     private PowerManager.WakeLock wake;
     private long badSince;
     private boolean downShown;
@@ -88,12 +94,12 @@ public class LinkService extends Service implements Runnable {
         netCb = new ConnectivityManager.NetworkCallback() {
             @Override
             public void onAvailable(Network n) {
-                wakeUp();
+                poke();
             }
 
             @Override
             public void onLost(Network n) {
-                wakeUp();
+                poke();
             }
         };
         try {
@@ -101,6 +107,21 @@ public class LinkService extends Service implements Runnable {
             getSystemService(ConnectivityManager.class).registerNetworkCallback(new NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(), netCb);
         } catch (Exception e) {
             netCb = null;
+        }
+        // 화면을 켰다 · 폰이 잠(Doze)에서 깼다 → 바로 다시 붙는다 (긴 다시 시도를 기다리는 동안 옛 상태가 남지 않게)
+        awake = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent i) {
+                poke();
+            }
+        };
+        try {
+            IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
+            f.addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED);
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(awake, f, Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(awake, f);
+        } catch (Exception e) {
+            awake = null;
         }
         run = true;
         new Thread(this, "csm-link").start();
@@ -123,8 +144,12 @@ public class LinkService extends Service implements Runnable {
             }
             return START_STICKY;
         }
-        if (ACT_RETRY.equals(a)) wake.acquire(20_000); // 다시 붙는 동안 깨어 있게
-        wakeUp();
+        if (ACT_RETRY.equals(a)) {
+            wake.acquire(20_000); // 다시 붙는 동안 깨어 있게
+            wakeUp();
+        } else {
+            poke(); // 앱을 열었다
+        }
         return START_STICKY;
     }
 
@@ -135,6 +160,13 @@ public class LinkService extends Service implements Runnable {
         if (netCb != null) {
             try {
                 getSystemService(ConnectivityManager.class).unregisterNetworkCallback(netCb);
+            } catch (Exception e) {
+                // 이미 풀림
+            }
+        }
+        if (awake != null) {
+            try {
+                unregisterReceiver(awake);
             } catch (Exception e) {
                 // 이미 풀림
             }
@@ -175,11 +207,19 @@ public class LinkService extends Service implements Runnable {
         }
     }
 
+    /** 밖에서 깨운다: 기다리던 다시 시도를 지금 · 다음 간격은 2초부터 */
+    private void poke() {
+        poked = true;
+        wakeUp();
+    }
+
     private void setState(String s) {
         if (!run) return;
         if (!s.equals(state)) {
             state = s;
             Notices.updateLink(this, s);
+            // 닿았다 → 경고를 지운다 (downShown 은 이 서비스가 띄운 것만 안다 — 앱 업데이트 · 안드로이드가 서비스를 다시 띄운 뒤에는 앞선 것이 남았다)
+            if ("ok".equals(s)) Notices.down(this, false);
         }
         long now = SystemClock.elapsedRealtime();
         if ("pc".equals(s)) {
@@ -190,10 +230,7 @@ public class LinkService extends Service implements Runnable {
             }
         } else {
             badSince = 0;
-            if ("ok".equals(s) && downShown) {
-                downShown = false;
-                Notices.down(this, false);
-            }
+            if ("ok".equals(s)) downShown = false;
         }
     }
 
@@ -284,7 +321,12 @@ public class LinkService extends Service implements Runnable {
                 continue;
             }
             boolean ts = Net.tailscaleOn(this);
-            setState(ts ? "pc" : "ts");
+            // 폰이 인터넷에 없으면 PC 탓이 아니다 → 「연결 중」 (5분 경고로 세지 않는다)
+            setState(!ts ? "ts" : Net.online(this) ? "pc" : "wait");
+            if (poked) {
+                poked = false;
+                backoff = 0;
+            }
             backoff = backoff == 0 ? 2_000 : Math.min(backoff * 2, MAX_BACKOFF_MS);
             // 폰이 자면 아래의 기다림이 멈춘다 → 짧은 것은 깨어 있는 채로 · 긴 것은 알람으로
             // Tailscale 이 꺼져 있으면 깨우지 않는다 (켜는 순간 네트워크 알림이 깨운다)
@@ -292,7 +334,7 @@ public class LinkService extends Service implements Runnable {
             else if (ts) alarm(ACT_RETRY, backoff);
             synchronized (lock) {
                 try {
-                    lock.wait(backoff);
+                    if (!poked) lock.wait(backoff); // 그새 깨웠으면 기다리지 않는다 (놓친 notify)
                 } catch (InterruptedException e) {
                     break;
                 }

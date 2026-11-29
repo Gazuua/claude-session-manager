@@ -101,7 +101,7 @@ final class Notices {
         }
     }
 
-    /** 늘 떠 있는 연결 알림: 연결됨 · Tailscale 꺼짐 · PC에 못 닿음 */
+    /** 늘 떠 있는 연결 알림: 연결됨 · Tailscale 꺼짐 · PC에 못 닿음 · 연결 중 */
     static Notification link(Context c, String state) {
         String text = "ok".equals(state) ? "연결됨" : "ts".equals(state) ? "Tailscale 꺼짐" : "pc".equals(state) ? "PC에 못 닿음" : "연결 중";
         return base(c, CH_LINK).setContentTitle("세션 매니저").setContentText(text).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).setContentIntent(dash(c, "#sessions", 0)).build();
@@ -111,13 +111,13 @@ final class Notices {
         c.getSystemService(NotificationManager.class).notify(LINK_ID, link(c, state));
     }
 
-    /** PC 에 오래 못 닿음 (Tailscale 은 켜져 있는데 · 데몬이 멈췄거나 PC 가 꺼짐) — 다시 닿으면 지운다 */
+    /** PC 에 오래 못 닿음 (Tailscale 은 켜져 있는데 · 데몬이 멈췄거나 PC 가 꺼짐) — 다시 닿으면 지운다 · 떠 있는 것을 다시 띄워도 또 울리지 않는다 */
     static void down(Context c, boolean on) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (!on) {
             nm.cancel(DOWN_TAG, NOTE_ID);
             return;
         }
-        nm.notify(DOWN_TAG, NOTE_ID, base(c, CH_WARN).setContentTitle("PC에 못 닿음").setContentText("세션 매니저").setAutoCancel(true).setContentIntent(dash(c, "#sessions", DOWN_TAG.hashCode())).build());
+        nm.notify(DOWN_TAG, NOTE_ID, base(c, CH_WARN).setContentTitle("PC에 못 닿음").setContentText("세션 매니저").setAutoCancel(true).setOnlyAlertOnce(true).setContentIntent(dash(c, "#sessions", DOWN_TAG.hashCode())).build());
     }
 }

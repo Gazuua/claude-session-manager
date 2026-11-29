@@ -101,12 +101,15 @@ class AppLink {
     if (d.wait) d.wait.done();
   }
 
-  /** 앱의 요청: 줄에 있거나 답 대기가 바뀌었으면 바로 · 아니면 waitSec 까지 기다린다
+  /** 앱의 요청: 줄에 있거나 답 대기가 바뀌었거나 다시 붙은 것이면 바로 · 아니면 waitSec 까지 기다린다
+   *  다시 붙은 것 = 붙어 있지 않던 기기의 요청 · 또는 걸어 둔 요청이 있는데 또 온 요청 (앱 쪽에서 먼저 끊겼다)
+   *    앱은 답을 받아야 「닿았다」를 안다 — 여기서 기다리게 하면 닿아 있는데도 4분까지 `PC에 못 닿음`으로 남는다 (FINDINGS 10.50)
    *  onClose(fn): 앱이 끊으면 fn 을 부르게 건다 (http 응답의 close)
    *  → { seq, notices, asking } */
   poll(id, ack, waitSec, onClose = () => {}) {
     const d = this.dev(id);
     this.ack(id, ack);
+    const back = !!d.wait || this.now() - d.seen >= LIVE_MS;
     if (d.wait) d.wait.done(); // 같은 기기의 새 요청 — 옛 것은 지금 답으로 끝낸다
     const body = () => {
       d.wait = null;
@@ -114,7 +117,7 @@ class AppLink {
       d.asked = JSON.stringify(this.asking);
       return { seq: d.q.length ? d.q[d.q.length - 1].seq : Number.isFinite(ack) ? ack : 0, notices: [...d.q], asking: [...this.asking] };
     };
-    if (d.q.length || d.asked !== JSON.stringify(this.asking)) return Promise.resolve(body());
+    if (back || d.q.length || d.asked !== JSON.stringify(this.asking)) return Promise.resolve(body());
     const sec = Number.isFinite(waitSec) ? Math.min(WAIT_SEC.max, Math.max(WAIT_SEC.min, waitSec)) : WAIT_SEC.def;
     return new Promise((resolve) => {
       let over = false;
