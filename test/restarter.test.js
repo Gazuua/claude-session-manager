@@ -262,3 +262,20 @@ test('횟수 제한은 자동 전환만: 대시보드에서 바꾼 설정 · 손
   await y.r.tick({ slots: [y.view({ pending: true })] });
   assert.deepEqual(y.kills, [], '자동 전환은 10분 안에 다시 하지 않는다');
 });
+
+test('다시 뜨기 확인: 래퍼가 띄웠다고 알린 직후(세션 목록 파일이 생기기 전)의 점검은 끝내지 않는다 · 래퍼가 끝났다고도 알리면 끝낸다', async () => {
+  const x = rig();
+  x.r.enqueue({ slot: 'a', reason: '수동 재시작', when: 'now', user: true });
+  await x.r.tick({ slots: [x.view()] });
+  assert.ok(x.r.inflight.has('a'));
+  // 래퍼: 의도를 받아 claude 를 띄웠다고 알림 (pid 201) — 세션 목록에는 아직 없다
+  delete x.state.slots.a.restartIntent;
+  x.state.slots.a.claudePid = 201;
+  x.state.slots.a.lastLaunch = { at: x.now(), reason: '수동 재시작' };
+  await x.r.tick({ slots: [x.view({ running: false, status: 'off' })] });
+  assert.ok(x.r.inflight.has('a'), '아직 뜨는 중 — 안 뜨면 2분 뒤에 다시 시도해야 한다');
+  // 사용자가 곧바로 끝냄: 래퍼가 끝났다고 알림 → 다시 뜬 것으로 치고 끝낸다 (또 띄우지 않는다)
+  x.state.slots.a.claudePid = null;
+  await x.r.tick({ slots: [x.view({ running: false, status: 'off' })] });
+  assert.equal(x.r.inflight.has('a'), false);
+});

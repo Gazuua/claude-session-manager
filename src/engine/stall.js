@@ -1,6 +1,7 @@
 'use strict';
 /* 멈춘 세션 (SPEC 14.10 · 사용자 승인 2026-11-28): 「작업 중」인데 기록이 오래 안 늘어나는 세션
- * - 움직임 = 기록 파일이 마지막으로 바뀐 때 · 그 세션의 부속 에이전트 기록(<세션>/subagents) · 상태가 바뀐 때 중 가장 늦은 것
+ * - 움직임 = 기록 파일이 마지막으로 바뀐 때 · 그 세션의 부속 에이전트 기록(<세션>/subagents) · 상태가 바뀐 때 · 그 claude 가 뜬 때 중 가장 늦은 것
+ *   (뜬 때: 막 다시 뜬 세션은 뜬 지보다 오래 멈춰 있을 수 없다 — 막 생긴 세션 파일은 상태 값이 없어 「작업 중」으로 읽히는데 기록은 옛것이다 · FINDINGS 10.53)
  * - 무엇을 기다리나 (기록의 마지막 응답 줄로): 도구 호출로 끝났고 그 뒤로 쓴 것이 없음 = 도구 실행 · 아니면 응답 없음 (도구 결과 · 사용자 말 뒤)
  *   도구는 오래 도는 것이 있어서(Monitor 기다림 등) 기준을 따로 둔다 — 설정 stall.replyMinutes(15) · toolMinutes(60) · 0 = 끔
  * - 넘으면 화면 카드에 표시 + 로그 한 번 (경고 → 폰 알림 · PC 트레이) · 다시 움직이면 표시가 사라지고 다음에 또 멈추면 다시 알린다
@@ -36,7 +37,7 @@ class StallWatch {
     const kind = cur.tool && cur.lastAt && (!cur.fileAt || cur.fileAt - cur.lastAt < 5000) ? 'tool' : 'reply';
     const max = lim[kind];
     if (!max) return null;
-    let at = Math.max(cur.fileAt || 0, ent.statusUpdatedAt || 0);
+    let at = Math.max(cur.fileAt || 0, ent.statusUpdatedAt || 0, ent.startedAt || 0);
     if (t - at < max) return null;
     at = Math.max(at, this.subagentAt(ent.sessionId)); // 부속 에이전트가 일하는 중이면 멈춘 것이 아니다
     if (t - at < max) return null;

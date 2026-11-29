@@ -95,3 +95,15 @@ test('설정: stall 기본 15 · 60 · 0 ~ 1440', () => {
   assert.deepEqual(buildConfig({}).stall, { replyMinutes: 15, toolMinutes: 60 });
   assert.throws(() => buildConfig({ stall: { replyMinutes: -1, toolMinutes: 60 } }), /stall/);
 });
+
+test('막 다시 뜬 세션은 멈춘 것이 아니다: 세션 파일에 상태 값이 아직 없고(작업 중으로 읽힘) 기록은 옛것이어도 · 뜬 지 15분이 넘어야 본다', () => {
+  const { w, logs } = watch();
+  const cur = { lastAt: T - 76 * MIN, tool: false, fileAt: T - 76 * MIN }; // 76분 쉬던 대화를 다시 띄웠다
+  const fresh = { sessionId: 'sid', startedAt: T - 1000 }; // 1초 전에 뜸 · statusUpdatedAt 없음
+  const v = view();
+  w.tick([v], [{ cur, ent: fresh }], T);
+  assert.deepEqual([v.stall, logs.length], [null, 0]);
+  const v2 = view();
+  w.tick([v2], [{ cur, ent: fresh }], T + 16 * MIN);
+  assert.deepEqual([v2.stall, logs.length], [{ at: T - 1000, kind: 'reply' }, 1], '뜬 뒤로 16분째 응답이 없으면 그때는 멈춘 것');
+});

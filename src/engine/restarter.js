@@ -363,7 +363,8 @@ class Restarter {
   }
 
   /** 다시 떴는지 (같은 sessionId 로 새 PID) · 2분 넘으면 경고하고 한 번 더 · 그래도 안 되면 확인 필요
-   *  다시 뜬 뒤 사용자가 곧바로 끝낸 것도 다시 뜬 것이다 (래퍼가 그 뒤에 띄웠다고 알렸고 · 의도는 쓰였고 · 지금은 꺼져 있다)
+   *  다시 뜬 뒤 사용자가 곧바로 끝낸 것도 다시 뜬 것이다 (래퍼가 그 뒤에 띄웠다고 알렸고 · 의도는 쓰였고 · 래퍼가 끝났다고도 알렸고 · 지금은 꺼져 있다)
+   *  — 띄웠다는 알림만으로는 아니다: 그 알림에 바로 점검이 도는데 세션 목록 파일은 1초쯤 뒤에 생긴다 (그때 끝내면 안 뜬 것을 못 잡는다 · 2026-11-29)
    *  — 놓치면 2분 뒤 「다시 시도」로 사용자가 끝낸 세션을 또 띄운다 (점검 사이 15초 안에 끝내면 떠 있는 것을 못 본다 · FINDINGS 10.33) */
   checkInflight(snap) {
     const t = this.now();
@@ -371,7 +372,7 @@ class Restarter {
       const st = this.stOf(id);
       const v = snap.slots.find((x) => x.id === id);
       const up = v && v.running && v.wrapper && st.claudePid && st.claudePid !== f.prevPid && !st.restartIntent;
-      const cameAndWent = !st.restartIntent && !(v && v.running) && !!st.lastLaunch && st.lastLaunch.at >= f.at;
+      const cameAndWent = !st.restartIntent && !st.claudePid && !(v && v.running) && !!st.lastLaunch && st.lastLaunch.at >= f.at;
       if (up || cameAndWent) {
         this.inflight.delete(id);
         st.needsCheck = false;
