@@ -1,7 +1,7 @@
 'use strict';
 /* 시험용 감시(Monitor) — 바깥과 닿는 함수는 모두 가짜다
  * 끄기 · 종료 코드 0 · 콘솔 입력 · 탭 띄우기 · 프로세스 조회 · Fable 확인(probe) · 업데이트 — 시험이 실제 프로세스를 끄거나
- * 실제 탭에 입력하거나 wt.exe · claude 를 부르는 일이 구조적으로 없게 한다 (CLAUDE.md 절대 규칙)
+ * 실제 탭에 입력하거나 wt.exe · claude 를 부르는 일이 구조적으로 없게 한다 (시험이 실제 세션을 건드리지 않게)
  * 시험 파일은 new Monitor( 를 직접 쓰지 않고 이것으로만 만든다 (test/safety.test.js 가 지킨다)
  * 부른 것은 calls 에 남는다: kills · zeros · inputs · launches · probes · saves */
 const path = require('node:path');

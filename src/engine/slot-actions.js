@@ -1,7 +1,7 @@
 'use strict';
 /* 대시보드 슬롯 동작 (SPEC 6.5 · 8 · 11 · 12 · 14.2): 설정 · 재시작 · 지금 압축 · 켜기 · 끄기 · 빼기 · 추가 · 빠진 세션 띄우기
  * API(server/api.js)가 값을 검사한 뒤 부른다 — 여기서도 한 번 더 본다 (폴더는 후보에서만 · id 는 서버가 만든다)
- * 폴더와 대화 기록은 어떤 경우에도 지우지 않는다 (CLAUDE.md 절대 규칙)
+ * 폴더와 대화 기록은 어떤 경우에도 지우지 않는다 (SPEC 12)
  * 꺼 둠 (SPEC 12.4 · slots.json 의 parked): 대시보드에서 끈 세션 · 바로 띄우지 않고 넣은 폴더 — 켜기 전까지 스스로 띄우지 않는다 */
 const path = require('node:path');
 const { readSessionFiles } = require('../claude/registry.js');

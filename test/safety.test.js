@@ -1,5 +1,5 @@
 'use strict';
-/* 소스 검사: 안전 규칙이 코드에 그대로 있는지 (CLAUDE.md 절대 규칙 · SPEC 8 · 15 · 수용 기준 A8)
+/* 소스 검사: 제품의 안전 장치가 코드에 그대로 있는지 (SPEC 8 · 15 · 수용 기준 A8)
  * - process.kill 은 신호 0(상태 확인)으로만 — Windows 에서는 다른 신호가 곧 TerminateProcess 다
  * - 프로세스 끄기(taskkill · TerminateProcess)는 끄기 모듈 한 곳에만 (종료 대상 확인을 거치는 곳)
  * - 세션 탭 콘솔에 입력 쓰기는 콘솔 입력 모듈 한 곳에만

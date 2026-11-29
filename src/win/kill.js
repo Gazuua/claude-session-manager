@@ -1,5 +1,5 @@
 'use strict';
-/* 프로세스 끄기 — 이 데몬에서 프로세스를 끄는 곳은 여기 하나뿐이다 (test/safety.test.js 가 지킨다 · CLAUDE.md 절대 규칙 · SPEC 8 · 수용 기준 A8)
+/* 프로세스 끄기 — 이 데몬에서 프로세스를 끄는 곳은 여기 하나뿐이다 (test/safety.test.js 가 지킨다 · SPEC 8 · 수용 기준 A8)
  * - 끄기 전 확인: 관리 슬롯의 것인지 (세션 목록 pid · 실제 시작 시각 · cwd = 슬롯 폴더 · 이름 · 부모) — 하나라도 다르면 끄지 않는다
  *   · verifyTarget       래퍼 탭의 claude (재시작 · 빼기)
  *   · verifyLegacyTarget 래퍼 없이 뜬 기존 탭 (교체 · SPEC 11)
