@@ -70,15 +70,24 @@ test('「전체」 동작이 묶음 하나만: 설정 · 켜기 · 끄기 · 작
   const w = world(t);
   w.mon.setGroup({ name: 'g', slots: ['a', 'b'] });
   await w.mon.tick();
-  const r = w.mon.updateAllSettings({ model: 'opus', group: 'g' });
+  // 세션 일부만 든 묶음: 그 세션들에 모델을 따로 정한다 (모드는 그대로)
+  const r = await w.mon.updateAllSettings({ model: 'opus', group: 'g' });
   assert.deepEqual(r, { ok: true, changed: ['a', 'b'] });
   assert.deepEqual(w.saved().map((s) => s.model), ['opus', 'opus', 'auto', 'auto']);
+  assert.equal(w.state.mode, 'fable');
   assert.equal(w.events.read({ limit: 5 }).find((e) => e.kind === 'settings' && e.action.endsWith('설정')).action, 'g 설정');
   const on = w.mon.slotsOn({ group: 'g' });
   assert.deepEqual(on.done, ['a', 'b'], '켜기도 그 묶음만');
-  assert.equal(w.mon.updateAllSettings({ model: 'opus', group: 'nope' }).error, 'group');
+  assert.equal((await w.mon.updateAllSettings({ model: 'opus', group: 'nope' })).error, 'group');
   assert.equal(w.mon.slotsOn({ group: 'nope' }).error, 'group');
   assert.equal((await w.mon.slotsOff({ group: 'nope' })).error, 'group');
   assert.equal((await w.mon.sendCommandAll('resume', { group: 'nope' })).error, 'group');
-  assert.deepEqual(w.mon.updateAllSettings({ model: 'sonnet' }).changed, ['a', 'b', 'c', 'p'], '묶음 없이 = 전체');
+  // 묶음 없이 = 전체: 모델은 계기판의 모델 고르기와 같다 — 따로 정해 둔 a · b 가 「자동」으로 돌아오고 모드가 바뀐다 (SPEC 7.2)
+  assert.deepEqual(await w.mon.updateAllSettings({ model: 'sonnet' }), { ok: true, changed: ['a', 'b'], mode: 'sonnet' });
+  assert.deepEqual(w.saved().map((s) => s.model), ['auto', 'auto', 'auto', 'auto']);
+  assert.equal(w.state.mode, 'sonnet');
+  // 세션을 다 품은 묶음도 전체와 같다
+  w.mon.setGroup({ name: 'all', slots: ['a', 'b', 'c', 'p'] });
+  assert.deepEqual(await w.mon.updateAllSettings({ model: 'opus', group: 'all' }), { ok: true, changed: [], mode: 'opus' });
+  assert.deepEqual([w.state.mode, w.saved().map((s) => s.model)], ['opus', ['auto', 'auto', 'auto', 'auto']]);
 });

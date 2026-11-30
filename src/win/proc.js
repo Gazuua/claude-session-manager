@@ -101,13 +101,14 @@ function ps51Env(env = process.env) {
   return { ...env, [key]: kept.join(';') };
 }
 
-function runPowerShell(script, timeoutMs) {
+/** env = 그 PowerShell 에 넘길 환경 변수 (기본: 이 프로세스 것 · 시험이 다른 환경에서 읽은 값을 견줄 때) */
+function runPowerShell(script, timeoutMs, env = process.env) {
   const enc = Buffer.from(script, 'utf16le').toString('base64');
   return new Promise((resolve, reject) => {
     execFile(
       POWERSHELL,
       ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc],
-      { windowsHide: true, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env: ps51Env() },
+      { windowsHide: true, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env: ps51Env(env) },
       (err, stdout) => (err ? reject(err) : resolve(stdout)),
     );
   });

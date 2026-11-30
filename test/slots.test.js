@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { buildConfig } = require('../src/config.js');
-const { initSlots, loadSlots, saveSlots, folderCandidates, validateSlot, withParked, newSlot, validFolderName, createFolder } = require('../src/slots.js');
+const { initSlots, loadSlots, saveSlots, slotPath, folderCandidates, validateSlot, withParked, newSlot, validFolderName, createFolder } = require('../src/slots.js');
 const { tmp } = require('./helpers.js');
 
 function cfgFor(t, extra = {}) {
@@ -36,6 +36,14 @@ test('처음엔 defaultSlots 로 만든다: 자동 · 자동 · 켜짐 auto · �
   );
   assert.ok(fs.existsSync(path.join(cfg.dataDir, 'slots.json')));
   assert.equal(loadSlots(cfg).created, false);
+});
+
+test('defaultSlots 의 하위 폴더: 목록에는 / 로 적는다 (설정에 \\ 로 적어도) — 대시보드에서 넣은 것과 같은 모양', (t) => {
+  const cfg = buildConfig({ workspace: 'C:\\w', dataDir: tmp(t, 'csm-slots-'), defaultSlots: [{ id: 'a', title: 'a', dir: 'a' }, { id: 'v2', title: 'v2', dir: 'proj\\api\\v2' }] });
+  const { slots } = loadSlots(cfg);
+  assert.deepEqual(slots.map((s) => s.dir), ['a', 'proj/api/v2']);
+  assert.equal(slotPath(cfg, slots[1]), path.join('C:\\w', 'proj', 'api', 'v2'));
+  assert.deepEqual(loadSlots(cfg).slots.map((s) => s.dir), ['a', 'proj/api/v2'], '다시 읽어도 그대로');
 });
 
 test('slots.json 이 틀리면 던진다 (추측해서 고치지 않음)', (t) => {

@@ -116,6 +116,7 @@ test('값 검사: 정해진 목록 밖은 거부 · 압축은 꺼져 있으면 �
   assert.equal((await call('/api/slots', { dir: 'x', title: 'bad title!' })).status, 400);
   assert.equal((await call('/api/slots', { dir: 'x', newConversation: 'yes' })).status, 400);
   assert.equal((await call('/api/slots/a/compact', { confirm: true })).status, 404, 'compactEnabled 꺼짐');
+  assert.equal((await call('/api/slots/compact', { confirm: true })).status, 404, '전체 압축도');
   assert.equal((await call('/api/slots/a/zap', { confirm: true })).status, 404);
   assert.equal((await call('/api/slots/..%2F..%2Fx/restart', { confirm: true })).status, 404);
   assert.equal(mon.calls.length, 0);
@@ -268,6 +269,21 @@ test('전체 켜기 · 끄기 (SPEC 12.4): 켜기는 바로 · 끄기는 confirm
   await call('/api/slots/restart', { confirm: true, when: 'now', group: 'hyper' });
   assert.deepEqual(mon.calls.at(-1), ['restart-all', { when: 'now', group: 'hyper' }]);
   assert.equal((await call('/api/slots/restart/restart', { confirm: true })).status, 200, '이름이 restart 인 슬롯 하나를 다시 띄우는 경로');
+  assert.equal(mon.calls.at(-1)[0], 'restart');
+});
+
+test('전체 압축 (SPEC 8.1 · 14.6): 언제나 confirm · when 은 idle(기본) · now · 묶음 하나만 · 감시에는 전체 재시작에 compact 를 달아 넘긴다', async (t) => {
+  const mon = await withServer(t, { compactEnabled: true });
+  assert.equal((await call('/api/slots/compact', {})).status, 428);
+  assert.equal((await call('/api/slots/compact', { confirm: true, when: 'later' })).status, 400);
+  assert.equal((await call('/api/slots/compact', { confirm: true, group: 3 })).status, 400);
+  assert.equal(mon.calls.length, 0, '확인 · 값 검사를 통과하기 전에는 부르지 않는다');
+  assert.deepEqual((await call('/api/slots/compact', { confirm: true })).body, { ok: true, queued: ['a'], waiting: [] });
+  assert.deepEqual(mon.calls.at(-1), ['restart-all', { when: 'idle', group: undefined, compact: true }]);
+  await call('/api/slots/compact', { confirm: true, when: 'now', group: 'hyper' });
+  assert.deepEqual(mon.calls.at(-1), ['restart-all', { when: 'now', group: 'hyper', compact: true }]);
+  assert.equal((await call('/api/slots/compact', { confirm: true }, { 'x-csm-request': undefined })).status, 403, 'CSRF');
+  assert.equal((await call('/api/slots/compact/compact', { confirm: true })).status, 200, '이름이 compact 인 슬롯 하나를 압축하는 경로');
   assert.equal(mon.calls.at(-1)[0], 'restart');
 });
 

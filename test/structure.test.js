@@ -25,7 +25,7 @@ const area = (r) => {
 // 층마다 기댈 수 있는 층 (node: 모듈은 늘 됨)
 const ALLOW = {
   lib: ['lib'],
-  config: [],
+  config: ['lib'],
   slots: ['lib', 'config'],
   claude: ['lib', 'config', 'slots', 'claude', 'win'],
   win: ['lib', 'config', 'slots', 'claude', 'win'],

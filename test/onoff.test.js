@@ -391,7 +391,7 @@ test('② 켜기를 누른 뒤 점검 전에 설정을 저장해도 켜기가 �
   const x = world(t);
   await x.mon.tick();
   assert.deepEqual(x.mon.slotsOn(), { ok: true, done: ['b', 'c', 'p'], failed: [] });
-  assert.deepEqual(x.mon.updateAllSettings({ effort: 'max' }).changed, ['a', 'b', 'c', 'p']);
+  assert.deepEqual((await x.mon.updateAllSettings({ effort: 'max' })).changed, ['a', 'b', 'c', 'p']);
   await x.next(1000);
   assert.deepEqual([x.calls.launches, x.sent], [[['c', 'p']], [[301, F24]]], '모두 그대로 뜬다');
   // 끄기 · 빼기는 켜기까지 거둔다
@@ -530,4 +530,41 @@ test('전체 재시작: 떠 있는 관리 세션 모두 (보호 슬롯도) · �
   assert.deepEqual(await z.mon.restartAll(), { ok: false, status: 409, error: 'none' });
   assert.deepEqual(await z.mon.restartAll({ group: 'nope' }), { ok: false, status: 404, error: 'group' });
   assert.deepEqual(z.calls.kills, []);
+});
+
+test('전체 압축 (SPEC 8.1 · 2026-11-30): 떠 있는 관리 세션 모두에 「지금 압축」 — 쉬는 세션은 바로 · 작업 중은 쉴 때(기본) 또는 지금 · 이미 압축 중 · 한도로 멈춘 세션은 빼고 · 로그 한 줄', async (t) => {
+  const x = world(t);
+  await x.mon.tick();
+  const b = await x.press('b', 301); // b 도 띄운다 (작업 중)
+  x.session(b.cp, 'b', { sessionId: b.sessionId, status: 'busy' });
+  const p = await x.newTab('p');
+  await x.mon.tick();
+
+  assert.deepEqual(await x.mon.restartAll({ compact: true }), { ok: true, queued: ['a', 'b', 'p'], waiting: ['b'] });
+  await x.mon.tick();
+  assert.deepEqual(x.calls.kills, [100, p.cp], '쉬는 세션은 한 점검에서 한꺼번에');
+  assert.deepEqual(x.evs().filter((e) => /압축/.test(e[0])), [['전체 압축', null, 'a b p · 쉴 때 1']]);
+  assert.deepEqual([x.state.slots.a.restartIntent.reason, x.state.slots.a.restartIntent.firstInput], ['압축', 'compact'], '세션 하나의 지금 압축과 같은 일');
+  x.session(b.cp, 'b', { sessionId: b.sessionId, status: 'idle' });
+  await x.next();
+  assert.deepEqual(x.calls.kills, [100, p.cp, b.cp], 'b 는 쉬게 된 뒤에');
+
+  // 지금: 작업 중이어도 바로
+  const y = world(t);
+  await y.mon.tick();
+  const yb = await y.press('b', 301);
+  y.session(yb.cp, 'b', { sessionId: yb.sessionId, status: 'busy' });
+  await y.mon.tick();
+  assert.deepEqual(await y.mon.restartAll({ compact: true, when: 'now' }), { ok: true, queued: ['a', 'b'], waiting: [] });
+  await y.mon.tick();
+  assert.deepEqual(y.calls.kills, [100, yb.cp]);
+
+  // 이미 압축 중인 세션은 뺀다 (압축을 끊고 다시 하지 않는다) — 재시작은 그대로 대상이다
+  const z = world(t);
+  await z.mon.tick();
+  z.state.slots.a.compactWatch = { deadline: T0 + 300_000 };
+  await z.mon.tick();
+  assert.equal(z.view('a').compacting, true, '시험 준비');
+  assert.deepEqual(await z.mon.restartAll({ compact: true }), { ok: false, status: 409, error: 'none' });
+  assert.deepEqual((await z.mon.restartAll()).queued, ['a']);
 });

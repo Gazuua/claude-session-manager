@@ -2,7 +2,7 @@
 /* API (SPEC 14.6)
  * - 읽기: 상태 · 이벤트 · 폴더 후보
  * - 바꾸기: 모두 POST · CSRF 확인 (SPEC 15). 되돌리기 어려운 동작은 본문에 confirm: true 가 있어야 한다 (SPEC 14.4 · A14)
- *     confirm 필요: 모드 전환 · 재시작 · 지금 압축 · 끄기 · 전체 끄기 · 새 대화로 켜기 · 빼기 · 「지금」 적용(작업 중일 때) · 기존 탭 교체 · 탭 다시 만들기 · 셸 종료
+ *     confirm 필요: 모드 전환 · 재시작 · 지금 압축 · 전체 재시작 · 전체 압축 · 끄기 · 전체 끄기 · 새 대화로 켜기 · 빼기 · 「지금」 적용(작업 중일 때) · 기존 탭 교체 · 탭 다시 만들기 · 셸 종료
  *     confirm 없이: 자동 전환 켜기/끄기 · 설정 저장(쉴 때) · 재부팅 후 이어서 진행 · 이어서 진행 · 폴더 추가 · 순서 · 폰 알림 · 켜기 · 전체 켜기 · 빠진 세션 띄우기
  * - 내부 (127.0.0.1 · 토큰): 실행 계획 묻기 · 상태 알리기 (래퍼) · 빠진 세션 띄우기 (bin/open-tabs.js · claude-all.bat) · 데몬 끄기 (PC 트레이 · bin/tray.ps1)
  * - /healthz?tray=1 요약 (health · PC 트레이) */
@@ -82,6 +82,13 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
       if (!needConfirm(b)) return bad('confirm', 428);
       return out(await monitor.removeSlot(id, { stopSession: b.stopSession === true }));
     },
+  };
+
+  const bulkRestart = async (b, compact) => {
+    if (groupOf(b) === false) return bad('group');
+    if (b.when !== undefined && b.when !== 'idle' && b.when !== 'now') return bad('when');
+    if (!needConfirm(b)) return bad('confirm', 428);
+    return out(await monitor.restartAll({ when: b.when || 'idle', group: groupOf(b), ...(compact ? { compact: true } : {}) }));
   };
 
   return {
@@ -265,13 +272,9 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
         if (!needConfirm(b)) return bad('confirm', 428);
         return out(await monitor.slotsOff({ group: groupOf(b) }));
       }),
-      // 전체 재시작 (SPEC 8 · 14.4 · 14.6): 언제나 confirm 필요 · when = 작업 중인 세션을 쉴 때(기본) · 지금 → { ok, queued: [슬롯 id], waiting: [쉴 때를 기다리는 슬롯 id] }
-      '/api/slots/restart': post(async ({ body: b }) => {
-        if (groupOf(b) === false) return bad('group');
-        if (b.when !== undefined && b.when !== 'idle' && b.when !== 'now') return bad('when');
-        if (!needConfirm(b)) return bad('confirm', 428);
-        return out(await monitor.restartAll({ when: b.when || 'idle', group: groupOf(b) }));
-      }),
+      // 전체 재시작 · 전체 압축 (SPEC 8 · 8.1 · 14.4 · 14.6): 언제나 confirm 필요 · when = 작업 중인 세션을 쉴 때(기본) · 지금 → { ok, queued: [슬롯 id], waiting: [쉴 때를 기다리는 슬롯 id] }
+      '/api/slots/restart': post(async ({ body: b }) => bulkRestart(b, false)),
+      '/api/slots/compact': post(async ({ body: b }) => (cfg.compactEnabled ? bulkRestart(b, true) : bad('disabled', 404))),
       // 묶음 (SPEC 12.7): {name, slots: [슬롯 id], old?} = 묶기 · 고치기 · {name: null, old} = 풀기 — 바로 (목록 값만 · 되돌리기 쉽다)
       '/api/groups': post(async ({ body: b }) => {
         if (b.name !== null && typeof b.name !== 'string') return bad('name');
@@ -289,13 +292,13 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
         if (b.model === undefined && b.effort === undefined && b.autocompact === undefined && b.idle === undefined) return bad('empty');
         if (groupOf(b) === false) return bad('group');
         if (!needConfirm(b)) return bad('confirm', 428);
-        return out(monitor.updateAllSettings({ model: b.model, effort: b.effort, autocompact: b.autocompact, idle: b.idle, apply: b.apply || 'idle', group: groupOf(b) }));
+        return out(await monitor.updateAllSettings({ model: b.model, effort: b.effort, autocompact: b.autocompact, idle: b.idle, apply: b.apply || 'idle', group: groupOf(b) }));
       }),
       // 예전 「전체 모델」 (옛 화면이 남아 있을 때) — 모델만 · 쉴 때
       '/api/slots/model': post(async ({ body: b }) => {
         if (!MODEL_POLICIES.includes(b.model)) return bad('model');
         if (!needConfirm(b)) return bad('confirm', 428);
-        return out(monitor.updateAllModels(b.model));
+        return out(await monitor.updateAllModels(b.model));
       }),
     },
     /** /api/slots/:id/(settings|restart|compact|on|off|remove|shell-kill|command) */

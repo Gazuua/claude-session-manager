@@ -107,15 +107,18 @@ test('화면은 style= 을 쓰지 않는다 (CSP) — 게이지의 폭 · 눈금
   assert.match(g, /width="\$\{Math\.max\(3, [^}]*\}%"/);
 });
 
-test('모든 세션의 모델은 한 곳에서 고른다 (SPEC 7.2 · 사용자 요청 2026-11-28): 계기판의 모델 고르기 — 전체 설정의 모델 칸은 묶음을 볼 때만', () => {
+test('모든 세션의 모델은 하나다 (SPEC 7.2 · 사용자 요청 2026-11-28 · 11-30): 계기판의 모델 고르기 — 전체 설정의 모델 칸도 같은 것 (세션 일부만 든 묶음일 때만 따로)', () => {
   const dash = read('screens/dash.js');
   // 고를 수 있는 모델은 서버가 준다 (mode.models) · 지금 것이 켜짐 · 누르면 mode 동작 (확인 창)
   assert.match(dash, /function modeSeg\(\)[\s\S]*?m\.models[\s\S]*?data-act="mode" data-target="\$\{k\}" class="\$\{m\.mode === k \? 'on' : ''\}"/);
   assert.match(dash, /\$\{autoSwitchCtl\(\)\}\$\{modeSeg\(\)\}/, 'PC 계기판: 자동 전환 + 모델 고르기');
   assert.match(dash, /<div class="ds-row ds-col">모델\$\{modeSeg\(\)\}<\/div>/, '폰 모델 상세: 이름표 「모델」 + 고르기');
   assert.ok(!/Opus 전환<\/button>/.test(dash), '옛 단추 (Opus 전환 · Fable 복귀를 번갈아 보이던 것)');
-  // 전체 설정: 묶음일 때만 모델 칸
-  assert.match(read('dialogs.js'), /settingRows\(f, true, !!scopeName\(\)\)/);
+  // 전체 설정의 모델 칸: 모든 세션이 대상이면 계기판과 같은 모델들 (서버가 준 mode.models · 「자동」 없음) · 세션 일부만 든 묶음이면 세션 하나의 창과 같은 것
+  assert.match(read('dialogs.js'), /settingRows\(f, true, scopeWhole\(\) \? data\.status\.mode\.models \|\| \['fable', 'opus'\] : MODELS\)/);
+  assert.match(read('state.js'), /export const scopeWhole = \(\) => !!data\.status && scopeSlots\(\)\.length === data\.status\.slots\.length;/);
+  // 바뀌는 세션 셈: 모드가 바뀌면 모두 · 같은 모델이면 따로 정해 둔 세션만 (「자동」으로 돌아온다)
+  assert.match(read('actions.js'), /scopeWhole\(\) && f\.model !== 'auto' \? v\.model !== 'auto' \|\| data\.status\.mode\.mode !== f\.model : v\.model !== f\.model/);
   // 확인 창: 고른 모델 이름 · 따로 정한 세션은 빠진다는 것 · 지금 모델이면 아무 일도 없다
   const act = read('actions.js');
   assert.match(act, /if \(!target \|\| target === m\.mode \|\| !\(m\.models \|\| \[\]\)\.includes\(target\)\) return;/);

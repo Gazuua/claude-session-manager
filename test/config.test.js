@@ -68,6 +68,14 @@ test('틀린 값은 모두 모아서 던진다', () => {
     assert.ok(all.includes(k), `${k} 를 잡아야 함:\n${all}`);
 });
 
+test('defaultSlots 의 폴더: 하위 폴더도 받는다 — 대시보드에서 넣는 것과 같은 규칙 (SPEC 12.1 · 6단계까지 · 2026-11-30 전에는 바로 아래만 받았다)', () => {
+  const dirs = (list) => buildConfig({ defaultSlots: list.map((dir, i) => ({ id: `s${i}`, title: `s${i}`, dir })) }).defaultSlots.map((s) => s.dir);
+  assert.deepEqual(dirs(['a', 'a/b/c', 'x\\y', '1/2/3/4/5/6']), ['a', 'a/b/c', 'x\\y', '1/2/3/4/5/6']);
+  for (const bad of ['1/2/3/4/5/6/7', '../up', 'a/../b', 'a//b', '/a', 'a/', 'C:\\x', 'a/b;c', '.', '']) assert.throws(() => dirs([bad]), ConfigError, `거절: ${JSON.stringify(bad)}`);
+  // 같은 폴더를 두 번 적으면 (구분자 · 대소문자가 달라도) 겹침
+  assert.throws(() => dirs(['a/b', 'A\\B']), /겹침/);
+});
+
 test('host 는 127.0.0.1 만 받는다', () => {
   assert.throws(() => buildConfig({ host: '0.0.0.0' }), ConfigError);
   assert.throws(() => buildConfig({ host: '::' }), ConfigError);

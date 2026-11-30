@@ -1,11 +1,11 @@
 /* 동작 (SPEC 14.4 · 18.1): 서버에 보내고 토스트 · 되돌리기 어려운 것은 먼저 확인 창
  * 확인 창의 경고만 문장 예외 (DESIGN 2.1) · 보내고 나면 바로 · 1초 · 3초 뒤에 다시 읽는다 (pollSoon)
  * 슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작은 actions-slots.js (파일 하나 500줄까지) */
-import { ui, data, POLICY, WIN, RESUME_RS, modelName, policyName, slotOf, scopeName, scopeSlots } from './state.js';
+import { ui, data, POLICY, WIN, RESUME_RS, modelName, policyName, slotOf, scopeName, scopeSlots, scopeWhole } from './state.js';
 import { esc, tokens, runFor } from './fmt.js';
 import { postJson, poll, pollSoon, loadEvents } from './api.js';
 import { render, openLayer, closeLayer, renderLayer, toast } from './frame.js';
-import { cmdTargets, restartTargets } from './screens/menus.js';
+import { cmdTargets, restartTargets, compactTargets } from './screens/menus.js';
 import { KEEP } from './dialogs.js';
 
 /** 자동 압축 ↔ 한 줄 고르기 값 (auto · 200k · 500k · 1m · off — 설정 창 셋 · PC 표의 고르기 칸이 같이 쓴다)
@@ -234,21 +234,24 @@ export function confirmRestart(id) {
   openLayer({ kind: 'confirm', title: `${v.title} 세션 재시작`, detail, ok: '재시작', run: () => act(postJson(`api/slots/${encodeURIComponent(id)}/restart`, { confirm: true, now: true }), `세션 재시작 · ${v.title}`, `세션 재시작 실패 · ${v.title}`) });
 }
 
-/** 전체 재시작 (SPEC 8 · 14.4 · 2026-11-30): 「전체」 메뉴 — 떠 있는 세션을 모두 다시 띄운다 (묶음을 보고 있으면 그 묶음만)
- *  쉬는 세션은 바로 · 작업 중인 세션이 있으면 쉴 때(기본) · 지금을 고른다 (지금이면 경고 · 빨강) */
-export function confirmRestartAll() {
-  const list = restartTargets();
+/** 전체 재시작 · 전체 압축 (SPEC 8 · 8.1 · 14.4 · 2026-11-30): 「전체」 메뉴 — 떠 있는 세션 모두에 (묶음을 보고 있으면 그 묶음만)
+ *  쉬는 세션은 바로 · 작업 중인 세션이 있으면 쉴 때(기본) · 지금을 고른다 (지금이면 경고 · 빨강)
+ *  압축은 세션마다 문맥 크기를 보여 주고 (무엇이 줄어드는지) · 되돌릴 수 없어 늘 빨강 */
+function confirmBulkRun(compact) {
+  const list = compact ? compactTargets() : restartTargets();
   if (!list.length) {
     toast('대상 없음');
     return;
   }
   const g = scopeName();
   const head = g || '전체';
+  const name = compact ? '압축' : '재시작';
   const busy = list.filter((v) => v.busy).length;
   const n = `작업 중 <span class="num">${busy}</span>개`;
+  const one = (v) => `${esc(v.title)}${compact && v.actual && v.actual.ctx ? ` <span class="num">${tokens(v.actual.ctx)}</span>` : ''}`;
   const L = {
     kind: 'confirm',
-    title: `${head} 재시작`,
+    title: `${head} ${name}`,
     seg: busy
       ? {
           options: [
@@ -258,15 +261,17 @@ export function confirmRestartAll() {
           value: 'idle',
         }
       : null,
-    detail: (x) => `${list.map((v) => esc(v.title)).join(' · ')}<br>띄운 프로그램도 종료${busy ? `<br>${x.seg.value === 'now' ? `<span class="st-bad">${n} · 지금 끊김</span>` : `${n} · 쉴 때`}` : ''}`,
-    ok: '재시작',
+    detail: (x) => `${list.map(one).join(' · ')}<br>${compact ? '문맥 → 요약 · 되돌릴 수 없음' : '띄운 프로그램도 종료'}${busy ? `<br>${x.seg.value === 'now' ? `<span class="st-bad">${n} · 지금 끊김</span>` : `${n} · 쉴 때`}` : ''}`,
+    ok: name,
     get danger() {
-      return !!busy && this.seg.value === 'now';
+      return compact || (!!busy && this.seg.value === 'now');
     },
-    run: () => act(postJson('api/slots/restart', { confirm: true, when: L.seg ? L.seg.value : 'now', ...(g ? { group: g } : {}) }), `${head} 재시작 · ${list.length}`, (r) => `${head} 재시작 안 함 · ${(r.body && r.body.error) || '실패'}`),
+    run: () => act(postJson(`api/slots/${compact ? 'compact' : 'restart'}`, { confirm: true, when: L.seg ? L.seg.value : 'now', ...(g ? { group: g } : {}) }), `${head} ${name} · ${list.length}`, (r) => `${head} ${name} 안 함 · ${(r.body && r.body.error) || '실패'}`),
   };
   openLayer(L);
 }
+export const confirmRestartAll = () => confirmBulkRun(false);
+export const confirmCompactAll = () => confirmBulkRun(true);
 
 export function confirmCompact(id) {
   const v = slotOf(id);
@@ -295,7 +300,8 @@ export function confirmCompact(id) {
 /* ───── 슬롯 설정 (SPEC 6.5 · 14.2) ───── */
 
 /** 전체 설정 (SPEC 14.4 · 2026-11-26): 세션 하나의 설정 창과 같은 칸(모델 · effort · 자동 압축 · 적용) + 칸마다 「그대로」
- *  바뀌는 세션 · 다시 시작 · 먼저 압축 수를 고를 때마다 보여 준다 · 바뀌는 것이 없으면 저장 단추를 숨긴다 */
+ *  바뀌는 세션 · 다시 시작 · 먼저 압축 수를 고를 때마다 보여 준다 · 바뀌는 것이 없으면 저장 단추를 숨긴다
+ *  모델 (SPEC 7.2 · 2026-11-30): 모든 세션이 대상이면 계기판의 모델 고르기와 같은 일 — 서버가 세션을 모두 「자동」으로 두고 모드를 그 모델로 바꾼다 (따로 정해 둔 세션도 함께) */
 export function openAllDialog() {
   const L = { kind: 'all', form: { model: KEEP, effort: KEEP, ac: KEEP, idle: KEEP, apply: 'idle' } };
   L.summary = () => allSummary(L.form);
@@ -312,8 +318,10 @@ function afterOf(v, f) {
   const ac = { ...(f.ac === KEEP ? v.autocompact : acOf(f.ac)), idle: f.idle === KEEP ? idleKey(v.autocompact) : f.idle };
   return { fam, effort: effortOf(f.effort === KEEP ? v.effort : f.effort, fam), ac };
 }
+/** 모델 칸으로 그 세션이 바뀌는가: 모든 세션이 대상이면 모드가 바뀌거나 · 따로 정해 둔 세션이 「자동」으로 돌아온다 */
+const modelChanges = (v, f) => (scopeWhole() && f.model !== 'auto' ? v.model !== 'auto' || data.status.mode.mode !== f.model : v.model !== f.model);
 const allChanged = (f) =>
-  scopeSlots().filter((v) => (f.model !== KEEP && v.model !== f.model) || (f.effort !== KEEP && v.effort !== f.effort) || (f.ac !== KEEP && acKey(v.autocompact) !== f.ac) || (f.idle !== KEEP && (f.ac === KEEP ? v.autocompact.enabled !== false : f.ac !== 'off') && idleKey(v.autocompact) !== f.idle));
+  scopeSlots().filter((v) => (f.model !== KEEP && modelChanges(v, f)) || (f.effort !== KEEP && v.effort !== f.effort) || (f.ac !== KEEP && acKey(v.autocompact) !== f.ac) || (f.idle !== KEEP && (f.ac === KEEP ? v.autocompact.enabled !== false : f.ac !== 'off') && idleKey(v.autocompact) !== f.idle));
 /** 다시 뜰 세션: 관리 탭으로 떠 있고 · 띄운 사양과 바뀐 뒤의 목표가 다르다 (서버 sameSpec 과 같은 비교) */
 function relaunches(v, a) {
   const l = v.launched;
@@ -344,7 +352,8 @@ export function saveAll(L) {
   if (f.effort !== KEEP) body.effort = f.effort;
   if (f.ac !== KEEP) body.autocompact = acOf(f.ac, f.idle !== KEEP && f.ac !== 'off' ? f.idle : undefined);
   else if (f.idle !== KEEP) body.idle = f.idle; // 쉴 때 압축만 (자동 압축 · 기준은 세션마다 그대로)
-  const send = () => act(postJson('api/slots/settings', body), `${head} 설정 · 세션 ${ch.length}개`, (r) => `${head} 설정 안 함 · ${(r.body && r.body.error) || '실패'}`);
+  // Fable 로 가는데 아직 막혀 있으면 서버가 아무것도 바꾸지 않는다 (probe · 「그래도 복귀」는 계기판의 모델 고르기에서)
+  const send = () => act(postJson('api/slots/settings', body), `${head} 설정 · 세션 ${ch.length}개`, (r) => `${head} 설정 안 함 · ${r.body && r.body.probe ? 'Fable 아직 막힘' : (r.body && r.body.error) || '실패'}`);
   const busy = f.apply === 'now' ? ch.filter((v) => v.busy && relaunches(v, afterOf(v, f))).length : 0;
   if (busy) {
     openLayer({ kind: 'confirm', title: `${head} 지금 적용`, detail: `<span class="st-bad">작업 중 <span class="num">${busy}</span>개 · 지금 끊김</span>`, ok: '적용', danger: true, run: send });

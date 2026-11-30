@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { ID_RE, EFFORTS } = require('./config.js');
 const { readJson, writeJsonAtomic } = require('./lib/store.js');
+const { MAX_DEPTH, SEG_BAD, dirParts, normRel } = require('./lib/paths.js');
 
 const MODEL_POLICIES = ['auto', 'fable', 'opus', 'sonnet'];
 const EFFORT_POLICIES = ['auto', ...EFFORTS];
@@ -33,7 +34,7 @@ function withParked(slot, on) {
 }
 
 function initSlots(cfg, now = Date.now()) {
-  return cfg.defaultSlots.map((s, i) => newSlot({ ...s, order: i + 1 }, now));
+  return cfg.defaultSlots.map((s, i) => newSlot({ ...s, dir: normRel(s.dir) || s.dir, order: i + 1 }, now)); // 하위 폴더는 / 로 적어 둔다 (a\b → a/b)
 }
 
 function validateSlot(s, cfg) {
@@ -102,25 +103,10 @@ function realOrNull(p) {
   }
 }
 
-/* ───── 폴더 경로 (SPEC 12.1 · 2026-11-26 여러 단계) ───── */
+/* ───── 폴더 경로 (SPEC 12.1 · 2026-11-26 여러 단계) — 모양 검사(dirParts · normRel · MAX_DEPTH)는 lib/paths.js (설정 검사와 같은 규칙) ───── */
 
-const MAX_DEPTH = 6; // 워크스페이스 아래 몇 단계까지
-const SEG_BAD = /[\\/:*?"<>|;\x00-\x1f]/; // 마디에 못 쓰는 글자 (; 는 WT 명령 구분자)
 const SKIP_NAMES = new Set(['node_modules']); // 후보에서 뺄 이름 (점으로 시작하는 폴더도 뺀다)
 
-/** 슬롯 폴더 값(상대 경로) → 마디들 · 틀리면 null — 구분은 / 또는 \\ · 빈 마디 · . · .. · 드라이브(:) · 너무 깊으면 틀림 */
-function dirParts(dir) {
-  if (typeof dir !== 'string' || !dir || dir.length > 240) return null;
-  const parts = dir.split(/[\\/]/);
-  if (parts.length > MAX_DEPTH) return null;
-  for (const p of parts) if (!p || p === '.' || p === '..' || SEG_BAD.test(p)) return null;
-  return parts;
-}
-/** 저장 · 비교용 모양 (마디를 / 로) — 틀리면 null */
-const normRel = (dir) => {
-  const p = dirParts(dir);
-  return p ? p.join('/') : null;
-};
 const relKey = (dir) => lower(normRel(dir) || String(dir));
 
 /** 워크스페이스 안의 진짜 폴더인가 (rel = '' 이면 워크스페이스 자신) — 실제 경로 = 글자 그대로의 경로 (링크 · 정션이 끼면 아니다) */

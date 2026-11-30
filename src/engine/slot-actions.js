@@ -72,8 +72,11 @@ class SlotActions {
     return list.length ? list : null;
   }
 
-  /** idle = 쉴 때 압축만 바꿀 때 (자동 압축 켬 · 기준은 세션마다 그대로) */
-  updateAllSettings({ model, effort, autocompact, idle, apply = 'idle', group } = {}) {
+  /** idle = 쉴 때 압축만 바꿀 때 (자동 압축 켬 · 기준은 세션마다 그대로)
+   *  모델 (SPEC 7.2 · 사용자 요청 2026-11-30): 모든 세션에 모델을 고르면 계기판의 모델 고르기와 같은 일이다 — 슬롯은 모두 「자동」으로 두고 모드를 그 모델로 바꾼다
+   *  (세션마다 고정하면 계기판의 모델과 따로 놀고 · 고정 Fable 은 한도 때 자동 전환이 안 된다 · FINDINGS 10.35) · 묶음이 일부일 때만 세션마다 정한다
+   *  Fable 로 갈 때는 계기판과 같이 먼저 확인한다 (probe) — 막혀 있으면 아무것도 바꾸지 않는다 (409 fable · 「그래도 복귀」는 계기판에서) */
+  async updateAllSettings({ model, effort, autocompact, idle, apply = 'idle', group } = {}) {
     const m = this.m;
     const pool = this.scoped(group);
     if (!pool) return { ok: false, status: 404, error: 'group' };
@@ -82,6 +85,13 @@ class SlotActions {
     if (autocompact !== undefined && !(autocompact && typeof autocompact.enabled === 'boolean' && m.cfg.autocompactWindows.includes(autocompact.window || 'auto'))) return { ok: false, status: 400, error: 'autocompact' };
     if (idle !== undefined && !IDLE_COMPACT.includes(idle)) return { ok: false, status: 400, error: 'idle' };
     if (model === undefined && effort === undefined && autocompact === undefined && idle === undefined) return { ok: false, status: 400, error: 'empty' };
+    const toMode = model !== undefined && model !== 'auto' && pool.length === m.slots.length ? model : null;
+    const switching = !!toMode && m.state.mode !== toMode;
+    if (switching && toMode === 'fable') {
+      const p = await m.mode.runProbe();
+      if (p.result !== 'available') return { ok: false, status: 409, error: 'fable', probe: p.result };
+    }
+    if (toMode) model = 'auto';
     // 세션마다 바뀐 뒤의 자동 압축: 준 칸만 덮는다 (쉴 때 압축은 idle 또는 autocompact.idle · 안 주면 그 세션 것)
     const acFor = (s) => {
       const base = normAc(s.autocompact || {});
@@ -100,11 +110,13 @@ class SlotActions {
     if (ids.length) {
       const ac = autocompact ? normAc(autocompact) : null;
       const idleNew = idle ?? (autocompact && autocompact.idle);
-      const what = [model !== undefined && `모델 ${POLICY_LABEL[model]}`, effort !== undefined && `effort ${effort === 'auto' ? '자동' : effort}`, ac && `자동 압축 ${acText(ac)}`, idleNew && `쉴 때 압축 ${IDLE_TEXT[idleNew]}`].filter(Boolean).join(' · ');
+      const what = [model !== undefined && `모델 ${POLICY_LABEL[toMode || model]}`, effort !== undefined && `effort ${effort === 'auto' ? '자동' : effort}`, ac && `자동 압축 ${acText(ac)}`, idleNew && `쉴 때 압축 ${IDLE_TEXT[idleNew]}`].filter(Boolean).join(' · ');
       m.events.append({ kind: 'settings', action: `${group || '전체'} 설정`, text: `${what} · 세션 ${ids.length}개 · ${apply === 'now' ? '지금' : '쉴 때'}` });
       m.save();
     }
-    return { ok: true, changed: ids };
+    // 모드는 슬롯을 「자동」으로 돌린 뒤에 바꾼다 — 따로 정해 둔 세션도 같은 전환으로 간다 (이유 · 이어서 진행 메시지가 다른 세션과 같다) · 사이에 점검이 끼지 않는다
+    if (switching) await m.mode.manual(toMode, { force: true, when: apply });
+    return { ok: true, changed: ids, ...(toMode ? { mode: m.state.mode } : {}) };
   }
 
   /** 예전 이름 (화면이 옛 판으로 남아 있을 때) — 모델만 · 쉴 때 */
@@ -125,20 +137,21 @@ class SlotActions {
   }
 
   /** 전체 재시작 (SPEC 8 · 14.4 · 사용자 요청 2026-11-30): 관리 탭으로 떠 있는 세션을 모두 다시 띄운다 — 세션 하나의 재시작과 같다 (사용자가 누른 것 · 이어서 진행은 설정대로)
-   *  쉬는 세션은 바로 · 작업 중인 세션은 when 대로 (idle = 쉴 때 · now = 지금 끊고) · 꺼진 세션 · 기존 탭은 빼고 · 보호 슬롯도 한다 (끄는 것이 아니다) · 로그는 한 줄 */
-  async restartAll({ when = 'idle', group } = {}) {
+   *  쉬는 세션은 바로 · 작업 중인 세션은 when 대로 (idle = 쉴 때 · now = 지금 끊고) · 꺼진 세션 · 기존 탭은 빼고 · 보호 슬롯도 한다 (끄는 것이 아니다) · 로그는 한 줄
+   *  compact = 전체 압축 (SPEC 8.1 · 같은 날): 세션 하나의 「지금 압축」을 모두에 — 이미 압축 중인 세션 · 한도로 멈춘 세션(압축이 실패한다)은 뺀다 */
+  async restartAll({ when = 'idle', group, compact = false } = {}) {
     const m = this.m;
     const pool = this.scoped(group);
     if (!pool) return { ok: false, status: 404, error: 'group' };
     await m.tick(); // 작업 중 · 쉼이 그새 바뀌었을 수 있다 (마지막 점검은 몇 초 전 것 · commands.js 와 같다)
     const targets = pool.filter((s) => {
       const v = m.viewById(s.id);
-      return v && v.tab && v.running && v.wrapper;
+      return v && v.tab && v.running && v.wrapper && !(compact && (v.compacting || v.stopped));
     });
     if (!targets.length) return { ok: false, status: 409, error: 'none' };
     const waiting = targets.filter((s) => when !== 'now' && m.viewById(s.id).busy).map((s) => s.id);
-    for (const s of targets) m.restarter.enqueue({ slot: s.id, reason: '수동 재시작', bySetting: true, when: waiting.includes(s.id) ? 'idle' : 'now', user: true });
-    m.events.append({ kind: 'restart', action: `${group || '전체'} 재시작`, text: `${targets.map((s) => s.title).join(' ')}${waiting.length ? ` · 쉴 때 ${waiting.length}` : ''}` });
+    for (const s of targets) m.restarter.enqueue({ slot: s.id, reason: compact ? '압축' : '수동 재시작', ...(compact ? { firstInput: 'compact' } : { bySetting: true }), when: waiting.includes(s.id) ? 'idle' : 'now', user: true });
+    m.events.append({ kind: 'restart', action: `${group || '전체'} ${compact ? '압축' : '재시작'}`, text: `${targets.map((s) => s.title).join(' ')}${waiting.length ? ` · 쉴 때 ${waiting.length}` : ''}` });
     m.kick();
     return { ok: true, queued: targets.map((s) => s.id), waiting };
   }

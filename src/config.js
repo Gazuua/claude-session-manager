@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { MAX_DEPTH, dirParts, normRel } = require('./lib/paths.js');
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -72,8 +73,6 @@ const DEFAULTS = {
 const MODEL_KEYS = ['fable', 'opus', 'sonnet'];
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
-// 워크스페이스 바로 아래 폴더 이름 하나 (경로 구분자 · 드라이브 · 와일드카드 없음 · ; 는 WT 명령 구분자라 뺀다)
-const DIR_RE = /^[^\\/:*?"<>|;\0]{1,120}$/;
 
 class ConfigError extends Error {
   constructor(file, problems) {
@@ -129,10 +128,11 @@ function validate(c) {
       if (!isObj(s)) return p.push(`${at}: 객체`);
       need(typeof s.id === 'string' && ID_RE.test(s.id), `${at}.id: 영문 · 숫자 · _ · -`);
       need(typeof s.title === 'string' && ID_RE.test(s.title), `${at}.title: 영문 · 숫자 · _ · -`);
-      need(typeof s.dir === 'string' && DIR_RE.test(s.dir) && s.dir !== '.' && s.dir !== '..', `${at}.dir: 워크스페이스 바로 아래 폴더 이름`);
+      // 폴더: 워크스페이스 기준 상대 경로 — 대시보드에서 넣는 것과 같은 규칙 (하위 폴더 a/b/c · lib/paths.js · 2026-11-30 전에는 바로 아래만 받아 하위 폴더를 적을 수 없었다)
+      need(!!dirParts(s.dir), `${at}.dir: 워크스페이스 기준 폴더 (a · a/b/c · ${MAX_DEPTH}단계까지 · 드라이브 · . · .. 없이)`);
       need(s.protected === undefined || typeof s.protected === 'boolean', `${at}.protected: true/false`);
       for (const k of ['id', 'title', 'dir']) {
-        const v = typeof s[k] === 'string' ? s[k].toLowerCase() : s[k];
+        const v = typeof s[k] === 'string' ? ((k === 'dir' && normRel(s[k])) || s[k]).toLowerCase() : s[k]; // a\b 와 a/b 는 같은 폴더
         if (seen[k].has(v)) p.push(`${at}.${k}: 겹침 (${s[k]})`);
         seen[k].add(v);
       }

@@ -16,12 +16,13 @@ const OPUS = { modelKey: 'opus', model: 'opus', effort: 'max', autocompact: { en
 const FABLE = { modelKey: 'fable', model: 'fable', effort: null, autocompact: { enabled: true, window: 'auto' } };
 
 /** 슬롯 a: 래퍼 탭 · Opus 로 떠 있음 · 문맥 ctx · 모드 opus (복귀 전) */
-function world(t, { ctx = 400_000, config = {}, mode = 'opus', launched = OPUS, model = 'claude-opus-5-5' } = {}) {
+function world(t, { ctx = 400_000, config = {}, mode = 'opus', launched = OPUS, model = 'claude-opus-5-5', probe = null } = {}) {
   const procs = new Map([[200, { start: WSTART, name: 'node', ppid: 1 }]]);
   const w = makeMonitor(t, {
     slots: [{ id: 'a', title: 'a', dir: 'a' }],
     config: { dryRun: false, compactEnabled: true, restartGapSec: 0, ...config },
     now: T0,
+    ...(probe ? { probe } : {}),
     state: { mode },
     ppid: (pid) => (procs.get(pid) || {}).ppid ?? 1,
     procQuery: async (pids) => new Map(pids.filter((p) => procs.has(p)).map((p) => [p, procs.get(p)])),
@@ -240,19 +241,37 @@ test('압축하다 한도에 걸리면 기한을 기다리지 않고 그대로 �
   assert.deepEqual([y.view().pending, y.st().preCompact, y.calls.kills], [false, undefined, [100]]);
 });
 
-test('전체 모델: 바뀌는 슬롯만 · 쉴 때 · 로그 한 줄 · 큰 문맥은 먼저 압축', async (t) => {
-  const x = world(t);
+test('전체 모델 = 계기판의 모델 고르기 (SPEC 7.2 · 2026-11-30): 슬롯은 「자동」 그대로 · 모드가 바뀐다 · Fable 은 먼저 확인 · 큰 문맥은 먼저 압축', async (t) => {
+  let fable = 'blocked';
+  const x = world(t, { probe: async () => ({ result: fable, detail: 'test', ms: 0, at: T0 }) });
   x.up(100);
   await x.mon.tick();
-  assert.deepEqual(x.mon.updateAllModels('max'), { ok: false, status: 400, error: 'model' });
-  assert.deepEqual(x.mon.updateAllModels('fable'), { ok: true, changed: ['a'] });
-  assert.deepEqual(x.mon.slots.map((s) => s.model), ['fable']);
-  assert.deepEqual(x.evs().at(-1), ['전체 설정', '모델 Fable · 세션 1개 · 쉴 때']);
-  assert.ok(!x.evs().some((e) => e[0] === '설정'), '슬롯마다 남기지 않는다');
-  assert.deepEqual(x.mon.updateAllModels('fable'), { ok: true, changed: [] }, '바뀌는 것 없음');
-  assert.equal(x.evs().filter((e) => e[0] === '전체 설정').length, 1, '바뀌는 것이 없으면 로그도 없다');
+  assert.deepEqual(await x.mon.updateAllModels('max'), { ok: false, status: 400, error: 'model' });
+  // Fable 이 아직 막혀 있으면 아무것도 바꾸지 않는다 (계기판의 Fable 복귀와 같다 — 「그래도 복귀」는 거기서)
+  assert.deepEqual(await x.mon.updateAllModels('fable'), { ok: false, status: 409, error: 'fable', probe: 'blocked' });
+  assert.deepEqual([x.state.mode, x.mon.slots.map((s) => s.model), x.view().pending], ['opus', ['auto'], false]);
+  fable = 'available';
+  assert.deepEqual(await x.mon.updateAllModels('fable'), { ok: true, changed: [], mode: 'fable' });
+  assert.deepEqual([x.state.mode, x.mon.slots.map((s) => s.model)], ['fable', ['auto']], '세션마다 고정하지 않는다 — 한도 때 자동 전환이 그대로 된다');
+  assert.equal(x.evs().filter((e) => e[0] === '전환 · Opus → Fable').length, 1);
+  assert.deepEqual(await x.mon.updateAllModels('fable'), { ok: true, changed: [], mode: 'fable' }, '바뀌는 것 없음');
+  assert.equal(x.evs().filter((e) => e[0] === '전환 · Opus → Fable').length, 1, '이미 그 모델이면 다시 전환하지 않는다');
+  assert.ok(!x.evs().some((e) => e[0] === '전체 설정' || e[0] === '설정'), '슬롯 설정이 바뀐 것이 없으면 설정 로그도 없다');
   await x.mon.tick();
   assert.deepEqual([x.calls.kills, x.st().restartIntent.firstInput, x.st().preCompact.phase], [[100], 'compact', 'running']);
+
+  // 따로 정해 둔 세션도 함께 간다: 「자동」으로 돌아오고 · 고른 대로 지금
+  const y = world(t);
+  y.up(100);
+  await y.mon.tick();
+  y.mon.updateSlotSettings('a', { model: 'opus' }); // Opus 로 고정 (떠 있는 것과 같아 다시 뜨지 않는다)
+  await y.mon.tick();
+  assert.equal(y.view().pending, false);
+  assert.deepEqual(await y.mon.updateAllSettings({ model: 'sonnet', apply: 'now' }), { ok: true, changed: ['a'], mode: 'sonnet' });
+  assert.deepEqual([y.state.mode, y.mon.slots[0].model, y.st().applyWhen, y.st().pendingReason], ['sonnet', 'auto', 'now', '모델 전환(Opus → Sonnet)']);
+  assert.ok(y.evs().some((e) => e[0] === '전체 설정' && e[1] === '모델 Sonnet · 세션 1개 · 지금'));
+  await y.mon.tick();
+  assert.deepEqual([y.calls.kills, y.st().preCompact.phase], [[100], 'running'], '모델이 바뀌니 먼저 압축 · 지금');
 });
 
 test('작업 중이면 쉴 때까지 압축도 기다린다 · dry-run 은 할 일만 남긴다', async (t) => {
@@ -361,23 +380,24 @@ test('전체 설정: effort 만 · 모델 + effort · 자동 압축 — 준 칸�
   const x = world(t);
   x.up(100);
   await x.mon.tick();
-  assert.deepEqual(x.mon.updateAllSettings({}), { ok: false, status: 400, error: 'empty' });
-  assert.deepEqual(x.mon.updateAllSettings({ effort: 'ultra' }), { ok: false, status: 400, error: 'effort' });
-  assert.deepEqual(x.mon.updateAllSettings({ effort: 'auto' }), { ok: true, changed: [] }, '이미 자동 — 바뀐 슬롯 없음 · 로그 없음');
+  assert.deepEqual(await x.mon.updateAllSettings({}), { ok: false, status: 400, error: 'empty' });
+  assert.deepEqual(await x.mon.updateAllSettings({ effort: 'ultra' }), { ok: false, status: 400, error: 'effort' });
+  assert.deepEqual(await x.mon.updateAllSettings({ effort: 'auto' }), { ok: true, changed: [] }, '이미 자동 — 바뀐 슬롯 없음 · 로그 없음');
   assert.ok(!x.evs().some((e) => e[0] === '전체 설정'));
-  assert.deepEqual(x.mon.updateAllSettings({ effort: 'xhigh' }), { ok: true, changed: ['a'] });
+  assert.deepEqual(await x.mon.updateAllSettings({ effort: 'xhigh' }), { ok: true, changed: ['a'] });
   const a = x.mon.slots[0];
   assert.deepEqual([a.model, a.effort, a.autocompact], ['auto', 'xhigh', { enabled: true, window: 'auto', idle: 'on' }], '모델 · 자동 압축은 그대로');
   assert.deepEqual(x.evs().at(-1), ['전체 설정', 'effort xhigh · 세션 1개 · 쉴 때']);
   await x.mon.tick();
   assert.deepEqual([x.view().pending, x.st().restartIntent.reason, x.st().preCompact], [true, '설정 변경(effort xhigh)', undefined], 'effort 만 바뀌면 먼저 압축하지 않는다 (모델이 같아 캐시가 그대로)');
 
-  const y = world(t);
+  // 모델 + effort + 자동 압축: 모델은 모드로 (슬롯은 「자동」 그대로) · 나머지는 슬롯에
+  const y = world(t, { probe: async () => ({ result: 'available', detail: 'test', ms: 0, at: T0 }) });
   y.up(100);
   await y.mon.tick();
-  assert.deepEqual(y.mon.updateAllSettings({ model: 'fable', effort: 'max', autocompact: { enabled: false }, apply: 'now' }), { ok: true, changed: ['a'] });
-  assert.deepEqual([y.mon.slots[0].model, y.mon.slots[0].effort, y.mon.slots[0].autocompact], ['fable', 'max', { enabled: false, window: 'auto', idle: 'on' }]);
-  assert.deepEqual(y.evs().at(-1), ['전체 설정', '모델 Fable · effort max · 자동 압축 꺼짐 · 세션 1개 · 지금']);
+  assert.deepEqual(await y.mon.updateAllSettings({ model: 'fable', effort: 'max', autocompact: { enabled: false }, apply: 'now' }), { ok: true, changed: ['a'], mode: 'fable' });
+  assert.deepEqual([y.state.mode, y.mon.slots[0].model, y.mon.slots[0].effort, y.mon.slots[0].autocompact], ['fable', 'auto', 'max', { enabled: false, window: 'auto', idle: 'on' }]);
+  assert.ok(y.evs().some((e) => e[0] === '전체 설정' && e[1] === '모델 Fable · effort max · 자동 압축 꺼짐 · 세션 1개 · 지금'));
   assert.equal(y.st().applyWhen, 'now');
   await y.mon.tick();
   assert.deepEqual([y.calls.kills, y.st().preCompact.phase], [[100], 'running'], '모델이 바뀌니 먼저 압축 · 지금');

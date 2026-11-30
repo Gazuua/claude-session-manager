@@ -20,6 +20,7 @@ import {
   confirmMode,
   confirmRestart,
   confirmRestartAll,
+  confirmCompactAll,
   confirmCompact,
   openAllDialog,
   saveAll,
@@ -170,6 +171,9 @@ function onPageClick(el, a, id) {
       break;
     case 'all-restart':
       confirmRestartAll();
+      break;
+    case 'all-compact':
+      confirmCompactAll();
       break;
     case 'all-on':
       confirmPowerAll('on');

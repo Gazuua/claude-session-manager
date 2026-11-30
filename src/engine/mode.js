@@ -61,9 +61,9 @@ class ModeEngine {
   }
 
   /** Fable 로 돌아간다 · 한도로 멈춘 Fable 고정 슬롯은 「Fable 한도 풀림」으로 다시 띄운다 (SPEC 7.6) */
-  returnToFable(reasonCode, okAt = this.m.now()) {
+  returnToFable(reasonCode, okAt = this.m.now(), when = 'idle') {
     const st = this.state;
-    this.setMode('fable', reasonCode);
+    this.setMode('fable', reasonCode, { when });
     st.fableBlockedUntil = null; // 모드가 이미 fable 이었어도 (자동 전환이 꺼져 있던 경우) 막힘 표시를 지운다
     st.lastFableOkAt = Math.max(st.lastFableOkAt || 0, okAt);
     st.nextProbeAt = null;
@@ -83,8 +83,8 @@ class ModeEngine {
     if (this.m.kick) this.m.kick();
   }
 
-  /** 모드를 바꾼다 · 목표가 바뀐 슬롯에 이유를 적어 둔다 (재시작기가 쉴 때 다시 띄움) */
-  setMode(to, reasonCode, { blockedUntilMs = null, note = null } = {}) {
+  /** 모드를 바꾼다 · 목표가 바뀐 슬롯에 이유를 적어 둔다 (재시작기가 쉴 때 다시 띄움 · when = now 면 지금 — 전체 설정에서 고른 것) */
+  setMode(to, reasonCode, { blockedUntilMs = null, note = null, when = 'idle' } = {}) {
     const st = this.state;
     const from = st.mode;
     const t = this.m.now();
@@ -110,7 +110,7 @@ class ModeEngine {
       const v = snap && snap.slots.find((x) => x.id === s.id);
       if (to === 'fable') sst.pendingResume = resumeOnRestart(st) !== 'none' && !!(v && v.stopped);
       else delete sst.pendingResume;
-      sst.applyWhen = 'idle';
+      sst.applyWhen = when === 'now' ? 'now' : 'idle';
       this.markBy(sst, reasonCode);
     }
     const tz = this.m.cfg.fableReset.tz;
@@ -130,11 +130,11 @@ class ModeEngine {
     else delete sst.applyBy;
   }
 
-  /** 수동 전환 (SPEC 7.2 · 14.4): 고른 모델로 (Opus 전환 · Sonnet 전환) · Fable 복귀 */
-  async manual(target, { force = false } = {}) {
+  /** 수동 전환 (SPEC 7.2 · 14.4): 고른 모델로 (Opus 전환 · Sonnet 전환) · Fable 복귀 · when = 언제 다시 띄울지 (쉴 때 · now) */
+  async manual(target, { force = false, when = 'idle' } = {}) {
     if (!MODE_KEYS.includes(target)) return { ok: false, error: 'target' };
     if (target !== 'fable') {
-      const changed = this.setMode(target, `manual-${target}`);
+      const changed = this.setMode(target, `manual-${target}`, { when });
       return { ok: true, mode: this.state.mode, changed };
     }
     let probe = null;
@@ -143,7 +143,7 @@ class ModeEngine {
       if (probe.result !== 'available') return { ok: false, mode: this.state.mode, probe: probe.result };
     }
     const was = this.state.mode;
-    this.returnToFable('manual-fable', probe && probe.result === 'available' ? probe.at : this.m.now());
+    this.returnToFable('manual-fable', probe && probe.result === 'available' ? probe.at : this.m.now(), when);
     if (this.m.usage) this.m.usage.forget(); // 초기화권을 쓴 뒤의 복귀일 수 있다 — 사용량은 파일의 값부터 다시 (engine/usage.js)
     return { ok: true, mode: this.state.mode, changed: was !== 'fable', probe: probe ? probe.result : 'skipped' };
   }

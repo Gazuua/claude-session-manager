@@ -74,17 +74,17 @@ test('기록 (2.1.332 실제): 압축 줄은 auto · 바로 뒤 알림 줄로 �
   assert.deepEqual(got.map((e) => e.text), ['566k → 18k']);
 });
 
-test('설정: 하나 · 전체 — 안 보낸 쉴 때 압축은 그대로 · 바꾸면 로그 · 전체는 idle 만 따로', (t) => {
+test('설정: 하나 · 전체 — 안 보낸 쉴 때 압축은 그대로 · 바꾸면 로그 · 전체는 idle 만 따로', async (t) => {
   const { mon, events } = makeMonitor(t, {});
   const id = mon.slots[0].id;
   assert.equal(mon.updateSlotSettings(id, { autocompact: { enabled: true, window: 'auto', idle: '100k' } }).changed, true);
   assert.match(events.read({ limit: 1 })[0].text, /쉴 때 압축 10만부터/);
   mon.updateSlotSettings(id, { autocompact: { enabled: true, window: '500k' } }); // PC 표의 고르기 칸 (idle 안 보냄)
   assert.equal(mon.slots.find((s) => s.id === id).autocompact.idle, '100k', '그대로');
-  const r = mon.updateAllSettings({ idle: 'off', apply: 'idle' });
+  const r = await mon.updateAllSettings({ idle: 'off', apply: 'idle' });
   assert.equal(r.ok, true);
   assert.ok(mon.slots.every((s) => s.autocompact.idle === 'off'));
   assert.equal(mon.slots.find((s) => s.id === id).autocompact.window, '500k', '기준은 세션마다 그대로');
   assert.match(events.read({ limit: 1 })[0].text, /쉴 때 압축 끔/);
-  assert.equal(mon.updateAllSettings({ idle: '1m' }).status, 400);
+  assert.equal((await mon.updateAllSettings({ idle: '1m' })).status, 400);
 });

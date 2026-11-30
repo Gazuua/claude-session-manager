@@ -46,6 +46,9 @@ export const powerTargets = () => ({
 /** 전체 재시작의 대상: 관리 탭으로 떠 있는 세션 (세션 하나의 「재시작」이 보이는 것과 같다 · 서버 slot-actions.js restartAll) */
 export const restartTargets = () => scopeSlots().filter(managedRun);
 
+/** 전체 압축의 대상: 그 가운데 이미 압축 중 · 한도로 멈춘 세션은 빼고 (서버 restartAll 의 compact 와 같다) · 지금 압축을 쓸 수 없으면 없음 */
+export const compactTargets = () => (data.status.caps.compact ? restartTargets().filter((v) => !v.compacting && !v.stopped) : []);
+
 /** 전체 작업 명령을 보낼 세션 (서버가 정한 슬롯마다의 cmds) */
 export const cmdTargets = (k) => scopeSlots().filter((v) => (v.cmds || []).includes(k));
 
@@ -66,6 +69,8 @@ function bulkMenuGroups() {
   if (scopeSlots().length) ses.push(['settings', '설정', 'all-edit']);
   const re = restartTargets().length;
   if (re) ses.push(['refresh', '재시작', 'all-restart', false, re]);
+  const co = compactTargets().length;
+  if (co) ses.push(['compact', '지금 압축', 'all-compact', false, co]);
   if (p.on.length) ses.push(['power', '켜기', 'all-on', false, p.on.length]);
   if (p.off.length) ses.push(['power', '끄기', 'all-off', false, p.off.length]);
   // 탭 (SPEC 11 · 11.1): 기존 탭이 있으면 교체 · 없고 탭이 하나라도 있으면 다시 만들기 (교체를 예약해 두었으면 그 뒤에) · 예약 중이면 취소

@@ -258,14 +258,17 @@ test('데몬이 없으면 혼자: 파일을 읽기만 해서 띄우고 의도는
 
 test('claude 에 넘기는 PATH 는 띄울 때마다 최신 — 래퍼가 뜬 뒤 레지스트리에 생긴 항목도 보이고 · 래퍼가 갖고 있던 것은 잃지 않는다', { skip: process.platform !== 'win32' }, async (t) => {
   const { readRegistryPath } = require('../src/win/env-path.js');
-  const reg = await readRegistryPath();
-  assert.ok(reg && reg.machine, '레지스트리의 시스템 PATH 를 읽을 수 있어야 한다');
+  const { runPowerShell } = require('../src/win/proc.js');
   const ctx = setup(t, { plan: 'exit:0' });
   await ctx.ready;
   // 래퍼를 「옛 환경」으로 띄운다: PATH 에 표시용 폴더와 System32 뿐
   const key = Object.keys(ctx.env).find((k) => k.toLowerCase() === 'path');
   for (const k of Object.keys(ctx.env)) if (k.toLowerCase() === 'path') delete ctx.env[k];
   ctx.env[key || 'Path'] = `C:\\csm-old-only;${process.env.SystemRoot}\\System32`;
+  // 견줄 레지스트리 값은 래퍼와 같은 환경으로 읽는다 — 레지스트리의 Path 가 %PATH% 처럼 환경 변수를 품고 있으면 읽는 프로세스의 값으로 펼쳐져서,
+  // 이 시험 프로세스(PATH 가 긴)가 읽은 값은 래퍼가 읽은 값과 다르다 (시스템 Path 가 "%PATH%;…" 인 PC 에서 이 시험만 실패했다 · FINDINGS 10.55)
+  const reg = await readRegistryPath({ run: (script, ms) => runPowerShell(script, ms, ctx.env) });
+  assert.ok(reg && reg.machine, '레지스트리의 시스템 PATH 를 읽을 수 있어야 한다');
   const norm = (p) => p.trim().toLowerCase().replace(/[\\/]+$/, '');
   const tab = startTab(ctx);
   try {

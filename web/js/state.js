@@ -133,5 +133,7 @@ export const scopeSlots = () => {
   const all = data.status ? data.status.slots : [];
   return g ? all.filter((v) => v.group === g) : all;
 };
+/** 지금 보는 범위가 모든 세션인가 (전체 · 또는 세션을 다 품은 묶음) — 이때 전체 설정의 모델은 계기판의 모델 고르기와 같은 것이다 (SPEC 7.2 · 서버 slot-actions.js updateAllSettings) */
+export const scopeWhole = () => !!data.status && scopeSlots().length === data.status.slots.length;
 /** 동작 단추를 보일지 (서버가 정한다 · SPEC 14 · DESIGN 2.1) */
 export const can = () => !!(data.status && data.status.caps && data.status.caps.actions);

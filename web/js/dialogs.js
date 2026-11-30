@@ -1,10 +1,10 @@
 /* 겹치는 것의 내용 (SPEC 14.4): 확인 창 · 아래 시트(폰 세션 상세 · 전체 · 모델 상세) · 설정 창 · 셸 목록 · 쉴 때/지금 팝업
  * 설정 창은 셋이 같은 칸 · 같은 차례다 (2026-11-26 사용성 정리): 세션 하나(slot) · 전체(all — 칸마다 「그대로」가 맨 앞) · 폴더 추가(add)
- *   모델 · effort · 자동 압축(한 줄 고르기 — PC 표의 고르기 칸과 같은 목록) · 쉴 때 압축(자동 압축이 켜졌을 때만 · SPEC 6.6) · 적용(쉴 때 · 지금 — 하나 · 전체)
+ *   모델(전체는 계기판의 모델 고르기와 같은 것 · SPEC 7.2) · effort · 자동 압축(한 줄 고르기 — PC 표의 고르기 칸과 같은 목록) · 쉴 때 압축(자동 압축이 켜졌을 때만 · SPEC 6.6) · 적용(쉴 때 · 지금 — 하나 · 전체)
  * 켜고 끄는 것은 스위치 (hyper_hq 6.4.1 · fmt.js sw) — 폴더 추가의 「새 대화」 · 「바로 켜기」
  * ui.layer = { kind, …, busy } — busy 동안은 단추를 막는다 · 여닫기는 frame.js · 누름은 events.js
  * 창이 보여 줄 계산(전체 설정의 바뀌는 세션 수 등)은 여는 쪽(actions.js)이 함수로 넘긴다 — 여기는 그리기만 */
-import { data, MODELS, EFFORTS, WINDOWS, WIN, policyName, slotOf, scopeName } from './state.js';
+import { data, MODELS, EFFORTS, WINDOWS, WIN, policyName, slotOf, scopeName, scopeWhole } from './state.js';
 import { I, esc, runFor, sw } from './fmt.js';
 import { bulkMenuBody, ALL } from './screens/menus.js';
 import { statusTime, subLine, stOf } from './screens/slot.js';
@@ -71,12 +71,12 @@ const idleName = (k) => IDLE_NAME[k];
 
 /** 설정 칸: 모델 · effort · 자동 압축 · 쉴 때 압축 (세 창이 같은 것) — keep = 전체 설정 (칸마다 「그대로」가 맨 앞)
  *  쉴 때 압축은 자동 압축이 꺼져 있으면 숨긴다 (Claude Code 에서 같이 꺼진다)
- *  model = false: 모델 칸을 뺀다 (전체 설정 — 전체의 모델은 계기판의 모델 고르기 하나로 · SPEC 7.2 · 2026-11-28) */
-function settingRows(f, keep = false, model = true) {
+ *  models = 모델 칸에서 고를 것 (기본: 자동 · Fable · Opus · Sonnet) */
+function settingRows(f, keep = false, models = MODELS) {
   const list = (xs) => (keep ? [KEEP, ...xs] : xs);
   const label = (fn) => (keep ? keepLabel(fn) : fn);
-  const modelRow = model ? `<div class="fr"><span>모델</span>${choices('model', list(MODELS), f.model, label(modelChoice))}</div>\n` : '';
-  return `${modelRow}<div class="fr"><span>effort</span>${choices('effort', list(EFFORTS), f.effort, label(effortName))}</div>
+  return `<div class="fr"><span>모델</span>${choices('model', list(models), f.model, label(modelChoice))}</div>
+<div class="fr"><span>effort</span>${choices('effort', list(EFFORTS), f.effort, label(effortName))}</div>
 <div class="fr"><span>자동 압축</span>${choices('ac', list(AC_KEYS), f.ac, label(acName))}</div>${f.ac === 'off' ? '' : `
 <div class="fr"><span>쉴 때 압축</span>${choices('idle', list(IDLE_KEYS), f.idle, label(idleName))}</div>`}`;
 }
@@ -106,11 +106,12 @@ ${settingRows(f)}
 }
 
 /** 전체 설정: 세션 하나의 창과 같은 칸 + 「그대로」 · 바뀌는 세션 · 다시 시작 · 먼저 압축 수 (L.summary) · 바뀌는 것이 없으면 저장 단추를 숨긴다 (L.off)
- *  모델 칸은 묶음을 볼 때만 (그 묶음의 세션에 모델을 따로 정한다) — 전체의 모델은 계기판에서 고른다 (같은 일을 두 곳에 두지 않는다) */
+ *  모델 칸 (SPEC 7.2 · 사용자 요청 2026-11-30): 모든 세션이 대상이면 계기판의 모델 고르기와 같은 것 — 고를 것도 같고(Fable · Opus · Sonnet) 저장하면 계기판의 모델이 바뀐다
+ *  · 세션 일부만 든 묶음이면 그 세션들에 따로 정한다 (자동 · Fable · Opus · Sonnet) */
 function allDialog(L, dis) {
   const f = L.form;
   const sum = L.summary ? L.summary(L) : '';
-  const body = `${settingRows(f, true, !!scopeName())}
+  const body = `${settingRows(f, true, scopeWhole() ? data.status.mode.models || ['fable', 'opus'] : MODELS)}
 <div class="fr"><span>적용</span>${applySeg('pick', f.apply)}</div>
 ${sum ? `<div class="kv edm-sum">${sum}</div>` : ''}`;
   return editor({ icon: 'settings', title: `${esc(scopeName() || '전체')} 설정`, body, saveText: L.off && L.off(L) ? '' : '저장', dis });
