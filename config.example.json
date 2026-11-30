@@ -5,6 +5,7 @@
   "dataDir": "data",
   "windowName": "csm-workers",
   "tabHost": "shell",
+  "tabTitle": "claude",
   "defaultSlots": [
     { "id": "session_manager", "title": "session_manager", "dir": "claude-session-manager", "protected": true }
   ],

@@ -42,20 +42,23 @@ function autocompactArgs(ac) {
 /** 그 claude 에게만 넘길 환경 변수 (래퍼가 정해 둔 이름 · 값만 받는다 · bin/tab.js)
  *  - CLAUDE_CODE_EFFORT_LEVEL: 이 변수가 --effort 옵션보다 앞선다 (FINDINGS 10.12) → effort 를 정했으면 같은 값으로
  *  - CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: 쉴 때 압축 기준 (Claude Code 기본 20만 · 10만 아래는 Claude Code 가 10만으로 올린다 · FINDINGS 10.44)
- *  - CLAUDE_CODE_DISABLE_TERMINAL_TITLE: 탭 제목을 「Claude Code」로 덮어쓰지 않는다 → 탭 이름 = 슬롯 이름 (SPEC 3 · 14.7 탭으로 가기 · FINDINGS 10.44) */
-function launchEnv(spec) {
-  const env = { CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1' };
+ *  - CLAUDE_CODE_DISABLE_TERMINAL_TITLE: 설정 tabTitle 이 slot 일 때만 — claude 가 탭 제목을 못 바꾼다 (탭 이름 = 슬롯 이름)
+ *    기본(claude)은 넘기지 않는다: Claude Code 가 제목에 상태 표시(쉼 ✳ · 작업 중 ◐◑)와 세션 이름을 쓴다 (SPEC 14.7 · FINDINGS 10.54) */
+function launchEnv(spec, cfg = null) {
+  const env = {};
+  if (cfg && cfg.tabTitle === 'slot') env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE = '1';
   if (spec.effort) env.CLAUDE_CODE_EFFORT_LEVEL = spec.effort;
   if (spec.autocompact && spec.autocompact.idle === '100k') env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS = '100000';
   return env;
 }
 
-/** session: { resumeId } | { continueLast: true } | { newId } (SPEC 6.4) */
+/** session: { resumeId, name? } | { continueLast: true } | { newId, name? } (SPEC 6.4) */
 function buildArgs(spec, session, firstInput, cfg) {
   const a = [];
   if (session && session.resumeId) a.push('--resume', session.resumeId);
   else if (session && session.continueLast) a.push('--continue');
   else if (session && session.newId) a.push('--session-id', session.newId);
+  if (session && session.name) a.push('--name', session.name); // 이름 없는 대화의 이름 = 슬롯 이름 (탭 제목에 쓰인다 · launchplan.js)
   a.push('--model', spec.model);
   if (spec.effort) a.push('--effort', spec.effort);
   a.push(...autocompactArgs(spec.autocompact));

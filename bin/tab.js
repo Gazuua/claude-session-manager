@@ -172,6 +172,8 @@ function resetTerminal(title) {
  *  환경 변수: 세션 전용 변수는 빼고 (lib/env.js) · PATH 는 띄울 때마다 최신으로 (win/env-path.js — 이 래퍼가 뜬 뒤 설치한 도구도 보이게) */
 async function runClaude(plan, onSpawn) {
   const base = await withFreshPath(cleanEnv(process.env));
+  // 탭 제목은 계획이 정한다 (설정 tabTitle) — 물려받은 값은 뺀다 (WT 는 wt.exe 를 부른 쪽의 환경 변수를 새 탭에 넘긴다 · FINDINGS 10.16)
+  for (const k of Object.keys(base)) if (/^CLAUDE_CODE_DISABLE_TERMINAL_TITLE$/i.test(k)) delete base[k];
   return new Promise((resolve) => {
     const t0 = Date.now();
     let child;
@@ -179,7 +181,7 @@ async function runClaude(plan, onSpawn) {
     const extra = {};
     if (plan.env && /^(low|medium|high|xhigh|max)$/.test(plan.env.CLAUDE_CODE_EFFORT_LEVEL || '')) extra.CLAUDE_CODE_EFFORT_LEVEL = plan.env.CLAUDE_CODE_EFFORT_LEVEL;
     if (plan.env && /^[1-9]\d{4,6}$/.test(plan.env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS || '')) extra.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS = plan.env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS;
-    if (plan.env && plan.env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE === '1') extra.CLAUDE_CODE_DISABLE_TERMINAL_TITLE = '1'; // 탭 이름 = 슬롯 이름 (탭으로 가기)
+    if (plan.env && plan.env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE === '1') extra.CLAUDE_CODE_DISABLE_TERMINAL_TITLE = '1'; // 설정 tabTitle: slot — 탭 이름을 슬롯 이름으로 둔다
     try {
       child = spawn(plan.claudePath, plan.args, { cwd: plan.cwd, stdio: 'inherit', env: { ...base, ...extra }, windowsHide: false });
     } catch (e) {

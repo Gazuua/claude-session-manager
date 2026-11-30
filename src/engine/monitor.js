@@ -421,7 +421,8 @@ class Monitor {
     if (!slot) return { ok: false, status: 404, error: 'slot' };
     const v = this.viewById(id);
     if (!v || !v.tab) return { ok: true, result: 'notab' };
-    return { ok: true, result: await this.focusFn(this.cfg, slot.title) };
+    const ent = this.lastBySlot && this.lastBySlot.get(id); // 세션 이름 — claude 가 쓴 탭 제목에서 찾는다 (win/focus.js)
+    return { ok: true, result: await this.focusFn(this.cfg, slot.title, { name: (ent && ent.name) || null }) };
   }
   /** 트레이 메뉴의 세션 목록: 이름 · 상태 · 탭이 있는지만 */
   traySlots() {

@@ -13,11 +13,44 @@ const { computeSpec, launchEnv } = require('../src/claude/launchspec.js');
 const { newSlot } = require('../src/slots.js');
 const { makeMonitor } = require('./kit.js');
 
-test('띄우는 claude 는 탭 제목을 덮어쓰지 않는다 (CLAUDE_CODE_DISABLE_TERMINAL_TITLE) — 래퍼도 그 값만 받는다', () => {
+test('탭 제목 (설정 tabTitle): 기본은 Claude Code 가 정한다 (상태 표시 · 세션 이름) · slot 이면 claude 가 제목을 못 바꾼다 — 래퍼는 계획의 값만 따르고 물려받은 값은 뺀다', () => {
+  const spec = (cfg) => computeSpec(newSlot({ id: 'a', title: 'a', dir: 'a', order: 1 }), 'fable', cfg);
   const cfg = buildConfig({});
-  assert.equal(launchEnv(computeSpec(newSlot({ id: 'a', title: 'a', dir: 'a', order: 1 }), 'fable', cfg)).CLAUDE_CODE_DISABLE_TERMINAL_TITLE, '1');
+  assert.equal(cfg.tabTitle, 'claude');
+  assert.equal(launchEnv(spec(cfg), cfg).CLAUDE_CODE_DISABLE_TERMINAL_TITLE, undefined, '기본: 넘기지 않는다 (탭에 ✳ · ◐◑ 가 보인다)');
+  const fixed = buildConfig({ tabTitle: 'slot' });
+  assert.equal(launchEnv(spec(fixed), fixed).CLAUDE_CODE_DISABLE_TERMINAL_TITLE, '1');
+  assert.throws(() => buildConfig({ tabTitle: 'none' }), /tabTitle/);
   const tab = fs.readFileSync(path.join(__dirname, '..', 'bin', 'tab.js'), 'utf8');
   assert.match(tab, /plan\.env\.CLAUDE_CODE_DISABLE_TERMINAL_TITLE === '1'/);
+  assert.match(tab, /CLAUDE_CODE_DISABLE_TERMINAL_TITLE\$\/i\.test\(k\)\) delete base\[k\]/, '물려받은 값은 뺀다 (WT 는 부른 쪽의 환경 변수를 새 탭에 넘긴다)');
+});
+
+test('이름 없는 대화에는 슬롯 이름을 붙인다 (--name) — 새 대화 · 아무도 이름을 안 붙인 것을 본 대화 · 사용자가 붙인 이름은 덮지 않는다', (t) => {
+  const { planFor } = require('../src/claude/launchplan.js');
+  const { initialState } = require('../src/engine/state.js');
+  const { fakeHome, transcriptPath, writeJsonl, uuid, L } = require('./helpers.js');
+  const home = fakeHome(t);
+  const ws = 'C:\\w';
+  const mk = (over = {}) => buildConfig({ workspace: ws, claudeHome: home, defaultSlots: [{ id: 'a', title: 'tab-a', dir: 'a' }], ...over });
+  const slots = [newSlot({ id: 'a', title: 'tab-a', dir: 'a', order: 1 })];
+  const nameOf = (p) => (p.args.includes('--name') ? p.args[p.args.indexOf('--name') + 1] : null);
+  // 새 대화
+  const st = initialState();
+  assert.equal(nameOf(planFor({ cfg: mk(), slots, state: st, slotId: 'a', phase: 'start', consume: false })), 'tab-a');
+  assert.equal(nameOf(planFor({ cfg: mk({ tabTitle: 'slot' }), slots, state: initialState(), slotId: 'a', phase: 'start', consume: false })), null, 'tabTitle: slot 이면 붙이지 않는다 (제목에 안 쓰인다)');
+  // 이어 가는 대화
+  const sid = uuid();
+  writeJsonl(transcriptPath(home, path.join(ws, 'a'), sid), [L.assistant(Date.now(), 'claude-fable-5-2', {})]);
+  const run = (slotState) => {
+    const state = initialState();
+    state.slots.a = { sessionId: sid, ...slotState };
+    const p = planFor({ cfg: mk(), slots, state, slotId: 'a', phase: 'start', consume: false });
+    return [p.args.slice(0, 2), nameOf(p)];
+  };
+  assert.deepEqual(run({}), [['--resume', sid], null], '누가 붙였는지 모르면 붙이지 않는다');
+  assert.deepEqual(run({ nameSource: 'user' }), [['--resume', sid], null], '사용자가 붙인 이름은 덮지 않는다');
+  assert.deepEqual(run({ nameSource: 'derived' }), [['--resume', sid], 'tab-a'], '아무도 안 붙인 대화 → 슬롯 이름');
 });
 
 test('win/focus.js: Windows PowerShell 5.1 로 bin/focus-tab.ps1 -Title · 셸 없이 · ok/notfound 만 · 틀린 이름은 부르지 않음', async () => {
@@ -32,6 +65,19 @@ test('win/focus.js: Windows PowerShell 5.1 로 bin/focus-tab.ps1 -Title · 셸 �
   assert.equal(await focusTab(cfg, 'a', { run: run('error 거부') }), 'error');
   assert.equal(await focusTab(cfg, 'a b; rm', { run: run('ok') }), 'error');
   assert.equal(calls.length, 3, '틀린 이름은 부르지 않았다');
+  // 세션 이름 (Claude Code 가 탭 제목에 쓴 것): base64 로 넘긴다 · 줄바꿈 · 너무 긴 것 · 빈 것은 넘기지 않는다
+  await focusTab(cfg, 'a', { run: run('ok'), name: '-hyper hq 에이전트 ' });
+  assert.deepEqual(calls[3].args.slice(-4), ['-Title', 'a', '-NameB64', Buffer.from('-hyper hq 에이전트', 'utf8').toString('base64')]);
+  for (const bad of ['', '   ', 'a\nb', 'x'.repeat(121), 42, null]) {
+    calls.length = 0;
+    await focusTab(cfg, 'a', { run: run('ok'), name: bad });
+    assert.equal(calls[0].args.includes('-NameB64'), false, JSON.stringify(bad));
+  }
+  // 스크립트: 제목이 슬롯 이름 · 「상태 표시 + 슬롯 이름」 · 「상태 표시 + 세션 이름」인 탭을 찾는다 (슬롯 이름이 앞선다)
+  const ps = fs.readFileSync(path.join(__dirname, '..', 'bin', 'focus-tab.ps1'), 'utf8');
+  assert.match(ps, /\$bare = \$n -replace '\^\\S\{1,3\}\\s\+', ''/);
+  assert.match(ps, /\(\$n -ceq \$Title\) -or \(\$bare -ceq \$Title\)/);
+  assert.match(ps, /\(\$n -ceq \$Name\) -or \(\$bare -ceq \$Name\)/);
 });
 
 test('bin/focus-tab.ps1: 입력 없이 고르기 · 되살리기 · 앞으로만 · 이름은 정해 둔 글자만', () => {
@@ -50,6 +96,14 @@ test('감시 focusSlot: 탭이 없으면 notab · 있으면 슬롯 이름으로 
   assert.deepEqual(await mon.focusSlot('b'), { ok: true, result: 'notab' });
   assert.deepEqual(await mon.focusSlot('a'), { ok: true, result: 'ok' });
   assert.deepEqual(calls.focuses, ['a']);
+  // 그 슬롯에 떠 있는 세션의 이름을 같이 넘긴다 (Claude Code 가 쓴 탭 제목에서 찾게)
+  const seen = [];
+  mon.focusFn = async (c, title, o) => (seen.push([title, o]), 'ok');
+  mon.lastBySlot = new Map([['a', { pid: 1, name: 'hyper hq wt 1' }]]);
+  await mon.focusSlot('a');
+  mon.lastBySlot = new Map();
+  await mon.focusSlot('a');
+  assert.deepEqual(seen, [['a', { name: 'hyper hq wt 1' }], ['a', { name: null }]]);
   mon.snap = { slots: [{ id: 'a', title: 'a', status: 'busy', tab: true, parked: false, stall: { at: 1, kind: 'reply' }, dir: 'secret', git: {} }] };
   assert.deepEqual(mon.traySlots(), [{ id: 'a', title: 'a', status: 'busy', tab: true, parked: false, stall: true }]);
 });
@@ -98,4 +152,25 @@ test('트레이: 누르면 앞으로 가져오기를 허락하고 데몬에게 (
   assert.match(tray, /\/internal\/focus/);
   assert.match(tray, /\$menu\.add_Opening\(\{ Update-Ui; try \{ Update-Sessions \}/);
   assert.match(tray, /\$httpFocus\.SendAsync\(\$req\)/, '기다리지 않음');
+});
+
+test('세션 이름을 누가 붙였는지 (nameSource): 떠 있는 세션에서 배운다 — 뜬 지 30초가 지난 뒤의 값만 (막 뜬 세션은 이름을 되찾기 전일 수 있다)', async (t) => {
+  const { sessionFile, uuid } = require('./helpers.js');
+  const w = makeMonitor(t, {});
+  const T = w.getNow();
+  const file = path.join(w.home, 'sessions', '101.json');
+  const write = (nameSource, startedAt) => {
+    sessionFile(w.home, { pid: 101, sessionId: uuid(), cwd: path.join(w.ws, 'a'), startedAt });
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), nameSource }));
+  };
+  w.state.slots.a = { claudePid: 101, wrapperPid: 201 };
+  write('derived', T - 1000);
+  await w.mon.tick();
+  assert.equal(w.state.slots.a.nameSource, undefined, '뜬 지 1초 — 아직 적지 않는다');
+  w.setNow(T + 31_000);
+  await w.mon.tick();
+  assert.equal(w.state.slots.a.nameSource, 'derived');
+  write('user', T - 1000);
+  await w.mon.tick();
+  assert.equal(w.state.slots.a.nameSource, 'user', '사용자가 이름을 붙이면 따라간다');
 });

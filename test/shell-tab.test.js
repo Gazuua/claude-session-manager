@@ -129,7 +129,7 @@ test('claude 를 끝내면 탭은 남는다: 꺼짐 · 탭 있음 · 적용 대�
   assert.deepEqual([x.state.slots.a.shellPid, x.state.slots.a.wrapperPid], [300, null]);
   // 다음에 띄우면 그때의 목표로 뜬다 (사용자가 claude 를 치거나 · 대시보드에서 재시작)
   const again = await x.press('a', 300);
-  assert.deepEqual(again.args.slice(0, 6), ['--session-id', x.sid.a, '--model', 'opus', '--effort', 'max']);
+  assert.deepEqual(again.args.slice(0, 8), ['--session-id', x.sid.a, '--name', 'a', '--model', 'opus', '--effort', 'max']);
   // 탭을 닫으면 (셸이 끝나면) 빠진 세션이 된다
   x.alive.delete(301);
   x.advance(15e3);
@@ -258,7 +258,7 @@ test('손으로 띄운 claude (부모 = 그 탭의 셸): 그 슬롯의 세션으
   assert.deepEqual(x.calls.kills, [cp]);
   assert.deepEqual(x.sent, [[301, F24]], '끈 뒤 같은 점검에서');
   const p = await x.press('b', 301);
-  assert.deepEqual([p.action, p.sessionId, p.args.slice(0, 6)], ['run', other, ['--session-id', other, '--model', 'opus', '--effort', 'max']]);
+  assert.deepEqual([p.action, p.sessionId, p.args.slice(0, 8)], ['run', other, ['--session-id', other, '--name', 'b', '--model', 'opus', '--effort', 'max']]);
   x.advance(15e3);
   await x.mon.tick();
   assert.deepEqual([x.view('b').wrapper, x.view('b').manual, x.state.slots.b.byHand], [true, false, false], '이제 띄우는 프로그램이 띄운 세션');

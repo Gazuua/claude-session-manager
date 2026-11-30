@@ -78,7 +78,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `win/kill.js` | 끌 대상 확인 · 끄기 (위 표) |
 | `win/console-input.js` | 탭 확인(셸 · 래퍼) · 탭 콘솔에 글 · Enter · Esc · 깨우는 키(F24) |
 | `win/launcher.js` | `wt.exe` 로 창 · 탭 띄우기 (셸 탭 · 래퍼 탭 · 셸 찾기) |
-| `win/focus.js` | 세션 탭으로 가기: `bin/focus-tab.ps1` (UI Automation · 탭 이름 = 슬롯 이름 · 입력 없음) — 트레이가 앞으로 가져오기를 허락한 뒤에만 |
+| `win/focus.js` | 세션 탭으로 가기: `bin/focus-tab.ps1` (UI Automation · 탭 제목 = 슬롯 이름 또는 「상태 표시 + 세션 이름」 · 입력 없음) — 트레이가 앞으로 가져오기를 허락한 뒤에만 |
 | `win/usage.js` | 자원 값 읽기: 띄워 둔 PowerShell 하나(`bin/res-probe.ps1`)에 프로세스 표 · GPU · 네트워크를 묻는다 (읽기만 · 이름 · 숫자만 · 그만 볼 때는 입력을 닫는다) |
 | `win/env-path.js` | 최신 PATH: claude 를 띄울 때마다 레지스트리의 시스템 · 사용자 PATH 를 다시 읽는다 |
 

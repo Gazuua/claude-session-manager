@@ -134,7 +134,7 @@ test('데몬과 함께: 실행 → 끝나면 기다림 → Enter 다시 → q �
   assert.equal(path.basename(r[0].cwd), 's1');
   assert.deepEqual(r[0].argv.slice(0, 2), ['--session-id', r[0].argv[1]], '대화가 없는 폴더 → 새 ID 로 시작');
   assert.match(r[0].argv[1], /^[0-9a-f-]{36}$/);
-  assert.deepEqual(r[0].argv.slice(2), ['--model', 'fable']);
+  assert.deepEqual(r[0].argv.slice(2), ['--name', 's1', '--model', 'fable'], '새 대화의 이름 = 슬롯 이름 (탭 제목)');
   assert.deepEqual(r[0].env, { CLAUDECODE: null, CLAUDE_CODE_SESSION_ID: null, CLAUDE_CODE_CHILD_SESSION: null, CLAUDE_CODE_MESSAGING_TOKEN: null, CLAUDE_CODE_EFFORT_LEVEL: 'max' });
   const st = ctx.monitor.state.slots.s1;
   assert.equal(st.sessionId, r[0].argv[1], '새로 정한 ID 를 기억');
@@ -417,7 +417,7 @@ async function realShellTab(ctx, { closed, plain }) {
   // 1. 탭이 열리면 claude 가 한 번 뜬다 → 끝나면(exit:0) 띄우는 프로그램도 끝나고 셸은 평소 프롬프트로 남는다
   const [first] = await waitRuns(ctx, 1, 60000);
   assert.equal(path.basename(first.cwd), 's1');
-  assert.deepEqual(first.argv.slice(2), ['--model', 'fable']);
+  assert.deepEqual(first.argv.slice(2), ['--name', 's1', '--model', 'fable']);
   await atPrompt();
   const shellPid = st().shellPid;
   assert.ok(pidExists(shellPid), '셸은 살아 있다');

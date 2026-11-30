@@ -26,6 +26,9 @@ const DEFAULTS = {
   //   · wrapper = 래퍼(node bin/tab.js)가 첫 프로세스 (끝내면 「세션 종료됨 — Enter / q」)
   tabHost: 'shell',
   tabShell: null, // 셸 탭의 PowerShell 7 (pwsh.exe) 절대경로 · null = 설치된 것을 찾는다 (없으면 래퍼 탭으로 띄운다)
+  // 탭 제목 (SPEC 14.7 · 2026-11-30): claude = Claude Code 가 정한다 — 상태 표시(쉼 ✳ · 작업 중 ◐◑) + 세션 이름 (보통 터미널 그대로)
+  //   · slot = 슬롯 이름으로 둔다 (claude 가 제목을 못 바꾼다 — 상태 표시도 없다)
+  tabTitle: 'claude',
   defaultSlots: [],
   maxSlots: 12,
   models: { fable: 'fable', opus: 'opus', sonnet: 'sonnet' },
@@ -114,6 +117,7 @@ function validate(c) {
   need(typeof c.windowName === 'string' && ID_RE.test(c.windowName), 'windowName: 영문 · 숫자 · _ · - (40자까지)');
   need(typeof c.wtPath === 'string' && c.wtPath.length > 0, 'wtPath: 비어 있지 않은 문자열');
   need(c.tabHost === 'shell' || c.tabHost === 'wrapper', 'tabHost: shell 또는 wrapper');
+  need(c.tabTitle === 'claude' || c.tabTitle === 'slot', 'tabTitle: claude 또는 slot');
   need(c.tabShell === null || (typeof c.tabShell === 'string' && path.isAbsolute(c.tabShell) && !c.tabShell.includes(';')), 'tabShell: null 또는 pwsh.exe 절대경로 (; 없음)');
   need(intIn(c.maxSlots, 1, 50), 'maxSlots: 1 ~ 50');
 

@@ -105,6 +105,7 @@ test('탭 방식 (SPEC 10): tabHost 는 shell(기본) · wrapper · tabShell 은
   assert.equal(buildConfig({ tabHost: 'wrapper' }).tabHost, 'wrapper');
   assert.equal(buildConfig({ tabShell: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' }).tabShell, 'C:\\Program Files\\PowerShell\\7\\pwsh.exe');
   assert.throws(() => buildConfig({ tabHost: 'cmd' }), /tabHost/);
+  assert.deepEqual([buildConfig({}).tabTitle, buildConfig({ tabTitle: 'slot' }).tabTitle], ['claude', 'slot'], '탭 제목: claude(기본) · slot');
   assert.throws(() => buildConfig({ tabShell: 'pwsh.exe' }), /tabShell/, '상대경로는 받지 않는다');
   assert.throws(() => buildConfig({ tabShell: 'C:\\a;b\\pwsh.exe' }), /tabShell/, '; 는 WT 명령 구분자');
 });

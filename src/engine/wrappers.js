@@ -13,6 +13,7 @@ const { launchText, computeSpec } = require('../claude/launchspec.js');
 const { saveSlots, withParked } = require('../slots.js');
 
 const COMPACT_WATCH_MS = 5 * 60_000; // 압축은 실제 세션에서 80 ~ 170초 걸렸다 (FINDINGS 10.9) → 5분 안에 흔적이 없으면 경고 (records.js)
+const NAME_SETTLE_MS = 30_000; // 세션 이름을 누가 붙였는지는 뜬 지 이만큼 지난 뒤의 값만 적는다
 const QUICK_EXIT_MS = 10_000; // 이보다 빨리 오류로 끝나면 「바로 끝남」 (지원하지 않는 옵션 조합 등 · SPEC 18)
 const SHELL_NAME_RE = /^(pwsh|powershell)$/i;
 const isPid = (v) => Number.isInteger(v) && v > 0;
@@ -146,6 +147,9 @@ class Wrappers {
     }
     // --continue · 새 대화 뒤 → 다음부터 --resume
     if (ent && st && st.claudePid === ent.pid && st.sessionId !== ent.sessionId) st.sessionId = ent.sessionId;
+    // 그 대화의 이름을 누가 붙였나 (다음에 띄울 때: 아무도 안 붙였으면 슬롯 이름으로 · launchplan.js)
+    //   뜬 지 30초가 지난 뒤의 값만 믿는다 — 막 뜬 세션은 이름을 되찾기 전일 수 있다 (그때 본 「이름 없음」으로 사용자가 붙인 이름을 덮지 않게)
+    if (ent && st && st.claudePid === ent.pid && typeof ent.nameSource === 'string' && st.nameSource !== ent.nameSource && m.now() - (ent.startedAt || 0) >= NAME_SETTLE_MS) st.nameSource = ent.nameSource.slice(0, 20);
     return { wrapperAlive, shellAlive };
   }
 

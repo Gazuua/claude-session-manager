@@ -20,6 +20,10 @@ function sessionFor(cfg, slot, st) {
   return { newId: newSessionId() };
 }
 
+/** 이어 갈 대화가 「아무도 이름을 안 붙인」 것인가: 데몬이 그 대화가 떠 있을 때 본 값 (state.slots[id].nameSource = derived · wrappers.js)
+ *  본 적 없는 대화 · 다른 대화면 아니다 (사용자가 붙인 이름일 수 있다) */
+const unnamedOf = (st, session) => !!(st && st.nameSource === 'derived' && session.resumeId && session.resumeId === st.sessionId);
+
 /** 첫 입력 글자: resume = 이어서 진행 (이유를 넣어서) · compact = /compact */
 function firstInputText(cfg, kind, reason) {
   if (kind === 'resume') return resumePrompt(cfg, reason || '재시작');
@@ -28,16 +32,19 @@ function firstInputText(cfg, kind, reason) {
 }
 
 /** spec 을 주면 그 실행 사양으로 (전환 전 압축: 바뀌기 전 모델로 한 번 더 띄운다 · SPEC 8.2) · 안 주면 지금 목표 */
-function runPlan(cfg, slot, state, { session, firstInput = null, reason = null, spec: given = null }) {
+function runPlan(cfg, slot, state, { session, firstInput = null, reason = null, spec: given = null, unnamed = false }) {
   const spec = given || computeSpec(slot, state.mode, cfg);
   const text = session.newId ? null : firstInputText(cfg, firstInput, reason); // 새 대화에는 보내지 않는다 (SPEC 9)
+  // 이름 없는 대화는 슬롯 이름으로 이름 붙인다 (설정 tabTitle: claude) — Claude Code 가 탭 제목을 「상태 표시 + 세션 이름」으로 쓰므로 탭으로 가기가 찾을 수 있다 (SPEC 14.7)
+  //   이름 없는 대화 = 새 대화 · 아무도 이름을 안 붙인 것을 본 대화 (unnamed) — 사용자가 붙인 이름은 덮지 않는다 (모르면 붙이지 않는다)
+  if (cfg.tabTitle === 'claude' && (session.newId || (unnamed && session.resumeId))) session = { ...session, name: slot.title };
   return {
     action: 'run',
     title: slot.title, // 래퍼가 탭 제목으로 (id 가 아니라 화면 이름)
     launchId: crypto.randomBytes(6).toString('hex'),
     claudePath: cfg.claudePath,
     args: [...cfg.claudePrefixArgs, ...buildArgs(spec, session, text, cfg)],
-    env: launchEnv(spec), // 그 claude 에게만 (effort · 쉴 때 압축 기준 · launchspec.js)
+    env: launchEnv(spec, cfg), // 그 claude 에게만 (effort · 쉴 때 압축 기준 · launchspec.js)
     cwd: slotPath(cfg, slot),
     spec,
     sessionId: session.resumeId || session.newId || null,
@@ -64,7 +71,7 @@ function planFor({ cfg, slots, state, slotId, phase, consume = true, usedIntents
     const session = sessionFor(cfg, slot, it.sessionId ? { sessionId: it.sessionId } : st);
     // keepSpec: 이번에 띄울 때 쓴 실행 사양 그대로 (모델을 바꾸기 전에 그 모델로 압축) — 모르면 지금 목표로
     const keep = it.keepSpec && st.launchedSpec && typeof st.launchedSpec.model === 'string' ? st.launchedSpec : null;
-    return runPlan(cfg, slot, state, { session, firstInput: it.firstInput, reason: it.reason, spec: keep });
+    return runPlan(cfg, slot, state, { session, firstInput: it.firstInput, reason: it.reason, spec: keep, unnamed: unnamedOf(st, session) });
   }
   // 사용자가 직접 끝냄 · 오류로 끝남 — 자동으로 다시 띄우지 않는다 (SPEC 10) · 기다리는 중 물어봄(poll)도 의도가 없으면 그대로
   if (phase === 'exit' || phase === 'poll') return { action: 'prompt' };
@@ -82,7 +89,8 @@ function planFor({ cfg, slots, state, slotId, phase, consume = true, usedIntents
     reason = 'PC 재부팅';
   }
   if (phase === 'start' && consume) delete st.launchReason;
-  return runPlan(cfg, slot, state, { session: sessionFor(cfg, slot, st), firstInput, reason });
+  const session = sessionFor(cfg, slot, st);
+  return runPlan(cfg, slot, state, { session, firstInput, reason, unnamed: unnamedOf(st, session) });
 }
 
 module.exports = { planFor, sessionFor };

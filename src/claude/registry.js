@@ -8,7 +8,8 @@ const path = require('node:path');
 const { pidExists, queryProcesses } = require('../win/proc.js');
 const { normDir } = require('../lib/paths.js');
 
-const FIELDS = ['pid', 'sessionId', 'cwd', 'startedAt', 'procStart', 'version', 'kind', 'entrypoint', 'name', 'status', 'statusUpdatedAt', 'updatedAt', 'waitingFor'];
+// name · nameSource: 세션 이름과 누가 붙였나 (user = 사람 · derived = 아무도 안 붙임 — 폴더에서 딴 임시 이름) — 탭 제목으로 탭을 찾을 때 (SPEC 14.7)
+const FIELDS = ['pid', 'sessionId', 'cwd', 'startedAt', 'procStart', 'version', 'kind', 'entrypoint', 'name', 'nameSource', 'status', 'statusUpdatedAt', 'updatedAt', 'waitingFor'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RC_RE = /^session_[A-Za-z0-9]{8,64}$/;
 
