@@ -120,3 +120,19 @@ test('bin/tray.ps1: 주 화면의 지금 배율로 직접 그린다 (늘린 그�
   assert.match(src, /try \{ Sync-Dpi \} catch \{ Write-Err "배율: \$_" \}\s*Update-Ui\s*\}/);
   assert.ok(!/\$Dpi\b/.test(src.replace(/\$dpi\b/g, '')), '인자 이름은 변수 $dpi 와 겹치지 않게 (PowerShell 은 대소문자를 안 가린다)');
 });
+
+test('bin/tray.ps1: 알림 창 글자는 크게 그려 줄인다 (브라우저처럼 · FINDINGS 10.63) — 가로는 부화소까지 · Windows 설정을 따른다', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'bin', 'tray.ps1'), 'utf8');
+  assert.match(src, /public const int K = 6;/, '부화소 셋으로 나뉘는 배수');
+  // 글꼴 · 재기 · 그리기 모두 K배 크기로
+  for (const px of [15, 14, 12]) assert.match(src, new RegExp(`\\(int\\)Math\\.Round\\(${px} \\* s\\) \\* Gdi\\.K\\)`), `${px}px 글꼴`);
+  assert.match(src, /Gdi\.Lines\(dc, Stack\.FBody, Body, tw \* Gdi\.K, 2\)/);
+  assert.match(src, /new Bitmap\(rText\.Width \* Gdi\.K, rText\.Height \* Gdi\.K, /);
+  assert.equal(src.split('Big(r').length - 1, 3, '제목 · 시각 · 내용 줄');
+  // 줄이기: Windows 의 글자 다듬기 설정대로 (ClearType 켜짐 · 종류 · RGB/BGR) · 붙일 때는 픽셀 그대로
+  assert.match(src, /Gdi\.Shrink\(big, rText\.Width, rText\.Height, Gdi\.Lcd\(\)\)/);
+  for (const spi of ['0x004A', '0x200A', '0x2012']) assert.ok(src.includes(`SystemParametersInfo(${spi}, 0, out`), spi);
+  assert.match(src, /g\.InterpolationMode = InterpolationMode\.NearestNeighbor;\s*g\.DrawImage\(tb, /);
+  assert.ok(!/lf\.lfQuality = [56];/.test(src), 'GDI 의 ClearType 은 메모리 그림에서 색 · 굵기가 틀어진다');
+  assert.deepEqual(src.match(/Fir = \{ ([\d, ]+) \}/)[1].split(', ').map(Number).reduce((a, b) => a + b, 0), 256, '무게의 합');
+});

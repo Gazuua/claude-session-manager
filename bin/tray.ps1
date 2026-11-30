@@ -453,8 +453,61 @@ namespace CSMTray {
       return p;
     }
   }
-  // 글자 = GDI (회색조 · 굵기마다 이름이 붙은 글꼴 — 가변 글꼴의 SemiBold 를 GDI 는 「Pretendard Variable SemiBold」로 본다)
+  // 글자 = GDI 로 K배 크게 그려서 줄인다 (FINDINGS 10.63 — GDI 가 그 크기에 바로 그린 회색조 글자는 획이 뭉개져 브라우저가 그린 같은 글자보다 흐리다)
+  //   줄이기 = 세로는 고르게 · 가로는 화면의 부화소(R · G · B)까지 (브라우저 · Windows 의 ClearType 과 같은 방식 — Windows 설정을 따른다 · 꺼져 있으면 회색조)
+  //   굵기마다 이름이 붙은 글꼴 — 가변 글꼴의 SemiBold 를 GDI 는 「Pretendard Variable SemiBold」로 본다
   public static class Gdi {
+    public const int K = 6; // 한 픽셀을 가로 6 × 세로 6 으로 (부화소 하나에 가로 둘)
+    static readonly int[] Fir = { 8, 77, 86, 77, 8 }; // 부화소 다섯에 걸친 무게 (합 256 · 색 번짐을 누른다)
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint p, out uint v, uint f);
+    // Windows 의 글자 다듬기 설정: 0 회색조 · 1 ClearType RGB · 2 ClearType BGR
+    public static int Lcd() {
+      try {
+        uint on, type, order;
+        if (!SystemParametersInfo(0x004A, 0, out on, 0) || on == 0) return 0;
+        if (!SystemParametersInfo(0x200A, 0, out type, 0) || type != 2) return 0;
+        if (!SystemParametersInfo(0x2012, 0, out order, 0)) return 1;
+        return order == 0 ? 2 : 1;
+      } catch { return 0; }
+    }
+    // K배로 그린 것(24비트 · 폭 w×K · 높이 h×K)을 w × h 로
+    public static Bitmap Shrink(Bitmap big, int w, int h, int lcd) {
+      Bitmap res = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+      int W = w * K, per = K / 3;
+      System.Drawing.Imaging.BitmapData sd = big.LockBits(new Rectangle(0, 0, W, h * K), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+      byte[] sb = new byte[sd.Stride * sd.Height];
+      Marshal.Copy(sd.Scan0, sb, 0, sb.Length);
+      big.UnlockBits(sd);
+      System.Drawing.Imaging.BitmapData dd = res.LockBits(new Rectangle(0, 0, w, h), System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+      byte[] db = new byte[dd.Stride * h];
+      int[] col = new int[W * 3]; // 열마다 K줄의 합 (채널 B · G · R)
+      for (int y = 0; y < h; y++) {
+        Array.Clear(col, 0, col.Length);
+        for (int j = 0; j < K; j++) {
+          int row = (y * K + j) * sd.Stride;
+          for (int i = 0; i < W * 3; i++) col[i] += sb[row + i];
+        }
+        for (int x = 0; x < w; x++) for (int c = 0; c < 3; c++) {
+          int acc = 0, div;
+          if (lcd == 0) {
+            for (int q = 0; q < K; q++) acc += col[(x * K + q) * 3 + c];
+            div = K * K;
+          } else {
+            // 이 채널의 부화소 자리 (메모리 순서 c: 0 B · 1 G · 2 R) 를 가운데로 부화소 다섯
+            int at = x * K + (lcd == 1 ? 2 - c : c) * per;
+            for (int d = -2; d <= 2; d++) for (int q = 0; q < per; q++) {
+              int X = at + d * per + q;
+              acc += Fir[d + 2] * col[(X < 0 ? 0 : X >= W ? W - 1 : X) * 3 + c];
+            }
+            div = 256 * per * K;
+          }
+          db[y * dd.Stride + x * 3 + c] = (byte)((acc + div / 2) / div);
+        }
+      }
+      Marshal.Copy(db, 0, dd.Scan0, db.Length);
+      res.UnlockBits(dd);
+      return res;
+    }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     public class LOGFONT {
       public int lfHeight, lfWidth, lfEscapement, lfOrientation, lfWeight;
@@ -491,7 +544,7 @@ namespace CSMTray {
     }
     public static IntPtr Font(bool bold, int px) {
       LOGFONT lf = new LOGFONT();
-      lf.lfHeight = -px; lf.lfWeight = bold ? WeightBold : 400; lf.lfCharSet = 1; lf.lfQuality = 4; lf.lfFaceName = bold ? FaceBold : Face; // 회색조 (화면 base.css 의 -webkit-font-smoothing: antialiased 와 같다 · ClearType 은 메모리 그림에서 글자 색이 틀어진다)
+      lf.lfHeight = -px; lf.lfWeight = bold ? WeightBold : 400; lf.lfCharSet = 1; lf.lfQuality = 4; lf.lfFaceName = bold ? FaceBold : Face; // 회색조로 크게 (→ Shrink · GDI 의 ClearType 은 메모리 그림에서 글자 색 · 굵기가 틀어진다)
       return CreateFontIndirect(lf);
     }
     public static int Width(IntPtr dc, IntPtr font, string s) {
@@ -558,6 +611,7 @@ namespace CSMTray {
     public event EventHandler Picked; // 카드를 누름 (✕ 밖)
     public event EventHandler Dismissed; // ✕ · 오른쪽 단추
     int P(float v) { return (int)Math.Round(v * s); }
+    static Rectangle Big(Rectangle r) { return new Rectangle(r.X * Gdi.K, r.Y * Gdi.K, r.Width * Gdi.K, r.Height * Gdi.K); }
     public Card(string title, string body, string time, string url, string key, int kind, bool sticky, string icon, float scale, Palette p) {
       Title = title ?? ""; Body = body ?? ""; Time = time ?? ""; Url = url ?? ""; Key = key ?? ""; Kind = kind; Sticky = sticky; IconName = icon ?? "bell";
       s = scale; pal = p;
@@ -585,8 +639,9 @@ namespace CSMTray {
       try {
         Stack.Fonts(s);
         int tw = W - pad - av - gap - pad;
-        int timeW = Math.Max(Gdi.Width(dc, Stack.FSmall, Time), P(24));
-        lines = Body.Length > 0 ? Gdi.Lines(dc, Stack.FBody, Body, tw, 2) : new string[0];
+        // 글꼴은 K배 크기다 (Gdi.K) — 재는 것도 그 크기로
+        int timeW = Math.Max((Gdi.Width(dc, Stack.FSmall, Time) + Gdi.K - 1) / Gdi.K, P(24));
+        lines = Body.Length > 0 ? Gdi.Lines(dc, Stack.FBody, Body, tw * Gdi.K, 2) : new string[0];
         int titleH = P(22), lineH = P(20);
         int textH = titleH + (lines.Length > 0 ? P(1) + lineH * lines.Length : 0);
         int H = Math.Max(pad + av + pad, pad + textH + pad);
@@ -733,18 +788,23 @@ namespace CSMTray {
             g.DrawImage(ic, ir, 0, 0, ic.Width, ic.Height, GraphicsUnit.Pixel, ia);
           }
         }
-        // 글자 칸: 카드 바탕 위라 불투명 → GDI 로 그려서 붙인다
-        using (Bitmap tb = new Bitmap(rText.Width, rText.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb)) {
-          using (Graphics tg = Graphics.FromImage(tb)) {
+        // 글자 칸: 카드 바탕 위라 불투명 → GDI 로 K배 크게 그려서 줄여 붙인다 (Gdi.Shrink · 붙일 때는 픽셀 그대로)
+        using (Bitmap big = new Bitmap(rText.Width * Gdi.K, rText.Height * Gdi.K, System.Drawing.Imaging.PixelFormat.Format24bppRgb)) {
+          using (Graphics tg = Graphics.FromImage(big)) {
             tg.Clear(pal.Float);
             IntPtr dc = tg.GetHdc();
             try {
-              Gdi.Draw(dc, Stack.FTitle, Title, rTitle, pal.Ink, false);
-              if (!Hover) Gdi.Draw(dc, Stack.FSmall, Time, rTime, pal.Ink4, true);
-              for (int i = 0; i < lines.Length; i++) Gdi.Draw(dc, Stack.FBody, lines[i], rLines[i], pal.Ink2, false);
+              Gdi.Draw(dc, Stack.FTitle, Title, Big(rTitle), pal.Ink, false);
+              if (!Hover) Gdi.Draw(dc, Stack.FSmall, Time, Big(rTime), pal.Ink4, true);
+              for (int i = 0; i < lines.Length; i++) Gdi.Draw(dc, Stack.FBody, lines[i], Big(rLines[i]), pal.Ink2, false);
             } finally { tg.ReleaseHdc(dc); }
           }
-          g.DrawImageUnscaled(tb, rText.X, rText.Y);
+          using (Bitmap tb = Gdi.Shrink(big, rText.Width, rText.Height, Gdi.Lcd())) {
+            InterpolationMode im = g.InterpolationMode;
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.DrawImage(tb, new Rectangle(rText.X, rText.Y, rText.Width, rText.Height), 0, 0, rText.Width, rText.Height, GraphicsUnit.Pixel);
+            g.InterpolationMode = im;
+          }
         }
         // ✕ (올렸을 때 · 시각 자리)
         if (Hover) {
@@ -844,9 +904,9 @@ namespace CSMTray {
     public static void Fonts(float s) {
       if (FTitle != IntPtr.Zero && fontScale == s) return;
       foreach (IntPtr f in new IntPtr[] { FTitle, FBody, FSmall }) if (f != IntPtr.Zero) Gdi.DeleteObject(f);
-      FTitle = Gdi.Font(true, (int)Math.Round(15 * s));
-      FBody = Gdi.Font(false, (int)Math.Round(14 * s));
-      FSmall = Gdi.Font(false, (int)Math.Round(12 * s));
+      FTitle = Gdi.Font(true, (int)Math.Round(15 * s) * Gdi.K);
+      FBody = Gdi.Font(false, (int)Math.Round(14 * s) * Gdi.K);
+      FSmall = Gdi.Font(false, (int)Math.Round(12 * s) * Gdi.K);
       fontScale = s;
     }
     // 아이콘 = 흰 선 PNG (tools/make-icons.js) · 그 크기 이상 중 가장 작은 것
