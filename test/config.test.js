@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { buildConfig, loadConfig, ConfigError, merge, resolveConfigPath, ROOT } = require('../src/config.js');
+const { tmp } = require('./helpers.js');
 
 test('예시 config.example.json · 개발 config.dev.json 이 검사를 통과한다 · 이 PC 의 config.json 은 있을 때만 (저장소에 없다)', (t) => {
   const ex = loadConfig(path.join(ROOT, 'config.example.json'));
@@ -22,12 +23,24 @@ test('예시 config.example.json · 개발 config.dev.json 이 검사를 통과�
   assert.ok(dev.defaultSlots.every((s) => s.id.startsWith('slot-')));
   const file = path.join(ROOT, 'config.json');
   if (!fs.existsSync(file)) return t.skip('config.json 없음');
-  const prod = loadConfig(file);
-  assert.equal(prod.allowLocalUi, false);
-  assert.ok(prod.allowedLogins.length > 0 && prod.allowedHosts.length > 0);
-  assert.equal(prod.defaultSlots[0].protected, true);
-  assert.equal(loadConfig(path.join(ROOT, 'config.monitor.json')).dryRun, true, '확인용 데몬은 언제나 dry-run');
-  assert.notEqual(dev.dataDir, prod.dataDir);
+  checkPcConfig(file, dev);
+});
+
+/** 그 PC 의 config.json 에 대고 볼 것 — 저장소에 없고 PC 마다 다르다 (접속 방식 · 로그인 · 슬롯은 묻지 않는다)
+ *  검사를 통과한다 · 그것을 바탕으로 하는 확인용 설정은 dry-run · 샌드박스와 자료 폴더가 다르다 */
+function checkPcConfig(file, dev) {
+  const pc = loadConfig(file);
+  assert.equal(loadConfig(path.join(path.dirname(file), 'config.monitor.json')).dryRun, true, '확인용 데몬은 언제나 dry-run');
+  assert.notEqual(dev.dataDir, pc.dataDir, '샌드박스는 자료 폴더를 따로 쓴다');
+}
+
+test('PC 의 config.json 에 대고 보는 것은 접속 방식 · 슬롯과 무관하다 — 로컬 모드 · 보호 슬롯 없는 PC 에서도 통과 (2026-11-30 전에는 Tailscale · 보호 슬롯을 가정해 그런 PC 에서 실패했다)', (t) => {
+  const dir = tmp(t, 'csm-pc-');
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ access: 'local', workspace: dir, defaultSlots: [{ id: 'api', title: 'api', dir: 'proj/api' }] }));
+  fs.copyFileSync(path.join(ROOT, 'config.monitor.json'), path.join(dir, 'config.monitor.json'));
+  const pc = loadConfig(path.join(dir, 'config.json'));
+  assert.deepEqual([pc.access, pc.allowedLogins, pc.allowedHosts, !!pc.defaultSlots[0].protected], ['local', [], [], false], '시험 준비: Tailscale 도 보호 슬롯도 없는 PC');
+  checkPcConfig(path.join(dir, 'config.json'), loadConfig(path.join(ROOT, 'config.dev.json')));
 });
 
 test('기본값과 합치고 경로를 절대경로로 바꾼다', () => {

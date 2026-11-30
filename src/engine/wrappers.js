@@ -117,7 +117,9 @@ class Wrappers {
   observe(slot, ent, live) {
     const m = this.m;
     const st = m.state.slots[slot.id];
-    const aliveOf = (pid, start) => !!(st && pid && start && live.get(pid) && live.get(pid).alive);
+    // 생존 확인에 없는 pid = 이 점검이 도는 사이에 등록된 것 (등록하면서 방금 프로세스를 봤다) → 살아 있다
+    //   없다고 「닫힘」으로 보면 방금 받은 래퍼 · 셸 pid 를 지운다 (여러 탭이 한꺼번에 뜰 때 · FINDINGS 10.57)
+    const aliveOf = (pid, start) => !!(st && pid && start && (!live.has(pid) || live.get(pid).alive));
     const wrapperAlive = aliveOf(st && st.wrapperPid, st && st.wrapperStart);
     if (st && st.wrapperPid && !wrapperAlive && st.wrapperStart) {
       st.wrapperPid = null; // 래퍼 탭이 닫혔다 · 셸 탭이면 띄우는 프로그램이 끝났다

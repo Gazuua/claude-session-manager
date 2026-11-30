@@ -111,6 +111,34 @@ test('셸 탭 등록: 띄우는 프로그램의 부모(셸)를 받아 둔다 —
   assert.equal((x.state.slots.zz || {}).shellPid, undefined);
 });
 
+test('점검이 도는 사이에 등록된 탭은 그 점검이 지우지 않는다 — 생존 확인에 없던 pid 는 「닫힘」이 아니다 (전체 켜기 직후 shellPid 가 비던 것 · 2026-11-30)', async (t) => {
+  const x = world(t);
+  x.state.slots.b = { sessionId: x.sid.b, launchedSpec: FABLE }; // b: 탭이 막 열렸다 — 아직 등록 전
+  const wp = x.spawnProc('node', 301);
+  // 점검이 생존 확인(PowerShell)을 기다리는 사이에 그 탭의 띄우는 프로그램이 데몬에 묻는다 (여러 탭이 한꺼번에 뜰 때 흔하다)
+  const check = x.mon.liveness.check;
+  let asked = false;
+  x.mon.liveness.check = async (es) => {
+    const out = await check(es);
+    if (!asked) {
+      asked = true;
+      await x.mon.plan({ slot: 'b', phase: 'start', wrapperPid: wp, shellPid: 301 });
+    }
+    return out;
+  };
+  await x.mon.tick();
+  const b = x.state.slots.b;
+  assert.deepEqual([b.shellPid, b.shellStart, b.wrapperPid, b.wrapperStart], [301, start(301), wp, start(wp)], '등록한 그대로');
+  assert.equal(x.view('b').tab, true, '그 점검의 화면에도 탭이 있다');
+  await x.mon.tick();
+  assert.deepEqual([b.shellPid, b.wrapperPid, x.view('b').tab], [301, wp, true], '다음 점검부터는 생존 확인으로');
+  // 닫힌 탭은 전처럼 지운다 (생존 확인이 「없다」고 한 것)
+  x.alive.delete(301);
+  x.alive.delete(wp);
+  await x.mon.tick();
+  assert.deepEqual([b.shellPid, b.shellStart, b.wrapperPid, x.view('b').tab], [null, null, null, false]);
+});
+
 test('claude 를 끝내면 탭은 남는다: 꺼짐 · 탭 있음 · 적용 대기 아님 — 사용자가 끝낸 탭에 스스로 띄우지 않는다', async (t) => {
   const x = world(t);
   await x.mon.tick();
