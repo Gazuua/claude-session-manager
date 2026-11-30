@@ -39,7 +39,7 @@ Windows Terminal 탭에 띄워 둔 Claude Code 세션 여러 개를 데몬 하�
 | 알림 | Web Push — 내용 암호화(RFC 8291)와 VAPID 서명(RFC 8292)을 `node:crypto`로 직접 |
 | Windows | Windows Terminal(`wt.exe`), PowerShell 7(탭의 셸), CIM(프로세스 조회), `WriteConsoleInputW`(탭에 키 넣기) |
 | 외부 노출 | Tailscale serve. 서버는 127.0.0.1에만 엽니다 |
-| 시험 | `node:test` 492개, Edge headless로 화면 검사(DevTools 프로토콜) |
+| 시험 | `node:test` 496개, Edge headless로 화면 검사(DevTools 프로토콜) |
 
 JavaScript 약 12,000줄(데몬 7,800, 화면 2,800, 탭 · 도구 1,600), 시험 8,900줄. 그 밖에 화면 CSS · HTML 2,200줄, PowerShell(탭 · 트레이) 1,700줄, 안드로이드 앱(Java) 900줄.
 

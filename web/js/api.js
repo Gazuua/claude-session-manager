@@ -1,9 +1,15 @@
 /* 서버와 주고받기 (SPEC 14.5 · 14.6 · 15): GET · POST (X-CSM-Request 머리) · 5초마다 새로 읽기 · 자원 화면은 고른 주기로 (기본 1초) · 로그 더 보기 */
-import { ui, data, net, isPhone } from './state.js';
+import { ui, data, net, isPhone, webStale, appBridge } from './state.js';
 import { render } from './frame.js';
 
+/** 읽기는 10초까지만 기다린다 — 멎은 연결에 걸린 요청이 다음 읽기를 막지 않게 (전에는 끝없이 기다렸다 · FINDINGS 10.61) */
+export const GET_TIMEOUT_MS = 10_000;
+const timeLimit = () => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? { signal: AbortSignal.timeout(GET_TIMEOUT_MS) } : {});
+/** 앱 안에서 다시 보인 뒤 이 시간 안에 화면 파일이 바뀐 것을 알면 스스로 새로 받는다 (그 뒤에는 다음에 열 때) */
+const RESUME_RELOAD_MS = 5000;
+
 export async function getJson(url) {
-  const r = await fetch(url, { headers: { 'X-CSM-Request': '1' }, cache: 'no-store', credentials: 'same-origin' });
+  const r = await fetch(url, { headers: { 'X-CSM-Request': '1' }, cache: 'no-store', credentials: 'same-origin', ...timeLimit() });
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
 }
@@ -34,8 +40,10 @@ export async function loadFolders() {
 export async function poll() {
   if (net.inflight) return;
   net.inflight = true;
+  const t0 = Date.now();
   try {
     data.status = await getJson('api/status');
+    if (net.web === null) net.web = data.status.web || '';
     if (ui.tab === 'log') await loadEvents(false);
     if (ui.tab === 'folders') await loadFolders();
     if (ui.tab === 'sessions' && !isPhone()) {
@@ -46,11 +54,28 @@ export async function poll() {
     }
     net.ok = Date.now();
   } catch {
-    net.fail = Date.now();
+    if (t0 >= net.shownAt) net.fail = Date.now(); // 뒤에 가 있던 사이 멎은 옛 요청의 실패는 끊김으로 세지 않는다
   } finally {
     net.inflight = false;
   }
+  // 앱 안: 다시 보인 직후에 화면 파일이 바뀐 것을 알았으면 새로 받는다 (열린 창이 없을 때만 · 그 밖에는 다음에 열 때 · SPEC 14.14)
+  if (webStale() && appBridge() && Date.now() - net.shownAt < RESUME_RELOAD_MS && !ui.layer && !ui.menu) {
+    location.reload();
+    return;
+  }
   render();
+  if (net.again) {
+    net.again = false;
+    poll();
+  }
+}
+
+/** 다시 보였을 때 (앱을 다시 열었다 · 뒤에 있던 탭): 지금 읽는다 — 진행 중인 읽기(뒤에 가 있던 사이 멎었을 수 있다)가 있으면 그것이 끝나는 대로 한 번 더
+ *  첫 답이 오기 전에는 종합 등이 「끊김」이 아니라 「연결 중」이다 (frame.js syncText) */
+export function pollFresh() {
+  net.shownAt = Date.now();
+  if (net.inflight) net.again = true;
+  else poll();
 }
 
 /** 동작을 보낸 뒤: 바로 한 번 · 1초 · 3초 뒤에 한 번씩 더 읽는다 — 그 결과(다시 뜨는 중 · 떴음)가 다음 5초 읽기를 기다리지 않게 */

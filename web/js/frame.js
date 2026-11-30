@@ -53,6 +53,8 @@ function buildFrame(phone) {
 function syncText() {
   const now = Date.now();
   if (!net.ok) return net.fail ? ['bad', '끊김', ''] : ['busy', '연결 중', ''];
+  // 다시 보인 직후 (앱을 다시 열었다 · 뒤에 있던 탭): 첫 답이 오기 전에는 끊김이 아니다
+  if (net.shownAt > net.ok && net.shownAt >= net.fail && now - net.shownAt < POLL_MS * 3) return ['busy', '연결 중', ''];
   if (net.fail > net.ok || now - net.ok > POLL_MS * 3) return ['bad', '끊김', ''];
   const m = masterOf(alertsOf(data.status));
   return [m.lv, m.n ? `확인 ${m.n}` : '정상', `연결 · ${Math.max(1, Math.round((now - net.ok) / 1000))}초 전`];

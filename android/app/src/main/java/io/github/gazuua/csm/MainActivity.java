@@ -40,6 +40,7 @@ public class MainActivity extends Activity {
     private static final String OFFLINE = "file:///android_asset/offline.html";
     private static final int BG_LIGHT = 0xFFFAF9F6, BG_DARK = 0xFF232220; // web/tokens.css 의 --bg
     private static final int REQ_NOTIFY = 1;
+    private static final String RESUME_JS = "(function(){try{return !!(window.csmResume&&window.csmResume())}catch(e){return false}})()";
 
     private FrameLayout root;
     private WebView web;
@@ -98,14 +99,28 @@ public class MainActivity extends Activity {
         changed(); // 설정 화면에서 돌아옴 (알림 권한 · 배터리 제한이 바뀌었을 수 있다)
     }
 
-    /** 대시보드의 그 화면을 연다 (알림에서 오면 #log 같은 탭 · #settings/push 같은 설정의 항목 · 같은 문서면 화면만 바뀐다) */
+    /**
+     * 대시보드의 그 화면을 연다 (알림에서 오면 #log 같은 탭 · #settings/push 같은 설정의 항목)
+     * 이미 떠 있는 대시보드는 다시 받지 않는다 (FINDINGS 10.61 — 전에는 열 때마다 화면 파일 전체를 받느라 그동안 빈 화면이었다):
+     * 화면이 「그대로 써도 된다」고 답할 때만 (window.csmResume · 그린 적이 있고 화면 파일이 그대로) — 그때는 탭만 옮긴다 (같은 문서 → 화면만 바뀐다)
+     * 답이 없거나 아니라고 하면 (못 그린 화면 · 옛 화면 파일 · 옛 대시보드) 새로 받는다
+     */
     private void open(Intent intent) {
         if (Net.SERVER.isEmpty()) {
             web.loadUrl(OFFLINE);
             return;
         }
-        String hash = intent == null ? null : intent.getStringExtra(EXTRA_HASH);
-        web.loadUrl(Net.SERVER + "/" + (hash != null && hash.matches("#[a-z]+(/[a-z]+)?") ? hash : ""));
+        String h = intent == null ? null : intent.getStringExtra(EXTRA_HASH);
+        final String hash = h != null && h.matches("#[a-z]+(/[a-z]+)?") ? h : "";
+        final String url = Net.SERVER + "/" + hash;
+        String at = web.getUrl();
+        if (at == null || !Net.isServer(Uri.parse(at))) {
+            web.loadUrl(url); // 처음 · 못 닿을 때 화면
+            return;
+        }
+        web.evaluateJavascript(RESUME_JS, v -> {
+            if (!"true".equals(v) || !hash.isEmpty()) web.loadUrl(url);
+        });
     }
 
     private void applyTheme(boolean dark) {

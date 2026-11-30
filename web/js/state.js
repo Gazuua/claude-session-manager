@@ -99,7 +99,10 @@ export const tabFromHash = () => routeFromHash()[0];
 // ordering = 순서 편집 중 (SPEC 12.6) · dragging = 줄을 끄는 중 · orderIds = 저장이 끝날 때까지 그릴 순서 · orderChanged = 이번 편집에서 바꿈 · focusGrip = 키로 옮기던 손잡이
 export const ui = { tab: tabFromHash(), logKind: 'all', layer: null, menu: null, lastFocus: null, folderDir: '', push: { supported: false, permission: 'default', id: null, busy: false, app: false, update: null }, ordering: false, dragging: false, orderIds: null, orderChanged: false, focusGrip: null, group: savedGroup(), sel: null, setPage: routeFromHash()[1], setPushed: false, subPushed: false, resSort: 'mem', resHover: null, resEvery: savedResEvery(), pressAt: 0 }; // group = 세션 화면에서 보는 묶음 (SPEC 12.7 · null = 전체) · sel = PC 세션 화면에서 고른 세션 (오른쪽 열의 상세 · null = 로그) · setPage = 설정에서 보고 있는 항목 (null = 폰 첫 화면 · PC 는 첫 항목) · setPushed = 폰에서 눌러 들어왔다 (주소 기록에 첫 화면이 있다 → 나갈 때 뒤로)
 export const data = { status: null, events: null, eventsMore: [], eventsEnd: false, recent: null, folders: null, slotLog: null, res: null }; // slotLog = { id, events } 고른 세션의 로그 (PC 상세)
-export const net = { ok: 0, fail: 0, inflight: false, resBusy: false, resAt: 0 };
+// web = 이 화면이 받은 화면 파일의 버전 (첫 상태의 web) · shownAt = 다시 보인 때 (앱을 다시 열었다 · 뒤에 있던 탭) · again = 진행 중인 읽기가 끝나면 한 번 더
+export const net = { ok: 0, fail: 0, inflight: false, resBusy: false, resAt: 0, web: null, shownAt: 0, again: false };
+/** 화면 파일이 바뀌었나 (서버의 버전 ≠ 이 화면이 받은 버전) — 앱은 다시 열 때 이것을 보고 새로 받는다 (SPEC 14.14) */
+export const webStale = () => !!(data.status && data.status.web && net.web && data.status.web !== net.web);
 
 export const isPhone = () => window.matchMedia('(max-width: 700px)').matches;
 export const slotOf = (id) => (data.status ? data.status.slots.find((v) => v.id === id) : null);

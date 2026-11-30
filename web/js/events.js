@@ -1,10 +1,10 @@
 /* 누름 · 키 · 주소 (SPEC 14.4): 문서 하나에 듣는 함수를 달고 data-* 로 나눈다
  * data-tab = 탭 · data-kind = 로그 종류 · data-theme = 테마 · data-rsr = 이어서 진행 · data-act = 동작 (창 안이면 창의 동작)
  * 메뉴(폰 아래 시트 · PC 펼침)의 줄은 본문의 같은 이름 동작으로 간다 — 세션 하나 · 전체 메뉴가 같은 이름을 쓴다 (screens/sessions.js) */
-import { ui, data, scopeSlots, slotOf, setResEvery } from './state.js';
-import { poll, loadFolders } from './api.js';
+import { ui, data, scopeSlots, slotOf, setResEvery, webStale } from './state.js';
+import { poll, pollFresh, loadFolders } from './api.js';
 import { setTab, route, openSetPage, closeSetPage, chartHover } from './nav.js';
-import { render, openLayer, closeLayer, renderLayer, frameKind, resetFrame } from './frame.js';
+import { render, updateTop, openLayer, closeLayer, renderLayer, frameKind, resetFrame } from './frame.js';
 import {
   setLogKind,
   moreEvents,
@@ -457,6 +457,15 @@ export function bindEvents() {
     poll();
   });
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) poll();
+    if (document.hidden) return;
+    pollFresh();
+    updateTop();
   });
+  // 앱이 다시 열릴 때 묻는다 (SPEC 14.14 · FINDINGS 10.61): 이 화면을 그대로 써도 되나 — 그린 적이 있고 화면 파일이 그대로면 true (지금 한 번 읽는다) · 아니면 앱이 새로 받는다
+  window.csmResume = () => {
+    if (!data.status || webStale()) return false;
+    pollFresh();
+    updateTop();
+    return true;
+  };
 }

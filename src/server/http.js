@@ -2,6 +2,7 @@
 /* 웹 서버 (SPEC 14.6 · 15): 127.0.0.1 에만 묶는다 · 정해 둔 파일과 API 만 · CORS 없음 */
 const http = require('node:http');
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 const path = require('node:path');
 const { hostOk, identify, SEC_HEADERS } = require('./security.js');
 
@@ -56,15 +57,43 @@ function send(res, code, body, type, extra = {}) {
 
 const json = (res, code, obj) => send(res, code, JSON.stringify(obj), 'application/json; charset=utf-8', { 'Cache-Control': 'no-store' });
 
-function serveStatic(res, [file, type]) {
+/** 파일 내용의 꼬리표 (ETag) · 요청이 가진 꼬리표와 같은가 (If-None-Match · 여럿 · W/ 붙은 것도) */
+const tagOf = (buf) => `"${crypto.createHash('sha1').update(buf).digest('base64url').slice(0, 20)}"`;
+const sameTag = (header, tag) => String(header || '').split(',').some((x) => x.trim().replace(/^W\//, '') === tag);
+
+/** 화면 파일 묶음의 버전 (이름 · 크기 · 고친 시각) — 떠 있는 화면이 자기가 옛것인지 안다 (앱은 그때만 새로 받는다 · SPEC 14.14) · 3초 동안은 다시 재지 않는다 */
+const webVer = { at: 0, v: '' };
+function webVersion(now = Date.now()) {
+  if (webVer.v && now >= webVer.at && now - webVer.at < 3000) return webVer.v;
+  const h = crypto.createHash('sha1');
+  for (const file of new Set([...STATIC.values()].map((x) => x[0]))) {
+    let st = null;
+    try {
+      st = fs.statSync(path.join(WEB, file));
+    } catch {
+      // 없는 파일도 버전의 일부다
+    }
+    h.update(`${file}:${st ? `${st.size}:${Math.round(st.mtimeMs)}` : '-'}\n`);
+  }
+  webVer.at = now;
+  webVer.v = h.digest('base64url').slice(0, 12);
+  return webVer.v;
+}
+
+/** 정해 둔 화면 파일 하나 — 안 바뀐 파일은 다시 보내지 않는다 (ETag → 304 · 전에는 열 때마다 35개 · 290KB 를 다시 보냈다 · FINDINGS 10.61) */
+function serveStatic(req, res, [file, type]) {
   let buf;
   try {
     buf = fs.readFileSync(path.join(WEB, file));
   } catch {
     return json(res, 404, { error: 'not found' });
   }
-  const cache = type === T.woff2 ? 'public, max-age=604800' : 'no-cache';
-  return send(res, 200, buf, type, { 'Cache-Control': cache });
+  const head = { 'Cache-Control': type === T.woff2 ? 'public, max-age=604800' : 'no-cache', ETag: tagOf(buf) };
+  if (sameTag(req.headers['if-none-match'], head.ETag)) {
+    res.writeHead(304, { ...SEC_HEADERS, ...head });
+    return res.end();
+  }
+  return send(res, 200, buf, type, head);
 }
 
 /** 안드로이드 앱 파일 (SPEC 14.14): tools/apk.js 가 <dataDir>/app/csm.apk 로 둔다 — 설정 화면의 「받기」 (신원 확인 뒤에만) */
@@ -144,7 +173,7 @@ function createServer({ cfg, api, onError = () => {} }) {
       if (url.pathname.startsWith('/internal/')) return api.internal ? await api.internal(req, res, url, { json, readBody }) : json(res, 404, { error: 'not found' });
       const who = identify(req, cfg);
       if (!who.ok) return json(res, 403, { error: 'forbidden' });
-      if (req.method === 'GET' && STATIC.has(url.pathname)) return serveStatic(res, STATIC.get(url.pathname));
+      if (req.method === 'GET' && STATIC.has(url.pathname)) return serveStatic(req, res, STATIC.get(url.pathname));
       if (req.method === 'GET' && url.pathname === '/apk') return serveApk(res, cfg);
       if (url.pathname.startsWith('/api/')) {
         const table = req.method === 'GET' ? api.get : req.method === 'POST' ? api.post : null;
@@ -168,4 +197,4 @@ function createServer({ cfg, api, onError = () => {} }) {
   return server;
 }
 
-module.exports = { createServer, readBody, json, STATIC };
+module.exports = { createServer, readBody, json, STATIC, webVersion };
