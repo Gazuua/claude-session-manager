@@ -1,5 +1,5 @@
 'use strict';
-/* 대시보드 슬롯 동작 (SPEC 6.5 · 8 · 11 · 12 · 14.2): 설정 · 재시작 · 지금 압축 · 켜기 · 끄기 · 빼기 · 추가 · 빠진 세션 띄우기
+/* 대시보드 슬롯 동작 (SPEC 6.5 · 8 · 11 · 12 · 14.2): 설정 · 재시작 (하나 · 전체) · 지금 압축 · 켜기 · 끄기 · 빼기 · 추가 · 빠진 세션 띄우기
  * API(server/api.js)가 값을 검사한 뒤 부른다 — 여기서도 한 번 더 본다 (폴더는 후보에서만 · id 는 서버가 만든다)
  * 폴더와 대화 기록은 어떤 경우에도 지우지 않는다 (SPEC 12)
  * 꺼 둠 (SPEC 12.4 · slots.json 의 parked): 대시보드에서 끈 세션 · 바로 띄우지 않고 넣은 폴더 — 켜기 전까지 스스로 띄우지 않는다 */
@@ -122,6 +122,25 @@ class SlotActions {
     const job = m.restarter.enqueue({ slot: id, reason: compact ? '압축' : '수동 재시작', ...(compact ? { firstInput: 'compact' } : { bySetting: true }), when: now ? 'now' : 'idle', user: true });
     m.kick();
     return { ok: true, queued: job.id, when: job.when };
+  }
+
+  /** 전체 재시작 (SPEC 8 · 14.4 · 사용자 요청 2026-11-30): 관리 탭으로 떠 있는 세션을 모두 다시 띄운다 — 세션 하나의 재시작과 같다 (사용자가 누른 것 · 이어서 진행은 설정대로)
+   *  쉬는 세션은 바로 · 작업 중인 세션은 when 대로 (idle = 쉴 때 · now = 지금 끊고) · 꺼진 세션 · 기존 탭은 빼고 · 보호 슬롯도 한다 (끄는 것이 아니다) · 로그는 한 줄 */
+  async restartAll({ when = 'idle', group } = {}) {
+    const m = this.m;
+    const pool = this.scoped(group);
+    if (!pool) return { ok: false, status: 404, error: 'group' };
+    await m.tick(); // 작업 중 · 쉼이 그새 바뀌었을 수 있다 (마지막 점검은 몇 초 전 것 · commands.js 와 같다)
+    const targets = pool.filter((s) => {
+      const v = m.viewById(s.id);
+      return v && v.tab && v.running && v.wrapper;
+    });
+    if (!targets.length) return { ok: false, status: 409, error: 'none' };
+    const waiting = targets.filter((s) => when !== 'now' && m.viewById(s.id).busy).map((s) => s.id);
+    for (const s of targets) m.restarter.enqueue({ slot: s.id, reason: '수동 재시작', bySetting: true, when: waiting.includes(s.id) ? 'idle' : 'now', user: true });
+    m.events.append({ kind: 'restart', action: `${group || '전체'} 재시작`, text: `${targets.map((s) => s.title).join(' ')}${waiting.length ? ` · 쉴 때 ${waiting.length}` : ''}` });
+    m.kick();
+    return { ok: true, queued: targets.map((s) => s.id), waiting };
   }
 
   /** 빼기 (SPEC 12.3): 목록에서만 · 세션도 종료(쉴 때만) */

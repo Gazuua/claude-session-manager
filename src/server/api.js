@@ -265,6 +265,13 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
         if (!needConfirm(b)) return bad('confirm', 428);
         return out(await monitor.slotsOff({ group: groupOf(b) }));
       }),
+      // 전체 재시작 (SPEC 8 · 14.4 · 14.6): 언제나 confirm 필요 · when = 작업 중인 세션을 쉴 때(기본) · 지금 → { ok, queued: [슬롯 id], waiting: [쉴 때를 기다리는 슬롯 id] }
+      '/api/slots/restart': post(async ({ body: b }) => {
+        if (groupOf(b) === false) return bad('group');
+        if (b.when !== undefined && b.when !== 'idle' && b.when !== 'now') return bad('when');
+        if (!needConfirm(b)) return bad('confirm', 428);
+        return out(await monitor.restartAll({ when: b.when || 'idle', group: groupOf(b) }));
+      }),
       // 묶음 (SPEC 12.7): {name, slots: [슬롯 id], old?} = 묶기 · 고치기 · {name: null, old} = 풀기 — 바로 (목록 값만 · 되돌리기 쉽다)
       '/api/groups': post(async ({ body: b }) => {
         if (b.name !== null && typeof b.name !== 'string') return bad('name');

@@ -19,6 +19,7 @@ import {
   confirmShellKill,
   confirmMode,
   confirmRestart,
+  confirmRestartAll,
   confirmCompact,
   openAllDialog,
   saveAll,
@@ -166,6 +167,9 @@ function onPageClick(el, a, id) {
     // 전체 (세션 카드 머리 「전체」)
     case 'all-edit':
       openAllDialog();
+      break;
+    case 'all-restart':
+      confirmRestartAll();
       break;
     case 'all-on':
       confirmPowerAll('on');

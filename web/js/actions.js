@@ -5,7 +5,7 @@ import { ui, data, POLICY, WIN, RESUME_RS, modelName, policyName, slotOf, scopeN
 import { esc, tokens, runFor } from './fmt.js';
 import { postJson, poll, pollSoon, loadEvents } from './api.js';
 import { render, openLayer, closeLayer, renderLayer, toast } from './frame.js';
-import { cmdTargets } from './screens/menus.js';
+import { cmdTargets, restartTargets } from './screens/menus.js';
 import { KEEP } from './dialogs.js';
 
 /** 자동 압축 ↔ 한 줄 고르기 값 (auto · 200k · 500k · 1m · off — 설정 창 셋 · PC 표의 고르기 칸이 같이 쓴다)
@@ -232,6 +232,40 @@ export function confirmRestart(id) {
   if (!v) return;
   const detail = `띄운 프로그램도 종료${v.busy ? ' · <span class="st-bad">작업 중 · 지금 끊김</span>' : ''}`;
   openLayer({ kind: 'confirm', title: `${v.title} 세션 재시작`, detail, ok: '재시작', run: () => act(postJson(`api/slots/${encodeURIComponent(id)}/restart`, { confirm: true, now: true }), `세션 재시작 · ${v.title}`, `세션 재시작 실패 · ${v.title}`) });
+}
+
+/** 전체 재시작 (SPEC 8 · 14.4 · 2026-11-30): 「전체」 메뉴 — 떠 있는 세션을 모두 다시 띄운다 (묶음을 보고 있으면 그 묶음만)
+ *  쉬는 세션은 바로 · 작업 중인 세션이 있으면 쉴 때(기본) · 지금을 고른다 (지금이면 경고 · 빨강) */
+export function confirmRestartAll() {
+  const list = restartTargets();
+  if (!list.length) {
+    toast('대상 없음');
+    return;
+  }
+  const g = scopeName();
+  const head = g || '전체';
+  const busy = list.filter((v) => v.busy).length;
+  const n = `작업 중 <span class="num">${busy}</span>개`;
+  const L = {
+    kind: 'confirm',
+    title: `${head} 재시작`,
+    seg: busy
+      ? {
+          options: [
+            ['idle', '쉴 때'],
+            ['now', '지금'],
+          ],
+          value: 'idle',
+        }
+      : null,
+    detail: (x) => `${list.map((v) => esc(v.title)).join(' · ')}<br>띄운 프로그램도 종료${busy ? `<br>${x.seg.value === 'now' ? `<span class="st-bad">${n} · 지금 끊김</span>` : `${n} · 쉴 때`}` : ''}`,
+    ok: '재시작',
+    get danger() {
+      return !!busy && this.seg.value === 'now';
+    },
+    run: () => act(postJson('api/slots/restart', { confirm: true, when: L.seg ? L.seg.value : 'now', ...(g ? { group: g } : {}) }), `${head} 재시작 · ${list.length}`, (r) => `${head} 재시작 안 함 · ${(r.body && r.body.error) || '실패'}`),
+  };
+  openLayer(L);
 }
 
 export function confirmCompact(id) {

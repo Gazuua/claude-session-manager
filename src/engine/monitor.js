@@ -387,6 +387,9 @@ class Monitor {
   requestRestart(id, o) {
     return this.actions.requestRestart(id, o);
   }
+  restartAll(o) {
+    return this.actions.restartAll(o);
+  }
   removeSlot(id, o) {
     return this.actions.remove(id, o);
   }

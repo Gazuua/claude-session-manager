@@ -492,3 +492,42 @@ test('꺼 둔 세션도 재부팅 · 배치 때 탭 자리는 연다 — 탭은 
   assert.deepEqual([pm.action, x.saved('c').parked], ['run', undefined]);
   assert.deepEqual(x.evs().find((e) => e[0] === '켜기' && e[1] === 'c'), ['켜기', 'c', '탭에서']);
 });
+
+test('전체 재시작: 떠 있는 관리 세션 모두 (보호 슬롯도) · 쉬는 세션은 바로 · 작업 중인 세션은 쉴 때(기본) 또는 지금 · 꺼진 세션은 빼고 · 로그 한 줄', async (t) => {
+  const x = world(t);
+  await x.mon.tick();
+  const b = await x.press('b', 301); // b 도 띄운다 (작업 중)
+  x.session(b.cp, 'b', { sessionId: b.sessionId, status: 'busy' });
+  const p = await x.newTab('p'); // 보호 슬롯도 떠 있다
+  await x.mon.tick();
+  assert.deepEqual(['a', 'b', 'c', 'p'].map((id) => [x.view(id).running, x.view(id).busy]), [[true, false], [true, true], [false, false], [true, false]], '시험 준비');
+
+  // 쉴 때 (기본): 쉬는 a · p 는 바로 · 작업 중인 b 는 기다린다 · 꺼진 c 는 대상이 아니다
+  assert.deepEqual(await x.mon.restartAll(), { ok: true, queued: ['a', 'b', 'p'], waiting: ['b'] });
+  await x.mon.tick();
+  assert.deepEqual(x.calls.kills, [100, p.cp], '한 점검에서 한꺼번에');
+  assert.deepEqual(x.evs().filter((e) => /재시작/.test(e[0])), [['전체 재시작', null, 'a b p · 쉴 때 1']]);
+  assert.equal(x.state.slots.a.restartIntent.reason, '수동 재시작');
+  // b 가 쉬게 되면 그때
+  x.session(b.cp, 'b', { sessionId: b.sessionId, status: 'idle' });
+  await x.next();
+  assert.deepEqual(x.calls.kills, [100, p.cp, b.cp]);
+
+  // 지금: 작업 중이어도 바로
+  const y = world(t);
+  await y.mon.tick();
+  const yb = await y.press('b', 301);
+  y.session(yb.cp, 'b', { sessionId: yb.sessionId, status: 'busy' });
+  await y.mon.tick();
+  assert.deepEqual(await y.mon.restartAll({ when: 'now' }), { ok: true, queued: ['a', 'b'], waiting: [] });
+  await y.mon.tick();
+  assert.deepEqual(y.calls.kills, [100, yb.cp]);
+
+  // 대상이 없으면 · 없는 묶음이면
+  const z = world(t);
+  z.alive.delete(100);
+  await z.mon.tick();
+  assert.deepEqual(await z.mon.restartAll(), { ok: false, status: 409, error: 'none' });
+  assert.deepEqual(await z.mon.restartAll({ group: 'nope' }), { ok: false, status: 404, error: 'group' });
+  assert.deepEqual(z.calls.kills, []);
+});

@@ -30,6 +30,7 @@ function fakeMonitor() {
     slotOff: rec('off'),
     slotsOn: rec('on-all', { ok: true, done: ['a'], failed: [] }),
     slotsOff: rec('off-all', { ok: true, done: ['a'], failed: [] }),
+    restartAll: rec('restart-all', { ok: true, queued: ['a'], waiting: [] }),
     addSlot: rec('add', { ok: true, id: 'x' }),
     reorderSlots: rec('order', { ok: true, changed: true }),
     setResumeOnBoot: rec('boot'),
@@ -257,6 +258,17 @@ test('전체 켜기 · 끄기 (SPEC 12.4): 켜기는 바로 · 끄기는 confirm
   assert.equal((await call('/api/slots/off', { confirm: true }, { 'x-csm-request': undefined })).status, 403, 'CSRF');
   assert.equal((await call('/api/slots/on/off', { confirm: true })).status, 200, '이름이 on 인 슬롯 하나를 끄는 경로');
   assert.deepEqual(mon.calls.at(-1), ['off', 'on']);
+  // 전체 재시작 (SPEC 8 · 14.4): 언제나 confirm · when 은 idle(기본) · now · 묶음 하나만
+  const n = mon.calls.length;
+  assert.equal((await call('/api/slots/restart', {})).status, 428);
+  assert.equal((await call('/api/slots/restart', { confirm: true, when: 'later' })).status, 400);
+  assert.equal(mon.calls.length, n, '확인 · 값 검사를 통과하기 전에는 부르지 않는다');
+  assert.deepEqual((await call('/api/slots/restart', { confirm: true })).body, { ok: true, queued: ['a'], waiting: [] });
+  assert.deepEqual(mon.calls.at(-1), ['restart-all', { when: 'idle', group: undefined }]);
+  await call('/api/slots/restart', { confirm: true, when: 'now', group: 'hyper' });
+  assert.deepEqual(mon.calls.at(-1), ['restart-all', { when: 'now', group: 'hyper' }]);
+  assert.equal((await call('/api/slots/restart/restart', { confirm: true })).status, 200, '이름이 restart 인 슬롯 하나를 다시 띄우는 경로');
+  assert.equal(mon.calls.at(-1)[0], 'restart');
 });
 
 /* ───── 읽기: 로그 · 폴더 ───── */
