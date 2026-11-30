@@ -178,7 +178,7 @@ const familyOf = (policy) => (policy === 'auto' ? data.status.mode.mode : policy
 /** 모델을 따로 정해 둔 세션 (「자동」이 아님 — 모델 전환을 따르지 않는다) */
 const fixedText = () => {
   const n = data.status.slots.filter((v) => v.model !== 'auto').length;
-  return n ? `<br>따로 정한 세션 <span class="num">${n}</span>개 제외` : '';
+  return n ? `<br>고정 세션 <span class="num">${n}</span>개 제외` : '';
 };
 
 /** 모델 전환 (SPEC 7.2 · 2026-11-28 아무 모델로나): 「자동」 세션이 쓸 모델을 바꾼다 — 지금 모델이면 아무 일도 없다

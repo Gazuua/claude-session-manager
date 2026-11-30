@@ -9,7 +9,7 @@ import { I, esc, tokens, cardHead } from '../fmt.js';
 import { evRow } from './log.js';
 import { phoneDash, pcDash, alertsCard } from './dash.js';
 import { detailCard } from './detail.js';
-import { slotLamp, stateWord, ctxGauge, ctxMeter, powerSwitch, modelLine, pendingModel, todayWork, gitLine } from './slot.js';
+import { slotLamp, stateWord, ctxGauge, ctxMeter, powerSwitch, modelLine, pendingModel, fixedTag, todayWork, gitLine } from './slot.js';
 import { pcMenu, rowMenu, bulkButton, modelMenuBody, acMenuBody } from './menus.js';
 
 /** 상태별 수 (묶음을 보면 그 묶음만 · 서버 counts 와 같은 셈) */
@@ -57,16 +57,16 @@ function phoneHead() {
 }
 
 function sessionRow(v) {
-  return `<button type="button" class="srow${v.status === 'off' ? ' srow-off' : ''}" data-act="sheet" data-id="${esc(v.id)}">${slotLamp(v)}<span class="srow-a"><span class="srow-n">${esc(v.title)}</span>${ctxMeter(v)}</span><span class="srow-st">${stateWord(v)}</span></button>`;
+  return `<button type="button" class="srow${v.status === 'off' ? ' srow-off' : ''}" data-act="sheet" data-id="${esc(v.id)}">${slotLamp(v)}<span class="srow-a"><span class="srow-n"><span class="srow-t">${esc(v.title)}</span>${fixedTag(v)}</span>${ctxMeter(v)}</span><span class="srow-st">${stateWord(v)}</span></button>`;
 }
 
 /* ───── PC: 세션 표 ───── */
 
-/** 모델 칸: 실제 모델 · effort (바꿔 두었으면 그것을 강조색으로) — 누르면 모델 · effort 를 고른다 */
+/** 모델 칸: 실제 모델 · effort (바꿔 두었으면 그것을 강조색으로) · 모델을 따로 정한 세션이면 태그 「고정」 — 누르면 모델 · effort 를 고른다 */
 function modelCell(v, up) {
   const pend = pendingModel(v);
-  const text = pend || modelLine(v);
-  if (!can()) return `<span class="${pend ? 'st-pend' : ''}">${text}</span>`;
+  const text = `${pend || modelLine(v)}${fixedTag(v)}`;
+  if (!can()) return `<span class="cellt${pend ? ' st-pend' : ''}">${text}</span>`;
   return pcMenu(`m:${v.id}`, modelMenuBody(v), (open) => `<button type="button" class="cellb${pend ? ' pend' : ''}${open ? ' open' : ''}" data-act="menu" data-id="m:${esc(v.id)}" aria-label="${esc(v.title)} 모델" aria-haspopup="menu" aria-expanded="${open}">${text}</button>`, true, up);
 }
 

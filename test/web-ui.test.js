@@ -90,10 +90,11 @@ test('보기만 해도 무엇인지 안다 (DESIGN 7 · 사용자 지적 2026-11
   assert.match(read('frame.js'), /el\.dataset\.tab = 'sessions'/);
 });
 
-test('폰 세션 줄은 한 줄 (DESIGN 7): 등 · 이름 · 문맥 막대 · 상태 — 스위치 · ⋯ · 태그 · git 은 상세에', () => {
+test('폰 세션 줄은 한 줄 (DESIGN 7): 등 · 이름 · 문맥 막대 · 상태 — 스위치 · ⋯ · 태그 · git 은 상세에 (태그는 「고정」 하나만 줄에 · 사용자 요청 2026-11-30)', () => {
   const s = read('screens/sessions.js');
   const row = /function sessionRow\(v\) \{[\s\S]*?\n\}/.exec(s)[0];
   assert.match(row, /slotLamp\(v\)[\s\S]*srow-n[\s\S]*ctxMeter\(v\)[\s\S]*stateWord\(v\)/);
+  assert.match(row, /<span class="srow-t">\$\{esc\(v\.title\)\}<\/span>\$\{fixedTag\(v\)\}/, '이름 옆에 「고정」 — 이름은 줄여도 태그는 남는다');
   assert.ok(!/powerSwitch|tagsOf|gitLine|todayParts|rowMenu|I\('more'\)/.test(row), '줄에 무엇을 더했다 — 상세(screens/detail.js)에 넣는다');
   const d = read('screens/detail.js');
   for (const k of ['powerSwitch(v)', 'tagsOf(v)', 'gitLine(v)', 'todayParts(v)', 'menuBody(v, true)']) assert.ok(d.includes(k), `상세에 ${k}`);
@@ -123,11 +124,27 @@ test('모든 세션의 모델은 하나다 (SPEC 7.2 · 사용자 요청 2026-11
   const act = read('actions.js');
   assert.match(act, /if \(!target \|\| target === m\.mode \|\| !\(m\.models \|\| \[\]\)\.includes\(target\)\) return;/);
   assert.match(act, /title: \`\$\{esc\(name\)\} 전환\`/);
-  assert.match(act, /따로 정한 세션/);
+  assert.match(act, /고정 세션 <span class="num">\$\{n\}<\/span>개 제외/, '세션 줄의 태그와 같은 말');
   // 한도 때 모델 (설정 → 자동)
   assert.match(read('screens/settings.js'), /\['한도 때 모델', `<span class="set-v">\$\{fb\}<\/span>`\]/);
   // 계기판의 「Fable 한도」는 한도를 봤을 때만 (손으로 고른 것뿐이면 아니다)
   assert.match(dash, /if \(m\.limited\) \{\s*out\.push\('<span class="dash-s w-bad">Fable 한도<\/span>'\);/);
+});
+
+test('자동 · 고정이 보인다 (사용자 지적 2026-11-30 「뭐가 자동이고 뭐가 수동인지 구분이 안 간다」): 모델을 따로 정한 세션은 태그 「고정」 — 폰 줄의 이름 옆 · PC 표의 모델 칸 · 상세의 모델 줄 (자동은 상세에만 글자로)', () => {
+  const slot = read('screens/slot.js');
+  assert.match(slot, /export const fixedModel = \(v\) => v\.model !== 'auto';/);
+  assert.match(slot, /export const fixedTag = \(v\) => \(fixedModel\(v\) \? '<span class="tg">고정<\/span>' : ''\);/, '자동은 줄에 표시가 없다 (평소 것은 조용히)');
+  assert.match(read('screens/sessions.js'), /const text = `\$\{pend \|\| modelLine\(v\)\}\$\{fixedTag\(v\)\}`;/, 'PC 표의 모델 칸');
+  assert.match(read('screens/detail.js'), /\['모델', `[^\n]*\$\{fixedTag\(v\) \|\| '<span class="muted">자동<\/span>'\}`\]/, '상세의 모델 줄: 고정 · 자동 둘 다 보인다');
+  // 탭에서 직접 바꾼 세션의 태그는 「수동」이 아니다 — 「고정」(따로 정한 모델)과 헷갈린다
+  assert.match(slot, /v\.manual && '탭에서 바꿈'/);
+  for (const f of files()) assert.ok(!/'수동'|>수동</.test(fs.readFileSync(f, 'utf8')), `${path.relative(WEB, f)}: 태그 「수동」`);
+  // 모델 칸이 태그만큼 넓어졌다 — 좁아지면 값이 잘리기 전에 칸을 뺀다 (기준도 같이 옮겼다)
+  const css = fs.readFileSync(path.join(WEB, '..', 'app.css'), 'utf8');
+  assert.match(css, /\.con-t \.c-md \{\s*width: 196px;/);
+  assert.match(css, /@container ses \(max-width: 725px\) \{\s*\.con-t \.c-md \{\s*display: none;/);
+  assert.match(css, /\.srow-n \.tg \{\s*flex: none;/);
 });
 
 test('모델 이름은 버전까지 한 가지로 (SPEC 6.1 · 사용자 요청 2026-11-28): 화면은 state.js 의 modelName · policyName 만 쓴다 — 「Fable」과 「Fable 5.2」가 섞이지 않게', () => {

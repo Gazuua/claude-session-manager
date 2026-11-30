@@ -63,7 +63,7 @@ function status() {
     }),
     slot(6, 'off', 'proj-off', { status: 'off', running: false, wrapper: false, tab: false, since: null, actual: null, rc: null, version: null, effort: 'high', autocompact: { enabled: false, window: 'auto' } }),
     slot(7, 'leg', 'proj-legacy', { wrapper: false, legacy: true, manual: true, model: 'sonnet', target: { model: 'sonnet', effort: null, autocompact: AC }, launched: null, idleCompactAt: NOW + 7 * MIN, today: { work: 48 * MIN, commits: 0, compacts: 0 } }),
-    slot(8, 'ask2', 'sample_virtual_drums', { group: '앱', status: 'ask', busy: true, since: NOW - 40e3, ask: { reason: '입력 요청' }, rc: null }),
+    slot(8, 'ask2', 'sample_virtual_drums', { group: '앱', model: 'opus', status: 'ask', busy: true, since: NOW - 40e3, ask: { reason: '입력 요청' }, rc: null }),
   ];
   const cmdsOf = (x) => (!x.running || !x.wrapper || ['limit', 'glimit', 'check', 'off'].includes(x.status) ? [] : x.status === 'ask' ? ['stop'] : x.busy && x.status !== 'shell' ? ['finish', 'stop'] : ['resume']);
   for (const x of slots) x.cmds = cmdsOf(x);

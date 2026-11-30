@@ -3,7 +3,7 @@
  *   PC 는 설정(모델 · effort · 자동 압축)을 그 자리에서 고르고 · 그 세션의 로그를 아래에 */
 import { data, MODELS, EFFORTS, WINDOWS, WIN, modelName, policyName, can } from '../state.js';
 import { I, esc, tokens, size, pct1 } from '../fmt.js';
-import { slotLamp, stateLine, tagsOf, powerSwitch, modelLine, pendingModel, ctxGauge, idleCompactText, todayParts, gitLine } from './slot.js';
+import { slotLamp, stateLine, tagsOf, powerSwitch, modelLine, pendingModel, fixedTag, ctxGauge, idleCompactText, todayParts, gitLine } from './slot.js';
 import { slotMenuGroups, menuBody } from './menus.js';
 import { evRow } from './log.js';
 
@@ -16,7 +16,8 @@ function infoRows(v, pc) {
   const git = gitLine(v);
   const use = v.running && data.status.slotUse ? data.status.slotUse[v.id] : null;
   const rows = [
-    ['모델', `<span>${modelLine(v)}${pend ? ` <span class="st-pend">→ ${pend}</span>` : ''}</span>`],
+    // 모델 줄의 끝: 누가 정하는가 — 자동(계기판의 모델을 따른다 · 흐리게) · 고정(이 세션에 따로 정했다 · 태그)
+    ['모델', `<span>${modelLine(v)}${pend ? ` <span class="st-pend">→ ${pend}</span>` : ''}</span>${fixedTag(v) || '<span class="muted">자동</span>'}`],
     ctx ? ['문맥', `${ctxGauge(v, 96, 6)}<span class="num">${tokens(ctx)} / ${tokens(v.ctxMax)}</span>${ic ? `<span>${ic}</span>` : ''}`] : null,
     use ? ['자원', `<span>CPU <span class="num">${pct1(use.cpu)}</span> · 메모리 <span class="num">${size(use.mem)}</span></span>`] : null,
     today.length ? ['오늘', `<span>${today.join(' · ')}</span>`] : null,
