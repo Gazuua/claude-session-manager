@@ -12,7 +12,10 @@
 const { queryProcesses, runPowerShell } = require('./proc.js');
 
 const SHELL_NAME_RE = /^(pwsh|powershell)$/i;
+const TAB_PS1_RE = /[\\/]bin[\\/]tab\.ps1\b/i;
 const slotArg = (flag, id) => new RegExp(`${flag}\\s+"?${id}"?(\\s|$)`, 'i');
+/** 그 프로세스(이름 · 명령줄)가 그 슬롯 탭의 셸인가: PowerShell · 명령줄에 bin\tab.ps1 과 -Slot <id> */
+const isSlotShell = (p, id) => !!p && SHELL_NAME_RE.test(p.name) && TAB_PS1_RE.test(p.cmdline || '') && slotArg('-Slot', id).test(p.cmdline || '');
 
 /** 대상 래퍼 확인 (래퍼 탭) */
 async function verifyWrapper({ slot, st, query = queryProcesses }) {
@@ -46,7 +49,7 @@ async function verifyShellTab({ slot, st, query = queryProcesses }) {
   if (p.start !== st.shellStart) return { ok: false, why: '시작 시각 다름' };
   if (!SHELL_NAME_RE.test(p.name)) return { ok: false, why: '이름 다름' };
   const cl = p.cmdline || '';
-  if (!/[\\/]bin[\\/]tab\.ps1\b/i.test(cl) || !slotArg('-Slot', slot.id).test(cl)) return { ok: false, why: '명령줄 다름' };
+  if (!TAB_PS1_RE.test(cl) || !slotArg('-Slot', slot.id).test(cl)) return { ok: false, why: '명령줄 다름' };
   return { ok: true, pid: st.shellPid };
 }
 
@@ -127,4 +130,4 @@ function sendInput(pid, opts, { run = runPowerShell } = {}) {
   });
 }
 
-module.exports = { verifyWrapper, verifyShellTab, verifyTab, inputScript, sendInput, SHELL_NAME_RE };
+module.exports = { verifyWrapper, verifyShellTab, verifyTab, isSlotShell, inputScript, sendInput, SHELL_NAME_RE };

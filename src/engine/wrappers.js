@@ -8,6 +8,7 @@
  * - 등록: 래퍼 pid · 셸 pid 와 실제 시작 시각 — 나중에 탭이 살아 있는지 · claude 의 부모인지 이것으로 알아본다
  * - 셸 탭에서 손으로 띄운 claude (부모 = 그 탭의 셸)는 그 슬롯의 세션으로 받아들인다 — 데몬이 다시 띄울 수 있다 */
 const { pidExists } = require('../win/proc.js');
+const { isSlotShell } = require('../win/console-input.js');
 const { planFor } = require('../claude/launchplan.js');
 const { launchText, computeSpec } = require('../claude/launchspec.js');
 const { saveSlots, withParked } = require('../slots.js');
@@ -22,6 +23,7 @@ class Wrappers {
   /** m: 감시(monitor) — cfg · slots · state · events · now · save · procQuery */
   constructor(m) {
     this.m = m;
+    this.shellAsked = new Map(); // 슬롯 → 셸을 다시 찾아 본 래퍼 pid (retryAdopt)
   }
 
   async plan({ slot: slotId, phase, wrapperPid, shellPid }) {
@@ -96,7 +98,25 @@ class Wrappers {
         if (pidExists(st.shellPid)) await this.adoptShell(s.id, st.shellPid);
         else st.shellPid = null;
       }
+      // 셸 탭인데 셸 pid 가 비었다 (전에 등록이 점검과 겹쳐 지워진 것 · FINDINGS 10.57) → 래퍼의 부모에서 다시 찾는다
+      //   래퍼마다 한 번만 묻는다 (래퍼 탭은 셸이 없는 것이 맞다) · 못 물었으면 다음 점검에 다시
+      if (isPid(st.wrapperPid) && st.wrapperStart && !isPid(st.shellPid) && this.shellAsked.get(s.id) !== st.wrapperPid) {
+        this.shellAsked.set(s.id, st.wrapperPid);
+        await this.findShell(s, st).catch(() => this.shellAsked.delete(s.id));
+      }
     }
+  }
+
+  /** 래퍼의 부모가 그 슬롯 탭의 셸(PowerShell · bin\tab.ps1 -Slot <id>)이면 셸로 받아 둔다 — 아니면 그대로 둔다 */
+  async findShell(slot, st) {
+    const m = this.m;
+    const wp = st.wrapperPid;
+    const w = (await m.procQuery([wp])).get(wp);
+    if (!w || w.start !== st.wrapperStart || !isPid(w.ppid)) return;
+    const sh = (await m.procQuery([w.ppid], { cmdline: true })).get(w.ppid);
+    if (!isSlotShell(sh, slot.id) || st.wrapperPid !== wp || isPid(st.shellPid)) return; // 묻는 사이에 바뀌었으면 그쪽이 맞다
+    st.shellPid = w.ppid;
+    st.shellStart = sh.start;
   }
 
   /** 점검마다 생존을 같이 확인할 래퍼 · 셸 (등록하면서 시작 시각을 받아 둔 것만) */

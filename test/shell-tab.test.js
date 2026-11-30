@@ -139,6 +139,35 @@ test('점검이 도는 사이에 등록된 탭은 그 점검이 지우지 않는
   assert.deepEqual([b.shellPid, b.shellStart, b.wrapperPid, x.view('b').tab], [null, null, null, false]);
 });
 
+test('셸 탭인데 셸 pid 가 비어 있으면 래퍼의 부모에서 다시 찾는다 — 그 슬롯 탭의 셸일 때만 · 래퍼마다 한 번만 묻는다 (전에 지워진 것을 스스로 채운다)', async (t) => {
+  const x = world(t);
+  // a: 셸 탭(300) 안의 띄우는 프로그램(200)이 claude(100)를 돌리는 중 — 셸 pid 만 지워진 상태
+  Object.assign(x.state.slots.a, { shellPid: null, shellStart: null });
+  await x.mon.tick();
+  assert.deepEqual([x.state.slots.a.shellPid, x.state.slots.a.shellStart], [300, start(300)]);
+  assert.deepEqual([x.view('a').wrapper, x.view('a').legacy], [true, false]);
+
+  // 부모가 그 슬롯 탭의 셸이 아니면 받지 않는다: 다른 슬롯의 탭 · PowerShell 아님 · tab.ps1 없이 뜬 PowerShell
+  for (const row of [{ cmdline: shellCmd('b') }, { name: 'cmd' }, { cmdline: 'pwsh.exe -NoLogo' }]) {
+    const y = world(t);
+    Object.assign(y.procs.get(300), row);
+    Object.assign(y.state.slots.a, { shellPid: null, shellStart: null });
+    await y.mon.tick();
+    assert.equal(y.state.slots.a.shellPid, null, JSON.stringify(row));
+  }
+
+  // 한 번만 묻는다: 래퍼 탭(셸이 없는 것이 맞다)에 점검마다 묻지 않는다 · 래퍼가 바뀌면 다시 묻는다
+  const z = world(t);
+  const zasks = [];
+  const zq = z.mon.procQuery;
+  z.mon.procQuery = (pids, o) => (zasks.push(pids.join()), zq(pids, o));
+  z.procs.get(200).ppid = 1; // 래퍼 탭: 띄우는 프로그램이 탭의 첫 프로세스
+  Object.assign(z.state.slots.a, { shellPid: null, shellStart: null });
+  for (let i = 0; i < 3; i++) await z.mon.tick();
+  assert.equal(zasks.filter((p) => p === '200').length, 1);
+  assert.equal(z.state.slots.a.shellPid, null);
+});
+
 test('claude 를 끝내면 탭은 남는다: 꺼짐 · 탭 있음 · 적용 대기 아님 — 사용자가 끝낸 탭에 스스로 띄우지 않는다', async (t) => {
   const x = world(t);
   await x.mon.tick();
