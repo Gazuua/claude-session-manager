@@ -150,7 +150,7 @@ test('트레이: 누르면 앞으로 가져오기를 허락하고 데몬에게 (
   const tray = fs.readFileSync(path.join(__dirname, '..', 'bin', 'tray.ps1'), 'utf8');
   assert.match(tray, /AllowSetForegroundWindow\(-1\)/);
   assert.match(tray, /\/internal\/focus/);
-  assert.match(tray, /\$menu\.add_Opening\(\{ Update-Ui; try \{ Update-Sessions \}/);
+  assert.match(tray, /\$menu\.add_Opening\(\{[^\n]*Update-Ui; try \{ Update-Sessions \}/);
   assert.match(tray, /\$httpFocus\.SendAsync\(\$req\)/, '기다리지 않음');
 });
 

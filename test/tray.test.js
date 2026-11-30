@@ -89,7 +89,7 @@ test('bin/tray.ps1: 프로세스를 끄지 않는다 (데몬 끄기는 /internal
   assert.ok(!/Stop-Process|taskkill|Stop-ScheduledTask/i.test(src), '프로세스 · 작업을 끄지 않는다');
   assert.match(src, /\/internal\/quit/);
   assert.ok(!/funnel/i.test(src));
-  const used = [...src.matchAll(/foreach \(\$n in ('[a-z]+'(?:, '[a-z]+')*)\) \{ \$icons/g)][0][1].match(/[a-z]+/g);
+  const used = [...src.matchAll(/foreach \(\$n in ('[a-z]+'(?:, '[a-z]+')*)\) \{ \$script:icons/g)][0][1].match(/[a-z]+/g);
   for (const n of used) for (const sz of [16, 20, 24, 32]) assert.ok(fs.existsSync(path.join(ROOT, 'bin', 'tray', `${n}-${sz}.png`)), `bin/tray/${n}-${sz}.png`);
   for (const f of ['csm-tray.ico', 'csm-tray-off.ico']) {
     const b = fs.readFileSync(path.join(ROOT, 'bin', 'tray', f));
@@ -98,4 +98,25 @@ test('bin/tray.ps1: 프로세스를 끄지 않는다 (데몬 끄기는 /internal
   const wsf = fs.readFileSync(path.join(ROOT, 'bin', 'tray.wsf'), 'utf8');
   assert.ok(/^[\x00-\x7f]*$/.test(wsf), 'tray.wsf 는 ASCII 만 (wscript)');
   assert.match(wsf, /bin\\\\tray\.ps1/);
+});
+
+test('bin/tray.ps1: 주 화면의 지금 배율로 직접 그린다 (늘린 그림이 아니다 · FINDINGS 10.62) · 배율이 바뀌면 알림 창 · 메뉴를 다시 맞춘다', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'bin', 'tray.ps1'), 'utf8');
+  // 프로세스 = 화면마다 (per-monitor v2 먼저) · 이 스레드도 — 시스템 배율(-2)만이면 뜰 때 배율로 굳고 Windows 가 늘린다
+  assert.match(src, /foreach \(int v in new int\[\] \{ -4, -3, -2 \}\) if \(SetProcessDpiAwarenessContext\(new IntPtr\(v\)\)\) break;/);
+  assert.match(src, /SetThreadDpiAwarenessContext\(new IntPtr\(-4\)\)/);
+  // 배율 = 주 화면의 지금 값 · 뜰 때 값(Graphics.DpiX)은 못 읽을 때만
+  const dpi = src.slice(src.indexOf('public static int Dpi()'), src.indexOf('// Windows 11: 둥근 모서리'));
+  const now = dpi.indexOf('GetDpiForMonitor(MonitorFromPoint(p, 1), 0, out x, out y)');
+  assert.ok(now > 0 && now < dpi.indexOf('g.DpiX'));
+  assert.ok(!/\$g0\.DpiX/.test(src), '뜰 때 한 번 읽은 값으로 굳히지 않는다');
+  // 알림 창: 새 카드가 올 때 · 떠 있는 동안 1초마다 보고 떠 있는 카드도 다시 그린다
+  assert.match(src, /public static void Add\([^)]*\) \{\s*Rescale\(\);/);
+  assert.match(src, /static void Tick\(\) \{\s*Rescale\(\);/);
+  assert.match(src, /foreach \(Card c in All\(\)\) c\.Rescale\(s\);\s*Layout\(\);/);
+  // 메뉴 · 알림 영역 아이콘: 글자는 픽셀로 · 메뉴를 열 때와 5초마다 본다
+  assert.match(src, /\[single\]\(10 \* \$now \/ 72\), \[Drawing\.GraphicsUnit\]::Pixel\)/);
+  assert.match(src, /\$menu\.add_Opening\(\{ try \{ Sync-Dpi \}/);
+  assert.match(src, /try \{ Sync-Dpi \} catch \{ Write-Err "배율: \$_" \}\s*Update-Ui\s*\}/);
+  assert.ok(!/\$Dpi\b/.test(src.replace(/\$dpi\b/g, '')), '인자 이름은 변수 $dpi 와 겹치지 않게 (PowerShell 은 대소문자를 안 가린다)');
 });

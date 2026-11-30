@@ -18,6 +18,7 @@
 #   … -Dump [-State on,off,ts-off,opus,sonnet]  메뉴를 글자로 (화면에 안 띄움 · State 가 없으면 지금 상태를 재서)
 #   … -Render 파일.png [-State …]        아이콘 · 툴팁 · 메뉴를 그림 한 장으로 (화면에 안 띄움 · State 가 없으면 네 상태를 나란히 · live = 지금 상태)
 #   … -Render 파일.png -State toast      알림 창 보기 (라이트 · 다크 나란히 · 화면에 안 띄움)
+#   … -Render 파일.png … -TestDpi 144    그 배율로 (96 = 100% · 120 = 125% · 144 = 150% — 화면 배율을 바꾸지 않고 본다)
 #   … -Do restart|start|stop             메뉴의 그 동작만 하고 끝 (화면에 안 띄움 · 메뉴와 같은 길 · 연습 데몬 시험용)
 #   … -Quit                              떠 있는 트레이를 끔 (이름 붙은 신호 · 1초 안 · 데몬은 그대로) — tray.ps1 을 고친 뒤 다시 띄울 때
 # (UTF-8 BOM: Windows PowerShell 5.1 이 한글을 바르게 읽게)
@@ -28,7 +29,8 @@ param(
   [string]$Render = '',
   [string[]]$State = @(),
   [ValidateSet('', 'restart', 'start', 'stop')][string]$Do = '',
-  [switch]$Quit
+  [switch]$Quit,
+  [int]$TestDpi = 0
 )
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { } # 글자로 내보내는 것(-Dump · -Render · -Do)이 한글 그대로 · 창 없이 뜨면 콘솔이 없다
@@ -369,11 +371,31 @@ namespace CSMTray {
   }
   public static class Win {
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr v);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
+    [StructLayout(LayoutKind.Sequential)] struct PT { public int X, Y; }
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(PT p, int flags);
+    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr mon, int type, out uint x, out uint y);
+    // 화면마다 (-4 per-monitor v2 → -3 v1 → -2 시스템): 창을 그 화면의 지금 배율로 직접 그린다
+    //   시스템(-2)만이면 프로세스가 뜰 때의 배율로 그리고, 그 뒤 배율이 다르면 (화면 설정 · 다른 화면 · 원격) Windows 가 그림째 늘려 흐리다 (FINDINGS 10.62)
     public static void DpiAware() {
-      try { if (SetProcessDpiAwarenessContext(new IntPtr(-2))) return; } catch (EntryPointNotFoundException) { }
-      try { SetProcessDPIAware(); } catch { }
+      try {
+        foreach (int v in new int[] { -4, -3, -2 }) if (SetProcessDpiAwarenessContext(new IntPtr(v))) break;
+      } catch (EntryPointNotFoundException) { try { SetProcessDPIAware(); } catch { } }
+      // 프로세스 값이 이미 정해져 못 바꿨어도 이 스레드가 만드는 창은 화면마다
+      try { if (SetThreadDpiAwarenessContext(new IntPtr(-4)) == IntPtr.Zero) SetThreadDpiAwarenessContext(new IntPtr(-3)); } catch { }
+    }
+    // 주 화면(알림 영역 · 알림 창이 있는 곳)의 지금 배율 — 뜰 때 값(GetDeviceCaps)이 아니다 · DpiTest = 그 값으로 (-TestDpi · 시험)
+    public static int DpiTest;
+    public static int Dpi() {
+      if (DpiTest > 0) return DpiTest;
+      try {
+        PT p; p.X = 0; p.Y = 0;
+        uint x, y;
+        if (GetDpiForMonitor(MonitorFromPoint(p, 1), 0, out x, out y) == 0 && x >= 48) return (int)x; // 1 = 없으면 주 화면 · 0 = 보이는 배율
+      } catch { }
+      using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) return (int)Math.Round(g.DpiX);
     }
     // Windows 11: 둥근 모서리 (떠 있는 메뉴 · 그 밖에서는 아무 일도 안 함)
     public static void Round(IntPtr h) {
@@ -518,10 +540,10 @@ namespace CSMTray {
     public int Kind; // 0 그 밖 · 1 답 대기 · 2 경고
     public bool Sticky, Hover, OverX, Leaving, Out;
     public int Remain = Stack.LifeSec;
-    public readonly int M; // 그림자 자리 (카드 둘레)
+    public int M; // 그림자 자리 (카드 둘레)
     public Rectangle Box { get; private set; } // 카드 (창 안 · 속성 — Form 은 참조로 마샬링해서 구조체 필드를 밖에서 읽으면 경고)
     readonly Palette pal;
-    readonly float s;
+    float s;
     Rectangle rAv, rText, rTitle, rTime, rX;
     Rectangle[] rLines;
     string[] lines;
@@ -548,6 +570,14 @@ namespace CSMTray {
       Cursor = Cursors.Hand;
       Measure();
       Size = new Size(Box.Width + 2 * M, Box.Height + 2 * M);
+    }
+    // 배율이 바뀜: 다시 재고 다시 그린다 (자리는 Stack.Layout)
+    public void Rescale(float scale) {
+      s = scale;
+      M = P(40);
+      Measure();
+      Size = new Size(Box.Width + 2 * M, Box.Height + 2 * M);
+      if (Out) Redraw();
     }
     void Measure() {
       int W = P(360), pad = P(14), av = P(36), gap = P(12);
@@ -835,7 +865,18 @@ namespace CSMTray {
       return b;
     }
     static List<Card> All() { List<Card> a = new List<Card>(cards); a.AddRange(held); return a; }
+    // 주 화면의 지금 배율로 — 바뀌었으면 떠 있는 카드도 그 배율로 다시 그리고 자리를 다시 잡는다 (새 카드가 올 때 · 떠 있는 동안 1초마다)
+    public static bool Rescale() {
+      float s = Win.Dpi() / 96f;
+      if (s == Scale) return false;
+      Scale = s;
+      foreach (Card c in leaving.ToArray()) Dispose(c);
+      foreach (Card c in All()) c.Rescale(s);
+      Layout();
+      return true;
+    }
     public static void Add(string title, string body, string time, string url, string key, int kind, bool sticky, string icon, string slot) {
+      Rescale();
       Card c = new Card(title, body, time, url, key, kind, sticky, icon, Scale, Palette.Of(Palette.DarkNow()));
       c.Slot = slot ?? "";
       c.Picked += delegate { string u = c.Url, sl = c.Slot; Close(c); if (Open != null && (u.Length > 0 || sl.Length > 0)) Open(u, sl); };
@@ -918,6 +959,7 @@ namespace CSMTray {
       if (!any) anim.Stop();
     }
     static void Tick() {
+      Rescale();
       Flush();
       foreach (Card c in cards.ToArray()) {
         if (c.Sticky) continue;
@@ -967,16 +1009,9 @@ namespace CSMTray {
 }
 '@
 [CSMTray.Win]::DpiAware()
+if ($TestDpi -ge 48) { [CSMTray.Win]::DpiTest = $TestDpi }
 [Windows.Forms.Application]::EnableVisualStyles()
-$g0 = [Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
-$dpi = $g0.DpiX
-$g0.Dispose()
-# 줄 아이콘 크기 = 16 × 배율 에 가장 가까운 것 (같으면 작은 것 · 그 크기의 PNG 를 그대로 — 늘이지 않음)
-$want = 16 * $dpi / 96
-$sz = 16, 20, 24, 32 | Sort-Object { [Math]::Abs($_ - $want) }, { $_ } | Select-Object -First 1
 function Read-Image($path) { [Drawing.Image]::FromStream((New-Object IO.MemoryStream(, [IO.File]::ReadAllBytes($path)))) } # 파일을 잡고 있지 않게
-$icons = @{}
-foreach ($n in 'home', 'clock', 'refresh', 'play', 'power', 'sync', 'list') { $icons[$n] = Read-Image (Join-Path $PSScriptRoot "tray\$n-$sz.png") }
 function New-Dot($hex) {
   $b = New-Object Drawing.Bitmap($sz, $sz)
   $g = [Drawing.Graphics]::FromImage($b)
@@ -989,14 +1024,29 @@ function New-Dot($hex) {
   $g.Dispose()
   $b
 }
-$dots = @{ green = (New-Dot $GREEN); red = (New-Dot $RED); pen = (New-Dot $PEN); gray = (New-Dot $GRAY) }
-$small = [Windows.Forms.SystemInformation]::SmallIconSize
 $icoOnPath = Join-Path $PSScriptRoot 'tray\csm-tray.ico'
 $icoOffPath = Join-Path $PSScriptRoot 'tray\csm-tray-off.ico'
-$icoOn = New-Object Drawing.Icon($icoOnPath, $small)
-$icoOff = New-Object Drawing.Icon($icoOffPath, $small)
-$font = New-Object Drawing.Font([Drawing.SystemFonts]::MenuFont.FontFamily, 10)
-$pad = [Math]::Round(3 * $dpi / 96)
+# 크기는 주 화면의 지금 배율로 (알림 영역 · 메뉴 · 알림 창이 거기 있다) — 바뀌었으면 다시 만든다 (→ $true · Sync-Dpi 가 떠 있는 메뉴에 입힌다)
+#   줄 아이콘 = 16 × 배율 에 가장 가까운 것 (같으면 작은 것 · 그 크기의 PNG 를 그대로 — 늘이지 않음) · 글자 10pt 는 픽셀로 (포인트면 프로세스가 뜰 때의 배율로 굳는다)
+$script:dpi = 0
+function Set-Dpi {
+  $now = [CSMTray.Win]::Dpi()
+  if ($now -eq $script:dpi) { return $false }
+  $script:dpi = $now
+  $want = 16 * $now / 96
+  $script:sz = 16, 20, 24, 32 | Sort-Object { [Math]::Abs($_ - $want) }, { $_ } | Select-Object -First 1
+  $script:icons = @{}
+  foreach ($n in 'home', 'clock', 'refresh', 'play', 'power', 'sync', 'list') { $script:icons[$n] = Read-Image (Join-Path $PSScriptRoot "tray\$n-$($script:sz).png") }
+  $script:dots = @{ green = (New-Dot $GREEN); red = (New-Dot $RED); pen = (New-Dot $PEN); gray = (New-Dot $GRAY) }
+  $s16 = [int][Math]::Round(16 * $now / 96)
+  $script:small = New-Object Drawing.Size($s16, $s16)
+  $script:icoOn = New-Object Drawing.Icon($icoOnPath, $script:small)
+  $script:icoOff = New-Object Drawing.Icon($icoOffPath, $script:small)
+  $script:font = New-Object Drawing.Font([Drawing.SystemFonts]::MenuFont.FontFamily, [single](10 * $now / 72), [Drawing.GraphicsUnit]::Pixel)
+  $script:pad = [Math]::Round(3 * $now / 96)
+  $true
+}
+[void](Set-Dpi)
 # 알림 창 (SPEC 15.1): 배율 · 아이콘(bin/tray/toast) · 글꼴 = 화면 글꼴 Pretendard — bin/tray-font.js 가 WOFF2 를 TrueType 으로 풀어 둔다 (처음 한 번 · 이 프로세스에만 올림 · 못 하면 맑은 고딕)
 [CSMTray.Stack]::Scale = $dpi / 96
 [CSMTray.Stack]::IconDir = Join-Path $PSScriptRoot 'tray\toast'
@@ -1113,7 +1163,7 @@ $quitEv = New-Object Threading.EventWaitHandle($false, 'AutoReset', $quitName)
 [Windows.Forms.Application]::add_ThreadException({ Write-Err $_.Exception })
 
 $script:st = Get-StateNow
-Write-Err "트레이 시작 ($Port · 데몬 $(if ($script:st.up) { '실행 중' } else { '멈춤' }))$(if ($local -and -not [CSMTray.Gdi]::Pretendard) { ' · 알림 글꼴 Pretendard 못 올림 (맑은 고딕)' })"
+Write-Err "트레이 시작 ($Port · 데몬 $(if ($script:st.up) { '실행 중' } else { '멈춤' }) · 배율 $([Math]::Round($dpi / 96 * 100))%)$(if ($local -and -not [CSMTray.Gdi]::Pretendard) { ' · 알림 글꼴 Pretendard 못 올림 (맑은 고딕)' })"
 $menu, $items = New-Menu (Get-Model $script:st)
 $ni = New-Object Windows.Forms.NotifyIcon
 $ni.ContextMenuStrip = $menu
@@ -1126,6 +1176,21 @@ function Update-Ui {
   if ($ni.Icon -ne $ico) { $ni.Icon = $ico }
   $tip = Get-Tip $st
   if ($ni.Text -ne $tip) { $ni.Text = $tip }
+}
+# 배율이 바뀌었으면 (Set-Dpi) 떠 있는 메뉴에 입힌다: 글자 · 줄 아이콘 · 줄 간격 — 알림 영역 아이콘은 Update-Ui 가 · 세션 목록은 열 때마다 새로 만든다
+function Sync-Dpi {
+  if (-not (Set-Dpi)) { return }
+  foreach ($strip in @($menu, $items['ses'].DropDown)) {
+    $strip.ImageScalingSize = New-Object Drawing.Size($sz, $sz)
+    $strip.Font = $font
+  }
+  foreach ($m in (Get-Model $script:st)) {
+    if ($m.id -eq '-') { continue }
+    $it = $items[$m.id]
+    $it.Image = if ($m.dot) { $dots[$m.dot] } else { $icons[$m.icon] }
+    $it.Padding = New-Object Windows.Forms.Padding(0, $pad, 0, $pad)
+  }
+  Write-Err "화면 배율 $([Math]::Round($dpi / 96 * 100))%"
 }
 function Open-Home { if ($script:st.up) { Start-Process $openUrl } }
 # 알림 창 (로컬 모드 · SPEC 15.1 · CSMTray.Stack): 화면 오른쪽 아래 카드 · 누르면 그 화면 (이 PC 의 대시보드 · #탭만)
@@ -1216,7 +1281,7 @@ function Step-Focus {
 $script:clicked = $null
 $menu.add_ItemClicked({ $script:clicked = $_.ClickedItem })
 $menu.add_Closing({ if ($_.CloseReason -eq 'ItemClicked' -and $script:clicked -and $script:clicked.Tag -eq 'status') { $_.Cancel = $true } }) # 상태 줄은 눌러도 그대로
-$menu.add_Opening({ Update-Ui; try { Update-Sessions } catch { Write-Err "세션 목록: $_" } })
+$menu.add_Opening({ try { Sync-Dpi } catch { Write-Err "배율: $_" }; Update-Ui; try { Update-Sessions } catch { Write-Err "세션 목록: $_" } })
 $menu.add_Opened({ [CSMTray.Win]::Round($menu.Handle) })
 $items['open'].add_Click({ Open-Home })
 $items['log'].add_Click({ if (Test-Path -LiteralPath $Log) { Start-Process notepad.exe -ArgumentList "`"$Log`"" } })
@@ -1272,6 +1337,7 @@ function Step-Probe {
       $script:downSent = $true
     }
   }
+  try { Sync-Dpi } catch { Write-Err "배율: $_" }
   Update-Ui
 }
 $timer = New-Object Windows.Forms.Timer
