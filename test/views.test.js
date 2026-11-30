@@ -102,6 +102,14 @@ test('답 대기 이유 · Remote Control 링크 · 셸은 받은 그대로', ()
   assert.equal(slotView({ slot, ent: ent(), st: {}, mode: 'fable', cfg }).rc, null);
 });
 
+test('방금 압축함: 마지막 응답 뒤에 압축했다 (전환 전 압축을 또 하지 않는다 · SPEC 8.2) — 그 뒤에 응답이 오면 아니다', () => {
+  assert.equal(wrapped().compacted, false);
+  assert.equal(wrapped({ cur: { compactAt: 200, lastAt: 100, ctx: 12_000 } }).compacted, true);
+  assert.equal(wrapped({ cur: { compactAt: 200, lastAt: null, ctx: 12_000 } }).compacted, true, '압축 뒤 아직 응답이 없는 대화');
+  assert.equal(wrapped({ cur: { compactAt: 100, lastAt: 200, ctx: 60_000 } }).compacted, false);
+  assert.equal(wrapped({ cur: { compactAt: null, lastAt: 200, ctx: 60_000 } }).compacted, false);
+});
+
 test('압축 중: 시킨 압축(지금 압축 · 전환 전 압축)이 도는 동안 — 세션이 떠 있을 때만', () => {
   const st = { wrapperPid: 900, claudePid: 11 };
   assert.equal(wrapped().compacting, false);

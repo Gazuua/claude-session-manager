@@ -53,6 +53,10 @@ test('classify: /compact 실패 — Fable 한도면 Fable 이 막힌 흔적 (멈
   assert.deepEqual(classify(L.compactFail(min(2))), { k: 'compactErr', t: min(2), fable: true });
   assert.deepEqual(classify(L.compactFail(min(2), 'Not enough messages to compact.')), { k: 'compactErr', t: min(2), fable: false });
   assert.equal(classify(L.compactOk(min(2))), null);
+  // 압축할 것이 없다 (방금 압축함): 실패가 아니다 — 압축 줄이 안 생긴다는 것만 알린다 (기한을 기다리지 않게 · FINDINGS 10.60)
+  assert.deepEqual(classify(L.compactNone(min(2))), { k: 'compactNone', t: min(2) });
+  const s0 = emptySummary();
+  assert.deepEqual([reduce(s0, classify(L.compactNone(min(2)))).k, s0], ['compactNone', emptySummary()], '요약은 그대로');
   const s = emptySummary();
   reduce(s, classify(L.assistant(min(0), 'claude-fable-5-2')));
   reduce(s, classify(L.compactFail(min(2))));

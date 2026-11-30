@@ -118,6 +118,9 @@ class Restarter {
       const v = snap.slots.find((x) => x.id === id);
       if (!v || v.tab || v.running || t - at >= START_WAIT_MS) this.m.launchedAt.delete(id); // 닿았다(탭이 보인다) · 떴다 · 빠졌다 · 오래됐다
     }
+    // 기다리는 전환 전 압축은 점검마다 다시 본다 — 넣은 뒤에 문맥이 줄었으면(그사이 손으로 압축) 거둔다 → 아래에서 바로 전환을 넣는다
+    //   (넣을 때의 문맥으로 정한 것을 쉴 때까지 들고 있다가 또 압축했다 · FINDINGS 10.59) · 다시 시도는 그대로 둔다 (꺼져 있어 문맥을 볼 수 없다)
+    this.queue = this.queue.filter((j) => !j.pre || j.retry || this.wantsPreCompact(snap.slots.find((x) => x.id === j.slot) || {}, t));
     for (const v of snap.slots) {
       // 전환 전 압축 기록은 그 전환이 끝났거나(목표 모델로 뜸) 거둬졌을 때(목표가 떠 있는 모델로 돌아감) 지운다 — 띄운 사양으로 본다 (적용 대기 표시는 한 점검쯤 흔들릴 수 있다)
       const known = this.m.state.slots[v.id]; // 여기서는 만들지 않는다 (상태가 괜히 바뀌어 저장되지 않게)
@@ -134,6 +137,14 @@ class Restarter {
       }
       // 사용자가 누른 것인가 (횟수 제한에서 뺀다 · SPEC 8): 「지금」 적용 · 대시보드에서 바꾼 설정 · 손으로 고른 모델 (applyBy) — 자동 전환만 센다
       if (!pc && this.wantsPreCompact(v, t)) {
+        if (st.compactWatch) {
+          // 시킨 압축이 이미 돌고 있다 (지금 압축 · 전체 압축) → 끊고 또 하지 않는다. 그 압축을 전환 전 압축으로 삼는다 (끝나면 전환)
+          st.preCompact = this.preState(st, t, { adopted: true });
+          st.applyWhen = null;
+          this.m.events.append({ kind: 'restart', action: '전환 전 압축', slot: v.id, text: '돌고 있는 압축을 기다림' });
+          this.m.save();
+          continue;
+        }
         const when = st.applyWhen === 'now' ? 'now' : 'idle';
         this.enqueue({ slot: v.id, reason: '전환 전 압축', firstInput: 'compact', keepSpec: true, pre: true, when, user: when === 'now' || st.applyBy === 'user' });
         continue;
@@ -145,7 +156,8 @@ class Restarter {
       const fixed = pc ? pc.resume : st.pendingResume;
       const resume = typeof fixed === 'boolean' ? { firstInput: fixed ? 'resume' : null } : { bySetting: true };
       const byUser = pc ? !!pc.user : st.applyBy === 'user';
-      this.enqueue({ slot: v.id, reason: (pc && pc.reason) || st.pendingReason || '설정 변경', ...resume, when, user: when === 'now' || byUser, afterPre: !!pc });
+      // afterPre = 압축 때 이미 한 번으로 셌다 (횟수 제한) — 돌고 있던 압축을 삼은 것(adopted)은 세지 않았으니 이 전환을 센다
+      this.enqueue({ slot: v.id, reason: (pc && pc.reason) || st.pendingReason || '설정 변경', ...resume, when, user: when === 'now' || byUser, afterPre: !!pc && !pc.adopted });
     }
     await this.pumpStarts(snap);
     await this.pump(snap);
@@ -185,7 +197,14 @@ class Restarter {
     if (!v.launched || !v.launched.model || v.launched.model === v.target.model) return false;
     if (!v.running || !v.wrapper || v.stopped) return false;
     if (v.launched.model === 'fable' && fableLimited(this.m.state, t)) return false;
+    if (v.compacted) return false; // 마지막 응답 뒤에 이미 압축했다 (손으로 · 쉴 때) — 또 넣어도 「압축할 것 없음」이다 (기준이 낮아도 두 번 하지 않는다)
     return !!(v.actual && v.actual.ctx >= pc.minTokens);
+  }
+
+  /** 전환 전 압축의 상태 (state.slots[id].preCompact): 원래 전환의 이유 · 언제 · 이어서 진행 메시지(정해 둔 것이 있을 때만 — 없으면 전환할 때의 설정) · 누가
+   *  — 압축 뒤에 그대로 잇는다 (다시 띄우면 슬롯의 적용 대기 이유는 지워진다) · 기한 안에 압축 흔적이 없으면 그대로 전환한다 */
+  preState(st, t, extra = {}) {
+    return { phase: 'running', at: t, deadline: t + this.cfg.preSwitchCompact.timeoutSec * 1000, reason: st.pendingReason || '설정 변경', when: st.applyWhen === 'now' ? 'now' : 'idle', ...(typeof st.pendingResume === 'boolean' ? { resume: st.pendingResume } : {}), ...(st.applyBy === 'user' ? { user: true } : {}), ...extra };
   }
 
   idleEnough(v, t) {
@@ -312,9 +331,7 @@ class Restarter {
     //    keepSpec = 띄울 때 쓴 실행 사양 그대로 (전환 전 압축: 바뀌기 전 모델로 /compact)
     st.restartIntent = { reason: job.reason, firstInput: job.firstInput, sessionId: (target && target.sessionId) || st.sessionId || null, requestedAt: t, jobId: job.id, ...(job.keepSpec ? { keepSpec: true } : {}) };
     if (job.pre) {
-      // 원래 전환의 이유 · 언제 · 이어서 진행 메시지(정해 둔 것이 있을 때만 — 없으면 전환할 때의 설정)를 적어 둔다 (다시 띄우면 슬롯의 적용 대기 이유는 지워진다)
-      // · 기한 안에 압축 흔적이 없으면 그대로 전환한다
-      st.preCompact = { phase: 'running', at: t, deadline: t + cfg.preSwitchCompact.timeoutSec * 1000, reason: st.pendingReason || '설정 변경', when: st.applyWhen === 'now' ? 'now' : 'idle', ...(typeof st.pendingResume === 'boolean' ? { resume: st.pendingResume } : {}), ...(st.applyBy === 'user' ? { user: true } : {}) };
+      st.preCompact = this.preState(st, t); // 원래 전환의 이유 · 언제 · 이어서 진행 메시지를 적어 둔다
       ev.append({ kind: 'restart', action: '전환 전 압축', slot: slot.id, text: ctxText });
     }
     st.applyWhen = null;

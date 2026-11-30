@@ -3,6 +3,7 @@
  * - Fable 한도 → 모드(mode.js)에 알림 · Fable 응답 → 마지막 Fable 성공 시각
  * - 압축 · 탭에서 친 /model · /effort → 로그 · 시킨 압축이 5분 안에 안 보이면 경고
  * - 압축 실패(/compact 오류 줄) → 기한을 기다리지 않고 거둔다 (전환 전 압축이면 그대로 전환) · 이유가 Fable 한도면 Fable 한도로도 알린다 (FINDINGS 10.35)
+ * - 시킨 압축이 흔적 없이 끝난 것도 기한을 기다리지 않는다: 압축할 것 없음(방금 압축함 · 기록의 한 줄) · 탭에서 취소(Esc · 기록에 없음 → 세션 상태로) (FINDINGS 10.60)
  * - 데몬이 처음 뜰 때: 기록만 보고 지금 Fable 이 막혀 있는지 정한다 (initialMode · 관찰만)
  * - API 오류(과부하 · 서버 오류) → 장애 묶기(outage.js) · 형식 점검(버전마다 · SPEC 14.12) · 오늘 한 일(「작업 중」 시간 · 압축 수 · state.days · SPEC 14.13)
  * 대화 내용은 읽지 않는다 — 줄의 형식 · 모델 · 시각 · 오류 종류만 (claude/transcripts.js · CLAUDE.md) */
@@ -16,6 +17,7 @@ const { fallbackModel } = require('./state.js');
 const { noteModel, seedModels } = require('./modelnames.js');
 
 const KEEP_TRANSCRIPT_STATE_MS = 14 * 24 * 3600 * 1000; // 끝난 세션의 읽은 자리를 기억해 두는 기간
+const COMPACT_CANCEL_MS = 10_000; // 시킨 압축: 작업 중이던 세션이 압축 흔적 없이 쉰 지 이만큼이면 탭에서 취소한 것 (끝난 압축은 쉴 즈음에 흔적이 적힌다 — 늦어도 0.25초 · FINDINGS 10.60)
 
 class Records {
   /** m: 감시(monitor) — cfg · state · events · mode · warnOnce */
@@ -163,6 +165,14 @@ class Records {
       m.events.append({ kind: 'restart', action: '압축', slot: slot.id, text: `${kTok(r.pre)} → ${kTok(r.post)}` });
     } else if (r.k === 'compact' && r.trigger === 'idle') {
       m.events.append({ kind: 'restart', action: '쉴 때 압축', slot: slot.id, text: `${kTok(r.pre)} → ${kTok(r.post)}` }); // Claude Code 가 스스로 (SPEC 6.6)
+    } else if (r.k === 'compactNone') {
+      // 압축할 것이 없다 (방금 압축해 새 메시지가 없다) — 압축 흔적이 안 생긴다 → 기한을 기다리지 않는다 · 전환 전 압축이면 한 것으로 치고 전환을 잇는다
+      const st = m.state.slots[slot.id];
+      const pre = !!(st && st.preCompact && st.preCompact.phase === 'running');
+      if (!st || (!st.compactWatch && !pre)) return; // 시킨 압축이 아니다 (탭에서 친 것)
+      st.compactWatch = null;
+      if (pre) st.preCompact.phase = 'done';
+      m.events.append({ kind: 'restart', action: pre ? '전환 전 압축' : '압축', slot: slot.id, text: `압축할 것 없음${pre ? ' · 그대로 전환' : ''}` });
     } else if (r.k === 'compactErr') {
       // 압축이 실패했다 — 기한(지금 압축 5분 · 전환 전 압축 10분)을 기다리지 않는다
       const st = m.state.slots[slot.id];
@@ -189,10 +199,28 @@ class Records {
     }
   }
 
-  /** 시킨 압축(첫 입력 /compact · wrappers.js 가 기한을 적는다)이 기한 안에 기록에 안 보이면 경고 */
-  watchCompact(slots, t) {
+  /** 시킨 압축(첫 입력 /compact · wrappers.js 가 기한을 적는다)이 기한 안에 기록에 안 보이면 경고
+   *  탭에서 취소(Esc)한 것은 기한을 기다리지 않는다 — 기록에는 아무것도 안 남아서 세션 상태로 안다 (FINDINGS 10.60):
+   *  압축하는 동안은 「작업 중」이고, 끝나면 쉴 즈음에 압축 흔적이 적힌다 → 작업 중이던 세션이 흔적 없이 쉰 지 10초면 취소한 것
+   *  전환 전 압축이었으면 재시작기가 이 점검에서 그대로 전환을 잇는다 (SPEC 8.2)
+   *  @param bySlot 슬롯 → 세션 목록 항목 (이번 점검) */
+  watchCompact(slots, t, bySlot = new Map()) {
     for (const slot of slots) {
       const st = this.m.state.slots[slot.id];
+      const w = st && st.compactWatch;
+      const ent = w && bySlot.get(slot.id);
+      if (ent && ent.status === 'busy') w.busy = true; // 압축이 돌기 시작했다
+      else if (ent && w.busy) {
+        const left = (ent.statusUpdatedAt || ent.updatedAt || ent.startedAt || t) + COMPACT_CANCEL_MS - t;
+        if (left > 0) this.m.wake(left); // 그때 다시 본다 (점검 주기를 기다리지 않는다)
+        else {
+          const pre = !!(st.preCompact && st.preCompact.phase === 'running');
+          st.compactWatch = null;
+          if (pre) st.preCompact.phase = 'failed';
+          this.m.events.append({ kind: 'restart', action: pre ? '전환 전 압축 취소' : '압축 취소', slot: slot.id, text: `흔적 없이 멈춤${pre ? ' · 그대로 전환' : ''}` });
+          continue;
+        }
+      }
       if (st && st.compactWatch && t > st.compactWatch.deadline) {
         if (st.preCompact && st.preCompact.phase === 'running') continue; // 전환 전 압축의 기한은 재시작기가 본다 (preSwitchCompact.timeoutSec)
         st.compactWatch = null;

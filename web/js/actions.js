@@ -167,6 +167,7 @@ const preCompactFor = (v, fam) => {
   if (!pc || !v.launched || !v.launched.model || v.launched.model === fam) return false;
   if (!v.running || !v.wrapper || v.stopped) return false;
   if (v.launched.model === 'fable' && data.status.mode.limited) return false; // 한도로 막힌 Fable 로는 압축할 수 없다
+  if (v.compacted) return false; // 마지막 응답 뒤에 이미 압축했다
   return !!(v.actual && v.actual.ctx >= pc.minTokens);
 };
 /** 모델 전환 때 먼저 압축할 「자동」 세션 수 */

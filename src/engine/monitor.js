@@ -183,7 +183,7 @@ class Monitor {
       this.records.initialMode(t);
       this.fresh = false;
     }
-    this.records.watchCompact(this.slots, t);
+    this.records.watchCompact(this.slots, t, bySlot);
 
     // 4. 모드: 막힘 → Opus · 복귀 시각이 지나면 probe (SPEC 7.2 · 7.3) · 업데이트 확인(기다리지 않음)
     try {

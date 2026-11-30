@@ -70,6 +70,8 @@ const L = {
     commandRun: { command: 'compact', args: '' },
     commandOutcome: { kind: 'failed' },
   }),
+  // 압축할 것이 없을 때 (2.1.332 · 방금 압축해 새 메시지가 없다 — stdout 한 줄 · 결과 종류 없음 · 압축 줄은 안 생긴다)
+  compactNone: (ts) => ({ type: 'system', subtype: 'local_command', content: '<local-command-stdout>Not enough messages to compact.</local-command-stdout>', level: 'info', timestamp: iso(ts), commandRun: { command: 'compact', args: '' } }),
   compactOk: (ts) => ({ type: 'system', subtype: 'local_command', content: '<local-command-stdout>Compacted</local-command-stdout>', level: 'info', timestamp: iso(ts), commandRun: { command: 'compact', args: '' }, commandOutcome: { kind: 'ok' } }),
   generalLimit: (ts) => ({
     type: 'assistant',

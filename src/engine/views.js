@@ -107,6 +107,7 @@ function slotView({ slot, ent = null, live = null, cur = null, summary = null, w
     shells: shell.shells,
     ask, // 사용자 답 대기 이유 (이름표만)
     compacting: running && !!(st.compactWatch || (st.preCompact && st.preCompact.phase === 'running')), // 시킨 압축이 도는 중 (지금 압축 · 전환 전 압축)
+    compacted: !!(cur && cur.compactAt && (!cur.lastAt || cur.compactAt > cur.lastAt)), // 마지막 응답 뒤에 이미 압축했다 (또 압축할 것이 없다 · SPEC 8.2)
     rc: ent && ent.rc ? `https://claude.ai/code/${ent.rc}` : null, // Remote Control 로 그 세션 열기
     since: ent ? ent.statusUpdatedAt || ent.updatedAt || ent.startedAt || null : null,
     startedAt: ent ? ent.startedAt || null : null,

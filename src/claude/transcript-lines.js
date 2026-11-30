@@ -95,7 +95,9 @@ function classify(j) {
       // /compact 실패 (2.1.332: commandOutcome.kind = failed · stderr "Error during compaction: <이유>" · FINDINGS 10.35) — 이유가 Fable 한도인지만 본다
       if (j.commandRun.command === 'compact') {
         const failed = (j.commandOutcome && j.commandOutcome.kind === 'failed') || /Error during compaction/.test(out);
-        return failed ? { k: 'compactErr', t, fable: FABLE_TEXT_RE.test(out.slice(0, 300)) } : null;
+        if (failed) return { k: 'compactErr', t, fable: FABLE_TEXT_RE.test(out.slice(0, 300)) };
+        // 압축할 것이 없다 (2.1.332: 방금 압축해 새 메시지가 없으면 stdout "Not enough messages to compact." — 압축 줄은 생기지 않는다 · FINDINGS 10.60)
+        return /Not enough messages to compact/.test(out.slice(0, 200)) ? { k: 'compactNone', t } : null;
       }
       return null;
     }
