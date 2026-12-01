@@ -4,7 +4,7 @@
  *   사용량 게이지의 눈금 = 그 주기가 지난 만큼 (채움이 눈금을 앞서면 빨리 쓰는 중 — 뜻은 모델 상세의 범례 「지난 시간」 · PC 는 올리면) · 색은 평소 회색 · 가까워지면 강조색 · 빨강
  * 이상: 볼 일이 있을 때만 · 한 줄에 하나 (점 · 이름 · 무엇 · 할 일 하나) — 무엇이 볼 일인지는 watch.js 가 정한다
  *   무엇 = 세션 이름 · 시간이 앞 (좁은 폰에서는 뒤부터 잘린다) */
-import { data, modelName, slotOf, slotTitle, can } from '../state.js';
+import { data, LIMIT, modelName, slotOf, slotTitle, can } from '../state.js';
 import { I, esc, stamp, left, ago, sw, gauge, lamp, size } from '../fmt.js';
 import { alertsOf, levelOf, USE_LV, PC_LV, USE_WINDOW, elapsedPct } from '../watch.js';
 import { managedRun } from './slot.js';
@@ -139,8 +139,13 @@ function alertParts(a, pc) {
       const btn = pc && can() && v && managedRun(v) ? `<button type="button" class="btn ghost sm" data-act="restart" data-id="${esc(v.id)}">${I('refresh')}재시작</button>` : '';
       return ['멈춘 듯', [title, t(a.since), pc ? (a.what === 'tool' ? '도구 실행' : '응답 없음') : ''], btn, open];
     }
-    case 'limit':
-      return [a.fable ? 'Fable 한도' : '한도', [title, t(a.since)], '', open];
+    case 'limit': // 계정 한도 — 세션마다가 아니라 한 줄 (SPEC 7.7) · 남은 시간 · PC 는 풀리는 시각 · 그 한도로 멈춘 세션 수 · 누르면 모델 상세 (사용량)
+      return [LIMIT[a.which] || LIMIT.other, [a.until ? `<span class="num">${left(a.until - s.now)}</span>` : '', pc && a.until ? `<span class="num nobr">${stamp(a.until)}</span>` : '', a.slots ? `멈춘 세션 <span class="num">${a.slots}</span>` : ''], '', pc ? '' : ' data-act="dash"'];
+    case 'stopped': {
+      // 한도는 풀렸는데 멈춰 있다 → 이어서 시킨다 (재개 = 그 탭에 정해 둔 글 · SPEC 18.1)
+      const btn = pc && can() && v && a.resume ? `<button type="button" class="btn sm" data-act="cmd-resume" data-id="${esc(v.id)}">${I('play')}재개</button>` : '';
+      return ['멈춤', [title, t(a.since), pc && v && v.stopped ? LIMIT[v.stopped.kind] || '' : ''], btn, open];
+    }
     case 'check':
       return ['확인 필요', [title], '', open];
     case 'outage':

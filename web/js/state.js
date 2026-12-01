@@ -24,11 +24,13 @@ export const ST = {
   shell: ['셸', 'st-run'],
   idle: ['대기', 'st-idle'],
   pending: ['적용 대기', 'st-pend'],
-  limit: ['Fable 한도', 'st-bad'],
-  glimit: ['한도', 'st-bad'],
+  limit: ['멈춤', 'st-pend'], // 한도로 멈춘 세션 (Fable 한도) — 한도 자체는 계정의 일이라 이상 구역에 한 줄로 (SPEC 7.7)
+  glimit: ['멈춤', 'st-pend'], // (세션 · 주간 한도)
   off: ['꺼짐', 'st-idle'],
   check: ['확인 필요', 'st-bad'],
 };
+/** 계정 한도의 이름 (서버 lib/limits.js 의 LIMIT_NAME 과 같다) */
+export const LIMIT = { fiveHour: '세션 한도', sevenDay: '주간 한도', fable: 'Fable 한도', other: '한도' };
 export const POLICY = { auto: '자동', fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet' };
 export const FAMILY = { fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
 export const MODELS = ['auto', 'fable', 'opus', 'sonnet'];

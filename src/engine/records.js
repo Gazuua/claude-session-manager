@@ -15,6 +15,7 @@ const { kTok } = require('../lib/format.js');
 const { authError } = require('./login.js');
 const { fallbackModel } = require('./state.js');
 const { noteModel, seedModels } = require('./modelnames.js');
+const { limitKind, LIMIT_NAME, WINDOW } = require('../lib/limits.js');
 
 const KEEP_TRANSCRIPT_STATE_MS = 14 * 24 * 3600 * 1000; // 끝난 세션의 읽은 자리를 기억해 두는 기간
 const COMPACT_CANCEL_MS = 10_000; // 시킨 압축: 작업 중이던 세션이 압축 흔적 없이 쉰 지 이만큼이면 탭에서 취소한 것 (끝난 압축은 쉴 즈음에 흔적이 적힌다 — 늦어도 0.25초 · FINDINGS 10.60)
@@ -142,6 +143,21 @@ class Records {
     for (const [slot, r] of fresh) this.onRecord(slot, r);
   }
 
+  /** 세션 · 주간 한도 (Fable 한도가 아닌 것): 계정의 일이라 그 주기에 한 번만 경고로 남긴다 (알림 한 번) · 세션마다는 「멈춤」 한 줄 (SPEC 7.7)
+   *  같은 주기 = 오류에 적힌 초기화 시각이 1분 안에서 같다 · 시각이 없으면 그 주기 길이로 나눈 칸 */
+  onAccountLimit(slot, r) {
+    const m = this.m;
+    const kind = limitKind(r);
+    const seen = m.state.limitWarned && typeof m.state.limitWarned === 'object' ? m.state.limitWarned : (m.state.limitWarned = {});
+    const key = r.resetsAt || Math.floor(r.t / (WINDOW[kind] || 3600_000));
+    const same = typeof seen[kind] === 'number' && (r.resetsAt ? Math.abs(seen[kind] - key) < 60_000 : seen[kind] === key);
+    if (!same) {
+      seen[kind] = key;
+      m.events.append({ kind: 'system', level: 'warn', action: LIMIT_NAME[kind], text: r.resetsAt ? `초기화 ${fmtStamp(r.resetsAt, m.cfg.fableReset.tz)}` : r.rateLimitType || r.error || '' });
+    }
+    m.events.append({ kind: 'system', action: '멈춤', slot: slot.id, text: LIMIT_NAME[kind] });
+  }
+
   /** 새로 붙은 줄 하나 (처음 훑은 것은 여기 오지 않는다) */
   onRecord(slot, r) {
     const m = this.m;
@@ -155,7 +171,7 @@ class Records {
     } else if (r.k === 'a' && r.model && /fable/i.test(r.model)) {
       if (!m.state.lastFableOkAt || r.t > m.state.lastFableOkAt) m.state.lastFableOkAt = r.t; // Fable 로 응답을 받았다
     } else if (r.k === 'limit') {
-      m.events.append({ kind: 'system', level: 'warn', action: '한도', slot: slot.id, text: r.rateLimitType || r.error || '' });
+      this.onAccountLimit(slot, r);
     } else if (r.k === 'compact' && r.trigger === 'manual') {
       const st = m.state.slots[slot.id];
       if (st) {

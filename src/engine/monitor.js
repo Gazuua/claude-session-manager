@@ -260,9 +260,9 @@ class Monitor {
       conv: !ent && this.convOf(slot.dir), // 꺼져 있을 때만 본다 (「새 대화로 켜기」)
       names: modelNames(this.state),
     });
-    v.cmds = cmdsFor(v); // 지금 보낼 수 있는 작업 명령
-    v.git = this.git.view(slot.id); // 브랜치 · 올리지 않은 커밋 · 바뀐 파일 (SPEC 14.11)
     const t = this.now();
+    v.cmds = cmdsFor(v, t, this.state.fableBlockedUntil); // 지금 보낼 수 있는 작업 명령
+    v.git = this.git.view(slot.id); // 브랜치 · 올리지 않은 커밋 · 바뀐 파일 (SPEC 14.11)
     v.idleCompactAt = idleCompactAt(v, cur, this.state.slots[slot.id] || {}, t); // 쉴 때 압축 예정 (SPEC 6.6)
     v.today = todayOf(this.state.days && this.state.days[slot.id], v.git, this.cfg.fableReset.tz, t); // 오늘 한 일 (SPEC 14.13)
     return v;

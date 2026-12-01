@@ -9,6 +9,7 @@
 const { folderChildren, normRel, MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT } = require('../slots.js');
 const { csrfOk, internalOk } = require('./security.js');
 const { webVersion } = require('./http.js');
+const { accountLimits } = require('../lib/limits.js');
 
 const KINDS = new Set(['switch', 'restart', 'settings', 'system']);
 const RES_EVERY = [1, 2, 5]; // 자원 화면을 새로 읽는 주기 (초 · 화면의 설정 · web/js/state.js 와 같다)
@@ -118,7 +119,9 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
       '/api/status': ({ who }) => {
         if (!monitor.snap) return { status: 503, body: { error: 'starting' } };
         if (res) res.touch(false);
-        return { ...monitor.snap, pc: pc ? pc.view() : null, slotUse: res ? res.slotUsage() : null, access: who.via, web: webVersion() }; // usage(세션 · 주간 한도)와 다른 것
+        const s = monitor.snap;
+        // limits = 지금 걸려 있는 계정 한도 (세션 · 주간 · Fable — 이상 구역의 한 줄 · SPEC 7.7) · slotUse 는 usage(세션 · 주간 한도)와 다른 것
+        return { ...s, limits: accountLimits({ usage: s.usage, mode: s.mode, slots: s.slots || [], now: s.now }), pc: pc ? pc.view() : null, slotUse: res ? res.slotUsage() : null, access: who.via, web: webVersion() };
       },
       // 자원 화면 (SPEC 14.15): PC 값 · 지난 1시간 · 세션마다 · 프로세스 (이름 · 숫자만) — 읽는 동안만 잰다
       //   every = 그 화면이 고른 주기 (1 · 2 · 5초 · 다른 값이면 1초) · h = 화면이 가진 지난 1시간의 마지막 칸 — 같으면 다시 보내지 않는다 (30초마다 바뀐다)

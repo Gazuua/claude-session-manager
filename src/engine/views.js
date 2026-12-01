@@ -5,6 +5,7 @@
 const { computeSpec, sameSpec } = require('../claude/launchspec.js');
 const { dayKey } = require('../lib/schedule.js');
 const { FAMILY_LABEL } = require('../claude/models.js');
+const { limitKind } = require('../lib/limits.js');
 
 /** 한도 오류로 멈춰 있는가: 기록의 마지막이 한도 오류다 (cur.stoppedByLimit)
  *  다만 Fable 한도는, 그 뒤에 래퍼가 다른 모델로 다시 띄웠으면 더는 멈춘 것이 아니다 —
@@ -114,7 +115,7 @@ function slotView({ slot, ent = null, live = null, cur = null, summary = null, w
     verified: live ? !!live.verified : false,
     actual: actualOf(cur, st, wrapper, manual, names),
     ctxMax: ctxMaxOf(wrapper && st.launchedSpec ? st.launchedSpec.autocompact : running ? null : spec.autocompact), // 문맥 막대의 100%
-    stopped: stopped ? { fable: stopped.fable, t: stopped.t } : null,
+    stopped: stopped ? { fable: stopped.fable, t: stopped.t, kind: limitKind(stopped), resetsAt: stopped.resetsAt || null } : null, // 한도로 멈춤 — 어느 한도 · 언제 풀리나 (lib/limits.js)
     target: { model: spec.modelKey, effort: spec.effort, autocompact: spec.autocompact },
     launched: st.launchedSpec ? { model: st.launchedSpec.modelKey, effort: st.launchedSpec.effort, autocompact: st.launchedSpec.autocompact } : null,
     pending,

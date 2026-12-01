@@ -16,11 +16,12 @@ test('watch.js 는 다른 모듈을 모른다 (값만 받아 값만 돌려준다
   assert.ok(!/^\s*import\s/m.test(fs.readFileSync(path.join(WEB, 'watch.js'), 'utf8')));
 });
 
-test('등: 이상(멈춘 듯 · 한도 · 확인 필요)은 bad · 답 대기 ask · 적용 대기 · 켜는 중 pend · 일함 run · 쉼 idle · 꺼짐 off', async () => {
+test('등: 이상(멈춘 듯 · 확인 필요)은 bad · 답 대기 ask · 적용 대기 · 켜는 중 · 한도로 멈춤 pend · 일함 run · 쉼 idle · 꺼짐 off', async () => {
   const { lampOf } = await load();
   assert.equal(lampOf(slot('a', { status: 'busy', stall: { at: 1, kind: 'reply' } })), 'bad', '작업 중이어도 멈춘 듯이면 이상');
-  assert.equal(lampOf(slot('a', { status: 'limit' })), 'bad');
-  assert.equal(lampOf(slot('a', { status: 'glimit' })), 'bad');
+  // 한도로 멈춘 세션은 빨강이 아니다 — 한도는 계정의 일이라 이상 구역의 한 줄이 빨강이다 (SPEC 7.7)
+  assert.equal(lampOf(slot('a', { status: 'limit' })), 'pend');
+  assert.equal(lampOf(slot('a', { status: 'glimit' })), 'pend');
   assert.equal(lampOf(slot('a', { status: 'check' })), 'bad');
   assert.equal(lampOf(slot('a', { status: 'ask' })), 'ask');
   assert.equal(lampOf(slot('a', { status: 'pending' })), 'pend');
@@ -39,14 +40,16 @@ test('볼 일: 없으면 빈 목록 · 종합 등은 good', async () => {
   assert.deepEqual(masterOf([]), { lv: 'good', n: 0 });
 });
 
-test('볼 일: 이상(빨강)이 앞 · 그 안에서는 세션 순서 — 멈춘 듯 · 한도 · 확인 필요 · 장애 · 데몬 · 복귀 지남 · 로그인 / 답 대기 · 로그인 곧', async () => {
+test('볼 일: 이상(빨강)이 앞 — 계정 한도 · 그다음 세션 순서로 멈춘 듯 · 확인 필요 · 장애 · 데몬 · 복귀 지남 · 로그인 / 멈춤 · 답 대기 · 로그인 곧', async () => {
   const { alertsOf, masterOf } = await load();
   const s = {
     slots: [
       slot('q', { status: 'ask', ask: { reason: '선택 창' }, since: 5, rc: 'https://x' }),
       slot('st', { status: 'busy', stall: { at: 7, kind: 'tool' } }),
-      slot('lim', { status: 'limit', since: 8 }),
-      slot('g', { status: 'glimit', since: 9 }),
+      slot('lim', { status: 'limit', since: 8, stopped: { kind: 'fable', t: 8 } }),
+      slot('g', { status: 'glimit', since: 9, stopped: { kind: 'fiveHour', t: 9 } }),
+      slot('g2', { status: 'glimit', since: 9, stopped: { kind: 'fiveHour', t: 9 } }),
+      slot('old', { status: 'glimit', since: 4, stopped: { kind: 'sevenDay', t: 4 }, cmds: ['resume'] }),
       slot('ck', { status: 'check' }),
       slot('q2', { status: 'ask', since: 6 }),
     ],
@@ -54,19 +57,31 @@ test('볼 일: 이상(빨강)이 앞 · 그 안에서는 세션 순서 — 멈�
     daemon: { procCheck: 'fail' },
     mode: { returnDue: true },
     login: { level: 'soon', expiresAt: 99 },
+    limits: [
+      { kind: 'fiveHour', until: 500, slots: 2 },
+      { kind: 'fable', until: 900, slots: 1 },
+    ],
   };
   const a = alertsOf(s);
   assert.deepEqual(
     a.map((x) => `${x.lv}:${x.kind}${x.slot ? `:${x.slot}` : ''}`),
-    ['bad:stall:st', 'bad:limit:lim', 'bad:limit:g', 'bad:check:ck', 'bad:outage', 'bad:daemon', 'bad:return', 'todo:ask:q', 'todo:ask:q2', 'todo:login'],
+    ['bad:limit', 'bad:limit', 'bad:stall:st', 'bad:check:ck', 'bad:outage', 'bad:daemon', 'bad:return', 'todo:ask:q', 'todo:stopped:old', 'todo:ask:q2', 'todo:login'],
   );
-  assert.deepEqual(a[0], { lv: 'bad', kind: 'stall', slot: 'st', what: 'tool', since: 7 });
-  assert.equal(a[1].fable, true);
-  assert.equal(a[2].fable, false);
+  // 한도는 계정의 일 (SPEC 7.7): 걸려 있는 한도마다 한 줄 — 그 한도로 멈춘 세션(lim · g · g2)은 줄을 따로 만들지 않는다
+  assert.deepEqual(a[0], { lv: 'bad', kind: 'limit', which: 'fiveHour', until: 500, slots: 2 });
+  assert.deepEqual(a[1], { lv: 'bad', kind: 'limit', which: 'fable', until: 900, slots: 1 });
+  assert.deepEqual(a[2], { lv: 'bad', kind: 'stall', slot: 'st', what: 'tool', since: 7 });
+  // 한도는 풀렸는데 아직 멈춰 있는 세션 = 내 차례 (이어서 시킨다 · 재개할 수 있으면 단추)
+  assert.deepEqual(a[8], { lv: 'todo', kind: 'stopped', slot: 'old', since: 4, resume: true });
   assert.deepEqual(a[7], { lv: 'todo', kind: 'ask', slot: 'q', reason: '선택 창', since: 5, rc: true });
-  assert.equal(a[8].rc, false);
-  assert.deepEqual(masterOf(a), { lv: 'bad', n: 10 });
-  assert.deepEqual(masterOf(a.filter((x) => x.lv === 'todo')), { lv: 'warn', n: 3 }, '이상이 없으면 강조색');
+  assert.equal(a[9].rc, false);
+  assert.deepEqual(masterOf(a), { lv: 'bad', n: 11 });
+  assert.deepEqual(masterOf(a.filter((x) => x.lv === 'todo')), { lv: 'warn', n: 4 }, '이상이 없으면 강조색');
+  // 한도 목록이 없으면(옛 서버) 멈춘 세션은 세션마다 내 차례로
+  assert.deepEqual(
+    alertsOf({ slots: [slot('g', { status: 'glimit', since: 9, stopped: { kind: 'fiveHour', t: 9 } })] }).map((x) => `${x.lv}:${x.kind}:${x.slot}`),
+    ['todo:stopped:g'],
+  );
   // 로그인이 끝났거나 로그아웃이면 이상
   assert.equal(alertsOf({ slots: [], login: { level: 'expired', expiresAt: 1 } })[0].lv, 'bad');
   assert.equal(alertsOf({ slots: [], login: { level: 'out' } })[0].lv, 'bad');

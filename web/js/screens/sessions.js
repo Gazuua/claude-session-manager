@@ -22,7 +22,7 @@ function countsOf(list) {
 function countsMeta() {
   const s = data.status;
   const c = scopeName() ? countsOf(scopeSlots()) : s.counts;
-  const parts = [c.ask && `답 대기 ${c.ask}`, c.busy && `작업 중 ${c.busy}`, c.shell && `셸 ${c.shell}`, c.idle && `대기 ${c.idle}`, c.pending && `적용 대기 ${c.pending}`, c.limit && `한도 ${c.limit}`, c.off && `꺼짐 ${c.off}`].filter(Boolean).map(esc);
+  const parts = [c.ask && `답 대기 ${c.ask}`, c.busy && `작업 중 ${c.busy}`, c.shell && `셸 ${c.shell}`, c.idle && `대기 ${c.idle}`, c.pending && `적용 대기 ${c.pending}`, c.limit && `멈춤 ${c.limit}`, c.off && `꺼짐 ${c.off}`].filter(Boolean).map(esc);
   return parts.concat(reservations().map((r) => `<span class="st-pend">${r}</span>`)).join(' · ');
 }
 function reservations() {

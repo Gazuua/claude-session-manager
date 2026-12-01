@@ -192,7 +192,20 @@ test('Fable 로 응답을 받으면 lastFableOkAt 을 남긴다 · 일반 한도
   await s.mon.tick();
   assert.equal(s.state.lastFableOkAt, T0 + 20e3);
   assert.equal(s.state.mode, 'fable');
-  assert.ok(s.events.read({ level: 'warn' }).some((e) => e.action === '한도'));
+  // 일반 한도는 계정의 일 (SPEC 7.7): 경고는 그 주기에 한 번 (세션 이름 없이 · 초기화 시각) · 세션마다는 「멈춤」 한 줄 (경고 아님)
+  const warns = () => s.events.read({ level: 'warn' }).filter((e) => e.action === '세션 한도');
+  assert.equal(warns().length, 1);
+  assert.equal(warns()[0].slot, undefined);
+  assert.match(warns()[0].text, /^초기화 \d{4}-\d{2}-\d{2} /);
+  const cut = () => s.events.read({}).filter((e) => e.action === '멈춤');
+  assert.deepEqual(cut().map((e) => [e.slot, e.text, e.level]), [['a1', '세션 한도', 'info']]);
+  // 같은 한도에 다른 세션이 또 걸려도 경고는 다시 남기지 않는다
+  s.setNow(T0 + 60e3);
+  s.add('a2', [L.generalLimit(T0 + 50e3)]);
+  await s.mon.tick();
+  assert.equal(warns().length, 1);
+  assert.equal(cut().length, 2);
+  assert.ok(!s.events.read({}).some((e) => e.action === '한도'), '세션마다 「한도」로 남기지 않는다');
 });
 
 test('데몬이 도는 중에 새로 생긴 기록 파일(/clear · 새 대화)의 첫 줄이 Fable 한도여도 전환한다 · 지난 한도는 무시', async (t) => {

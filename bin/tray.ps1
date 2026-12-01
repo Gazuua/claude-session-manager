@@ -1289,8 +1289,8 @@ function Step-Notices {
 # 세션 목록 (SPEC 14.7): 메뉴를 열 때 데몬에서 이름 · 상태 · 탭만 받는다 (내부 API · 0.8초) · 누르면 그 탭으로
 $slotsUrl = "http://127.0.0.1:$Port/internal/slots"
 $focusUrl = "http://127.0.0.1:$Port/internal/focus"
-$ST_TEXT = @{ ask = '답 대기'; busy = '작업 중'; shell = '셸'; idle = '대기'; pending = '적용 대기'; limit = 'Fable 한도'; glimit = '한도'; off = '꺼짐'; check = '확인 필요' }
-$ST_DOT = @{ ask = 'pen'; pending = 'pen'; busy = 'green'; shell = 'green'; limit = 'red'; glimit = 'red'; idle = 'gray'; check = 'gray' }
+$ST_TEXT = @{ ask = '답 대기'; busy = '작업 중'; shell = '셸'; idle = '대기'; pending = '적용 대기'; limit = '멈춤'; glimit = '멈춤'; off = '꺼짐'; check = '확인 필요' }
+$ST_DOT = @{ ask = 'pen'; pending = 'pen'; busy = 'green'; shell = 'green'; limit = 'pen'; glimit = 'pen'; idle = 'gray'; check = 'gray' }
 function Update-Sessions {
   $parent = $items['ses']
   if (-not $script:st.up) { return }

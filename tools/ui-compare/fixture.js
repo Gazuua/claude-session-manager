@@ -49,7 +49,7 @@ function status() {
   const slots = [
     slot(1, 'sm', 'session_manager', { protected: true, status: 'busy', busy: true, since: NOW - 40 * MIN, stall: { at: NOW - 18 * MIN, kind: 'reply' }, git: { branch: 'main', detached: false, upstream: 'origin/main', ahead: 2, behind: 0, changed: 3, untracked: 1, conflicts: 0, today: 4 }, today: { work: 211 * MIN, commits: 4, compacts: 2 } }),
     slot(2, 'ask1', 'proj-ask', { group: 'hq', status: 'ask', busy: true, since: NOW - 4 * MIN, ask: { reason: '선택 창' }, git: { branch: 'feat/tray-toast', detached: false, upstream: null, ahead: 0, behind: 0, changed: 0, untracked: 0, conflicts: 0 } }),
-    slot(3, 'lim', 'proj-limit', { group: 'hq', status: 'limit', model: 'fable', target: FABLE, launched: FABLE, stopped: { fable: true, t: NOW - 30 * MIN }, actual: { model: 'Fable 5.2', family: 'fable', effort: null, ctx: 229000, lastAt: NOW - 31 * MIN } }),
+    slot(3, 'lim', 'proj-limit', { group: 'hq', status: 'limit', model: 'fable', target: FABLE, launched: FABLE, stopped: { fable: true, t: NOW - 30 * MIN, kind: 'fable', resetsAt: null }, actual: { model: 'Fable 5.2', family: 'fable', effort: null, ctx: 229000, lastAt: NOW - 31 * MIN } }),
     slot(4, 'pend', 'proj-pending', { group: 'hq', status: 'pending', busy: true, pending: true, launched: FABLE, since: NOW - 2 * MIN, ctxMax: 500_000 }),
     slot(5, 'sh', 'proj-shell', {
       status: 'shell',
@@ -98,6 +98,7 @@ function status() {
       probing: false,
     },
     settings: { resumePromptOnBoot: true, resumeOnRestart: 'cut', fableReset: { weekday: 6, time: '13:00' }, probeRetryMinutes: 15, idleDebounceSec: 45 },
+    limits: [{ kind: 'fable', until: Date.parse('2026-11-14T04:00:00Z'), slots: 1 }], // 지금 걸려 있는 계정 한도 (이상 구역의 한 줄 · SPEC 7.7)
     slots,
     counts: { ask: count('ask'), busy: count('busy'), shell: count('shell'), idle: count('idle'), pending: slots.filter((v) => v.pending).length, off: count('off'), limit: count('limit') + count('glimit') },
     legacy: slots.filter((v) => v.legacy).length,

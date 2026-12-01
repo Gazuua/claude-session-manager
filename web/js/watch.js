@@ -2,25 +2,32 @@
  * 값만 받아 값만 돌려준다 (그리지 않고 · 다른 모듈을 모른다 — 시험은 node 로 · test/watch.test.js)
  * 새 기능은 여기 볼 일 하나를 더한다 — 세션 화면에 카드를 새로 만들지 않는다 (DESIGN 7) */
 
-/** 세션 한 줄의 등: bad(빨강 · 이상) · ask · pend(강조색 · 내 차례 · 적용 대기) · run(초록) · idle(빈 고리) · off */
+/** 한도로 멈춘 세션인가 (상태 limit · glimit — 화면의 이름은 둘 다 「멈춤」 · 어느 한도인지는 v.stopped.kind) */
+export const stoppedBy = (v) => v.status === 'limit' || v.status === 'glimit';
+
+/** 세션 한 줄의 등: bad(빨강 · 이상) · ask · pend(강조색 · 내 차례 · 적용 대기 · 한도로 멈춤) · run(초록) · idle(빈 고리) · off
+ *  한도로 멈춘 세션은 빨강이 아니다 — 한도는 계정의 일이라 이상 구역의 한 줄이 빨강이고, 그 세션은 풀리기를 기다린다 (SPEC 7.7) */
 export function lampOf(v) {
   if (v.starting) return 'pend';
-  if (v.stall || v.status === 'limit' || v.status === 'glimit' || v.status === 'check') return 'bad';
+  if (v.stall || v.status === 'check') return 'bad';
   if (v.status === 'ask') return 'ask';
-  if (v.status === 'pending') return 'pend';
+  if (v.status === 'pending' || stoppedBy(v)) return 'pend';
   if (v.status === 'busy' || v.status === 'shell') return 'run';
   return v.status === 'off' ? 'off' : 'idle';
 }
 
 /** 볼 일 목록 — 빨강(이상)이 앞 · 그 안에서는 세션 순서
- *  { lv: 'bad' | 'todo', kind, slot?, … } · kind: stall · limit · check · outage · login · daemon · return · mem · disk · ask */
+ *  { lv: 'bad' | 'todo', kind, slot?, … } · kind: limit · stall · check · outage · login · daemon · return · mem · disk · ask · stopped
+ *  한도 (SPEC 7.7): 걸려 있는 계정 한도마다 한 줄 (limit — 세션마다가 아니다 · which = fiveHour · sevenDay · fable · other · slots = 그 한도로 멈춘 세션 수)
+ *    한도가 풀렸는데 아직 멈춰 있는 세션은 내 차례 (stopped — 이어서 시킨다) */
 export function alertsOf(s) {
   if (!s) return [];
-  const bad = [];
+  const limits = s.limits || [];
+  const bad = limits.map((l) => ({ lv: 'bad', kind: 'limit', which: l.kind, until: l.until, slots: l.slots }));
   const todo = [];
   for (const v of s.slots || []) {
     if (v.stall) bad.push({ lv: 'bad', kind: 'stall', slot: v.id, what: v.stall.kind, since: v.stall.at });
-    else if (v.status === 'limit' || v.status === 'glimit') bad.push({ lv: 'bad', kind: 'limit', slot: v.id, fable: v.status === 'limit', since: v.since });
+    else if (stoppedBy(v) && !limits.some((l) => v.stopped && l.kind === v.stopped.kind)) todo.push({ lv: 'todo', kind: 'stopped', slot: v.id, since: v.since, resume: (v.cmds || []).includes('resume') });
     else if (v.status === 'check') bad.push({ lv: 'bad', kind: 'check', slot: v.id });
     if (v.status === 'ask') todo.push({ lv: 'todo', kind: 'ask', slot: v.id, reason: v.ask ? v.ask.reason : '', since: v.since, rc: !!v.rc });
   }

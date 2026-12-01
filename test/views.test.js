@@ -40,13 +40,16 @@ test('한도로 멈춤: Fable 한도 뒤에 래퍼가 다른 모델로 다시 �
   };
   assert.deepEqual(see({ cur: fableLim, mode: 'opus', st: st({ launchedSpec: OPUS, claudeStartedAt: 2000 }) }), ['idle', null], 'Opus 로 다시 띄움');
   assert.deepEqual(see({ cur: fableLim, mode: 'opus', ent: ent(BUSY), st: st({ launchedSpec: OPUS, claudeStartedAt: 2000 }) }), ['busy', null], '다시 뜬 세션이 일하는 중이면 작업 중');
-  const still = ['limit', { fable: true, t: 1000 }];
+  const still = ['limit', { fable: true, t: 1000, kind: 'fable', resetsAt: null }];
   assert.deepEqual(see({ cur: fableLim, st: st({ launchedSpec: FABLE, claudeStartedAt: 2000 }) }), still, 'Fable 로 다시 띄운 것은 여전히 막혀 있다');
   assert.deepEqual(see({ cur: fableLim, mode: 'opus', st: st({ launchedSpec: OPUS, claudeStartedAt: 900 }) }).slice(1), [still[1]], '한도보다 먼저 띄운 것 (Opus 에서 /model 로 Fable 을 쓰다 걸림)');
   assert.deepEqual(see({ cur: fableLim, mode: 'opus', st: st({ launchedSpec: OPUS }) }).slice(1), [still[1]], '언제 띄웠는지 모르면 그대로');
   assert.deepEqual(see({ cur: fableLim, mode: 'opus', live: { alive: true, verified: true, ppid: 1 }, st: st({ launchedSpec: OPUS, claudeStartedAt: 2000 }) }).slice(1), [still[1]], '기존 탭(래퍼가 띄운 것이 아님)은 알 수 없다');
   const general = { ...fableLim, stoppedByLimit: { fable: false, t: 1000 } };
-  assert.deepEqual(see({ cur: general, mode: 'opus', st: st({ launchedSpec: OPUS, claudeStartedAt: 2000 }) }), ['glimit', { fable: false, t: 1000 }], '일반 한도는 모델을 바꿔도 풀리지 않는다');
+  assert.deepEqual(see({ cur: general, mode: 'opus', st: st({ launchedSpec: OPUS, claudeStartedAt: 2000 }) }), ['glimit', { fable: false, t: 1000, kind: 'other', resetsAt: null }], '일반 한도는 모델을 바꿔도 풀리지 않는다');
+  // 어느 한도인지 · 언제 풀리는지를 같이 준다 (계정 한도의 한 줄 · 풀린 뒤 재개 — SPEC 7.7)
+  const five = { ...fableLim, stoppedByLimit: { fable: false, t: 1000, rateLimitType: 'five_hour', resetsAt: 9000 } };
+  assert.deepEqual(see({ cur: five, st: st({ launchedSpec: OPUS, claudeStartedAt: 500 }) }), ['glimit', { fable: false, t: 1000, kind: 'fiveHour', resetsAt: 9000 }]);
 });
 
 test('래퍼 탭: 래퍼가 등록한 claude · 그 부모가 래퍼 · 래퍼가 살아 있을 때만 (아니면 기존 탭)', () => {
