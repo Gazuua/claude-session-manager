@@ -28,7 +28,8 @@ function execFileP(file, args, opts) {
 const nameArg = (name) => (typeof name === 'string' && name.trim() && name.length <= 120 && !/[\u0000-\u001f\u007f]/.test(name) ? Buffer.from(name.trim(), 'utf8').toString('base64') : null);
 
 /** 띄워 둔 도우미 (bin/focus-tab.ps1 -Serve): 한 줄 묻고 한 줄 받는다
- * - warm(): 곧 눌릴 수 있다 (트레이가 알림 · 세션 목록을 가져갔다) → 띄워 둔다 · 그 뒤 idleMs 동안 소식이 없으면 입력을 닫아 스스로 끝나게 한다
+ * - keep(want): 늘 띄워 둔다 (사용자 요청 2026-12-01) — want() 가 참인 동안(탭이 있는 동안) everyMs 마다 살펴 없으면 띄운다 · close() 로 그만둔다
+ * - warm(): 띄워 둔다 · 그 뒤 idleMs 동안 소식이 없으면 입력을 닫아 스스로 끝나게 한다 (탭이 다 없어진 뒤)
  * - ask(): 한 번에 하나씩 · 준비된 도우미는 timeoutMs 안에 · 아직 뜨는 중이면 coldMs 안에 답이 없으면 버린다 → null (부른 쪽이 한 번 띄우는 길로)
  * - 죽거나 답이 없으면 다시 띄우기를 점점 늦춘다 (5초 → 5분) · 프로세스를 끄지 않는다 (입력만 닫는다) */
 class FocusServer {
@@ -45,6 +46,7 @@ class FocusServer {
     this.wait = null; // { id, resolve, timer }
     this.tail = Promise.resolve(); // 줄 세우기
     this.idle = null;
+    this.keeper = null;
     this.fails = 0;
     this.retryAt = 0;
   }
@@ -70,6 +72,24 @@ class FocusServer {
     child.stdin.on('error', () => {}); // 죽은 뒤에 쓴 것 — exit 가 처리한다
     readline.createInterface({ input: child.stdout }).on('line', (l) => this.child === child && this.onLine(l));
     return true;
+  }
+
+  /** 늘 띄워 둔다: 지금 한 번 · 그 뒤 everyMs 마다 — want() 가 참일 때만 (죽었으면 다시 띄운다 · 늦추기는 그대로) */
+  keep(want, everyMs = 30_000) {
+    const look = () => {
+      if (want()) this.warm();
+    };
+    clearInterval(this.keeper);
+    this.keeper = setInterval(look, everyMs);
+    this.keeper.unref();
+    look();
+  }
+
+  /** 그만둔다 (데몬이 끝날 때): 더 살피지 않고 입력을 닫는다 */
+  close() {
+    clearInterval(this.keeper);
+    this.keeper = null;
+    this.stop();
   }
 
   /** 띄워 둔다 (이미 떠 있으면 쉬는 시간만 다시 잰다) */

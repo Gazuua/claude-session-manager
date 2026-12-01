@@ -156,7 +156,7 @@ test('win/focus.js FocusServer: 띄워 둔 도우미(-Serve)에 한 줄 묻고 �
   server.stop();
 });
 
-test('win/focus.js FocusServer: 한동안 소식이 없으면 스스로 끝나게 한다', async () => {
+test('win/focus.js FocusServer: 늘 띄워 둔다 (keep) — 탭이 있는 동안만 · 죽으면 다시 · 소식이 끊기면 스스로 끝나게 한다', async () => {
   const made = [];
   const server = new FocusServer({ script: 'x', idleMs: 30, spawnFn: () => (made.push(fakeChild()), made.at(-1)) });
   server.warm();
@@ -167,6 +167,30 @@ test('win/focus.js FocusServer: 한동안 소식이 없으면 스스로 끝나�
   await soon(40);
   assert.equal(server.running, false);
   assert.equal(made[0].stdin.writableEnded, true);
+  // 늘 띄워 두기 (사용자 요청 2026-12-01): 탭이 있을 때만 띄우고 · 죽으면 늦춰서 다시 · close 뒤에는 더 살피지 않는다
+  let tabs = false;
+  let now = 0;
+  const kept = [];
+  const k = new FocusServer({ script: 'x', idleMs: 10_000, now: () => now, spawnFn: () => (kept.push(fakeChild()), kept.at(-1)) });
+  k.keep(() => tabs, 10);
+  await soon(30);
+  assert.equal(kept.length, 0, '탭이 없으면 띄우지 않는다');
+  tabs = true;
+  await soon(30);
+  assert.equal(kept.length, 1);
+  assert.equal(k.running, true);
+  kept[0].emit('exit', 1);
+  await soon(30);
+  assert.equal(kept.length, 1, '죽은 직후에는 늦춘다');
+  now += 6000;
+  await soon(30);
+  assert.equal(kept.length, 2, '다시 띄운다');
+  k.close();
+  assert.equal(kept[1].stdin.writableEnded, true);
+  now += 600_000;
+  await soon(30);
+  assert.equal(kept.length, 2, '그만둔 뒤에는 살피지 않는다');
+  assert.equal(k.running, false);
 });
 
 test('bin/focus-tab.ps1: 입력 없이 고르기 · 되살리기 · 앞으로만 · 이름은 정해 둔 글자만', () => {
@@ -208,9 +232,8 @@ test('/internal/focus · /internal/slots: 내부 토큰만 · 슬롯 이름 검�
   const PORT = 18798;
   const cfg = buildConfig({ port: PORT, allowedHosts: [`127.0.0.1:${PORT}`], dryRun: true });
   const seen = [];
-  let warmed = 0;
   const monitor = { snap: null, notify: null, focusSlot: async (id) => (seen.push(id), { ok: true, result: 'ok' }), traySlots: () => [{ id: 'a', title: 'a', status: 'idle', tab: true }] };
-  const server = createServer({ cfg, api: makeApi({ cfg, monitor, events: { read: () => [] }, getSlots: () => [], token: 'y'.repeat(64), focusWarm: () => (warmed += 1) }) });
+  const server = createServer({ cfg, api: makeApi({ cfg, monitor, events: { read: () => [] }, getSlots: () => [], token: 'y'.repeat(64) }) });
   await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
   t.after(() => new Promise((r) => server.close(r)));
   const call = (p, body, tok) =>
@@ -228,14 +251,6 @@ test('/internal/focus · /internal/slots: 내부 토큰만 · 슬롯 이름 검�
   assert.deepEqual((await call('/internal/focus', { slot: 'a' }, 'y'.repeat(64))).body, { ok: true, result: 'ok' });
   assert.deepEqual(seen, ['a']);
   assert.deepEqual((await call('/internal/slots', {}, 'y'.repeat(64))).body, { slots: [{ id: 'a', title: 'a', status: 'idle', tab: true }] });
-  assert.equal(warmed, 0, '탭이 없으면 갈 곳이 없다 — 도우미를 띄우지 않는다');
-  monitor.snap = { slots: [{ id: 'a', tab: false }, { id: 'b', tab: true }] };
-  await call('/internal/slots', {}, 'y'.repeat(64));
-  assert.equal(warmed, 1, '세션 목록을 가져가면 곧 눌릴 수 있다 → 도우미를 띄워 둔다');
-  assert.equal((await call('/internal/notices', {}, 'y'.repeat(64))).status, 200);
-  assert.equal(warmed, 2, '알림을 가져가도');
-  assert.equal((await call('/internal/notices', {}, 'x'.repeat(64))).status, 403);
-  assert.equal(warmed, 2, '토큰이 틀리면 아니다');
 });
 
 test('알림: 트레이 알림에는 슬롯 (누르면 그 탭) · 폰 알림에는 안 싣는다', async (t) => {

@@ -26,9 +26,7 @@ const bad = (error, status = 400) => ({ status, body: { error } });
 const groupOf = (b) => (b.group === undefined || b.group === null ? undefined : typeof b.group === 'string' && b.group.length <= 40 ? b.group : false);
 const out = (r) => (r && r.ok === false ? { status: r.status || 400, body: { error: r.error, ...r } } : r);
 
-function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null, res = null, focusWarm = null }) {
-  // 트레이가 알림 · 세션 목록을 가져갔다 = 곧 눌릴 수 있다 → 탭으로 가기의 도우미를 띄워 둔다 (탭이 있을 때만 · SPEC 14.7 · win/focus.js FocusServer)
-  const warmFocus = () => focusWarm && ((monitor.snap && monitor.snap.slots) || []).some((s) => s.tab) && focusWarm();
+function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null, res = null }) {
   /** POST 는 모두 CSRF 확인을 거친다 */
   const post = (fn) => async (ctx) => {
     if (!csrfOk(ctx.req, cfg)) return bad('csrf', 403);
@@ -320,7 +318,6 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
       // 빠진 세션 띄우기 (대시보드와 같다 · 이미 떠 있는 세션은 그대로) — 기존 탭 수를 같이 준다 (그것은 「기존 탭 교체」로)
       // 알림 가져가기 (PC 트레이 · 로컬 모드 · SPEC 15.1): {since} → {seq, notices, asking} — 처음(since 없음)은 지금 번호만
       if (url.pathname === '/internal/notices') {
-        warmFocus();
         const n = monitor.notify;
         return json(res, 200, n ? n.notices(Number.isInteger(b.since) ? b.since : undefined) : { seq: 0, notices: [], asking: [] });
       }
@@ -331,10 +328,7 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
         return json(res, r.status || 200, r);
       }
       // 트레이 메뉴의 세션 목록 (이름 · 상태 · 탭 · SPEC 14.7)
-      if (url.pathname === '/internal/slots') {
-        warmFocus();
-        return json(res, 200, { slots: monitor.traySlots ? monitor.traySlots() : [] });
-      }
+      if (url.pathname === '/internal/slots') return json(res, 200, { slots: monitor.traySlots ? monitor.traySlots() : [] });
       // 데몬 끄기 (PC 트레이 · SPEC 14.7): 세션 · 탭은 그대로 · 작업 스케줄러는 「끝남」으로 본다 (다시 띄우지 않음) — 응답을 보낸 뒤에 끈다
       if (url.pathname === '/internal/quit') {
         if (!quit) return json(res, 404, { error: 'not found' });

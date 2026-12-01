@@ -134,10 +134,11 @@ async function start(cfg, { boot = false } = {}) {
   // 셸 탭으로 정했는데 PowerShell 7 이 없으면 새 탭은 래퍼 탭으로 뜬다 — 알려 둔다
   if (cfg.tabHost === 'shell' && !resolveTabShell(cfg)) events.append({ kind: 'system', level: 'warn', action: '탭 방식', text: 'PowerShell 7 없음 · 래퍼 탭으로 띄움' });
 
-  // 세션 탭으로 가기: PowerShell 하나를 띄워 두고 물어본다 (트레이가 알림 · 세션 목록을 가져갈 때부터 · 한동안 안 쓰면 끝난다 · SPEC 14.7)
+  // 세션 탭으로 가기: PowerShell 하나를 늘 띄워 두고 물어본다 (탭이 있는 동안 · 사용자 요청 2026-12-01 · SPEC 14.7)
   const focusServer = new FocusServer({ script: path.join(cfg.root, 'bin', 'focus-tab.ps1') });
   const monitor = new Monitor({ cfg, slots, state, fresh, events, liveness: new Liveness(), version: VERSION, persist: (st) => saveState(cfg, st), updater, auth: authStatus, pushSend: cfg.access === 'local' ? null : sendPush, focus: (c, title, o) => focusTab(c, title, { ...o, server: focusServer }) }); // 로컬 모드는 폰 알림 없이 — 알림은 PC 트레이로 (SPEC 15.1)
   await monitor.tick();
+  focusServer.keep(() => ((monitor.snap && monitor.snap.slots) || []).some((s) => s.tab));
 
   let stopRef = null; // 아래에서 정한다 (트레이의 데몬 끄기 · /internal/quit)
   const pc = new PcStat({ disks: [process.env.SystemDrive || 'C:', cfg.workspace] }); // 계기판 · 자원 화면의 CPU · 메모리 · 디스크 (1초마다 표본 · node 값만 · SPEC 14.2 · 14.15)
@@ -145,7 +146,7 @@ async function start(cfg, { boot = false } = {}) {
   // 자원 화면: 세션 · 프로세스마다 쓰는 양 — 화면이 열려 있는 동안만 PowerShell 하나에 물어본다 (읽기만 · SPEC 14.15)
   const res = new Resources({ pc, probe: new UsageProbe({ script: path.join(cfg.root, 'bin', 'res-probe.ps1') }), roots: () => monitor.pids });
   res.start();
-  const api = makeApi({ cfg, monitor, events, getSlots: () => monitor.slots, token, quit: (why) => stopRef && stopRef(why), pc, res, focusWarm: () => focusServer.warm() });
+  const api = makeApi({ cfg, monitor, events, getSlots: () => monitor.slots, token, quit: (why) => stopRef && stopRef(why), pc, res });
   const server = createServer({ cfg, api, onError: (e) => console.error('[http]', e && e.stack ? e.stack : e) });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -176,7 +177,7 @@ async function start(cfg, { boot = false } = {}) {
     unwatch();
     monitor.pacer.stop();
     res.stop(); // 띄워 둔 PowerShell 은 입력이 닫히면 스스로 끝난다
-    focusServer.stop();
+    focusServer.close();
     if (parentWatch) clearInterval(parentWatch);
     events.append({ kind: 'system', action: '종료', text: sig });
     server.close();
