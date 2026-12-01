@@ -5,7 +5,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
-const { focusTab } = require('../src/win/focus.js');
+const { EventEmitter } = require('node:events');
+const { PassThrough } = require('node:stream');
+const { focusTab, FocusServer } = require('../src/win/focus.js');
 const { buildConfig } = require('../src/config.js');
 const { createServer } = require('../src/server/http.js');
 const { makeApi } = require('../src/server/api.js');
@@ -80,6 +82,93 @@ test('win/focus.js: Windows PowerShell 5.1 로 bin/focus-tab.ps1 -Title · 셸 �
   assert.match(ps, /\(\$n -ceq \$Name\) -or \(\$bare -ceq \$Name\)/);
 });
 
+function fakeChild() {
+  const c = new EventEmitter();
+  c.stdin = new PassThrough();
+  c.stdout = new PassThrough();
+  c.sent = [];
+  c.stdin.on('data', (d) => c.sent.push(String(d)));
+  return c;
+}
+const soon = (ms = 8) => new Promise((r) => setTimeout(r, ms));
+
+test('win/focus.js FocusServer: 띄워 둔 도우미(-Serve)에 한 줄 묻고 한 줄 받는다 · 못 물었으면 전처럼 한 번 띄운다 (FINDINGS 10.64)', async () => {
+  const cfg = buildConfig({ dryRun: true });
+  const made = [];
+  let now = 1000;
+  const server = new FocusServer({ script: 'C:\\x\\focus-tab.ps1', timeoutMs: 40, coldMs: 80, idleMs: 60_000, now: () => now, spawnFn: (file, args, opts) => (made.push(Object.assign(fakeChild(), { file, args, opts })), made.at(-1)) });
+  const calls = [];
+  const run = async (file, args) => (calls.push(args), { code: 0, out: 'ok' });
+  // 띄워 두기: Windows PowerShell 5.1 · 셸 없이 · 하나만
+  assert.equal(server.warm(), true);
+  assert.match(made[0].file, /WindowsPowerShell\\v1\.0\\powershell\.exe$/i);
+  assert.deepEqual(made[0].args.slice(-3), ['-File', 'C:\\x\\focus-tab.ps1', '-Serve']);
+  assert.equal(made[0].opts.shell, undefined);
+  server.warm();
+  assert.equal(made.length, 1, '이미 떠 있으면 다시 띄우지 않는다');
+  made[0].stdout.write('ready\n');
+  // 묻기: 번호 · 슬롯 이름 · 세션 이름(base64) · WT pid → 같은 번호의 답
+  const a = server.ask('a', 'QUJD', 123);
+  await soon();
+  assert.equal(made[0].sent.join(''), '1\ta\tQUJD\t123\n');
+  made[0].stdout.write('1\tok\n');
+  assert.equal(await a, 'ok');
+  // focusTab: 도우미가 ok · notfound 라고 하면 그대로 (새로 띄우지 않는다)
+  const b = focusTab(cfg, 'b', { server, run, name: '-이름' });
+  await soon();
+  assert.equal(made[0].sent.at(-1), `2\tb\t${Buffer.from('-이름', 'utf8').toString('base64')}\t0\n`);
+  made[0].stdout.write('2\tnotfound\n');
+  assert.equal(await b, 'notfound');
+  assert.equal(calls.length, 0);
+  // 도우미가 오류라고 하면 전처럼 한 번 띄워 본다
+  const c = focusTab(cfg, 'b', { server, run });
+  await soon();
+  made[0].stdout.write('3\terror 거부\n');
+  assert.equal(await c, 'ok');
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].slice(-2), ['-Title', 'b']);
+  // 답이 없으면 (다른 번호의 늦은 답은 버린다) 도우미를 버리고 한 번 띄운다 — 입력만 닫는다 · 다시 띄우기는 늦춘다
+  const d = focusTab(cfg, 'b', { server, run });
+  await soon();
+  made[0].stdout.write('99\tok\n');
+  assert.equal(await d, 'ok');
+  assert.equal(calls.length, 2);
+  assert.equal(server.running, false);
+  assert.equal(made[0].stdin.writableEnded, true, '프로세스를 끄지 않는다 — 입력을 닫으면 스스로 끝난다');
+  assert.equal(server.warm(), false);
+  assert.equal(await focusTab(cfg, 'b', { server, run }), 'ok', '못 띄우는 동안에는 한 번 띄우는 길');
+  assert.equal(calls.length, 3);
+  now += 6000;
+  assert.equal(server.warm(), true);
+  assert.equal(made.length, 2);
+  // 뜨는 중(ready 전)에 물은 것은 더 기다린다 · 도우미가 죽으면 null
+  const e = server.ask('a');
+  await soon(50);
+  assert.equal(server.running, true, '준비 전에는 40ms 가 아니라 80ms 를 기다린다');
+  made[1].emit('exit', 1);
+  assert.equal(await e, null);
+  assert.equal(server.running, false);
+  // 틀린 이름은 보내지 않는다
+  now += 600_000;
+  assert.equal(await server.ask('a b; rm'), 'error');
+  assert.equal(await server.ask('a', 'x y'), 'error');
+  assert.equal(made.length, 2);
+  server.stop();
+});
+
+test('win/focus.js FocusServer: 한동안 소식이 없으면 스스로 끝나게 한다', async () => {
+  const made = [];
+  const server = new FocusServer({ script: 'x', idleMs: 30, spawnFn: () => (made.push(fakeChild()), made.at(-1)) });
+  server.warm();
+  await soon(15);
+  server.warm(); // 소식이 오면 다시 잰다
+  await soon(20);
+  assert.equal(server.running, true);
+  await soon(40);
+  assert.equal(server.running, false);
+  assert.equal(made[0].stdin.writableEnded, true);
+});
+
 test('bin/focus-tab.ps1: 입력 없이 고르기 · 되살리기 · 앞으로만 · 이름은 정해 둔 글자만', () => {
   const ps = fs.readFileSync(path.join(__dirname, '..', 'bin', 'focus-tab.ps1'), 'utf8');
   assert.equal(ps.charCodeAt(0), 0xfeff, 'BOM');
@@ -87,6 +176,13 @@ test('bin/focus-tab.ps1: 입력 없이 고르기 · 되살리기 · 앞으로만
   assert.match(ps, /CASCADIA_HOSTING_WINDOW_CLASS/);
   assert.match(ps, /SelectionItemPattern/);
   assert.doesNotMatch(ps, /SendKeys|SendInput|keybd_event|WriteConsoleInput/, '입력은 보내지 않는다');
+  // 띄워 두기 (-Serve): 준비되면 ready · 줄마다 요청 하나 · 받은 글자는 같은 규칙으로 다시 검사 · 입력이 닫히면 끝
+  assert.match(ps, /ParameterSetName = 'serve'\)\]\[switch\]\$Serve/);
+  assert.match(ps, /\[Console\]::Out\.WriteLine\('ready'\)/);
+  assert.match(ps, /if \(\$null -eq \$line\) \{ break \}/);
+  assert.match(ps, /\$f\[1\] -cmatch '\^\[A-Za-z0-9_-\]\{1,40\}\$' -and \$f\[2\] -cmatch '\^\[A-Za-z0-9\+\/=\]\{0,700\}\$' -and \$f\[3\] -match '\^\\d\{1,9\}\$'/);
+  assert.equal(ps.split('function Invoke-Focus(').length - 1, 1, '한 번 띄우는 길과 띄워 둔 길이 같은 함수를 쓴다');
+  assert.equal(ps.split('Invoke-Focus $').length - 1, 2);
 });
 
 test('감시 focusSlot: 탭이 없으면 notab · 있으면 슬롯 이름으로 · 모르는 슬롯 404 · 트레이 목록은 이름 · 상태 · 탭만', async (t) => {
@@ -112,8 +208,9 @@ test('/internal/focus · /internal/slots: 내부 토큰만 · 슬롯 이름 검�
   const PORT = 18798;
   const cfg = buildConfig({ port: PORT, allowedHosts: [`127.0.0.1:${PORT}`], dryRun: true });
   const seen = [];
+  let warmed = 0;
   const monitor = { snap: null, notify: null, focusSlot: async (id) => (seen.push(id), { ok: true, result: 'ok' }), traySlots: () => [{ id: 'a', title: 'a', status: 'idle', tab: true }] };
-  const server = createServer({ cfg, api: makeApi({ cfg, monitor, events: { read: () => [] }, getSlots: () => [], token: 'y'.repeat(64) }) });
+  const server = createServer({ cfg, api: makeApi({ cfg, monitor, events: { read: () => [] }, getSlots: () => [], token: 'y'.repeat(64), focusWarm: () => (warmed += 1) }) });
   await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
   t.after(() => new Promise((r) => server.close(r)));
   const call = (p, body, tok) =>
@@ -131,6 +228,14 @@ test('/internal/focus · /internal/slots: 내부 토큰만 · 슬롯 이름 검�
   assert.deepEqual((await call('/internal/focus', { slot: 'a' }, 'y'.repeat(64))).body, { ok: true, result: 'ok' });
   assert.deepEqual(seen, ['a']);
   assert.deepEqual((await call('/internal/slots', {}, 'y'.repeat(64))).body, { slots: [{ id: 'a', title: 'a', status: 'idle', tab: true }] });
+  assert.equal(warmed, 0, '탭이 없으면 갈 곳이 없다 — 도우미를 띄우지 않는다');
+  monitor.snap = { slots: [{ id: 'a', tab: false }, { id: 'b', tab: true }] };
+  await call('/internal/slots', {}, 'y'.repeat(64));
+  assert.equal(warmed, 1, '세션 목록을 가져가면 곧 눌릴 수 있다 → 도우미를 띄워 둔다');
+  assert.equal((await call('/internal/notices', {}, 'y'.repeat(64))).status, 200);
+  assert.equal(warmed, 2, '알림을 가져가도');
+  assert.equal((await call('/internal/notices', {}, 'x'.repeat(64))).status, 403);
+  assert.equal(warmed, 2, '토큰이 틀리면 아니다');
 });
 
 test('알림: 트레이 알림에는 슬롯 (누르면 그 탭) · 폰 알림에는 안 싣는다', async (t) => {
