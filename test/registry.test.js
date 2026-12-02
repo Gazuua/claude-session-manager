@@ -123,6 +123,22 @@ test('생존 확인: 시작 시각이 procStart 와 같아야 산 것 · 다르�
   assert.ok(lv.lastError);
 });
 
+test('생존 확인 캐시: ttl 이 지난 항목은 지운다 — 다시 넘어오지 않는 pid 가 쌓이지 않게 · 안 넘어온 것만으로는 지우지 않는다 (2026-12-02 리뷰)', async () => {
+  let now = 0;
+  const actual = new Map([
+    [1, { start: '111', name: 'claude', ppid: 9 }],
+    [2, { start: '222', name: 'node', ppid: 9 }],
+  ]);
+  const lv = new Liveness({ now: () => now, ttlMs: 60_000, exists: () => true, query: async (pids) => new Map(pids.map((p) => [p, actual.get(p)])) });
+  await lv.check([{ pid: 1, procStart: '111' }]);
+  now = 30_000;
+  await lv.check([{ pid: 2, procStart: '222' }]);
+  assert.deepEqual([...lv.cache.keys()].sort(), [1, 2], 'ttl 안이면 이번에 안 넘어왔어도 둔다');
+  now = 70_000;
+  await lv.check([{ pid: 2, procStart: '222' }]);
+  assert.deepEqual([...lv.cache.keys()], [2], '끝난 세션의 pid (1) 는 ttl 뒤 지운다');
+});
+
 test('슬롯 짝짓기: 폴더(대소문자 무시) · 대화형(cli)만 · 같은 폴더 여럿이면 늦게 뜬 것 + 경고', () => {
   const slots = [
     { id: 'a', dir: 'proj-a' },

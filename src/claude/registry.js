@@ -153,6 +153,9 @@ class Liveness {
         }
       }
     }
+    // ttl 이 지난 항목은 어차피 다시 묻는다 — 지운다 (끝난 세션 · 래퍼 · 셸 pid 는 다시 넘어오지 않아 쌓였다 · 2026-12-02 리뷰)
+    // 이번에 안 넘어온 것만으로는 지우지 않는다 (래퍼 · 셸 pid 를 번갈아 넘기는 점검이 있다)
+    for (const [pid, c] of this.cache) if (t - c.at >= this.ttlMs) this.cache.delete(pid);
     return out;
   }
 }
