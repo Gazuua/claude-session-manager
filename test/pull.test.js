@@ -106,3 +106,24 @@ test('조금만 당기면 · 본문이 내려가 있으면 · 가로로 밀면 �
   await settle();
   assert.equal(reads, 0);
 });
+
+test('부드럽게 (사용자: 「툭툭 끊기듯」): 맨 위에서 아래로 움직이는 첫 순간부터 기본 동작을 막는다 · 당길수록 무거워진다 · 당기는 동안은 본문을 다시 그리지 않는다', async () => {
+  const { damp } = await load('pull.js');
+  // 첫 3px 부터 막는다 — 전에는 8px 까지 두어서 안드로이드의 늘어나는 오버스크롤이 먼저 잡았다
+  fire('touchstart', 100);
+  assert.equal(fire('touchmove', 103).prevented, true);
+  assert.equal(S.ui.pulling, false, '아직 방향을 정하는 중');
+  fire('touchmove', 130);
+  assert.equal(S.ui.pulling, true, '당기는 동안 (frame.js 가 다시 그리지 않는다)');
+  fire('touchend', 130);
+  assert.equal(S.ui.pulling, false);
+  // 무게: 처음엔 손가락의 반 넘게 따라오고 · 늘 늘지만 · 끝(112)에 닿지 않는다
+  assert.ok(damp(20) > 10 && damp(20) < 20);
+  for (let d = 0; d < 1000; d += 50) assert.ok(damp(d + 50) > damp(d));
+  assert.ok(damp(5000) <= 112);
+  // 위로 미는 것은 막지 않는다 (본문이 그대로 내려간다)
+  fire('touchstart', 300);
+  assert.equal(fire('touchmove', 280).prevented, false);
+  fire('touchend', 280);
+  await settle();
+});

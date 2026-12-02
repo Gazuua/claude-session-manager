@@ -1743,7 +1743,11 @@ label.mm-i.mm-sw {
   }
 }
 
-/* 당겨서 새로 읽기 (폰 · pull.js · 2026-12-02): 위 띠 아래의 작은 원 — 당기면 내려오고 · 놓을 만큼 당기면 강조색 · 읽는 동안 돈다 */
+/* 당겨서 새로 읽기 (폰 · pull.js · 2026-12-02): 위 띠 아래의 작은 원 — 당기면 내려오고 · 놓을 만큼 당기면 강조색 · 읽는 동안 돈다
+ * 끄는 동안(.drag)은 손가락을 그대로 따라가고 · 놓으면 제자리로 미끄러진다 · 본문의 늘어나는 오버스크롤은 끈다 (같이 끌려 툭툭 끊겼다) */
+.phone .ph-body {
+  overscroll-behavior-y: none;
+}
 .ptr {
   position: fixed;
   left: 50%;
@@ -1762,7 +1766,14 @@ label.mm-i.mm-sw {
   pointer-events: none;
   opacity: 0;
   transform: translateY(-44px);
-  transition: opacity 0.15s;
+  transition:
+    transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 0.2s,
+    color 0.15s;
+  will-change: transform;
+}
+.ptr.drag {
+  transition: color 0.15s;
 }
 .ptr.on {
   color: var(--pen);

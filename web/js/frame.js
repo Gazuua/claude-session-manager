@@ -154,7 +154,7 @@ const pressing = () => !!ui.pressAt && Date.now() - ui.pressAt < 1500;
 /** 본문을 다시 그리지 않을 때: 창이 열려 있거나 · 순서를 끄는 중이거나 · 누르고 있는 중 · 고르기 칸을 만지는 중
  *  열린 ⋯ 메뉴는 막지 않는다 (ui.menu 로 다시 그려도 열린 채다) */
 function frozen() {
-  if (ui.layer || ui.dragging || pressing()) return true;
+  if (ui.layer || ui.dragging || ui.pulling || pressing()) return true; // pulling = 당겨서 새로 읽는 중 (pull.js · 다시 그리면 끌기가 끊긴다)
   const a = document.activeElement;
   return !!(a && a.tagName === 'SELECT' && a.closest('#scr') && Date.now() - selectAt < SELECT_HOLD_MS);
 }
