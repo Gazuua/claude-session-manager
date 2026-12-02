@@ -4,7 +4,7 @@
  * 자세한 것은 한 단계 아래: 폰은 줄을 누르면 그 항목의 화면 (「‹ 설정」 · 뒤로 키로 나온다 · 주소 #settings/<항목>) · PC 는 왼쪽 목록 + 오른쪽 내용 (눌러 들어가지 않는다)
  * 줄 = [이름, 값(HTML), 스위치 줄인가] — 켜고 끄는 칸은 스위치 (hyper_hq 6.4.1 · 줄 글자를 눌러도 바뀐다) · 줄마다 할 일은 하나 · 조작에는 이름 (아이콘만 두지 않는다)
  * 세션을 한꺼번에 하는 일(기존 탭 교체 · 탭 다시 만들기)은 세션 카드의 「전체」 메뉴 (2026-11-26) */
-import { ui, data, WD, RESUME_RS, SET_PAGES, modelName, can, pushOn, appState, appNewer, RES_EVERY } from '../state.js';
+import { ui, data, WD, RESUME_RS, SET_PAGES, PUSH_GROUP, modelName, can, pushOn, appState, appNewer, RES_EVERY } from '../state.js';
 import { I, esc, span, stamp, left, pageHead, cardHead, sw, pressed } from '../fmt.js';
 import { sysNote, pushNote, newerVer } from '../watch.js';
 
@@ -92,15 +92,7 @@ function pushPage(s) {
   const group = (g) => toggle('push-group', p.groups[g], ` data-v="${g}"`);
   const groups = [
     [null, [first, ...appRows(on)]],
-    [
-      '받을 알림',
-      [
-        ['답 대기', group('ask'), can()],
-        ['모델 전환', group('mode'), can()],
-        ['사용량', group('usage'), can()],
-        ['경고', group('warn'), can()],
-      ],
-    ],
+    ['받을 알림', Object.entries(PUSH_GROUP).map(([g, name]) => [name, group(g), can()])],
   ];
   // 조용한 시간 (SPEC 14.8): 스위치 · 켜져 있으면 시각(몇 시 ~ 몇 시)과 그동안 보낼 것 (답 대기만 · 모두 끔)
   const q = p.quiet;

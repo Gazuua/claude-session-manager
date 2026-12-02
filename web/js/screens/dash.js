@@ -50,10 +50,8 @@ function gaugeCells() {
   const u = s.usage;
   if (u) {
     const old = s.now - u.at > STALE_MS;
-    for (const [k, name] of [
-      ['fiveHour', '세션 한도'],
-      ['sevenDay', '주간 한도'],
-    ]) {
+    for (const k of ['fiveHour', 'sevenDay']) {
+      const name = LIMIT[k];
       const x = u[k];
       if (!x || x.pct == null) cells.push({ name, use: true, none: x && x.reset ? '초기화됨' : '—' });
       else cells.push({ name, use: true, pct: Math.round(x.pct), lv: levelOf(x.pct, ...USE_LV), tick: elapsedPct(x.resetsAt, s.now, USE_WINDOW[k]), sub: x.resetsAt ? left(x.resetsAt - s.now) : '', when: x.resetsAt || null, old });

@@ -1,7 +1,7 @@
 /* 동작 (SPEC 14.4 · 18.1): 서버에 보내고 토스트 · 되돌리기 어려운 것은 먼저 확인 창
  * 확인 창의 경고만 문장 예외 (DESIGN 2.1) · 보내고 나면 바로 · 1초 · 3초 뒤에 다시 읽는다 (pollSoon)
  * 슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작 · 탭(교체 · 다시 만들기)은 actions-slots.js (파일 하나 500줄까지) · 실패 글자는 failText 한 길 */
-import { ui, data, POLICY, WIN, RESUME_RS, modelName, policyName, slotOf, scopeName, scopeSlots, scopeWhole } from './state.js';
+import { ui, data, MODELS, WIN, RESUME_RS, CMD_LABEL, modelName, policyName, slotOf, scopeName, scopeSlots, scopeWhole } from './state.js';
 import { esc, tokens, runFor } from './fmt.js';
 import { postJson, poll, pollSoon, loadEvents } from './api.js';
 import { render, openLayer, closeLayer, renderLayer, toast } from './frame.js';
@@ -127,7 +127,6 @@ export function setFallbackModel(v) {
 
 /* ───── 작업 명령 (SPEC 18.1) — 재개 · 마치고 중단은 바로 · 즉시 중단은 확인 창 · 전체는 언제나 확인 창 ───── */
 
-const CMD_LABEL = { resume: '작업 재개', finish: '작업 마치고 중단', stop: '작업 즉시 중단' };
 const STOP_WARN = '<span class="st-bad">하던 응답 · 도구 실행 끊김</span>';
 
 /** 답을 기다리는 재개 · 마치고 중단 (세션 id) — 두 번 눌러도 한 번만 간다 (같은 글이 탭에 두 번 들어가지 않게 · webcode#11) */
@@ -426,7 +425,7 @@ export function pickSetting(id, field, value) {
   const form = slotForm(v);
   let what = '';
   if (field === 'model') {
-    if (!(value in POLICY) || value === form.model) return;
+    if (!MODELS.includes(value) || value === form.model) return;
     form.model = value;
     what = `모델 ${policyName(value)}`;
   } else if (field === 'effort') {

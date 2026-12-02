@@ -16,9 +16,9 @@ import { dashSheetBody } from './screens/dash.js';
 /** 전체 설정 창의 「그대로」 (칸마다 맨 앞 · 고르면 그 칸은 보내지 않는다) */
 export const KEEP = 'keep';
 /** 자동 압축 고르기의 값: 기준(auto · 200k · 500k · 1m) 또는 꺼짐 */
-export const AC_KEYS = [...WINDOWS, 'off'];
-/** 쉴 때 압축 (Claude Code 의 idleCompaction · SPEC 6.6): 20만부터(기본) · 10만부터 · 끔 */
-export const IDLE_KEYS = ['on', '100k', 'off'];
+const AC_KEYS = [...WINDOWS, 'off'];
+/** 쉴 때 압축 (Claude Code 의 idleCompaction · SPEC 6.6): 20만부터(기본) · 10만부터 · 끔 — 이름과 같은 목록 (screens/menus.js IDLE_NAME) */
+const IDLE_KEYS = Object.keys(IDLE_NAME);
 
 export function layerHtml(L) {
   const dis = L.busy ? ' disabled' : '';

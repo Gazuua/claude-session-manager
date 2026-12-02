@@ -4,7 +4,7 @@
  *   PC: 왼쪽에 계기판 · 이상 · 세션 표 (세션마다 한 줄) · 오른쪽 열에 고른 세션의 상세 (안 골랐으면 최근 로그)
  *        표의 모델 · 문맥 칸은 평소 글자 — 누르면 고르는 메뉴 (모델 · effort · 자동 압축)
  * 묶음 (SPEC 12.7): 걸러 보기(전체 · 묶음 이름들) — 고른 묶음의 세션만 보이고 「전체」 메뉴도 그 묶음만 (단추 이름 = 묶음 이름) */
-import { ui, data, slotOf, can, groupNames, scopeName, scopeSlots } from '../state.js';
+import { ui, data, ST, slotOf, can, groupNames, scopeName, scopeSlots } from '../state.js';
 import { I, esc, tokens, cardHead, pressed } from '../fmt.js';
 import { evRow } from './log.js';
 import { phoneDash, pcDash, alertsCard } from './dash.js';
@@ -18,11 +18,14 @@ function countsOf(list) {
   return { ask: n('ask'), busy: n('busy'), shell: n('shell'), idle: n('idle'), pending: list.filter((v) => v.pending).length, off: n('off'), limit: n('limit') + n('glimit') };
 }
 
+/** 카드 머리의 상태별 수 차례 (이름은 state.js ST · limit = 한도로 멈춘 세션 모두) */
+const COUNT_ORDER = ['ask', 'busy', 'shell', 'idle', 'pending', 'limit', 'off'];
+
 /** PC 카드 머리 글: 상태별 수 · 예약해 둔 탭 작업 (기존 탭 교체 · 탭 다시 만들기 — 취소는 전체 메뉴) */
 function countsMeta() {
   const s = data.status;
   const c = scopeName() ? countsOf(scopeSlots()) : s.counts;
-  const parts = [c.ask && `답 대기 ${c.ask}`, c.busy && `작업 중 ${c.busy}`, c.shell && `셸 ${c.shell}`, c.idle && `대기 ${c.idle}`, c.pending && `적용 대기 ${c.pending}`, c.limit && `멈춤 ${c.limit}`, c.off && `꺼짐 ${c.off}`].filter(Boolean).map(esc);
+  const parts = COUNT_ORDER.filter((k) => c[k]).map((k) => esc(`${ST[k][0]} ${c[k]}`));
   return parts.concat(reservations().map((r) => `<span class="st-pend">${r}</span>`)).join(' · ');
 }
 function reservations() {

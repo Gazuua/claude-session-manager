@@ -57,8 +57,8 @@ test('화면에 놓인 동작마다 누름 처리가 있다 (글자로 박힌 da
   for (const p of ['screens/sessions.js', 'screens/slot.js', 'screens/menus.js', 'screens/dash.js', 'screens/detail.js', 'screens/settings.js', 'screens/folders.js', 'screens/log.js', 'screens/res.js', 'dialogs.js']) {
     const s = read(p);
     for (const m of s.matchAll(/data-act="([a-z-]+)"/g)) used.set(m[1], p);
-    // 메뉴 줄: ['아이콘', '이름', '동작', …]
-    for (const m of s.matchAll(/\['[a-z]+', '[^']+', '([a-z-]+)'/g)) used.set(m[1], p);
+    // 메뉴 줄: ['아이콘', '이름', '동작', …] — 이름은 한글 (영문 낱말 목록 ['ask', 'busy', 'shell'] 은 메뉴 줄이 아니다)
+    for (const m of s.matchAll(/\['[a-z]+', '[^']*[^\x00-\x7f][^']*', '([a-z-]+)'/g)) used.set(m[1], p);
     for (const m of s.matchAll(/`all-cmd-\$\{k\}`/g)) for (const k of ['resume', 'finish', 'stop']) used.set(`all-cmd-${k}`, p + m[0].slice(0, 0));
   }
   assert.ok(used.size >= 30, `찾은 동작 ${used.size}개`);
@@ -248,7 +248,8 @@ test('보기만 해도 무엇인지 안다 (DESIGN 7 · 사용자 지적 2026-11
   assert.match(read('screens/slot.js'), /export function ctxMeter[\s\S]*?ctxGauge\(v, 112\)\}<span class="num">\$\{tokens\(ctx\)\}<\/span>/);
   // 계기판: 이름을 풀어 쓴다 · 사용량 눈금의 범례 — 모델 상세(폰)에도 · PC 계기판에도 늘 보인다 (올려야 보이는 글만으로는 모른다 · 사용자 질문 2026-11-29)
   const dash = read('screens/dash.js');
-  assert.match(dash, /\['fiveHour', '세션 한도'\],\s*\['sevenDay', '주간 한도'\]/);
+  assert.match(dash, /for \(const k of \['fiveHour', 'sevenDay'\]\) \{\s*const name = LIMIT\[k\];/, '게이지 이름 = 한도 이름 (세션 한도 · 주간 한도 — state.js LIMIT)');
+  assert.match(read('state.js'), /fiveHour: '세션 한도', sevenDay: '주간 한도'/);
   assert.match(dash, /const tickMark = '<svg class="gg"[^']*<rect class="gg-t"[^']*<\/svg>지난 시간';/);
   assert.match(dash, /class="use-lg">\$\{tickMark\}/);
   assert.match(dash, /const lg = c\.tick != null \? `<span class="pg-lg">\$\{tickMark\}<\/span>` : '';/);
@@ -359,7 +360,7 @@ test('자동 · 고정이 보인다 (사용자 지적 2026-11-30 「뭐가 자�
 test('모델 이름은 버전까지 한 가지로 (SPEC 6.1 · 사용자 요청 2026-11-28): 화면은 state.js 의 modelName · policyName 만 쓴다 — 「Fable」과 「Fable 5.2」가 섞이지 않게', () => {
   const st = read('state.js');
   assert.match(st, /export const modelName = \(k\) => \(data\.status && data\.status\.modelNames && data\.status\.modelNames\[k\]\) \|\| FAMILY\[k\]/);
-  assert.match(st, /export const policyName = \(k\) => \(k === 'auto' \? POLICY\.auto : modelName\(k\)\);/);
+  assert.match(st, /export const policyName = \(k\) => \(k === 'auto' \? '자동' : modelName\(k\)\);/);
   for (const f of files()) {
     if (f.endsWith('state.js')) continue;
     const s = fs.readFileSync(f, 'utf8');
@@ -404,8 +405,9 @@ test('설정의 조작에는 이름이 붙는다 (DESIGN 7): 아이콘만 있는
   assert.match(s, /'예비 · 앱이 끊겼을 때'/);
   // 묶음 이름: 「자동」 · 「데몬」 대신 「모델 전환」 · 「이어서 진행」 · 「시스템」 · 알림 종류는 「모델 전환」 (모드가 아니라)
   assert.ok(!/'자동',|'데몬',\s*\[/.test(s));
-  assert.ok(!/모드 전환/.test(s + read('push.js')), '「모드 전환」 — 화면의 다른 곳은 모두 「모델」');
-  assert.match(s, /\['모델 전환', group\('mode'\), can\(\)\]/);
+  assert.ok(!/모드 전환/.test(s + read('push.js') + read('state.js')), '「모드 전환」 — 화면의 다른 곳은 모두 「모델」');
+  assert.match(read('state.js'), /export const PUSH_GROUP = \{ ask: '답 대기', mode: '모델 전환', usage: '사용량', warn: '경고' \};/);
+  assert.match(s, /\['받을 알림', Object\.entries\(PUSH_GROUP\)\.map\(\(\[g, name\]\) => \[name, group\(g\), can\(\)\]\)\]/, '알림 묶음의 줄은 state.js PUSH_GROUP 그대로 (이름 · 차례)');
 });
 
 test('문구 · 표기 (DESIGN 2.1 · 2026-12-02 리뷰): placeholder 는 칸 이름만 · 값 칸의 숫자와 낱말을 떼어 두지 않는다 (「15분  마다」)', () => {

@@ -4,12 +4,11 @@
  * 안드로이드 앱 안 (SPEC 14.14): 이 기기 = 앱의 상시 연결 (브라우저 구독이 아니다) — 앱이 window.csmApp 을 준다
  *   id() · version() · state() = JSON { enabled, notify, battery } · enable() · disable() · permit() · battery() · 바뀌면 앱이 window.csmAppChanged() 를 부른다
  *   update() = 새 버전을 앱이 직접 받아 설치 (v1.2.0 부터) · 진행은 앱이 window.csmAppUpdate({ state: down | install | fail, pct, why }) 로 */
-import { ui, data, pushOn, appBridge as bridge, appState, appNewer } from './state.js';
+import { ui, data, PUSH_GROUP, pushOn, appBridge as bridge, appState, appNewer } from './state.js';
 import { postJson, poll } from './api.js';
 import { render, toast } from './frame.js';
 import { act, failText } from './actions.js';
 
-const GROUP = { ask: '답 대기', mode: '모델 전환', usage: '사용량', warn: '경고' };
 /** 알림에서만 다른 뜻의 서버 오류 코드 (engine/notify.js) — 실패 글자는 actions.js failText 한 길 (2차 리뷰) */
 const FAIL = { endpoint: '지원 안 하는 푸시 서버', keys: '구독 열쇠', max: '기기 가득 참', push: '꺼져 있음', gone: '구독 없어짐', device: '기기 없음', offline: '앱 끊김', id: '기기 번호', file: '알림 파일 못 읽음' };
 const pushFail = (head) => failText(head, FAIL);
@@ -225,11 +224,11 @@ export function togglePush() {
 /** 묶음 (답 대기 · 모델 전환 · 사용량 · 경고): 누르는 즉시 그 모양으로 그리고 보낸다 */
 export function setPushGroup(g) {
   const p = data.status && data.status.push;
-  if (!p || !(g in GROUP)) return;
+  if (!p || !Object.hasOwn(PUSH_GROUP, g)) return;
   const on = !p.groups[g];
   p.groups[g] = on;
   render(true);
-  act(postJson('api/push', { action: 'group', group: g, enabled: on }), `알림 · ${GROUP[g]} ${on ? '켬' : '끔'}`, pushFail('알림'));
+  act(postJson('api/push', { action: 'group', group: g, enabled: on }), `알림 · ${PUSH_GROUP[g]} ${on ? '켬' : '끔'}`, pushFail('알림'));
 }
 
 /** 조용한 시간: 스위치 · 시각 · 그동안 보낼 것 — 누르는 즉시 그 모양으로 그리고 보낸다 */

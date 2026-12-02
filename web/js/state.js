@@ -1,16 +1,17 @@
 /* 화면 상태 · 상수 — 모든 모듈이 같이 쓴다
  * ui = 화면에서 고른 것(탭 · 로그 종류 · 열린 창 · 메뉴) · data = 서버에서 읽은 것 · net = 연결 상태
- * 상태 이름(ST)은 서버 src/engine/views.js 의 status 와 같은 이름이다 */
+ * 서버에도 있는 이름 · 값 목록(상태 · 한도 · 모델 · effort · 이어서 진행 · 알림 묶음 · 작업 명령 · 로그 종류 · 자원 주기)은 화면에서는 여기 한 곳 — 서버 상수와 같은지는 test/web-names.test.js */
 
 export const POLL_MS = 5000;
 export const RES_TICK = 250; // 자원 화면을 읽을 때가 됐는지 보는 간격 (주기는 ui.resEvery)
-export const RES_EVERY = [1, 2, 5]; // 자원 화면을 새로 읽는 주기 (초 · 설정 › 화면 · 이 기기에만 · SPEC 14.15)
+export const RES_EVERY = [1, 2, 5]; // 자원 화면을 새로 읽는 주기 (초 · 설정 › 화면 · 이 기기에만 · SPEC 14.15 · 서버 server/api.js 와 같다)
 export const TABS = [
   ['sessions', 'list', '세션'],
   ['res', 'gauge', '자원'],
   ['log', 'clock', '로그'],
   ['settings', 'settings', '설정'],
 ];
+/** 로그 종류 (서버 server/api.js 의 kind · warn 은 경고 줄만) */
 export const LOG_KINDS = [
   ['all', '전체'],
   ['switch', '전환'],
@@ -18,6 +19,7 @@ export const LOG_KINDS = [
   ['settings', '설정'],
   ['warn', '경고'],
 ];
+/** 상태 이름 → [글자, 색] (서버 engine/views.js statusOf 가 내는 이름 · 트레이 bin/tray.ps1 ST_TEXT 와 같은 글자) */
 export const ST = {
   ask: ['답 대기', 'st-ask'],
   busy: ['작업 중', 'st-run'],
@@ -31,15 +33,16 @@ export const ST = {
 };
 /** 계정 한도의 이름 (서버 lib/limits.js 의 LIMIT_NAME 과 같다) */
 export const LIMIT = { fiveHour: '세션 한도', sevenDay: '주간 한도', fable: 'Fable 한도', other: '한도' };
-export const POLICY = { auto: '자동', fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet' };
+/** 모델 계열 이름 (서버 claude/models.js FAMILY_LABEL) · 슬롯의 모델 선택지 (서버 slots.js MODEL_POLICIES · 자동 = 계기판의 모델을 따른다) */
 export const FAMILY = { fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
 export const MODELS = ['auto', 'fable', 'opus', 'sonnet'];
 /** 모델 이름 — 버전까지 (SPEC 6.1 · 사용자 요청 2026-11-28): 서버가 그 계열에서 최근에 본 이름 「Fable 5.2」 · 「Opus 5.5」 · 본 적이 없으면 계열 이름만
- *  화면에서 모델을 가리킬 때는 이것만 쓴다 (FAMILY · POLICY 를 직접 쓰지 않는다 — 「Fable」과 「Fable 5.2」가 섞이지 않게 · test/web-ui.test.js)
+ *  화면에서 모델을 가리킬 때는 이것만 쓴다 (FAMILY 를 직접 쓰지 않는다 — 「Fable」과 「Fable 5.2」가 섞이지 않게 · test/web-ui.test.js)
  *  한도의 이름(「Fable 한도」 · 「Fable 복귀」 · 「Fable 초기화」)은 버전과 상관없어 그대로 둔다 */
 export const modelName = (k) => (data.status && data.status.modelNames && data.status.modelNames[k]) || FAMILY[k] || k || '';
 /** 슬롯의 모델 정책 이름: 자동 · Fable 5.2 · Opus 5.5 · Sonnet */
-export const policyName = (k) => (k === 'auto' ? POLICY.auto : modelName(k));
+export const policyName = (k) => (k === 'auto' ? '자동' : modelName(k));
+/** effort 선택지 (서버 slots.js EFFORT_POLICIES) · 자동 압축 기준 (서버 config 의 autocompactWindows 기본값) */
 export const EFFORTS = ['auto', 'low', 'medium', 'high', 'xhigh', 'max'];
 export const WINDOWS = ['auto', '200k', '500k', '1m'];
 export const WIN = { auto: 'auto', '200k': '200k', '500k': '500k', '1m': '1M' };
@@ -49,7 +52,11 @@ export const RESUME_RS = [
   ['cut', '끊긴 세션'],
   ['none', '없음'],
 ];
-export const WD = ['일', '월', '화', '수', '목', '금', '토'];
+/** 알림 묶음 (SPEC 14.8 · 서버 engine/notify.js GROUPS · GROUP_LABEL) — 설정의 줄 · 토스트가 같이 쓴다 */
+export const PUSH_GROUP = { ask: '답 대기', mode: '모델 전환', usage: '사용량', warn: '경고' };
+/** 작업 명령 (SPEC 18.1 · 서버 engine/commands.js CMDS 의 label) */
+export const CMD_LABEL = { resume: '작업 재개', finish: '작업 마치고 중단', stop: '작업 즉시 중단' };
+export const WD =['일', '월', '화', '수', '목', '금', '토'];
 export const WD_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** 자원 화면을 새로 읽는 주기 (기기마다 · localStorage csm.resEvery · 없거나 막혀 있으면 1초) */
