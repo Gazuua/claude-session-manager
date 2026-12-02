@@ -92,3 +92,30 @@ test('앱 소스: 떠 있는 대시보드는 화면이 그대로 써도 된다�
   assert.match(open, /web\.evaluateJavascript\(RESUME_JS, v -> \{\s*if \(!"true"\.equals\(v\) \|\| !hash\.isEmpty\(\)\) web\.loadUrl\(url\);/);
   assert.equal(open.split('web.loadUrl(').length - 1, 3, '받는 곳은 셋: 주소 없음(못 닿을 때 화면) · 처음 · 화면의 답');
 });
+
+test('앱 소스: 안 보이는 동안 화면을 멈춘다 · 다크 모드가 바뀌어도 액티비티를 다시 만들지 않는다 (리뷰 2026-12-02)', () => {
+  const dir = path.join(__dirname, '..', 'android', 'app', 'src', 'main');
+  const src = fs.readFileSync(path.join(dir, 'java', 'io', 'github', 'gazuua', 'csm', 'MainActivity.java'), 'utf8');
+  const body = (sig) => {
+    const i = src.indexOf(sig);
+    assert.ok(i > 0, sig);
+    return src.slice(i, src.indexOf('\n    }\n', i));
+  };
+  // 뒤로 가면 (상시 연결 서비스가 프로세스를 붙잡아도) 대시보드의 5초 읽기가 멈춘다 · 다시 보이면 먼저 푼다
+  assert.match(body('protected void onStop()'), /web\.onPause\(\);\s*web\.pauseTimers\(\);\s*super\.onStop\(\);/);
+  assert.match(body('protected void onStart()'), /super\.onStart\(\);\s*wake\(\);/);
+  assert.match(body('private void wake()'), /web\.resumeTimers\(\);\s*web\.onResume\(\);/);
+  // 알림 · 아이콘으로 다시 열 때: 화면에 묻기(csmResume) 전에 깨운다 (onNewIntent 가 onStart 보다 먼저 올 수 있다)
+  assert.match(body('protected void onNewIntent(Intent intent)'), /setIntent\(intent\);\s*wake\(\);[^\n]*\n\s*open\(intent\);/);
+  // 다크 모드: 다시 만들지 않는다 (다시 만들면 대시보드를 새로 받느라 화면이 비고 열린 창이 닫혔다 · FINDINGS 10.61)
+  const manifest = fs.readFileSync(path.join(dir, 'AndroidManifest.xml'), 'utf8');
+  assert.match(manifest, /android:configChanges="[^"]*\buiMode\b[^"]*"/);
+  const cc = body('public void onConfigurationChanged(Configuration c)');
+  assert.match(cc, /if \(n == night\) return;/, '다크 모드가 바뀔 때만');
+  assert.match(cc, /getTheme\(\)\.rebase\(\);\s*[^\n]*\n\s*web\.dispatchConfigurationChanged\(c\);/, 'WebView 가 새 테마(isLightTheme)로 prefers-color-scheme 을 다시 정하게');
+  assert.match(cc, /if \(at == null \|\| !Net\.isServer\(Uri\.parse\(at\)\)\) applyTheme\(n\);/, '대시보드는 화면이 막대 색까지 정한다 (저장한 테마를 덮지 않는다)');
+  // 그 화면 쪽 약속: 시스템 테마를 쓰는 중이면 따라가고 앱에 막대 색을 알린다
+  const theme = fs.readFileSync(path.join(__dirname, '..', 'web', 'theme.js'), 'utf8');
+  assert.match(theme, /if \(mq\.addEventListener\) mq\.addEventListener\('change', on\);/);
+  assert.match(theme, /window\.csmApp\.theme\(t\)/);
+});

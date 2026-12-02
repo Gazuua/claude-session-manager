@@ -34,6 +34,7 @@ import org.json.JSONObject;
  * - 화면에 window.csmApp 을 준다 (Bridge): 이 기기 알림 켜기 · 끄기 · 권한 · 테마 · 못 닿을 때 다시 · 앱 안 업데이트
  * - 못 닿으면 assets/offline.html (Tailscale 꺼짐 · PC에 못 닿음 · 다시)
  * - 뒤로: 화면의 열린 창을 먼저 닫고(window.csmBack) → 앞 화면 → 앱을 뒤로 보낸다
+ * - 안 보이는 동안은 화면을 멈춘다 (onStop · 다시 보이면 onStart) · 다크 모드가 바뀌어도 다시 만들지 않는다 (onConfigurationChanged)
  */
 public class MainActivity extends Activity {
     static final String EXTRA_HASH = "hash";
@@ -44,6 +45,7 @@ public class MainActivity extends Activity {
 
     private FrameLayout root;
     private WebView web;
+    private boolean night; // 시스템 다크 모드 (마지막으로 본 값)
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -60,7 +62,7 @@ public class MainActivity extends Activity {
             v.setPadding(b.left, b.top, b.right, b.bottom);
             return WindowInsets.CONSUMED;
         });
-        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        night = nightOf(getResources().getConfiguration());
         applyTheme(night);
 
         WebSettings s = web.getSettings();
@@ -84,7 +86,53 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        wake(); // 뒤에 있다 온 것이면 멈춘 화면을 먼저 깨운다 (onStart 보다 먼저 올 수 있다 — 아래 csmResume 이 멈춘 채로 돌지 않게)
         open(intent);
+    }
+
+    /**
+     * 안 보이는 동안은 화면을 멈춘다 (리뷰 2026-12-02): 상시 연결 서비스가 프로세스를 붙잡아서 뒤로 가도 대시보드가 5초마다 상태를 읽었다
+     * (폰 배터리 · 데이터 · 데몬은 누가 보는 줄 알고 PC 의 프로세스 표를 계속 읽었다). 다시 보이면 화면이 바로 한 번 읽는다 (visibilitychange)
+     * pauseTimers 는 이 프로세스의 모든 WebView 에 걸린다 — 화면은 이것 하나
+     */
+    @Override
+    protected void onStart() {
+        super.onStart();
+        wake();
+    }
+
+    @Override
+    protected void onStop() {
+        web.onPause();
+        web.pauseTimers();
+        super.onStop();
+    }
+
+    private void wake() {
+        web.resumeTimers();
+        web.onResume();
+    }
+
+    /**
+     * 다크 모드가 바뀜 (configChanges uiMode — 다시 만들면 대시보드를 새로 받느라 화면이 비고 열린 창 · 스크롤이 사라졌다 · 리뷰 2026-12-02)
+     * 대시보드는 스스로 따라간다: WebView 가 이 테마의 isLightTheme 로 prefers-color-scheme 을 다시 정하고 →
+     * web/theme.js 가 시스템 테마를 쓰는 중이면 칠하고 csmApp.theme 으로 막대 색까지 (저장한 테마면 그대로)
+     * 그 밖의 화면(못 닿을 때 화면 · 주소 없음)은 여기서 바탕 · 막대를 맞춘다
+     */
+    @Override
+    public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        boolean n = nightOf(c);
+        if (n == night) return;
+        night = n;
+        getTheme().rebase(); // 다시 만들지 않으면 테마(isLightTheme)는 옛 값 그대로일 수 있다
+        web.dispatchConfigurationChanged(c); // WebView 가 지금 테마로 다시 읽게 (시스템이 보내는 것과 순서가 어떻든)
+        String at = web.getUrl();
+        if (at == null || !Net.isServer(Uri.parse(at))) applyTheme(n);
+    }
+
+    private static boolean nightOf(Configuration c) {
+        return (c.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     }
 
     @Override
