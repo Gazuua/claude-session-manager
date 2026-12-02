@@ -283,6 +283,22 @@ test('보기만 해도 무엇인지 안다 (DESIGN 7 · 사용자 지적 2026-11
   assert.match(read('frame.js'), /el\.dataset\.tab = 'sessions'/);
 });
 
+test('꺼진 세션의 메뉴: 「전원」 스위치 줄과 「꺼 두기」가 다른 아이콘 (uiux#14 2026-12-02 — 둘 다 power 라 무엇이 다른지 몰랐다)', async () => {
+  const { menuBody, slotMenuGroups } = await web('screens/menus.js');
+  const off = fx.status().slots.find((v) => !v.running && !v.parked);
+  assert.ok(off, '꾸민 데이터에 꺼진 세션');
+  const html = menuBody(off, true);
+  assert.match(html, /<span>전원<\/span>/);
+  assert.match(html, /<span>꺼 두기<\/span>/);
+  const icons = [...html.matchAll(/<i data-i="([a-z]+)"><\/i>/g)].map((m) => m[1]);
+  assert.equal(new Set(icons).size, icons.length, `같은 아이콘 두 줄: ${icons.join(' ')}`);
+  // 꺼 두기의 pause 는 「마치고 중단」과 같은 그림 — 꺼 두기가 보일 때(떠 있지 않음)는 작업 명령이 없다
+  for (const v of fx.status().slots) {
+    const rows = slotMenuGroups(v).flatMap(([, list]) => list);
+    if (rows.some((r) => r[2] === 'off')) assert.ok(!rows.some((r) => r[2] === 'cmd-finish'), v.id);
+  }
+});
+
 test('폰 세션 줄은 한 줄 (DESIGN 7): 등 · 이름 · 상태 / 문맥 막대 · 태그 — 스위치 · ⋯ · 다른 태그 · git 은 상세에 (줄의 태그는 「고정」 · 「Ultracode」 · 사용자 요청 2026-11-30 · 12-02)', () => {
   const s = read('screens/sessions.js');
   const row = /function sessionRow\(v\) \{[\s\S]*?\n\}/.exec(s)[0];

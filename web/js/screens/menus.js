@@ -28,7 +28,8 @@ export function slotMenuGroups(v) {
   if (canOn(v) && v.conv) ses.push(['plus', '새 대화로 켜기', 'on-new']); // 지난 대화를 잇지 않고 (SPEC 12.4)
   if (v.shells && v.shells.length) ses.push(['power', '셸 종료', 'shells']); // 백그라운드 셸 (SPEC 18)
   // 꺼 두기: 이미 꺼진 세션을 재부팅 · 배치로도 안 뜨게 (탭은 그대로) — 스위치는 이미 꺼짐이라 할 수 없다
-  if (!v.running && !v.starting && !v.parked) ses.push(['power', '꺼 두기', 'off']);
+  //  아이콘은 pause (멈춰 둠): 바로 위 「전원」 스위치 줄과 같은 power 면 무엇이 다른지 모른다 (uiux#14 2026-12-02) · 「마치고 중단」(pause)은 떠 있을 때만이라 한 메뉴에 같이 안 나온다
+  if (!v.running && !v.starting && !v.parked) ses.push(['pause', '꺼 두기', 'off']);
   const danger = v.protected ? [] : [['x', '빼기', 'remove', true]];
   return [
     ['작업', work],
