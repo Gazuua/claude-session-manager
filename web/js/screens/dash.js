@@ -181,7 +181,10 @@ export function alertsCard(pc) {
       if (!p) return '';
       const [name, sub, btn, open] = p;
       const kind = a.lv === 'bad' ? 'bad' : 'ask';
-      return `<div class="arow"${open}>${lamp(kind)}<b class="w-${kind}">${name}</b><span class="arow-s">${sub.filter(Boolean).join(' · ')}</span>${btn || (open ? chev : '')}</div>`;
+      const body = `<b class="w-${kind}">${name}</b><span class="arow-s">${sub.filter(Boolean).join(' · ')}</span>`;
+      // 누르면 열리는 줄: 이름 · 무엇은 단추 (키보드로도 연다 · 2026-12-02 리뷰) — 점 · › 를 눌러도 같다 (줄의 data-act)
+      const main = open ? `<button type="button" class="arow-a"${open}>${body}</button>` : `<span class="arow-a">${body}</span>`;
+      return `<div class="arow"${open}>${lamp(kind)}${main}${btn || (open ? chev : '')}</div>`;
     })
     .join('');
   return rows ? `<section class="card alist">${rows}</section>` : '';

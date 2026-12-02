@@ -350,9 +350,9 @@ label.set-row {
 .phone .crumbs button {
   min-height: 32px;
 }
+/* 하위 폴더로 들어가는 › (단추 — 키보드로도 · 줄 전체를 눌러도 같다) */
 .row2-ops .ic.go {
   color: var(--ink3);
-  pointer-events: none;
 }
 /* 묶음 걸러 보기 (세션 카드 머리 아래 · SPEC 12.7): 묶음이 많으면 옆으로 굴린다 */
 .grp-row {
@@ -747,7 +747,7 @@ label.set-row {
 }
 .arow {
   display: grid;
-  grid-template-columns: 9px auto minmax(0, 1fr) auto;
+  grid-template-columns: 9px minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   min-height: 44px;
@@ -760,11 +760,23 @@ label.set-row {
 .arow[data-act] {
   cursor: pointer;
 }
+/* 이름 · 무엇 (누르면 열리는 줄은 단추 — 줄 높이만큼 누를 자리) */
+.arow-a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  align-self: stretch;
+  padding: 0;
+  text-align: left;
+}
 .arow b {
+  flex: none;
   font-weight: 650;
   white-space: nowrap;
 }
 .arow-s {
+  min-width: 0;
   color: var(--ink2);
   font-size: 13px;
   white-space: nowrap;

@@ -140,6 +140,24 @@ test('창에는 이름 · 시트도 열면 포커스 · 고른 값은 aria-press
   assert.ok(choices.every((b) => /aria-pressed="(true|false)"/.test(b) && /aria-pressed="true"/.test(b) === /class="choice on"/.test(b)));
 });
 
+test('누르는 줄은 키보드로도 (2026-12-02 리뷰): 이상 줄은 이름 · 무엇이 단추 · 하위 폴더 줄은 끝의 › 가 단추 — div 에 data-act 만 두지 않는다', async () => {
+  const { alertsCard } = await web('screens/dash.js');
+  for (const pc of [false, true]) {
+    const rows = alertsCard(pc).match(/<div class="arow"[^>]*>[\s\S]*?<\/div>/g);
+    assert.ok(rows.length >= 4);
+    for (const r of rows) {
+      const open = /^<div class="arow"( data-[^>]*)>/.exec(r);
+      if (open) assert.ok(r.includes(`<button type="button" class="arow-a"${open[1]}>`), `키보드로 못 여는 이상 줄: ${r.slice(0, 160)}`);
+    }
+  }
+  const st = await web('state.js');
+  const { foldersScreen } = await web('screens/folders.js');
+  st.data.folders = { managed: fx.folders().managed, parent: '', children: [{ name: 'shop', dir: 'shop', sub: true, managed: false, conversation: true }, { name: 'blog', dir: 'blog', sub: false, managed: false, conversation: false }], max: 12 };
+  const h = foldersScreen(true);
+  assert.match(h, /<div class="row2 row2-go" data-act="folder-go" data-dir="shop">[\s\S]*?<button type="button" class="ic go" data-act="folder-go" data-dir="shop" aria-label="shop 열기">/);
+  assert.ok(!/aria-hidden="true"><i data-i="right"/.test(h), '들어가는 › 를 숨긴 글자로 두지 않는다');
+});
+
 test('세션 하나 · 전체 메뉴는 같은 묶음 이름을 쓴다 (작업 · 세션) · 전체 메뉴에만 탭', () => {
   const s = read('screens/menus.js');
   const one = /function slotMenuGroups[\s\S]*?return \[\s*\['작업', work\],\s*\['세션', ses\],/.test(s);

@@ -39,8 +39,8 @@ export function foldersScreen(phone) {
     ? kids
         .map((c) => {
           const add = can() && !full && !c.managed ? `<button type="button" class="btn ghost sm" data-act="add" data-dir="${esc(c.dir)}"${c.conversation ? ' data-conv="1"' : ''}>${I('plus')}추가</button>` : '';
-          const into = c.sub ? `<span class="ic go" aria-hidden="true">${I('right')}</span>` : '';
-          // 하위 폴더가 있는 줄은 누르면 들어간다
+          // 하위 폴더가 있는 줄은 누르면 들어간다 — 줄 끝 › 는 단추 (키보드로도 들어간다 · 2026-12-02 리뷰 · 전에는 줄만 눌렸다)
+          const into = c.sub ? `<button type="button" class="ic go" data-act="folder-go" data-dir="${esc(c.dir)}" aria-label="${esc(c.name)} 열기">${I('right')}</button>` : '';
           const go = c.sub ? ` row2-go" data-act="folder-go" data-dir="${esc(c.dir)}` : '';
           return `<div class="row2${go}"><div class="row2-a"><div class="row2-t">${esc(c.name)}${c.managed ? '<span class="tg">관리 중</span>' : ''}</div></div><div></div><div class="row2-ops">${add}${into}</div></div>`;
         })
