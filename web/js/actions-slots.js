@@ -5,7 +5,7 @@ import { ui, data, slotOf, scopeName } from './state.js';
 import { esc } from './fmt.js';
 import { postJson, loadFolders, poll } from './api.js';
 import { moveAt } from './reorder.js';
-import { render, openLayer, toast } from './frame.js';
+import { render, openLayer, renderLayer, toast } from './frame.js';
 import { powerTargets } from './screens/menus.js';
 import { act, acOf, failText, idleRun, CUT } from './actions.js';
 
@@ -60,7 +60,9 @@ export function togglePower(id) {
   else slotOn(id);
 }
 
-/** 전체 켜기 · 끄기 (SPEC 12.4 · 14.4): 「전체」 메뉴의 줄마다 — 대상 세션 이름 · 끄기는 탭을 닫고 꺼 둔다 (작업 중인 것이 있으면 경고 · 빨강) */
+/** 전체 켜기 · 끄기 (SPEC 12.4 · 14.4): 「전체」 메뉴의 줄마다 — 대상 세션 이름 · 끄기는 탭을 닫고 꺼 둔다 (작업 중인 것이 있으면 경고 · 빨강)
+ *  끄기: 누를 때 마지막 읽기로 작업 중을 다시 센다 — 연 뒤에 늘었으면 보내지 않고 경고를 붙여 한 번 더 묻는다 (idleRun 과 같은 모양 · webcode#0 · 2차 리뷰)
+ *  쉬는 줄 알고 연 창이면 idleSeen 을 보내 서버가 그사이 바뀐 것을 409 busy 로 알려 주면 그때도 다시 묻는다 */
 export function confirmPowerAll(k) {
   const list = powerTargets()[k];
   if (!list.length) {
@@ -71,21 +73,36 @@ export function confirmPowerAll(k) {
   const g = scopeName(); // 묶음을 보고 있으면 그 묶음만 (SPEC 12.7)
   const head = g || '전체';
   const names = list.map((v) => esc(v.title)).join(' · ');
-  const busy = k === 'off' ? list.filter((v) => v.busy).length : 0;
-  openLayer({
+  const working = () => (k === 'off' ? powerTargets().off.filter((v) => v.busy).length : 0);
+  const warn = (x) => (x.working ? `<br><span class="st-bad">작업 중 <span class="num">${x.working}</span>개 · 지금 끊김</span>` : x.warned ? `<br>${CUT}` : '');
+  const ask = () => {
+    L.warned = true;
+    L.danger = true;
+    renderLayer();
+  };
+  const L = {
     kind: 'confirm',
     title: `${head} ${name}`,
-    detail: k === 'on' ? names : `${names}<br>띄운 프로그램도 종료${busy ? `<br><span class="st-bad">작업 중 <span class="num">${busy}</span>개 · 지금 끊김</span>` : ''}`,
+    working: working(), // 창에 보인 작업 중 수 (L.busy 는 보내는 중이라는 뜻 — act)
+    detail: (x) => (k === 'on' ? names : `${names}<br>띄운 프로그램도 종료${warn(x)}`),
     ok: name,
-    danger: !!busy,
-    run: () =>
-      act(postJson(`api/slots/${k}`, { ...(k === 'off' ? { confirm: true } : {}), ...(g ? { group: g } : {}) }), null, failText(`${head} ${name} 안 함`)).then((r) => {
-        if (!r.ok) return;
+    run: () => {
+      const n = working();
+      if (n > L.working) {
+        L.working = n;
+        return ask();
+      }
+      const seen = k === 'off' && !L.working && !L.warned ? { idleSeen: true } : {};
+      return act(postJson(`api/slots/${k}`, { ...(k === 'off' ? { confirm: true } : {}), ...seen, ...(g ? { group: g } : {}) }), `${head} ${name}`, failText(`${head} ${name} 안 함`)).then((r) => {
+        if (!r.ok) return seen.idleSeen && r.body && r.body.error === 'busy' && ui.layer === L && ask();
         const b = r.body || {};
         const bad = (b.failed || []).length;
         toast(`${head} ${name} · ${(b.done || []).length}${bad ? ` · 안 됨 ${bad}` : ''}`);
-      }),
-  });
+      });
+    },
+  };
+  L.danger = !!L.working;
+  openLayer(L);
 }
 
 /** 빼기 — 폴더와 대화 기록은 남는다 · 세션도 종료는 쉬는 래퍼 탭일 때만 고를 수 있다 (SPEC 12.3) */

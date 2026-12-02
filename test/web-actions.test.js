@@ -179,6 +179,47 @@ test('webcode#0 세션 하나 압축 · 재시작 · 끄기: 연 뒤에 일을 �
   assert.equal(toastText(), '끄기 안 함 · 작업 중');
 });
 
+test('webcode#0 전체 끄기: 쉬는 줄 알고 연 창에서 그새 일을 시작한 세션이 있으면 보내지 않고 경고를 붙여 다시 묻는다 · 서버가 409 busy 여도 (2차 리뷰)', async () => {
+  allIdle();
+  AS.confirmPowerAll('off');
+  const L = S.ui.layer;
+  assert.ok(!/지금 끊김/.test(L.detail(L)));
+  assert.equal(L.danger, false);
+  S.data.status = fx.status(); // 연 뒤에 일을 시작함 (새로 읽은 상태)
+  const n = M.powerTargets().off.filter((v) => v.busy).length;
+  assert.ok(n > 0);
+  L.run();
+  assert.equal(posts.length, 0, '경고 없이 껐다');
+  assert.equal(L.danger, true);
+  assert.match(L.detail(L), new RegExp(`작업 중 <span class="num">${n}</span>개 · 지금 끊김`));
+  await L.run();
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].url, 'api/slots/off');
+  assert.deepEqual(posts[0].body, { confirm: true }, '경고를 보고 누른 것 — 지금 끈다');
+  // 쉬는 줄 알고 연 창은 idleSeen — 서버가 그새 바뀐 것을 알려도 (409 busy) 창이 남아 경고를 붙인다
+  allIdle();
+  posts.length = 0;
+  reply = () => ({ status: 409, body: { error: 'busy' } });
+  AS.confirmPowerAll('off');
+  const O = S.ui.layer;
+  await O.run();
+  await tick();
+  assert.equal(posts.pop().body.idleSeen, true);
+  assert.equal(S.ui.layer, O, '창이 남는다');
+  assert.equal(O.danger, true);
+  assert.match(O.detail(O), /작업 중 · 지금 끊김/);
+  // 작업 중이 있는 것을 보고 연 창은 그대로 보낸다 (늘지 않았으면)
+  S.data.status = fx.status();
+  posts.length = 0;
+  reply = () => ({ status: 200, body: { ok: true, done: ['sm'], failed: [] } });
+  AS.confirmPowerAll('off');
+  const B = S.ui.layer;
+  assert.equal(B.danger, true);
+  await B.run();
+  assert.deepEqual(posts[0].body, { confirm: true });
+  assert.equal(toastText(), '전체 끄기 · 1');
+});
+
 /* ───── webcode#10: 새 폴더 창의 처음 값 ───── */
 
 test('webcode#10 새 폴더 · 폴더 추가 창은 같은 처음 값 (쉴 때 압축 20만부터 · Ultracode 끔)', () => {
