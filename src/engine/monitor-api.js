@@ -24,9 +24,6 @@ class MonitorApi {
   updateAllSettings(o) {
     return this.actions.updateAllSettings(o);
   }
-  updateAllModels(model) {
-    return this.actions.updateAllModels(model);
-  }
   requestRestart(id, o) {
     return this.actions.requestRestart(id, o);
   }

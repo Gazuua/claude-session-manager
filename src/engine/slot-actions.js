@@ -117,11 +117,6 @@ class SlotActions {
     return { ok: true, changed: ids, ...(toMode ? { mode: m.state.mode } : {}) };
   }
 
-  /** 예전 이름 (화면이 옛 판으로 남아 있을 때) — 모델만 · 쉴 때 */
-  updateAllModels(model) {
-    return this.updateAllSettings({ model });
-  }
-
   /** 재시작 · 지금 압축 (SPEC 8 · 8.1): 사용자가 누른 것 — 횟수 제한에서 뺀다 · idleSeen 이면 다시 보고 정한다 (Promise · slot-power.js ifStillIdle) */
   requestRestart(id, { now = false, compact = false, idleSeen = false } = {}) {
     if (idleSeen) return ifStillIdle(this.m, id, () => this.requestRestart(id, { now, compact }));

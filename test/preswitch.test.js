@@ -246,15 +246,15 @@ test('전체 모델 = 계기판의 모델 고르기 (SPEC 7.2 · 2026-11-30): �
   const x = world(t, { probe: async () => ({ result: fable, detail: 'test', ms: 0, at: T0 }) });
   x.up(100);
   await x.mon.tick();
-  assert.deepEqual(await x.mon.updateAllModels('max'), { ok: false, status: 400, error: 'model' });
+  assert.deepEqual(await x.mon.updateAllSettings({ model: 'max' }), { ok: false, status: 400, error: 'model' });
   // Fable 이 아직 막혀 있으면 아무것도 바꾸지 않는다 (계기판의 Fable 복귀와 같다 — 「그래도 복귀」는 거기서)
-  assert.deepEqual(await x.mon.updateAllModels('fable'), { ok: false, status: 409, error: 'fable', probe: 'blocked' });
+  assert.deepEqual(await x.mon.updateAllSettings({ model: 'fable' }), { ok: false, status: 409, error: 'fable', probe: 'blocked' });
   assert.deepEqual([x.state.mode, x.mon.slots.map((s) => s.model), x.view().pending], ['opus', ['auto'], false]);
   fable = 'available';
-  assert.deepEqual(await x.mon.updateAllModels('fable'), { ok: true, changed: [], mode: 'fable' });
+  assert.deepEqual(await x.mon.updateAllSettings({ model: 'fable' }), { ok: true, changed: [], mode: 'fable' });
   assert.deepEqual([x.state.mode, x.mon.slots.map((s) => s.model)], ['fable', ['auto']], '세션마다 고정하지 않는다 — 한도 때 자동 전환이 그대로 된다');
   assert.equal(x.evs().filter((e) => e[0] === '전환 · Opus → Fable').length, 1);
-  assert.deepEqual(await x.mon.updateAllModels('fable'), { ok: true, changed: [], mode: 'fable' }, '바뀌는 것 없음');
+  assert.deepEqual(await x.mon.updateAllSettings({ model: 'fable' }), { ok: true, changed: [], mode: 'fable' }, '바뀌는 것 없음');
   assert.equal(x.evs().filter((e) => e[0] === '전환 · Opus → Fable').length, 1, '이미 그 모델이면 다시 전환하지 않는다');
   assert.ok(!x.evs().some((e) => e[0] === '전체 설정' || e[0] === '설정'), '슬롯 설정이 바뀐 것이 없으면 설정 로그도 없다');
   await x.mon.tick();

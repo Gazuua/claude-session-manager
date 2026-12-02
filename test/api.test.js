@@ -189,7 +189,7 @@ test('세션 명령: 재개 · 마치고 중단은 바로 · 즉시 중단은 co
 test('옛 「전체 모델」 경로(/api/slots/model)는 없다 — 전체 설정(/api/slots/settings) 하나로 · 슬롯 id 「model」의 설정은 그대로 (2026-12-02)', async (t) => {
   const mon = await withServer(t);
   const got = [];
-  mon.updateAllModels = (model) => (got.push(model), { ok: true, changed: ['a'] });
+  mon.updateAllSettings = (o) => (got.push(o), { ok: true, changed: ['a'] });
   assert.equal((await call('/api/slots/model', { model: 'fable', confirm: true })).status, 404);
   assert.deepEqual(got, [], '감시까지 가지 않는다');
   assert.equal((await call('/api/slots/model/settings', { model: 'opus' })).status, 200, '슬롯 하나의 설정은 그대로');
