@@ -92,6 +92,93 @@ function allIdle() {
   }
 }
 
+/* ───── webcode#1: 답이 늦게 와도 그사이 연 다른 창을 닫지 않는다 ───── */
+
+test('webcode#1 act: 답이 오면 보낸 창만 닫는다 — 그사이 연 다른 창 · 그 창의 막음은 그대로', async () => {
+  const open = held();
+  const A0 = { kind: 'confirm', title: 'x', ok: 'ok' };
+  F.openLayer(A0);
+  const p = A.act(fetch('api/x', { method: 'POST', body: '{}' }), '됨', '실패');
+  assert.equal(A0.busy, true, '보내는 동안 막는다');
+  F.closeLayer(); // (폰 시트처럼) 보내자마자 닫혔다
+  const B = { kind: 'sheet', id: 'sm', busy: true };
+  F.openLayer(B); // 사용자가 다른 세션의 시트를 열었다 — 이 창은 제 일로 막혀 있다
+  open();
+  await p;
+  assert.equal(S.ui.layer, B, '다른 창이 닫혔다');
+  assert.equal(B.busy, true, '다른 창의 막음을 풀었다');
+  // 보낸 창이 그대로 떠 있으면 그 창은 닫힌다 (평소)
+  S.ui.layer = null;
+  const C = { kind: 'confirm', title: 'y', ok: 'ok' };
+  F.openLayer(C);
+  await A.act(fetch('api/x', { method: 'POST', body: '{}' }), '됨', '실패');
+  assert.equal(S.ui.layer, null);
+  assert.equal(C.busy, false);
+});
+
+/* ───── webcode#0: 쉬는 줄 알고 연 확인 창 ───── */
+
+test('webcode#0 전체 재시작 · 압축: 열 때 모두 쉬었으면 「쉴 때」를 보낸다 (그새 일을 시작한 세션을 끊지 않게 — 쉬는 세션은 서버가 바로)', async () => {
+  allIdle();
+  for (const [open, url] of [
+    [A.confirmRestartAll, 'api/slots/restart'],
+    [A.confirmCompactAll, 'api/slots/compact'],
+  ]) {
+    posts.length = 0;
+    open();
+    assert.equal(S.ui.layer.seg, null, '작업 중이 없으면 고를 것이 없다');
+    await S.ui.layer.run();
+    assert.equal(posts[0].url, url);
+    assert.equal(posts[0].body.when, 'idle');
+  }
+  // 작업 중이 있으면 고른 대로 (기본 쉴 때 · 지금)
+  S.data.status = fx.status();
+  posts.length = 0;
+  A.confirmRestartAll();
+  S.ui.layer.seg.value = 'now';
+  await S.ui.layer.run();
+  assert.equal(posts[0].body.when, 'now');
+});
+
+test('webcode#0 세션 하나 압축 · 재시작 · 끄기: 연 뒤에 일을 시작했으면 보내지 않고 경고를 붙여 다시 묻는다 · 쉬면 지금(idleSeen) · 서버가 409 busy 면 다시 묻는다', async () => {
+  allIdle();
+  // 압축: 쉬는 세션 → 지금 + idleSeen (쉴 때를 보내면 45초를 기다린다)
+  A.confirmCompact('sm');
+  await S.ui.layer.run();
+  assert.deepEqual(posts.pop().body, { confirm: true, when: 'now', idleSeen: true });
+  // 연 뒤에 일을 시작함 (새로 읽은 상태)
+  A.confirmCompact('sm');
+  const L = S.ui.layer;
+  S.data.status = fx.status(); // sm 은 작업 중
+  L.run();
+  assert.equal(posts.length, 0, '경고 없이 보냈다');
+  assert.equal(L.warned, true);
+  assert.equal(L.seg.value, 'idle', '쉴 때 · 지금을 붙여 다시 묻는다 (기본 쉴 때)');
+  await L.run();
+  assert.deepEqual(posts.pop().body, { confirm: true, when: 'idle' });
+  // 재시작: 경고 글을 붙인다
+  allIdle();
+  A.confirmRestart('sm');
+  const R = S.ui.layer;
+  assert.ok(!/지금 끊김/.test(R.detail(R)));
+  S.data.status = fx.status();
+  R.run();
+  assert.equal(posts.length, 0);
+  assert.match(R.detail(R), /작업 중 · 지금 끊김/);
+  // 서버가 그새 바뀐 것을 알려도 (409 busy) 창이 남아 경고를 붙인다
+  allIdle();
+  reply = () => ({ status: 409, body: { error: 'busy' } });
+  AS.confirmOff('sm');
+  const O = S.ui.layer;
+  await O.run();
+  await tick();
+  assert.equal(posts.pop().body.idleSeen, true);
+  assert.equal(S.ui.layer, O, '창이 남는다');
+  assert.equal(O.danger, true);
+  assert.match(O.detail(O), /작업 중 · 지금 끊김/);
+  assert.equal(toastText(), '끄기 안 함 · 작업 중');
+});
+
 /* ───── webcode#10: 새 폴더 창의 처음 값 ───── */
 
 test('webcode#10 새 폴더 · 폴더 추가 창은 같은 처음 값 (쉴 때 압축 20만부터 · Ultracode 끔)', () => {
@@ -106,6 +193,51 @@ test('webcode#10 새 폴더 · 폴더 추가 창은 같은 처음 값 (쉴 때 �
   assert.equal(dir, '');
   assert.equal(title, 'proj-x');
   assert.deepEqual(ra, rb);
+});
+
+/* ───── webcode#11: 재개 · 마치고 중단을 두 번 눌러도 한 번 ───── */
+
+test('webcode#11 재개를 두 번 눌러도 답이 올 때까지는 한 번만 간다', async () => {
+  const open = held();
+  A.sendCmd('sh', 'resume');
+  A.sendCmd('sh', 'resume');
+  assert.equal(posts.length, 1);
+  open();
+  await tick();
+  await tick();
+  reply = () => ({ status: 200, body: { ok: true } });
+  await A.sendCmd('sh', 'resume');
+  assert.equal(posts.length, 2, '답이 온 뒤에는 다시 보낼 수 있다');
+});
+
+/* ───── webcode#14: 지금 적용 확인에서 취소하면 설정 창으로 ───── */
+
+test('webcode#14 「지금 적용」 확인 창에서 취소 · Esc · 바깥 · 뒤로 → 고른 값 그대로 설정 창으로 돌아간다', () => {
+  for (const how of ['close', 'esc', 'bg', 'back']) {
+    A.openAllDialog();
+    const E = S.ui.layer;
+    Object.assign(E.form, { effort: 'low', apply: 'now' });
+    A.saveAll(E);
+    assert.equal(S.ui.layer.kind, 'confirm', '작업 중인 세션이 다시 뜬다 → 확인 창');
+    if (how === 'close') fire('click', { target: inLayer({ act: 'close' }) });
+    else if (how === 'esc') escKey();
+    else if (how === 'bg') fire('click', { target: { dataset: { bg: '1' }, closest: () => null } });
+    else assert.equal(window.csmBack(), true);
+    assert.equal(S.ui.layer, E, how);
+    assert.equal(E.form.effort, 'low');
+    assert.equal(E.form.apply, 'now');
+  }
+  // 세션 하나: 팝업(쉴 때 · 지금)에서 지금 → 확인 창 → 취소면 팝업으로
+  A.pickSetting('sm', 'effort', 'low');
+  const P = S.ui.layer;
+  P.apply = 'now';
+  P.run();
+  assert.equal(S.ui.layer.kind, 'confirm');
+  escKey();
+  assert.equal(S.ui.layer, P);
+  assert.equal(P.apply, 'now');
+  escKey();
+  assert.equal(S.ui.layer, null, '돌아간 창에서 한 번 더 닫으면 끝');
 });
 
 /* ───── uiux#5: PC 에서 세션 하나의 쉴 때 압축 ───── */
@@ -177,4 +309,43 @@ test('perf#4 PC 세션 표: 닫힌 메뉴의 안은 그리지 않는다 · 연 �
   // 할 일이 없는 세션은 ⋯ 를 숨긴다 (보호 · 꺼 둠 · 지난 대화 없음)
   const bare = { ...slot('off'), protected: true, parked: true, conv: false, rc: null, shells: null, cmds: [] };
   assert.equal(M.rowMenu(bare), '');
+});
+
+/* ───── arch#12: 실패 글자는 한 길 ───── */
+
+test('arch#12 실패 토스트: 서버 코드는 한국어로 · 이미 한국어인 까닭은 그대로 · 모르는 영문 코드는 「실패」', async () => {
+  const f = A.failText('끄기 안 함');
+  assert.equal(f({ body: { error: 'kill' } }), '끄기 안 함 · 못 끔');
+  assert.equal(f({ body: { error: '시작 시각 다름' } }), '끄기 안 함 · 시작 시각 다름');
+  assert.equal(f({ body: { error: 'whatever' } }), '끄기 안 함 · 실패');
+  assert.equal(f({ body: {} }), '끄기 안 함 · 실패');
+  assert.equal(f({ body: { error: 'constructor' } }), '끄기 안 함 · 실패');
+  assert.equal(A.failText('묶음 안 함', { name: '이름 · 20자까지' })({ body: { error: 'name' } }), '묶음 안 함 · 이름 · 20자까지');
+  // 실제로: 전체 재시작이 경합으로 대상 없음
+  allIdle();
+  reply = () => ({ status: 409, body: { error: 'none' } });
+  A.confirmRestartAll();
+  await S.ui.layer.run();
+  assert.equal(toastText(), '전체 재시작 안 함 · 대상 없음');
+  // 응답의 error 를 글자에 그대로 넣는 곳이 없다 (표 · 까닭은 failText 하나로)
+  const fs = require('node:fs');
+  for (const p of ['actions.js', 'actions-slots.js']) {
+    const src = fs.readFileSync(path.join(WEB, p), 'utf8');
+    assert.ok(!/\$\{[^}]*r\.body && r\.body\.error\)/.test(src), `${p}: 응답 코드를 글자에 바로 넣음 — failText 로`);
+    assert.ok(!/_FAIL = \{/.test(src), `${p}: 따로 둔 코드 표 — actions.js ERR 로`);
+  }
+});
+
+/* ───── arch#1: 전체 설정의 세션 수는 서버가 바꾼 수 ───── */
+
+test('arch#1 전체 설정 저장: 토스트의 세션 수는 서버가 바꾼 것 (로그와 같은 수)', async () => {
+  reply = () => ({ status: 200, body: { ok: true, changed: ['sm', 'ask1', 'lim'] } });
+  A.openAllDialog();
+  const E = S.ui.layer;
+  Object.assign(E.form, { idle: '100k' }); // 화면의 셈은 자동 압축이 켜진 세션만
+  assert.ok(!E.off(E));
+  A.saveAll(E);
+  await tick();
+  await tick();
+  assert.equal(toastText(), '전체 설정 · 세션 3개');
 });

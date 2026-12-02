@@ -31,12 +31,8 @@ import {
   checkUpdates,
   confirmUpdate,
   confirmRestartOutdated,
-  confirmCutover,
-  cancelCutover,
-  confirmRecreate,
-  cancelRecreate,
 } from './actions.js';
-import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd, startOrdering, finishOrdering, dropOrder, keyMoveOrder, setGroupFilter, openGroupDialog, toggleMember, saveGroup, ungroup } from './actions-slots.js';
+import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd, startOrdering, finishOrdering, dropOrder, keyMoveOrder, setGroupFilter, openGroupDialog, toggleMember, saveGroup, ungroup, confirmCutover, cancelCutover, confirmRecreate, cancelRecreate } from './actions-slots.js';
 import { dragTarget, startDrag } from './reorder.js';
 import { togglePush, setPushGroup, setPushQuiet, testPush, removePushDevice, appAsk, appUpdate } from './push.js';
 
@@ -64,10 +60,13 @@ function saveLayer(L) {
   else if (L.kind === 'group') saveGroup(L);
 }
 
+/** 창 닫기 (취소 · 바깥 · Esc · 앱의 뒤로) — 편집 창 · 팝업에서 연 확인 창(back)이면 그 창으로 돌아간다 (고른 값 그대로 · webcode#14 2026-12-02) */
+const dismiss = (L) => (L.back ? openLayer(L.back) : closeLayer());
+
 /** 창(시트 · 확인 · 설정 · 셸 · 추가 · 팝업) 안의 누름 */
 function onLayerClick(L, el, a, id) {
   if (L.busy) return;
-  if (a === 'close') closeLayer();
+  if (a === 'close') dismiss(L);
   else if (a === 'ok' && L.run) L.run();
   else if (a === 'seg') {
     if (L.kind === 'pop') L.apply = el.dataset.v;
@@ -290,7 +289,7 @@ function onClick(e) {
   const L = ui.layer;
   // 바깥(어두운 바탕)을 누르면 닫는다 (편집 창은 바뀐 게 없을 때만이지만, 이 화면의 창은 저장 전까지 아무것도 바꾸지 않는다)
   if (L && e.target.dataset && e.target.dataset.bg && !L.busy) {
-    closeLayer();
+    dismiss(L);
     return;
   }
   const el = e.target.closest('[data-tab],[data-kind],[data-act],[data-theme],[data-rsr]');
@@ -363,7 +362,7 @@ function onKey(e) {
   if (e.key === 'Escape') {
     if (L && !L.busy) {
       e.preventDefault();
-      closeLayer();
+      dismiss(L);
     } else if (ui.menu) {
       ui.menu = null;
       render(true);
@@ -437,7 +436,7 @@ export function bindEvents() {
   window.csmBack = () => {
     const L = ui.layer;
     if (L) {
-      if (!L.busy) closeLayer();
+      if (!L.busy) dismiss(L);
       return true;
     }
     if (ui.menu) {

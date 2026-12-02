@@ -1,6 +1,6 @@
 /* 동작 (SPEC 14.4 · 18.1): 서버에 보내고 토스트 · 되돌리기 어려운 것은 먼저 확인 창
  * 확인 창의 경고만 문장 예외 (DESIGN 2.1) · 보내고 나면 바로 · 1초 · 3초 뒤에 다시 읽는다 (pollSoon)
- * 슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작은 actions-slots.js (파일 하나 500줄까지) */
+ * 슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작 · 탭(교체 · 다시 만들기)은 actions-slots.js (파일 하나 500줄까지) · 실패 글자는 failText 한 길 */
 import { ui, data, POLICY, WIN, RESUME_RS, modelName, policyName, slotOf, scopeName, scopeSlots, scopeWhole } from './state.js';
 import { esc, tokens, runFor } from './fmt.js';
 import { postJson, poll, pollSoon, loadEvents } from './api.js';
@@ -14,10 +14,21 @@ export const acKey = (ac) => (ac && ac.enabled === false ? 'off' : (ac && ac.win
 export const idleKey = (ac) => (ac && ac.idle) || 'on';
 export const acOf = (k, idle) => ({ ...(k === 'off' ? { enabled: false, window: 'auto' } : { enabled: true, window: k }), ...(idle ? { idle } : {}) });
 
-/** 보내고 결과를 알린다 — 창이 열려 있으면 그동안 막고, 되면 닫는다 · failText 는 글자 또는 (응답) => 글자 */
-export async function act(promise, okText, failText) {
-  if (ui.layer) {
-    ui.layer.busy = true;
+/** 서버 오류 코드 → 화면 글자 (arch#12 2026-12-02 · 영문 코드가 토스트에 그대로 나가지 않게 — 실패 글자는 이 길 하나) */
+const ERR = { none: '대상 없음', slot: '세션 없음', slots: '세션 없음', group: '묶음 없음', legacy: '기존 탭', 'no-legacy': '기존 탭 없음', 'no-tab': '탭 없음', busy: '작업 중', running: '이미 떠 있음', starting: '켜는 중', closing: '탭 닫는 중', kill: '못 끔', input: '입력 못 함', protected: '보호 세션', fable: 'Fable 아직 막힘', updating: '업데이트 중', order: '목록이 바뀜', exists: '이미 있는 이름', parent: '상위 폴더 없음', 'title-taken': '탭 이름 겹침', max: '가득 참', mkdir: '만들기 실패', 'dry-run': 'dry-run' };
+/** 실패 토스트 「머리 · 까닭」 → (응답) => 글자: more = 그 동작에서만 다른 뜻 · 이미 한국어인 까닭(끄기 전 대상 확인 등)은 그대로 · 모르는 영문 코드는 「실패」 */
+export const failText = (head, more = {}) => (r) => {
+  const e = r && r.body && r.body.error;
+  const known = (t) => (typeof e === 'string' && Object.hasOwn(t, e) ? t[e] : '');
+  return `${head} · ${known(more) || known(ERR) || (typeof e === 'string' && /[^\x20-\x7e]/.test(e) ? e : '실패')}`;
+};
+
+/** 보내고 결과를 알린다 — 창이 열려 있으면 그동안 막고, 되면 닫는다 · fail 은 글자 또는 (응답) => 글자 (failText)
+ *  답이 올 때는 보낸 창만 건드린다 — 그사이 사용자가 연 다른 창은 그대로 (webcode#1 2026-12-02) */
+export async function act(promise, okText, fail) {
+  const L0 = ui.layer;
+  if (L0) {
+    L0.busy = true;
     renderLayer();
   }
   let r;
@@ -26,17 +37,40 @@ export async function act(promise, okText, failText) {
   } catch {
     r = { ok: false, body: {} };
   }
-  if (ui.layer) ui.layer.busy = false;
+  const mine = !!L0 && ui.layer === L0;
+  if (L0) L0.busy = false;
   if (r.ok) {
-    if (ui.layer) closeLayer();
+    if (mine) closeLayer();
     if (okText) toast(okText);
   } else {
-    if (ui.layer) renderLayer();
-    toast((typeof failText === 'function' ? failText(r) : failText) || '실패');
+    if (mine) renderLayer();
+    toast((typeof fail === 'function' ? fail(r) : fail) || '실패');
   }
   pollSoon();
   return r;
 }
+
+/** 쉬는 줄 알고 연 확인 창 (webcode#0 2026-12-02): 누를 때 그새 일을 시작했으면 경고를 붙여(warn) 한 번 더 묻는다 — 창은 새로 읽어도 다시 그리지 않는다
+ *  마지막 읽기로 보고 · 서버에는 idleSeen 을 보내 그사이 바뀌었으면 409 busy 로 받는다 (쉴 때를 보내면 쉬는 세션도 45초를 기다려 이렇게 한다) */
+export function idleRun(L, v, warn, send) {
+  if (L.warned || v.busy) return send({});
+  const ask = () => {
+    L.warned = true;
+    warn(L);
+    renderLayer();
+  };
+  if ((slotOf(v.id) || {}).busy) return ask();
+  return send({ idleSeen: true }).then((r) => !r.ok && r.body && r.body.error === 'busy' && ui.layer === L && ask());
+}
+export const CUT = '<span class="st-bad">작업 중 · 지금 끊김</span>';
+/** 쉴 때 · 지금 (작업 중인 세션이 있는 재시작 · 압축 확인 창) */
+const whenSeg = () => ({
+  options: [
+    ['idle', '쉴 때'],
+    ['now', '지금'],
+  ],
+  value: 'idle',
+});
 
 /* ───── 화면 ───── */
 
@@ -97,12 +131,17 @@ export function setFallbackModel(v) {
 const CMD_LABEL = { resume: '작업 재개', finish: '작업 마치고 중단', stop: '작업 즉시 중단' };
 const STOP_WARN = '<span class="st-bad">하던 응답 · 도구 실행 끊김</span>';
 
+/** 답을 기다리는 재개 · 마치고 중단 (세션 id) — 두 번 눌러도 한 번만 간다 (같은 글이 탭에 두 번 들어가지 않게 · webcode#11) */
+const cmdSent = new Set();
+
 export function sendCmd(id, cmd) {
   const v = slotOf(id);
   if (!v) return;
-  const send = (confirm) => act(postJson(`api/slots/${encodeURIComponent(id)}/command`, { cmd, ...(confirm ? { confirm: true } : {}) }), `${CMD_LABEL[cmd]} · ${v.title}`, (r) => `${CMD_LABEL[cmd]} 안 함 · ${(r.body && r.body.error) || '실패'}`);
-  if (cmd !== 'stop') return send(false);
-  openLayer({ kind: 'confirm', title: `${v.title} 작업 즉시 중단`, detail: `${STOP_WARN}${v.ask ? ' · 질문 창 닫힘' : ''}`, ok: '중단', danger: true, run: () => send(true) });
+  const send = (confirm) => act(postJson(`api/slots/${encodeURIComponent(id)}/command`, { cmd, ...(confirm ? { confirm: true } : {}) }), `${CMD_LABEL[cmd]} · ${v.title}`, failText(`${CMD_LABEL[cmd]} 안 함`));
+  if (cmd === 'stop') return openLayer({ kind: 'confirm', title: `${v.title} 작업 즉시 중단`, detail: `${STOP_WARN}${v.ask ? ' · 질문 창 닫힘' : ''}`, ok: '중단', danger: true, run: () => send(true) });
+  if (cmdSent.has(id)) return;
+  cmdSent.add(id);
+  return send(false).finally(() => cmdSent.delete(id));
 }
 
 /** 전체 작업 명령 (SPEC 18.1 · 14.4): 「전체」 메뉴의 줄마다 — 보낼 세션 이름 · 즉시 중단이면 경고 (전체는 언제나 확인 창) */
@@ -120,7 +159,7 @@ export function confirmBulkCmd(k) {
     detail: `${list.map((v) => esc(v.title)).join(' · ')}${k === 'stop' ? `<br>${STOP_WARN}` : ''}`,
     ok: k === 'resume' ? '재개' : '중단',
     danger: k === 'stop',
-    run: () => act(postJson('api/command', { cmd: k, confirm: true, ...(g ? { group: g } : {}) }), `${head} ${CMD_LABEL[k]}`, (r) => `${head} ${CMD_LABEL[k]} 안 함 · ${(r.body && r.body.error) || '실패'}`),
+    run: () => act(postJson('api/command', { cmd: k, confirm: true, ...(g ? { group: g } : {}) }), `${head} ${CMD_LABEL[k]}`, failText(`${head} ${CMD_LABEL[k]} 안 함`)),
   });
 }
 
@@ -154,7 +193,7 @@ export function confirmShellKill(id, pid, start) {
     detail: `${what}<br><span class="st-bad">아래 프로그램도 종료</span>`,
     ok: '종료',
     danger: true,
-    run: () => act(postJson(`api/slots/${encodeURIComponent(id)}/shell-kill`, { pid, start, confirm: true }), `셸 종료 · ${v.title}`, (r) => `셸 종료 안 함 · ${(r.body && r.body.error) || '실패'}`),
+    run: () => act(postJson(`api/slots/${encodeURIComponent(id)}/shell-kill`, { pid, start, confirm: true }), `셸 종료 · ${v.title}`, failText('셸 종료 안 함')),
   });
 }
 
@@ -231,12 +270,19 @@ export function confirmMode(target) {
 export function confirmRestart(id) {
   const v = slotOf(id);
   if (!v) return;
-  const detail = `띄운 프로그램도 종료${v.busy ? ' · <span class="st-bad">작업 중 · 지금 끊김</span>' : ''}`;
-  openLayer({ kind: 'confirm', title: `${v.title} 세션 재시작`, detail, ok: '재시작', run: () => act(postJson(`api/slots/${encodeURIComponent(id)}/restart`, { confirm: true, now: true }), `세션 재시작 · ${v.title}`, `세션 재시작 실패 · ${v.title}`) });
+  const L = {
+    kind: 'confirm',
+    title: `${v.title} 세션 재시작`,
+    detail: (x) => `띄운 프로그램도 종료${v.busy || x.warned ? ` · ${CUT}` : ''}`,
+    ok: '재시작',
+    run: () => idleRun(L, v, () => {}, (seen) => act(postJson(`api/slots/${encodeURIComponent(id)}/restart`, { confirm: true, now: true, ...seen }), `세션 재시작 · ${v.title}`, failText('세션 재시작 안 함'))),
+  };
+  openLayer(L);
 }
 
 /** 전체 재시작 · 전체 압축 (SPEC 8 · 8.1 · 14.4 · 2026-11-30): 「전체」 메뉴 — 떠 있는 세션 모두에 (묶음을 보고 있으면 그 묶음만)
  *  쉬는 세션은 바로 · 작업 중인 세션이 있으면 쉴 때(기본) · 지금을 고른다 (지금이면 경고 · 빨강)
+ *  고를 것이 없었으면(열 때 모두 쉼) 쉴 때를 보낸다 — 서버는 쉬는 세션을 바로 하고, 그새 일을 시작한 세션은 끊지 않는다 (webcode#0)
  *  압축은 세션마다 문맥 크기를 보여 주고 (무엇이 줄어드는지) · 되돌릴 수 없어 늘 빨강 */
 function confirmBulkRun(compact) {
   const list = compact ? compactTargets() : restartTargets();
@@ -253,21 +299,13 @@ function confirmBulkRun(compact) {
   const L = {
     kind: 'confirm',
     title: `${head} ${name}`,
-    seg: busy
-      ? {
-          options: [
-            ['idle', '쉴 때'],
-            ['now', '지금'],
-          ],
-          value: 'idle',
-        }
-      : null,
+    seg: busy ? whenSeg() : null,
     detail: (x) => `${list.map(one).join(' · ')}<br>${compact ? '문맥 → 요약 · 되돌릴 수 없음' : '띄운 프로그램도 종료'}${busy ? `<br>${x.seg.value === 'now' ? `<span class="st-bad">${n} · 지금 끊김</span>` : `${n} · 쉴 때`}` : ''}`,
     ok: name,
     get danger() {
       return compact || (!!busy && this.seg.value === 'now');
     },
-    run: () => act(postJson(`api/slots/${compact ? 'compact' : 'restart'}`, { confirm: true, when: L.seg ? L.seg.value : 'now', ...(g ? { group: g } : {}) }), `${head} ${name} · ${list.length}`, (r) => `${head} ${name} 안 함 · ${(r.body && r.body.error) || '실패'}`),
+    run: () => act(postJson(`api/slots/${compact ? 'compact' : 'restart'}`, { confirm: true, when: L.seg ? L.seg.value : 'idle', ...(g ? { group: g } : {}) }), `${head} ${name} · ${list.length}`, failText(`${head} ${name} 안 함`)),
   };
   openLayer(L);
 }
@@ -282,18 +320,11 @@ export function confirmCompact(id) {
     kind: 'confirm',
     title: `${v.title} 압축`,
     detail: `${ctx} · 되돌릴 수 없음`,
-    seg: v.busy
-      ? {
-          options: [
-            ['idle', '쉴 때'],
-            ['now', '지금'],
-          ],
-          value: 'idle',
-        }
-      : null,
+    seg: v.busy ? whenSeg() : null,
     ok: '압축',
     danger: true,
-    run: () => act(postJson(`api/slots/${encodeURIComponent(id)}/compact`, { confirm: true, when: L.seg ? L.seg.value : 'now' }), `압축 · ${v.title}`, `압축 실패 · ${v.title}`),
+    // 쉬는 세션은 지금 (쉴 때를 보내면 45초를 기다린다) — 그새 일을 시작했으면 쉴 때 · 지금을 붙여 다시 묻는다
+    run: () => idleRun(L, v, (x) => (x.seg = whenSeg()), (seen) => act(postJson(`api/slots/${encodeURIComponent(id)}/compact`, { confirm: true, when: L.seg ? L.seg.value : 'now', ...seen }), `압축 · ${v.title}`, failText('압축 안 함'))),
   };
   openLayer(L);
 }
@@ -354,13 +385,12 @@ export function saveAll(L) {
   if (f.ac !== KEEP) body.autocompact = acOf(f.ac, f.idle !== KEEP && f.ac !== 'off' ? f.idle : undefined);
   else if (f.idle !== KEEP) body.idle = f.idle; // 쉴 때 압축만 (자동 압축 · 기준은 세션마다 그대로)
   if (f.uc !== KEEP) body.ultracode = f.uc === 'on';
-  // Fable 로 가는데 아직 막혀 있으면 서버가 아무것도 바꾸지 않는다 (probe · 「그래도 복귀」는 계기판의 모델 고르기에서)
-  const send = () => act(postJson('api/slots/settings', body), `${head} 설정 · 세션 ${ch.length}개`, (r) => `${head} 설정 안 함 · ${r.body && r.body.probe ? 'Fable 아직 막힘' : (r.body && r.body.error) || '실패'}`);
+  // Fable 로 가는데 아직 막혀 있으면 서버가 아무것도 바꾸지 않는다 (409 fable · 「그래도 복귀」는 계기판의 모델 고르기에서)
+  // 세션 수는 서버가 바꾼 것으로 — 로그와 같은 수 (arch#1 · 화면의 셈 ch 는 미리 보기)
+  const send = () => act(postJson('api/slots/settings', body), null, failText(`${head} 설정 안 함`)).then((r) => r.ok && toast(`${head} 설정 · 세션 ${(Array.isArray(r.body.changed) ? r.body.changed : ch).length}개`));
   const busy = f.apply === 'now' ? ch.filter((v) => v.busy && relaunches(v, afterOf(v, f))).length : 0;
-  if (busy) {
-    openLayer({ kind: 'confirm', title: `${head} 지금 적용`, detail: `<span class="st-bad">작업 중 <span class="num">${busy}</span>개 · 지금 끊김</span>`, ok: '적용', danger: true, run: send });
-    return;
-  }
+  // 확인 창에서 취소하면 이 창으로 돌아온다 (고른 값 그대로 · back — events.js · webcode#14)
+  if (busy) return openLayer({ kind: 'confirm', title: `${head} 지금 적용`, detail: `<span class="st-bad">작업 중 <span class="num">${busy}</span>개 · 지금 끊김</span>`, ok: '적용', danger: true, run: send, back: L });
   send();
 }
 
@@ -372,16 +402,13 @@ export function openSlotDialog(id) {
   if (v) openLayer({ kind: 'slot', id, form: slotForm(v) });
 }
 
-/** 저장 (지금 + 작업 중이면 확인 창 · SPEC 14.4) */
-export function saveSlot(id, form) {
+/** 저장 (지금 + 작업 중이면 확인 창 · SPEC 14.4) — back = 확인 창에서 취소하면 돌아갈 창 (설정 창 · 팝업) */
+export function saveSlot(id, form, back = null) {
   const v = slotOf(id);
   if (!v) return;
   const body = { model: form.model, effort: form.effort, autocompact: acOf(form.ac, form.ac === 'off' ? undefined : form.idle), ultracode: form.uc === 'on', apply: form.apply };
-  const send = (confirm) => act(postJson(`api/slots/${encodeURIComponent(id)}/settings`, confirm ? { ...body, confirm: true } : body), `설정 · ${v.title}`, `설정 실패 · ${v.title}`);
-  if (form.apply === 'now' && v.busy) {
-    openLayer({ kind: 'confirm', title: `${v.title} 지금 적용`, detail: '<span class="st-bad">작업 중 · 지금 끊김</span>', ok: '적용', danger: true, run: () => send(true) });
-    return;
-  }
+  const send = (confirm) => act(postJson(`api/slots/${encodeURIComponent(id)}/settings`, confirm ? { ...body, confirm: true } : body), `설정 · ${v.title}`, failText('설정 안 함'));
+  if (form.apply === 'now' && v.busy) return openLayer({ kind: 'confirm', title: `${v.title} 지금 적용`, detail: CUT, ok: '적용', danger: true, run: () => send(true), back });
   send(false);
 }
 
@@ -428,13 +455,13 @@ export function pickSetting(id, field, value) {
     run: () => {
       ui.layer = null;
       renderLayer();
-      saveSlot(v.id, { ...form, apply: L.apply });
+      saveSlot(v.id, { ...form, apply: L.apply }, L);
     },
   };
   openLayer(L);
 }
 
-/* ───── 데몬 작업 (설정 화면 — Claude Code 업데이트 · 전체 메뉴의 탭 — 기존 탭 교체 · 탭 다시 만들기 · SPEC 11 · 14.3) ───── */
+/* ───── 데몬 작업 (설정 화면 — Claude Code 업데이트 · SPEC 14.3) — 전체 메뉴의 탭(기존 탭 교체 · 탭 다시 만들기)은 actions-slots.js ───── */
 
 export function checkUpdates() {
   act(postJson('api/updates', { action: 'check' }), '업데이트 확인', '확인 실패');
@@ -447,7 +474,7 @@ export function confirmUpdate() {
     title: 'Claude Code 업데이트',
     detail: `<span class="num">${esc(u.installed)}</span> → <span class="num">${esc(u.latest)}</span> · 새로 띄우는 세션부터`,
     ok: '업데이트',
-    run: () => act(postJson('api/updates', { action: 'install', confirm: true }), '업데이트 시작', '업데이트 실패'),
+    run: () => act(postJson('api/updates', { action: 'install', confirm: true }), '업데이트 시작', failText('업데이트 안 함')),
   });
 }
 
@@ -459,33 +486,6 @@ export function confirmRestartOutdated() {
     // 이어서 진행 메시지는 설정(이어서 진행 · SPEC 9)을 따른다 — 쉴 때 다시 띄우므로 「모두」일 때만 간다 (끊긴 세션 = 한도로 멈춘 것뿐)
     detail: `Claude Code <span class="num">${esc(u.installed)}</span> · 쉴 때부터${data.status.settings.resumeOnRestart === 'all' ? ' · 이어서 진행' : ''}`,
     ok: '재시작',
-    run: () => act(postJson('api/updates', { action: 'restart', confirm: true }), `재시작 예약 · 세션 ${u.outdated}개`, '재시작 실패'),
+    run: () => act(postJson('api/updates', { action: 'restart', confirm: true }), `재시작 예약 · 세션 ${u.outdated}개`, failText('재시작 안 함')),
   });
 }
-
-export function confirmCutover() {
-  const s = data.status;
-  const n = s.slots.filter((v) => v.legacy || (!v.tab && !v.parked)).length; // 꺼 둔 세션은 띄우지 않는다 (cutover.js toLaunch)
-  openLayer({ kind: 'confirm', title: `기존 탭 ${s.legacy}개 교체`, detail: `모두 쉬면 시작 · 세션 ${n}개 다시 띄움`, ok: '교체', run: () => act(postJson('api/cutover', { confirm: true }), `교체 예약 · 기존 탭 ${s.legacy}개`, '교체 예약 실패') });
-}
-
-export function cancelCutover() {
-  act(postJson('api/cutover', { cancel: true }), '교체 취소', '실패');
-}
-
-/** 탭 다시 만들기 (SPEC 11.1): 모두 쉴 때 탭을 닫고 같은 대화로 다시 띄운다 — 새 환경(PATH) · 고친 래퍼가 쓰이게 */
-export function confirmRecreate() {
-  const n = data.status.slots.filter((v) => v.tab && !v.parked).length; // 꺼 둔 세션은 닫고 다시 띄우지 않는다 (recreate.js toLaunch)
-  openLayer({
-    kind: 'confirm',
-    title: `탭 ${n}개 다시 만들기`,
-    detail: '모두 쉬면 시작 · 띄운 프로그램도 종료',
-    ok: '다시 만들기',
-    run: () => act(postJson('api/recreate', { confirm: true }), `다시 만들기 예약 · 탭 ${n}개`, (r) => `다시 만들기 안 함 · ${(r.body && r.body.error) || '실패'}`),
-  });
-}
-
-export function cancelRecreate() {
-  act(postJson('api/recreate', { cancel: true }), '다시 만들기 취소', '실패');
-}
-

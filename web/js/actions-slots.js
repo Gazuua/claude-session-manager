@@ -1,5 +1,5 @@
 /* 슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작 (SPEC 12 · 14.4) — actions.js 에서 나눴다 (파일 하나 500줄까지)
- * 켜기 · 끄기 · 전체 켜기 · 끄기 (12.4) · 빼기 (12.3) · 순서 (12.6) · 묶음 (12.7) · 폴더 추가 (12.2) · 새 폴더 (12.5)
+ * 켜기 · 끄기 · 전체 켜기 · 끄기 (12.4) · 빼기 (12.3) · 순서 (12.6) · 묶음 (12.7) · 폴더 추가 (12.2) · 새 폴더 (12.5) · 탭 (기존 탭 교체 · 다시 만들기 · 11)
  * 보내고 알리는 일(act)은 actions.js 것을 쓴다 */
 import { ui, data, slotOf, scopeName } from './state.js';
 import { esc } from './fmt.js';
@@ -7,12 +7,11 @@ import { postJson, loadFolders, poll } from './api.js';
 import { moveAt } from './reorder.js';
 import { render, openLayer, toast } from './frame.js';
 import { powerTargets } from './screens/menus.js';
-import { act, acOf } from './actions.js';
+import { act, acOf, failText, idleRun, CUT } from './actions.js';
 
 /* ───── 켜기 · 끄기 (SPEC 12.4) — 켜기는 바로 · 새 대화로 켜기와 끄기는 확인 창 ───── */
 
-const ON_FAIL = { running: '이미 떠 있음', closing: '탭 닫는 중', starting: '켜는 중' };
-const onFail = (r) => `켜기 안 함 · ${ON_FAIL[r.body && r.body.error] || (r.body && r.body.error) || '실패'}`;
+const onFail = failText('켜기 안 함');
 
 /** 켜기: 누르는 즉시 「켜는 중」으로 그리고 보낸다 (실패하면 다음 새로 읽기가 되돌린다) */
 export function slotOn(id) {
@@ -36,19 +35,21 @@ export function confirmOnNew(id) {
   });
 }
 
-/** 끄기: 세션을 끄고 탭을 닫는다 · 목록에는 남는다 (켜기 전까지 재부팅 · 배치로도 뜨지 않는다) */
+/** 끄기: 세션을 끄고 탭을 닫는다 · 목록에는 남는다 (켜기 전까지 재부팅 · 배치로도 뜨지 않는다)
+ *  쉬는 줄 알고 열었는데 그새 일을 시작했으면 경고를 붙여 한 번 더 묻는다 (idleRun · webcode#0) */
 export function confirmOff(id) {
   const v = slotOf(id);
   if (!v) return;
-  const detail = `${v.running ? '띄운 프로그램도 종료' : '재부팅해도 안 켜짐'}${v.busy ? '<br><span class="st-bad">작업 중 · 지금 끊김</span>' : ''}`;
-  openLayer({
+  const L = {
     kind: 'confirm',
     title: `${v.title} ${v.running ? '세션 끄기' : '꺼 두기'}`, // 이미 꺼진 세션은 꺼 두기 (재부팅 · 배치로도 안 뜨게)
-    detail,
+    detail: (x) => `${v.running ? '띄운 프로그램도 종료' : '재부팅해도 안 켜짐'}${v.busy || x.warned ? `<br>${CUT}` : ''}`,
     ok: v.running ? '끄기' : '꺼 두기',
     danger: !!v.busy,
-    run: () => act(postJson(`api/slots/${encodeURIComponent(id)}/off`, { confirm: true }), `끄기 · ${v.title}`, (r) => `끄기 안 함 · ${(r.body && r.body.error) || '실패'}`),
-  });
+    run: () => (v.running ? idleRun(L, v, (x) => (x.danger = true), send) : send({})),
+  };
+  const send = (seen) => act(postJson(`api/slots/${encodeURIComponent(id)}/off`, { confirm: true, ...seen }), `끄기 · ${v.title}`, failText('끄기 안 함'));
+  openLayer(L);
 }
 
 /** 전원 스위치 (세션 줄 · SPEC 12.4): 켜져 있으면 끄기(확인 창) · 꺼져 있으면 바로 켜기 */
@@ -78,7 +79,7 @@ export function confirmPowerAll(k) {
     ok: name,
     danger: !!busy,
     run: () =>
-      act(postJson(`api/slots/${k}`, { ...(k === 'off' ? { confirm: true } : {}), ...(g ? { group: g } : {}) }), null, `${head} ${name} 실패`).then((r) => {
+      act(postJson(`api/slots/${k}`, { ...(k === 'off' ? { confirm: true } : {}), ...(g ? { group: g } : {}) }), null, failText(`${head} ${name} 안 함`)).then((r) => {
         if (!r.ok) return;
         const b = r.body || {};
         const bad = (b.failed || []).length;
@@ -108,7 +109,7 @@ export function confirmRemove(id) {
     detail: '폴더 · 대화 기록은 남음',
     ok: '빼기',
     danger: true,
-    run: () => act(postJson(`api/slots/${encodeURIComponent(id)}/remove`, { confirm: true, stopSession: !!(L.seg && L.seg.value === 'stop') }), `빼기 · ${v.title}`, `빼기 실패 · ${v.title}`),
+    run: () => act(postJson(`api/slots/${encodeURIComponent(id)}/remove`, { confirm: true, stopSession: !!(L.seg && L.seg.value === 'stop') }), `빼기 · ${v.title}`, failText('빼기 안 함')),
   };
   openLayer(L);
 }
@@ -130,8 +131,6 @@ export function finishOrdering() {
   ui.orderChanged = false;
 }
 
-const ORDER_FAIL = { order: '목록이 바뀜' };
-
 /** 놓음 (끌기 · ↑ ↓ 키): 보이는 순서를 바로 바꿔 그리고 저장한다 — 저장이 끝날 때까지는 그린 순서(ui.orderIds)를 쓴다 */
 export function dropOrder(from, to) {
   const f = data.folders;
@@ -142,7 +141,7 @@ export function dropOrder(from, to) {
   render(true);
   postJson('api/slots/order', { order: next })
     .then((r) => {
-      if (!r.ok) toast(`순서 안 바꿈 · ${ORDER_FAIL[r.body && r.body.error] || (r.body && r.body.error) || '실패'}`);
+      if (!r.ok) toast(failText('순서 안 바꿈')(r));
       return loadFolders();
     })
     .catch(() => {})
@@ -190,8 +189,7 @@ export function toggleMember(L, id) {
 }
 
 const GROUP_RE = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,19}$/u; // 서버 slots.js validGroupName 과 같다
-const GROUP_FAIL = { name: '이름 · 20자까지', exists: '이미 있는 이름', slots: '세션 없음', group: '묶음 없음' };
-const groupFail = (head) => (r) => `${head} · ${GROUP_FAIL[r.body && r.body.error] || (r.body && r.body.error) || '실패'}`;
+const groupFail = (head) => failText(head, { name: '이름 · 20자까지' });
 
 export function saveGroup(L) {
   const name = (L.form.name || '').trim();
@@ -243,8 +241,6 @@ export function openNewFolderDialog() {
   openLayer({ kind: 'add', create: true, parent: ui.folderDir || '', dir: '', conv: false, form: addForm({ dir: '' }) });
 }
 
-const NEW_FOLDER_FAIL = { name: '이름 · 영문 숫자 _ -', exists: '이미 있는 이름', parent: '상위 폴더 없음', 'title-taken': '탭 이름 겹침', max: '가득 참', mkdir: '만들기 실패', 'dry-run': 'dry-run' };
-
 function saveNewFolder(L) {
   const f = L.form;
   const name = (f.dir || '').trim();
@@ -254,7 +250,7 @@ function saveNewFolder(L) {
     return;
   }
   const dir = L.parent ? `${L.parent}/${name}` : name;
-  act(postJson('api/slots', { create: true, dir, title: titleFor(dir), position: Number(f.position), model: f.model, effort: f.effort, autocompact: ac, ultracode: f.uc === 'on', launchNow: !!f.launchNow }), `새 폴더 · ${name}`, (r) => `새 폴더 안 함 · ${NEW_FOLDER_FAIL[r.body && r.body.error] || (r.body && r.body.error) || '실패'}`).then((r) => {
+  act(postJson('api/slots', { create: true, dir, title: titleFor(dir), position: Number(f.position), model: f.model, effort: f.effort, autocompact: ac, ultracode: f.uc === 'on', launchNow: !!f.launchNow }), `새 폴더 · ${name}`, failText('새 폴더 안 함', { name: '이름 · 영문 숫자 _ -' })).then((r) => {
     if (r.ok) data.folders = null;
   });
 }
@@ -267,7 +263,36 @@ export function saveAdd(L) {
     toast('탭 이름 · 영문 숫자 _ -');
     return;
   }
-  act(postJson('api/slots', { dir: L.dir, title: f.title, position: Number(f.position), model: f.model, effort: f.effort, autocompact: ac, ultracode: f.uc === 'on', launchNow: !!f.launchNow, newConversation: !!(L.conv && f.newConv) }), `추가 · ${f.title}`, `추가 실패 · ${f.title}`).then((r) => {
+  act(postJson('api/slots', { dir: L.dir, title: f.title, position: Number(f.position), model: f.model, effort: f.effort, autocompact: ac, ultracode: f.uc === 'on', launchNow: !!f.launchNow, newConversation: !!(L.conv && f.newConv) }), `추가 · ${f.title}`, failText('추가 안 함')).then((r) => {
     if (r.ok) data.folders = null;
   });
 }
+
+/* ───── 탭 (SPEC 11 · 11.1 · 14.3) — 전체 메뉴의 「탭」: 기존 탭 교체 · 탭 다시 만들기 (예약 · 취소) ───── */
+
+export function confirmCutover() {
+  const s = data.status;
+  const n = s.slots.filter((v) => v.legacy || (!v.tab && !v.parked)).length; // 꺼 둔 세션은 띄우지 않는다 (cutover.js toLaunch)
+  openLayer({ kind: 'confirm', title: `기존 탭 ${s.legacy}개 교체`, detail: `모두 쉬면 시작 · 세션 ${n}개 다시 띄움`, ok: '교체', run: () => act(postJson('api/cutover', { confirm: true }), `교체 예약 · 기존 탭 ${s.legacy}개`, failText('교체 예약 안 함')) });
+}
+
+export function cancelCutover() {
+  act(postJson('api/cutover', { cancel: true }), '교체 취소', '실패');
+}
+
+/** 탭 다시 만들기 (SPEC 11.1): 모두 쉴 때 탭을 닫고 같은 대화로 다시 띄운다 — 새 환경(PATH) · 고친 래퍼가 쓰이게 */
+export function confirmRecreate() {
+  const n = data.status.slots.filter((v) => v.tab && !v.parked).length; // 꺼 둔 세션은 닫고 다시 띄우지 않는다 (recreate.js toLaunch)
+  openLayer({
+    kind: 'confirm',
+    title: `탭 ${n}개 다시 만들기`,
+    detail: '모두 쉬면 시작 · 띄운 프로그램도 종료',
+    ok: '다시 만들기',
+    run: () => act(postJson('api/recreate', { confirm: true }), `다시 만들기 예약 · 탭 ${n}개`, failText('다시 만들기 안 함')),
+  });
+}
+
+export function cancelRecreate() {
+  act(postJson('api/recreate', { cancel: true }), '다시 만들기 취소', '실패');
+}
+
