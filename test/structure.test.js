@@ -36,9 +36,10 @@ const ALLOW = {
   bin: null,
 };
 const MAX_LINES = 500; // 넘으면 나눌 때다 (monitor.js 가 960줄까지 커졌던 것)
-// 글자 수도 본다 — 줄을 합쳐 500줄 아래로 넣지 않게 (리뷰 2026-12-02 · tests-docs#5 · monitor.js 가 499줄에 180자 넘는 줄 11개로 머물렀다)
-//   500줄 × 64자: src · bin · web/js 의 한 줄 평균 45자 · 가장 빽빽한 큰 파일(slot-actions.js 486줄)이 60자 → 보통 줄로 500줄을 채운 크기
-//   그때 가장 큰 것 slot-actions.js 29,101자 (다른 갈래가 src · web 을 고치는 중이라 여유를 둔다)
+// 글자 수도 본다 — 줄을 크게 합쳐 500줄 아래로 넣지 않게 (리뷰 2026-12-02 · tests-docs#5)
+//   500줄 × 64자: src · bin · web/js 의 한 줄 평균 45자 · 빽빽한 큰 파일(api.js · slot-actions.js)이 60자 안팎 → 보통 줄로 500줄을 채운 크기
+//   그래서 같은 줄 수의 보통 파일보다 40% 넘게 빽빽한 것만 잡는다 (499줄일 때의 monitor.js 21,000자는 이 한도로 안 걸린다 — 그건 줄 수 규칙이 잡았다)
+//   줄 길이 120 ~ 180자로 환산하는 더 센 규칙은 지금 파일 몇 개가 바로 걸려서 두지 않았다
 const MAX_CHARS = 32_000;
 // 크기는 PowerShell · C# 도 (bin 의 .ps1 · .cs — 트레이가 1,473줄까지 커졌던 것 · 시험 밖이었다) · 의존 검사는 .js 만
 const sized = [...files, ...walkExt(path.join(ROOT, 'bin'), ['.ps1', '.cs']), ...walk(path.join(ROOT, 'web', 'js'))];

@@ -129,9 +129,9 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | 하려는 일 | 고칠 곳 |
 |---|---|
 | 슬롯 카드에 값 하나 더 | `engine/views.js` (감시만 아는 값은 `engine/snapshot.js`) → `web/js/screens/slot.js` (줄의 조각) · `detail.js` (상세의 한 줄) |
-| 새 상태 이름 | `engine/views.js` `statusOf` → `web/js/state.js` `ST` → `test/views.test.js` |
-| 새 작업 명령 | `engine/commands.js` `CMDS` → `server/api.js` 검사 → `web/js/screens/menus.js` (메뉴 줄 · 전체 메뉴) · `web/js/actions.js` |
-| 새 대시보드 동작 | 기능 모듈 (끝에 `m.kick()` — 다음 점검을 기다리지 않게) → `engine/monitor-api.js` (넘기는 메서드 하나) → `server/api.js` (되돌리기 어려우면 `confirm`) → `web/js/actions.js` (확인 창 · 실패 글자는 `failText`) · `web/js/events.js` (누름) → `test/web-actions.test.js` (브라우저 없이 눌러 본다) |
+| 새 상태 이름 | `engine/views.js` `statusOf` → `web/js/state.js` `ST` · `bin/tray.ps1` `ST_TEXT` → `test/views.test.js` · `test/web-names.test.js` (화면 · 트레이 글자가 맞나) |
+| 새 작업 명령 | `engine/commands.js` `CMDS` → `server/api.js` 검사 → `web/js/state.js` `CMD_LABEL` → `web/js/screens/menus.js` (메뉴 줄 · 전체 메뉴) · `web/js/actions.js` |
+| 새 대시보드 동작 | 기능 모듈 (끝에 `m.kick()` — 다음 점검을 기다리지 않게) → `engine/monitor-api.js` (넘기는 메서드 하나) → `server/api.js` (되돌리기 어려우면 `confirm`) → `web/js/actions.js` (확인 창 · 실패 글자는 `failText`) · `web/js/events.js` 동작 표 `ACTS` 에 한 줄 (누름) → `test/web-actions.test.js` (브라우저 없이 눌러 본다) |
 | 새 창 · 시트 | `web/js/dialogs.js` (내용) · `web/js/actions.js` (여는 곳) |
 | 화면이 읽고 다시 그리는 흐름 (겹친 읽기 · 보낸 뒤 · 끊김 · 창 다시 그리기 · 포커스) | `web/js/api.js` `poll` · `web/js/frame.js` `render` · `renderLayer` → `test/web-flow.test.js` (가짜 DOM 위에서 실제 화면 모듈) |
 | 새 화면 파일 | `web/js/` 에 모듈 → `server/http.js` `STATIC` 에 한 줄 (빠지면 `test/http.test.js` 가 잡는다) · `web/index.html` 의 `modulepreload` 에 한 줄 (`test/web-ui.test.js`) |

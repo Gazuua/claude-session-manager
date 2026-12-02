@@ -4,7 +4,7 @@
 #        g → "#g <GPU %> <GPU 메모리> <받기 B/s> <보내기 B/s>" (탭으로 나눔 · 못 읽은 값은 -)
 #   입력이 닫히면(데몬이 끝나거나 그만 보면) 같이 끝난다
 #   프로세스를 끄지 않고 · 명령줄을 읽지 않는다 (이름 · 숫자만) · 파일을 쓰지 않고 · 바깥과 주고받지 않는다
-# 매번 PowerShell 을 새로 띄우면 한 번에 0.24초 · 띄워 두면 0.06초 (FINDINGS 10.49)
+# 매번 PowerShell 을 새로 띄우면 한 번에 0.24초 · 띄워 두면 0.06초 (FINDINGS 10.49) → 프로세스 표를 NtQuerySystemInformation 한 번으로 읽어 0.006초 (WMI 를 안 깨운다 · 2026-12-02 리뷰)
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
 $inv = [Globalization.CultureInfo]::InvariantCulture

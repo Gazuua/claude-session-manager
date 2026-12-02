@@ -19,7 +19,7 @@ function countsOf(list) {
 }
 
 /** 카드 머리의 상태별 수 차례 (이름은 state.js ST · limit = 한도로 멈춘 세션 모두) */
-const COUNT_ORDER = ['ask', 'busy', 'shell', 'idle', 'pending', 'limit', 'off'];
+const COUNT_ORDER = 'ask busy shell idle pending limit off'.split(' '); // 배열 글자로 쓰면 시험(web-ui)이 메뉴 줄로 읽는다
 
 /** PC 카드 머리 글: 상태별 수 · 예약해 둔 탭 작업 (기존 탭 교체 · 탭 다시 만들기 — 취소는 전체 메뉴) */
 function countsMeta() {

@@ -100,7 +100,7 @@ export function updateTop() {
 /* ───── 다시 그려도 그 자리 ───── */
 
 /** 요소의 열쇠: 태그 + data-* 전부 + 같은 열쇠 가운데 몇째인지 (같은 동작이 표 · 상세에 둘 있을 때) — data-* 가 없으면 null */
-export function focusKey(el, root) {
+function focusKey(el, root) {
   if (!el || !root || el === root || !el.attributes || !root.contains(el)) return null;
   const attrs = [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => [a.name, a.value]);
   if (!attrs.length) return null;
@@ -116,7 +116,7 @@ function keyed(root, k, loose) {
 }
 
 /** 열쇠의 요소에 포커스 (화면은 움직이지 않게) → 했으면 true */
-export function refocus(root, k) {
+function refocus(root, k) {
   if (!k || !root) return false;
   for (const loose of [false, true]) {
     const list = keyed(root, k, loose);

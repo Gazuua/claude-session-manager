@@ -56,7 +56,7 @@ export const RESUME_RS = [
 export const PUSH_GROUP = { ask: '답 대기', mode: '모델 전환', usage: '사용량', warn: '경고' };
 /** 작업 명령 (SPEC 18.1 · 서버 engine/commands.js CMDS 의 label) */
 export const CMD_LABEL = { resume: '작업 재개', finish: '작업 마치고 중단', stop: '작업 즉시 중단' };
-export const WD =['일', '월', '화', '수', '목', '금', '토'];
+export const WD = ['일', '월', '화', '수', '목', '금', '토'];
 export const WD_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** 자원 화면을 새로 읽는 주기 (기기마다 · localStorage csm.resEvery · 없거나 막혀 있으면 1초) */

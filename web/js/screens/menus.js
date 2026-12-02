@@ -26,7 +26,7 @@ export function slotMenuGroups(v) {
     if (data.status.caps.compact) ses.push(['compact', '지금 압축', 'compact']);
   }
   if (canOn(v) && v.conv) ses.push(['plus', '새 대화로 켜기', 'on-new']); // 지난 대화를 잇지 않고 (SPEC 12.4)
-  if (v.shells && v.shells.length) ses.push(['power', '셸 종료', 'shells']); // 백그라운드 셸 (SPEC 18)
+  if (v.shells && v.shells.length) ses.push(['stop', '셸 종료', 'shells']); // 백그라운드 셸 (SPEC 18) · 아이콘 stop — 「전원」 줄(power)과 같은 그림이면 무엇이 다른지 모른다 · 「즉시 중단」(stop)은 셸이 없을 때만이라 한 메뉴에 같이 안 나온다
   // 꺼 두기: 이미 꺼진 세션을 재부팅 · 배치로도 안 뜨게 (탭은 그대로) — 스위치는 이미 꺼짐이라 할 수 없다
   //  아이콘은 pause (멈춰 둠): 바로 위 「전원」 스위치 줄과 같은 power 면 무엇이 다른지 모른다 (uiux#14 2026-12-02) · 「마치고 중단」(pause)은 떠 있을 때만이라 한 메뉴에 같이 안 나온다
   if (!v.running && !v.starting && !v.parked) ses.push(['pause', '꺼 두기', 'off']);
@@ -130,7 +130,7 @@ export function pcMenu(id, body, btn, left = false, up = false) {
   return `<span class="more${left ? ' mm-l' : ''}${up ? ' mm-up' : ''}${open ? ' mm-open' : ''}">${btn(open)}${inner}</span>`;
 }
 /** 표의 아래쪽 세 줄은 메뉴를 위로 편다 (세션이 6개부터 · 화면 밖으로 안 나가게 — 모델 · 문맥 칸 · 줄 끝 ⋯ 이 같은 규칙 · uiux#8) */
-export function menuUp(v) {
+function menuUp(v) {
   const list = scopeSlots();
   const i = list.findIndex((x) => x.id === v.id);
   return list.length > 5 && i >= list.length - 3;

@@ -262,6 +262,11 @@ test('읽는 스크립트(bin/res-probe.ps1)는 읽기만: 끄지 않고 · 명�
   assert.equal(ps1.match(/\bextern\b/g).length, 1);
   assert.match(ps1, /NtQuerySystemInformation\(5, /, 'SystemProcessInformation 만');
   assert.doesNotMatch(ps1, /OpenProcess|ReadProcessMemory|NtQueryInformationProcess|\bPEB\b/);
+  // C# 안의 관리 API 도 막는다 (위 목록은 PowerShell 명령 이름이라 C# 의 File · WebClient · Process.Start · MainModule 경로 읽기를 못 본다 · 리뷰 2026-12-02)
+  assert.equal(ps1.match(/Add-Type\b/g).length, 1, 'C# 은 프로세스 표 하나');
+  const cs = ps1.slice(ps1.indexOf("-TypeDefinition @'"), ps1.indexOf("'@", ps1.indexOf("-TypeDefinition @'")));
+  assert.deepEqual([...cs.matchAll(/^using ([\w.]+);/gm)].map((m) => m[1]), ['System', 'System.Globalization', 'System.Runtime.InteropServices', 'System.Text']);
+  assert.doesNotMatch(cs, /System\.(IO|Net|Diagnostics)|MainModule|\bProcess\.|\bFile\.|WebClient|Registry/);
   // 한 줄의 모양은 WMI 로 읽던 것과 같다: pid · 부모 · 이름 · 메모리 · CPU(커널 + 사용자) · 뜬 시각(µs 에서 버림)
   const line = ps1.slice(ps1.indexOf('sb.Append(pid'), ps1.indexOf("Append('\\n');")).replace(/\s+/g, '');
   const T = ".Append('\\t')";

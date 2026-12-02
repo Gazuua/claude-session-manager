@@ -33,7 +33,7 @@ function sameSpec(a, b) {
 const idleOf = (ac) => (ac && ac.enabled !== false ? ac.idle || 'on' : null);
 
 /** 그 세션에만 줄 Claude Code 설정 (--settings 하나로 · settings.json 은 그대로)
- *  자동 압축 끔 · 쉴 때 압축 끔 (FINDINGS 8절 11번 · 10.44) · Ultracode (FINDINGS 10.67 — 동적 워크플로가 켜져 있어야 돈다 → 같이 켠다) */
+ *  자동 압축 끔 · 쉴 때 압축 끔 (FINDINGS 8절 12번 · 10.44) · Ultracode (FINDINGS 10.67 — 동적 워크플로가 켜져 있어야 돈다 → 같이 켠다) */
 function settingsOf(spec) {
   const s = {};
   const ac = spec.autocompact;
@@ -43,7 +43,7 @@ function settingsOf(spec) {
   return Object.keys(s).length ? ['--settings', JSON.stringify(s)] : [];
 }
 
-/** 자동 압축 기준 (FINDINGS 8절 12번) */
+/** 자동 압축 기준 (FINDINGS 8절 11번) */
 const autocompactArgs = (ac) => (ac && ac.enabled !== false && ac.window && ac.window !== 'auto' ? ['--autocompact', ac.window] : []);
 
 /** 그 claude 에게만 넘길 환경 변수 (래퍼가 정해 둔 이름 · 값만 받는다 · bin/tab.js)

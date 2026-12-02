@@ -57,8 +57,8 @@ test('화면에 놓인 동작마다 누름 처리가 있다 (글자로 박힌 da
   for (const p of ['screens/sessions.js', 'screens/slot.js', 'screens/menus.js', 'screens/dash.js', 'screens/detail.js', 'screens/settings.js', 'screens/folders.js', 'screens/log.js', 'screens/res.js', 'dialogs.js']) {
     const s = read(p);
     for (const m of s.matchAll(/data-act="([a-z-]+)"/g)) used.set(m[1], p);
-    // 메뉴 줄: ['아이콘', '이름', '동작', …] — 이름은 한글 (영문 낱말 목록 ['ask', 'busy', 'shell'] 은 메뉴 줄이 아니다)
-    for (const m of s.matchAll(/\['[a-z]+', '[^']*[^\x00-\x7f][^']*', '([a-z-]+)'/g)) used.set(m[1], p);
+    // 메뉴 줄: ['아이콘', '이름', '동작', …] — 이름은 영문이어도 된다 (Ultracode) · 영문 낱말 목록은 배열 글자로 쓰지 않는다 (sessions.js COUNT_ORDER)
+    for (const m of s.matchAll(/\['[a-z]+', '[^']+', '([a-z-]+)'/g)) used.set(m[1], p);
     for (const m of s.matchAll(/`all-cmd-\$\{k\}`/g)) for (const k of ['resume', 'finish', 'stop']) used.set(`all-cmd-${k}`, p + m[0].slice(0, 0));
   }
   assert.ok(used.size >= 30, `찾은 동작 ${used.size}개`);
@@ -259,6 +259,7 @@ test('PC 상세는 옆에 (DESIGN 7 「자세한 것은 옆」 · uiux#4 2026-12
   assert.ok(!/container: conm|@container conm/.test(app), '계기판이 왼쪽 열(conm) 폭에 다시 기댄다 — 덜 넓은 창에서 왼쪽 열은 상자가 없다');
   // 상세 옆의 가장 좁은 표: 이름 · 상태만 (전원 · ⋯ 는 상세의 동작에)
   assert.match(app, /@container ses \(max-width: 407px\) \{\s*\.con-t \.c-op \{\s*display: none;/);
+  assert.match(app, /@container ses \(max-width: 529px\) \{\s*\.ses-card \.ch \.act \{\s*flex-wrap: wrap;/,'좁은 표에서는 카드 머리의 단추 줄을 접는다 (상세 열을 덮지 않게)');
 });
 
 test('보기만 해도 무엇인지 안다 (DESIGN 7 · 사용자 지적 2026-11-28): 스위치에는 이름 · 막대에는 이름이나 값 · 눈금에는 범례', () => {
@@ -290,8 +291,15 @@ test('꺼진 세션의 메뉴: 「전원」 스위치 줄과 「꺼 두기」가
   const html = menuBody(off, true);
   assert.match(html, /<span>전원<\/span>/);
   assert.match(html, /<span>꺼 두기<\/span>/);
-  const icons = [...html.matchAll(/<i data-i="([a-z]+)"><\/i>/g)].map((m) => m[1]);
+  const iconsOf = (h) => [...h.matchAll(/<i data-i="([a-z]+)"><\/i>/g)].map((m) => m[1]);
+  const icons = iconsOf(html);
   assert.equal(new Set(icons).size, icons.length, `같은 아이콘 두 줄: ${icons.join(' ')}`);
+  // 모든 꾸민 세션의 메뉴 (폰 시트 · PC ⋯): 한 메뉴에 같은 아이콘 두 줄이 없다 (셸 세션의 「전원」 · 「셸 종료」가 둘 다 power 였다)
+  for (const v of fx.status().slots)
+    for (const phone of [true, false]) {
+      const got = iconsOf(menuBody(v, phone));
+      assert.equal(new Set(got).size, got.length, `${v.id} ${phone ? '폰' : 'PC'}: ${got.join(' ')}`);
+    }
   // 꺼 두기의 pause 는 「마치고 중단」과 같은 그림 — 꺼 두기가 보일 때(떠 있지 않음)는 작업 명령이 없다
   for (const v of fx.status().slots) {
     const rows = slotMenuGroups(v).flatMap(([, list]) => list);

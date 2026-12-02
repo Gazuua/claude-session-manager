@@ -58,7 +58,7 @@ test('상태 이름: state.js ST = 서버 views.js statusOf 가 내는 이름 ·
 test('모델 · effort · 자동 압축 · 쉴 때 압축의 선택지: 화면 = 서버 검사 (slots.js · config 기본값 · claude/models.js)', async () => {
   const { MODELS, FAMILY, EFFORTS, WINDOWS } = await web('state.js');
   const { IDLE_NAME } = await web('screens/menus.js');
-  const { MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT } = require('../src/slots.js');
+  const { MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT } = require('../src/config.js');
   assert.deepEqual(MODELS, MODEL_POLICIES);
   assert.deepEqual(EFFORTS, EFFORT_POLICIES);
   assert.deepEqual(keys(IDLE_NAME), IDLE_COMPACT);
@@ -73,16 +73,15 @@ test('이어서 진행 · 알림 묶음 · 작업 명령 · 로그 종류 · 자
     RESUME_RS.map(([k]) => k),
     require('../src/engine/state.js').RESUME_ON_RESTART,
   );
-  assert.deepEqual(keys(PUSH_GROUP), require('../src/engine/notify.js').GROUPS);
-  assert.deepEqual(PUSH_GROUP, constIn('src/engine/notify.js', 'GROUP_LABEL'), '알림 묶음 이름 (설정의 줄 · 서버 로그)');
+  assert.deepEqual(PUSH_GROUP, require('../src/engine/notify.js').GROUP_LABEL, '알림 묶음 이름 (설정의 줄 · 서버 로그)');
   assert.deepEqual(CMD_LABEL, labels(constIn('src/engine/commands.js', 'CMDS'), (c) => c.label), '작업 명령 이름 (토스트 · 서버 로그)');
   const kinds = constIn('src/server/api.js', 'KINDS');
   for (const [k] of LOG_KINDS) if (k !== 'all' && k !== 'warn') assert.ok(kinds.includes(k), `로그 종류 ${k}: 서버가 거르지 않는다 (api.js KINDS)`);
-  assert.deepEqual(RES_EVERY, constIn('src/server/api.js', 'RES_EVERY'));
+  assert.deepEqual(RES_EVERY, require('../src/server/api.js').RES_EVERY);
 });
 
-/** 아직 안 고친 것 (맡은 갈래가 다르다 · 2026-12-02) — export 를 빼면 여기서도 지운다 */
-const LATER = new Set(['frame.js focusKey', 'frame.js refocus', 'screens/menus.js menuUp']);
+/** 아직 안 고친 것 — export 를 빼면 여기서도 지운다 (지금 없음) */
+const LATER = new Set([]);
 
 test('화면 모듈의 export 는 다른 파일이나 시험이 쓴다 (arch#10 — 안 쓰는 이름 · 세 번째 사본이 남아 바꿀 때 헷갈렸다 · fmt.js acLabel)', () => {
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.(js|html)$/.test(e.name) ? [path.join(d, e.name)] : []));

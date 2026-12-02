@@ -1318,6 +1318,15 @@ label.set-row {
     display: none;
   }
 }
+/* 상세 열 옆의 좁은 표: 카드 머리의 단추 줄(묶음 · 추가 · 전체)을 접는다 — 한 줄로 두면 카드 밖으로 나가 상세 열을 덮는다 (묶음이 셋 이상 · 2026-12-02 리뷰) */
+@container ses (max-width: 529px) {
+  .ses-card .ch .act {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 6px;
+    max-width: 100%;
+  }
+}
 /* 상세 열 옆의 가장 좁은 표 (창 폭 약 1,010 ~ 1,090px): 전원 · ⋯ 까지 — 고른 세션의 것은 상세의 동작에 있다 (다른 세션은 그 줄을 고른다) */
 @container ses (max-width: 407px) {
   .con-t .c-op {

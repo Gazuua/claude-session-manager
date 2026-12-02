@@ -33,8 +33,8 @@ window.HQI = {
   // 원본 그대로 · shared/icons.js bc8cc0c6 (끌기 손잡이 ⠿): 순서 편집 (SPEC 12.6)
   grip: '<path d="M6 4h.01M10 4h.01M6 8h.01M10 8h.01M6 12h.01M10 12h.01" stroke-width="2.2"/>',
   // 이 프로젝트에서 새로 그림 (같은 규칙)
-  pause: '<path d="M5.8 3.5v9M10.2 3.5v9"/>', // 마치고 중단 · 세로 막대 둘
-  stop: '<rect x="4" y="4" width="8" height="8" rx="1.2"/>', // 즉시 중단 · 네모
+  pause: '<path d="M5.8 3.5v9M10.2 3.5v9"/>', // 마치고 중단 · 꺼 두기 · 세로 막대 둘
+  stop: '<rect x="4" y="4" width="8" height="8" rx="1.2"/>', // 즉시 중단 · 셸 종료 · 네모
   folder: '<path d="M2.5 4.5a1 1 0 0 1 1-1h2.8l1.4 1.5h4.8a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z"/><path d="M2.5 7h11"/>',
   compact: '<path d="M5.5 2.5v3h-3M10.5 2.5v3h3M5.5 13.5v-3h-3M10.5 13.5v-3h3"/>', // 지금 압축 · 안쪽을 향한 네 모서리
   gauge: '<path d="M2.6 11.8a5.6 5.6 0 1 1 10.8 0"/><path d="M8 10.6l2.5-4"/><circle cx="8" cy="10.8" r=".7" fill="currentColor"/>', // 자원 · 계기 (반원 + 바늘)
