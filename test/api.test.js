@@ -7,8 +7,15 @@ const { buildConfig } = require('../src/config.js');
 const { createServer } = require('../src/server/http.js');
 const { makeApi } = require('../src/server/api.js');
 
+// PORT 는 설정 · Host 머리의 이름표뿐 — 서버는 빈 포트(listen 0)에 연다 (다른 시험 파일 · 다른 작업 폴더의 시험과 겹치지 않게 · 2026-12-02)
 const PORT = 18790;
 const HOSTS = [`127.0.0.1:${PORT}`];
+let port = 0; // 지금 시험의 서버가 실제로 연 포트 (시험은 파일 안에서 하나씩 돈다)
+async function open(t, server) {
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  port = server.address().port;
+  t.after(() => new Promise((r) => server.close(r)));
+}
 
 function fakeMonitor() {
   const calls = [];
@@ -49,7 +56,7 @@ function call(path, body, headers = {}) {
     const data = body === undefined ? null : Buffer.from(JSON.stringify(body));
     const h = { host: `127.0.0.1:${PORT}`, origin: `http://127.0.0.1:${PORT}`, 'content-type': 'application/json', 'x-csm-request': '1', ...headers };
     for (const k of Object.keys(h)) if (h[k] === undefined) delete h[k];
-    const r = http.request({ host: '127.0.0.1', port: PORT, path, method: 'POST', headers: h }, (res) => {
+    const r = http.request({ host: '127.0.0.1', port, path, method: 'POST', headers: h }, (res) => {
       let s = '';
       res.on('data', (d) => (s += d));
       res.on('end', () => resolve({ status: res.statusCode, body: s ? JSON.parse(s) : null }));
@@ -63,8 +70,7 @@ async function withServer(t, extra = {}) {
   const cfg = buildConfig({ port: PORT, allowedHosts: HOSTS, allowLocalUi: true, dryRun: true, ...extra });
   const mon = fakeMonitor();
   const server = createServer({ cfg, api: makeApi({ cfg, monitor: mon, events: { read: () => [] }, getSlots: () => [], token: 'x'.repeat(64) }) });
-  await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
-  t.after(() => new Promise((r) => server.close(r)));
+  await open(t, server);
   return mon;
 }
 
@@ -180,18 +186,14 @@ test('세션 명령: 재개 · 마치고 중단은 바로 · 즉시 중단은 co
   ]);
 });
 
-test('전체 모델: 정해진 모델만 · 언제나 confirm · 슬롯 id 「model」과 겹치지 않는다', async (t) => {
+test('옛 「전체 모델」 경로(/api/slots/model)는 없다 — 전체 설정(/api/slots/settings) 하나로 · 슬롯 id 「model」의 설정은 그대로 (2026-12-02)', async (t) => {
   const mon = await withServer(t);
   const got = [];
   mon.updateAllModels = (model) => (got.push(model), { ok: true, changed: ['a'] });
-  assert.equal((await call('/api/slots/model', { model: 'fable' })).status, 428);
-  assert.equal((await call('/api/slots/model', { model: 'max', confirm: true })).status, 400);
-  assert.equal((await call('/api/slots/model', { confirm: true })).status, 400);
-  assert.deepEqual((await call('/api/slots/model', { model: 'fable', confirm: true })).body, { ok: true, changed: ['a'] });
-  assert.equal((await call('/api/slots/model', { model: 'fable', confirm: true }, { 'x-csm-request': undefined })).status, 403, 'CSRF');
+  assert.equal((await call('/api/slots/model', { model: 'fable', confirm: true })).status, 404);
+  assert.deepEqual(got, [], '감시까지 가지 않는다');
   assert.equal((await call('/api/slots/model/settings', { model: 'opus' })).status, 200, '슬롯 하나의 설정은 그대로');
   assert.deepEqual(mon.calls.at(-1).slice(0, 2), ['settings', 'model']);
-  assert.deepEqual(got, ['fable']);
 });
 
 test('켜기 · 끄기 (SPEC 12.4): 켜기는 바로 · 새 대화로 켜기와 끄기는 confirm 필요 · 값 검사', async (t) => {
@@ -213,11 +215,10 @@ test('켜기 · 끄기 (SPEC 12.4): 켜기는 바로 · 새 대화로 켜기와 
   assert.deepEqual([r.status, r.body.error], [409, 'closing']);
 });
 
-test('전체 설정 (SPEC 14.4 · 14.6): 준 칸만 넘긴다 · 칸이 하나도 없으면 400 · 값 검사 · confirm 필요 · 옛 /api/slots/model 은 모델만', async (t) => {
+test('전체 설정 (SPEC 14.4 · 14.6): 준 칸만 넘긴다 · 칸이 하나도 없으면 400 · 값 검사 · confirm 필요', async (t) => {
   const mon = await withServer(t);
   const got = [];
   mon.updateAllSettings = (o) => (got.push(o), { ok: true, changed: ['a'] });
-  mon.updateAllModels = (m) => (got.push({ old: m }), { ok: true, changed: [] });
   assert.equal((await call('/api/slots/settings', { effort: 'max' })).status, 428);
   assert.equal((await call('/api/slots/settings', { confirm: true })).status, 400, '바꿀 칸이 없다');
   assert.equal((await call('/api/slots/settings', { effort: 'ultra', confirm: true })).status, 400);
@@ -237,8 +238,6 @@ test('전체 설정 (SPEC 14.4 · 14.6): 준 칸만 넘긴다 · 칸이 하나�
   assert.equal(got.at(-1).group, 'hyper', '묶음 하나만 (SPEC 12.7)');
   assert.equal((await call('/api/slots/settings', { effort: 'max', group: 3, confirm: true })).status, 400);
   assert.equal((await call('/api/slots/settings', { effort: 'max', confirm: true }, { 'x-csm-request': undefined })).status, 403, 'CSRF');
-  assert.equal((await call('/api/slots/model', { model: 'fable', confirm: true })).status, 200);
-  assert.deepEqual(got.at(-1), { old: 'fable' });
 });
 
 test('새 폴더 (SPEC 12.5): create 는 true · false 만 · 그대로 감시에 넘긴다 (이름 검사는 감시가 한다)', async (t) => {
@@ -300,7 +299,7 @@ const { tmp } = require('./helpers.js');
 function get(p) {
   return new Promise((resolve, reject) => {
     http
-      .get({ host: '127.0.0.1', port: PORT, path: p, headers: { host: `127.0.0.1:${PORT}` } }, (res) => {
+      .get({ host: '127.0.0.1', port, path: p, headers: { host: `127.0.0.1:${PORT}` } }, (res) => {
         let s = '';
         res.on('data', (d) => (s += d));
         res.on('end', () => resolve({ status: res.statusCode, body: s ? JSON.parse(s) : null }));
@@ -311,9 +310,8 @@ function get(p) {
 
 async function readServer(t, { cfgExtra = {}, events = { read: () => [] }, slots = [], monitor = fakeMonitor(), pc = null, res = null } = {}) {
   const cfg = buildConfig({ port: PORT, allowedHosts: HOSTS, allowLocalUi: true, dryRun: true, ...cfgExtra });
-  const server = createServer({ cfg, api: makeApi({ cfg, monitor, events, getSlots: () => slots, token: 'x'.repeat(64), pc, res }) });
-  await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
-  t.after(() => new Promise((r) => server.close(r)));
+  const server = createServer({ cfg, api: makeApi({ cfg, monitor, events, getSlots: () => slots, token: 'x'.repeat(64), pc, resources: res }) });
+  await open(t, server);
 }
 
 test('로그 읽기: 종류 · 경고만 · 개수는 1 ~ 200 · 더 보기 커서(시각 + 번호)는 형식이 맞을 때만', async (t) => {

@@ -146,7 +146,7 @@ async function start(cfg, { boot = false } = {}) {
   // 자원 화면: 세션 · 프로세스마다 쓰는 양 — 화면이 열려 있는 동안만 PowerShell 하나에 물어본다 (읽기만 · SPEC 14.15)
   const res = new Resources({ pc, probe: new UsageProbe({ script: path.join(cfg.root, 'bin', 'res-probe.ps1') }), roots: () => monitor.pids });
   res.start();
-  const api = makeApi({ cfg, monitor, events, getSlots: () => monitor.slots, token, quit: (why) => stopRef && stopRef(why), pc, res });
+  const api = makeApi({ cfg, monitor, events, getSlots: () => monitor.slots, token, quit: (why) => stopRef && stopRef(why), pc, resources: res });
   const server = createServer({ cfg, api, onError: (e) => console.error('[http]', e && e.stack ? e.stack : e) });
   await new Promise((resolve, reject) => {
     server.once('error', reject);

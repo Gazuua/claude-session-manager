@@ -27,7 +27,8 @@ const bad = (error, status = 400) => ({ status, body: { error } });
 const groupOf = (b) => (b.group === undefined || b.group === null ? undefined : typeof b.group === 'string' && b.group.length <= 40 ? b.group : false);
 const out = (r) => (r && r.ok === false ? { status: r.status || 400, body: { error: r.error, ...r } } : r);
 
-function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null, res = null }) {
+/** resources = 자원 (engine/resources.js) — 요청의 res(http 응답)와 이름이 겹치지 않게 */
+function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null, resources = null }) {
   /** POST 는 모두 CSRF 확인을 거친다 */
   const post = (fn) => async (ctx) => {
     if (!csrfOk(ctx.req, cfg)) return bad('csrf', 403);
@@ -119,19 +120,19 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
       // slotUse = 세션마다 쓰는 CPU · 메모리 (세션 상세의 자원 줄 · engine/resources.js — 화면이 열려 있는 동안만 잰다)
       '/api/status': ({ who }) => {
         if (!monitor.snap) return { status: 503, body: { error: 'starting' } };
-        if (res) res.touch(false);
+        if (resources) resources.touch(false);
         const s = monitor.snap;
         // limits = 지금 걸려 있는 계정 한도 (세션 · 주간 · Fable — 이상 구역의 한 줄 · SPEC 7.7) · slotUse 는 usage(세션 · 주간 한도)와 다른 것
-        return { ...s, limits: accountLimits({ usage: s.usage, mode: s.mode, slots: s.slots || [], now: s.now }), pc: pc ? pc.view() : null, slotUse: res ? res.slotUsage() : null, access: who.via, web: webVersion() };
+        return { ...s, limits: accountLimits({ usage: s.usage, mode: s.mode, slots: s.slots || [], now: s.now }), pc: pc ? pc.view() : null, slotUse: resources ? resources.slotUsage() : null, access: who.via, web: webVersion() };
       },
       // 자원 화면 (SPEC 14.15): PC 값 · 지난 1시간 · 세션마다 · 프로세스 (이름 · 숫자만) — 읽는 동안만 잰다
       //   every = 그 화면이 고른 주기 (1 · 2 · 5초 · 다른 값이면 1초) · h = 화면이 가진 지난 1시간의 마지막 칸 — 같으면 다시 보내지 않는다 (30초마다 바뀐다)
       '/api/pc': ({ url }) => {
-        if (!res) return bad('resources', 503);
+        if (!resources) return bad('resources', 503);
         const q = url.searchParams;
         const sec = Number(q.get('every'));
-        res.touch(true, (RES_EVERY.includes(sec) ? sec : RES_EVERY[0]) * 1000);
-        const v = res.view();
+        resources.touch(true, (RES_EVERY.includes(sec) ? sec : RES_EVERY[0]) * 1000);
+        const v = resources.view();
         if (v.hist && q.get('h') && Number(q.get('h')) === v.hist.end) delete v.hist;
         return v;
       },
@@ -300,12 +301,6 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
         if (groupOf(b) === false) return bad('group');
         if (!needConfirm(b)) return bad('confirm', 428);
         return out(await monitor.updateAllSettings({ model: b.model, effort: b.effort, autocompact: b.autocompact, idle: b.idle, ultracode: b.ultracode, apply: b.apply || 'idle', group: groupOf(b) }));
-      }),
-      // 예전 「전체 모델」 (옛 화면이 남아 있을 때) — 모델만 · 쉴 때
-      '/api/slots/model': post(async ({ body: b }) => {
-        if (!MODEL_POLICIES.includes(b.model)) return bad('model');
-        if (!needConfirm(b)) return bad('confirm', 428);
-        return out(await monitor.updateAllModels(b.model));
       }),
     },
     /** /api/slots/:id/(settings|restart|compact|on|off|remove|shell-kill|command) */
