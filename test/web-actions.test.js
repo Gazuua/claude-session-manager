@@ -250,6 +250,17 @@ test('webcode#0 전체 끄기: 쉬는 줄 알고 연 창에서 그새 일을 시
   assert.equal(toastText(), '전체 끄기 · 1');
 });
 
+test('전체 켜기도 confirm 을 보낸다 — 서버가 켜기 · 끄기 모두 요구한다 (SPEC 14.4 · 합친 뒤 찾음: 끄기에만 보내 「전체 켜기 안 함」)', async () => {
+  S.data.status = fx.status();
+  posts.length = 0;
+  reply = () => ({ status: 200, body: { ok: true, done: ['off'], failed: [] } });
+  if (!M.powerTargets().on.length) return; // 꾸민 데이터에 꺼진 세션이 있어야 한다
+  AS.confirmPowerAll('on');
+  await S.ui.layer.run();
+  assert.equal(posts[0].url, 'api/slots/on');
+  assert.equal(posts[0].body.confirm, true);
+});
+
 /* ───── webcode#10: 새 폴더 창의 처음 값 ───── */
 
 test('webcode#10 새 폴더 · 폴더 추가 창은 같은 처음 값 (쉴 때 압축 20만부터 · Ultracode 끔)', () => {

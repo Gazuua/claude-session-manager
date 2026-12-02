@@ -62,7 +62,7 @@ export function togglePower(id) {
 
 /** 전체 켜기 · 끄기 (SPEC 12.4 · 14.4): 「전체」 메뉴의 줄마다 — 대상 세션 이름 · 끄기는 탭을 닫고 꺼 둔다 (작업 중인 것이 있으면 경고 · 빨강)
  *  끄기: 누를 때 마지막 읽기로 작업 중을 다시 센다 — 연 뒤에 늘었으면 보내지 않고 경고를 붙여 한 번 더 묻는다 (idleRun 과 같은 모양 · webcode#0 · 2차 리뷰)
- *  쉬는 줄 알고 연 창이면 idleSeen 을 보내 서버가 그사이 바뀐 것을 409 busy 로 알려 주면 그때도 다시 묻는다 */
+ *  켜기 · 끄기 모두 confirm 을 보낸다 (서버가 둘 다 요구 · SPEC 14.4 · 2026-12-02 — 켜기에 빠져 「전체 켜기 안 함」이던 것) · 쉬는 줄 알고 연 창이면 idleSeen 을 보내 서버가 그사이 바뀐 것을 409 busy 로 알려 주면 그때도 다시 묻는다 */
 export function confirmPowerAll(k) {
   const list = powerTargets()[k];
   if (!list.length) {
@@ -93,7 +93,7 @@ export function confirmPowerAll(k) {
         return ask();
       }
       const seen = k === 'off' && !L.working && !L.warned ? { idleSeen: true } : {};
-      return act(postJson(`api/slots/${k}`, { ...(k === 'off' ? { confirm: true } : {}), ...seen, ...(g ? { group: g } : {}) }), `${head} ${name}`, failText(`${head} ${name} 안 함`)).then((r) => {
+      return act(postJson(`api/slots/${k}`, { confirm: true, ...seen, ...(g ? { group: g } : {}) }), `${head} ${name}`, failText(`${head} ${name} 안 함`)).then((r) => {
         if (!r.ok) return seen.idleSeen && r.body && r.body.error === 'busy' && ui.layer === L && ask();
         const b = r.body || {};
         const bad = (b.failed || []).length;
