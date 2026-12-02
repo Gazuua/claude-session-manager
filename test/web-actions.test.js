@@ -12,7 +12,7 @@ const WEB = path.join(__dirname, '..', 'web', 'js');
 
 /* ───── 가짜 브라우저 ───── */
 const els = new Map();
-const fakeEl = () => ({ innerHTML: '', textContent: '', className: '', dataset: {}, classList: { add() {}, remove() {}, toggle() {} }, querySelector: () => null, querySelectorAll: () => [], focus() {} });
+const fakeEl = () => ({ innerHTML: '', textContent: '', className: '', dataset: {}, classList: { add() {}, remove() {}, toggle() {} }, querySelector: () => null, querySelectorAll: () => [], focus() {}, getAttribute: () => null, setAttribute() {}, removeAttribute() {} });
 const elOf = (id) => {
   if (!els.has(id)) els.set(id, fakeEl());
   return els.get(id);
@@ -348,4 +348,20 @@ test('arch#1 전체 설정 저장: 토스트의 세션 수는 서버가 바꾼 �
   await tick();
   await tick();
   assert.equal(toastText(), '전체 설정 · 세션 3개');
+});
+
+/* ───── webcode#13: 위 띠의 종합 등을 키로 ───── */
+
+test('webcode#13 단추가 아닌 role=button (위 띠의 종합 등): Enter · Space 로 누른다 · 보통 단추는 제 일을 한다 (두 번 누르지 않게)', () => {
+  let clicked = 0;
+  const sync = { tagName: 'SPAN', dataset: { tab: 'sessions' }, getAttribute: (n) => (n === 'role' ? 'button' : null), click: () => clicked++ };
+  let prevented = 0;
+  for (const key of ['Enter', ' ']) fire('keydown', { key, target: sync, preventDefault: () => prevented++ });
+  assert.equal(clicked, 2);
+  assert.equal(prevented, 2, 'Space 로 화면이 내려가지 않게');
+  const btn = { tagName: 'BUTTON', dataset: {}, getAttribute: () => null, click: () => clicked++ };
+  fire('keydown', { key: 'Enter', target: btn, preventDefault() {} });
+  const span = { tagName: 'SPAN', dataset: {}, getAttribute: () => null, click: () => clicked++ };
+  fire('keydown', { key: 'Enter', target: span, preventDefault() {} });
+  assert.equal(clicked, 2);
 });

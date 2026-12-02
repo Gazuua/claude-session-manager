@@ -359,6 +359,13 @@ function onKey(e) {
     finishOrdering();
     return;
   }
+  // 단추가 아닌 요소의 role=button (위 띠의 종합 등 · frame.js): Enter · Space 로 누른다 (2차 리뷰 — 마우스로만 눌렸다)
+  const t = e.target;
+  if ((e.key === 'Enter' || e.key === ' ') && t && t.tagName !== 'BUTTON' && t.getAttribute && t.getAttribute('role') === 'button') {
+    e.preventDefault();
+    t.click();
+    return;
+  }
   if (e.key === 'Escape') {
     if (L && !L.busy) {
       e.preventDefault();
@@ -384,7 +391,6 @@ function onKey(e) {
     }
   }
   if (e.key === 'Enter' && L && !L.busy && !e.isComposing) {
-    const t = e.target;
     if (t.tagName === 'BUTTON' || t.tagName === 'TEXTAREA') return; // 단추(스위치도)는 제 일을 한다
     if (L.kind === 'slot' || L.kind === 'add' || L.kind === 'group' || (L.kind === 'all' && !(L.off && L.off(L)))) {
       e.preventDefault();

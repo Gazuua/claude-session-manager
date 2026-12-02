@@ -32,6 +32,12 @@ class El {
   getAttribute(n) {
     return this._a.has(n) ? this._a.get(n) : null;
   }
+  setAttribute(n, v) {
+    this._a.set(n, String(v));
+  }
+  removeAttribute(n) {
+    this._a.delete(n);
+  }
   get id() {
     return this.getAttribute('id') || '';
   }
@@ -179,7 +185,7 @@ function makeDocument() {
   parseInto(body, '<div id="app"></div><div id="toast"></div>');
   return d;
 }
-const fire = (type, target) => env.listeners.filter(([t]) => t === type).forEach(([, fn]) => fn({ type, target }));
+const fire = (type, target, more = {}) => env.listeners.filter(([t]) => t === type).forEach(([, fn]) => fn({ type, target, ...more }));
 
 test.before(async () => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'csm-web-flow-'));
@@ -466,6 +472,38 @@ test('열린 ⋯ 메뉴 · 포커스만 남은 고르기 칸은 본문 갱신을
   changeTitle('ask1', 'proj-ask-셋');
   F.render();
   assert.doesNotMatch($('scr').innerHTML, /proj-ask-셋/, '만지는 동안은 그대로 (펼친 목록이 닫히지 않게)');
+  // 펼친 목록을 10초 넘게 열어 두어도 그대로 (2차 리뷰 — 10초 뒤 다시 그려져 닫혔다) · 마지막 만짐 뒤 60초가 넘으면 푼다 (닫는 Esc 가 페이지로 안 온 경우)
+  const real = Date.now;
+  try {
+    Date.now = () => real() + 11_000;
+    F.render();
+    assert.doesNotMatch($('scr').innerHTML, /proj-ask-셋/, '10초가 지나도 펼친 채');
+    Date.now = () => real() + 61_000;
+    F.render();
+    assert.match($('scr').innerHTML, /proj-ask-셋/, '60초가 넘으면 푼다');
+  } finally {
+    Date.now = real;
+  }
+  // 바꾼 값 · 떠남 · Esc 뒤에는 바로 푼다
+  for (const [type, more] of [
+    ['change', {}],
+    ['focusout', {}],
+    ['keydown', { key: 'Escape' }],
+  ]) {
+    $('scr').querySelector('select[data-field="model"]').focus();
+    fire('pointerdown', globalThis.document.activeElement);
+    changeTitle('ask1', `proj-ask-${type}`);
+    F.render();
+    assert.doesNotMatch($('scr').innerHTML, new RegExp(`proj-ask-${type}`), type);
+    fire(type, globalThis.document.activeElement, more);
+    F.render();
+    assert.match($('scr').innerHTML, new RegExp(`proj-ask-${type}`), `${type} 뒤에는 푼다`);
+  }
+  fire('keydown', globalThis.document.activeElement, { key: 'ArrowDown' }); // 키로 만져도 막는다
+  changeTitle('ask1', 'proj-ask-키');
+  F.render();
+  assert.doesNotMatch($('scr').innerHTML, /proj-ask-키/);
+  fire('focusout', globalThis.document.activeElement);
 });
 
 test('본문을 다시 그려도 포커스는 그 요소(같은 data-* 열쇠)에 머문다 — 5초 갱신 · ⋯ 열기', () => {
@@ -583,6 +621,16 @@ test('끊기면 본문을 흐리게 · 위 띠에 언제 값인지 (PC 「연결
   assert.equal($('sync-sub').textContent, '연결 · 2분 전');
   assert.ok($('scr').classList.contains('stale'));
   assert.equal($('sync').dataset.tab, undefined, '끊김은 누르는 것이 아니다');
+  assert.equal($('sync').getAttribute('role'), null);
+  assert.equal($('sync').getAttribute('tabindex'), null, '키로도 가지 않는다');
+  // 1분 앞뒤: 59.6초는 「1분 전」 (2차 리뷰 — 반올림하면 60 인데 분은 버려 「방금 전」이 한 번 떴다)
+  Object.assign(S.net, { ok: now - 59_600 });
+  F.updateTop();
+  assert.equal($('sync-sub').textContent, '연결 · 1분 전');
+  Object.assign(S.net, { ok: now - 59_400 });
+  F.updateTop();
+  assert.equal($('sync-sub').textContent, '연결 · 59초 전');
+  Object.assign(S.net, { ok: now - 125_000 });
   fresh({ phone: true });
   Object.assign(S.net, { ok: now - 125_000, fail: now });
   F.updateTop();
@@ -591,6 +639,11 @@ test('끊기면 본문을 흐리게 · 위 띠에 언제 값인지 (PC 「연결
   S.net.ok = Date.now();
   F.updateTop();
   assert.ok(!$('scr').classList.contains('stale'));
+  // 볼 일이 있으면 누를 수 있다 — 키로도 (role=button · tabindex 0 · Enter · Space 는 events.js · 2차 리뷰)
+  assert.match($('sync').textContent, /^확인 \d+$/);
+  assert.equal($('sync').dataset.tab, 'sessions');
+  assert.equal($('sync').getAttribute('role'), 'button');
+  assert.equal($('sync').getAttribute('tabindex'), '0');
   // 처음부터 못 붙었으면 그릴 값이 없다
   Object.assign(S.net, { ok: 0, fail: now });
   F.updateTop();

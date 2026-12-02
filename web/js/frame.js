@@ -50,10 +50,10 @@ function buildFrame(phone) {
   renderLayer();
 }
 
-/** 마지막으로 읽은 지 얼마나 — 1분 아래는 초 (3초 전 · 2분 전 · 1시간 전) */
+/** 마지막으로 읽은 지 얼마나 — 1분 아래는 초 (3초 전 · 2분 전 · 1시간 전) · 반올림한 초로 단위를 고른다 (59.5초가 「방금 전」으로 한 번 뜨던 것 · 2차 리뷰) */
 const since = (ms) => {
   const s = Math.max(1, Math.round(ms / 1000));
-  return s < 60 ? `${s}초 전` : `${ago(ms)} 전`;
+  return s < 60 ? `${s}초 전` : `${ago(s * 1000)} 전`;
 };
 
 /** 종합 등 (SPEC 14.2 · 어느 탭에서든 보인다) → [등, 글, PC 옆 글, 끊김]: 끊김 · 연결 중 → 그것 / 붙어 있으면 볼 일 수 — 정상(초록) · 확인 n (이상이 섞였으면 빨강 · 아니면 강조색)
@@ -75,9 +75,16 @@ export function updateTop() {
   if (el) {
     el.className = `sync-st ${cls}`;
     el.textContent = txt;
-    // 볼 일이 있으면 누를 수 있다 → 세션 화면 (이상 목록이 거기 있다)
-    if (cls === 'warn' || (cls === 'bad' && !off)) el.dataset.tab = 'sessions';
-    else delete el.dataset.tab;
+    // 볼 일이 있으면 누를 수 있다 → 세션 화면 (이상 목록이 거기 있다) · 키로도 (role=button · Enter · Space — events.js · 2차 리뷰)
+    if (cls === 'warn' || (cls === 'bad' && !off)) {
+      el.dataset.tab = 'sessions';
+      el.setAttribute('role', 'button');
+      el.setAttribute('tabindex', '0');
+    } else {
+      delete el.dataset.tab;
+      el.removeAttribute('role');
+      el.removeAttribute('tabindex');
+    }
   }
   const s = document.getElementById('sync-sub');
   if (s) s.textContent = sub;
@@ -122,15 +129,23 @@ export function refocus(root, k) {
   return false;
 }
 
-/** 고르기 칸을 만진 때 (누름 · 키): 펼친 목록이 다시 그리기에 닫히지 않게 그동안만 본문을 둔다 — 포커스만 남은 칸은 막지 않는다 */
+/** 고르기 칸을 만진 때 (누름 · 키 · 0 = 안 만짐): 펼친 목록이 다시 그리기에 닫히지 않게 그동안 본문을 둔다 — 포커스만 남은 칸은 막지 않는다
+ *  바꾼 값 · 떠남 · Esc 뒤에는 바로 푼다 · 마지막 만짐 뒤 60초가 넘어도 푼다 (펼친 목록 안의 움직임 · 닫는 Esc 는 페이지로 안 올 수 있다 — 포커스만 남아 멈추지 않게)
+ *  전에는 만진 뒤 10초뿐이라 오래 펼쳐 두면 다시 그려져 닫혔다 (2차 리뷰) */
 let selectAt = 0;
-const SELECT_HOLD_MS = 10_000;
+const SELECT_HOLD_MS = 60_000;
 export function bindFrame() {
+  const isSel = (e) => !!e.target && e.target.tagName === 'SELECT';
   const touch = (e) => {
-    if (e.target && e.target.tagName === 'SELECT') selectAt = Date.now();
+    if (isSel(e)) selectAt = e.type === 'keydown' && e.key === 'Escape' ? 0 : Date.now();
+  };
+  const done = (e) => {
+    if (isSel(e)) selectAt = 0;
   };
   document.addEventListener('pointerdown', touch, true);
   document.addEventListener('keydown', touch, true);
+  document.addEventListener('change', done, true);
+  document.addEventListener('focusout', done, true);
 }
 
 /** 무엇을 누르고 있는 중 (1.5초까지 — 뗀 것을 놓쳐도 멈춰 있지 않게) */
