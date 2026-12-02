@@ -675,7 +675,7 @@ label:has(> .tgl) {
   opacity: 0;
   transition: opacity 0.2s;
   pointer-events: none;
-  z-index: 60;
+  z-index: 80; /* 모든 막(창 · 시트 70 · 팝업 65 · 편집 창 50) 위 — 실패하면 창을 두고 토스트만 띄운다 (2026-12-02 리뷰 · 전에는 60 이라 막 밑에 깔렸다) */
   width: max-content;
   max-width: calc(100vw - 24px);
 }

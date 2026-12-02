@@ -64,6 +64,16 @@ test('화면에 놓인 동작마다 누름 처리가 있다 (글자로 박힌 da
   assert.deepEqual(missing, [], '누름 처리가 없는 동작');
 });
 
+test('토스트는 모든 막(창 · 시트 · 팝업 · 편집 창) 위 (2026-12-02 리뷰 — 실패 토스트가 열린 창의 막 밑에 깔렸다)', () => {
+  const all = css('base.css') + css('app.css');
+  const z = (sel) => [...all.matchAll(new RegExp(`(?:^|\\n)[^{}\\n]*${sel.replace('.', '\\.')}\\s*\\{[^}]*?z-index:\\s*(\\d+)`, 'g'))].map((m) => Number(m[1]));
+  const toast = z('.toast');
+  assert.equal(toast.length, 1);
+  const layers = ['.modal-bg', '.sheet-bg', '.pop-bg', '.edm-bg'].flatMap(z);
+  assert.ok(layers.length >= 4, `막의 z-index ${layers}`);
+  assert.ok(toast[0] > Math.max(...layers), `토스트 ${toast[0]} ≤ 막 ${Math.max(...layers)}`);
+});
+
 test('세션 하나 · 전체 메뉴는 같은 묶음 이름을 쓴다 (작업 · 세션) · 전체 메뉴에만 탭', () => {
   const s = read('screens/menus.js');
   const one = /function slotMenuGroups[\s\S]*?return \[\s*\['작업', work\],\s*\['세션', ses\],/.test(s);
