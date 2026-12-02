@@ -2,7 +2,8 @@
  *   세션 하나 (상세의 동작 · PC 줄 끝 ⋯) = 작업 · 세션 · 빼기
  *   전체 (세션 카드 머리 「전체」) = 작업 · 세션 · 탭 · 묶음 — 같은 이름에 대상 수만 붙는다 · 한꺼번에 하는 것은 모두 여기
  * 폰은 아래 시트(dialogs.js) · PC 는 펼침 메뉴 — 줄은 여기서 정한다
- * PC 표의 고르기 (모델 · effort · 자동 압축): 칸은 평소 글자 · 누르면 같은 펼침 메뉴에 고를 값 (DESIGN 7) */
+ * PC 표의 고르기 (모델 · effort · 자동 압축 · 쉴 때 압축): 칸은 평소 글자 · 누르면 같은 펼침 메뉴에 고를 값 (DESIGN 7)
+ * 펼침 메뉴의 안은 열렸을 때만 그린다 (perf#4 2026-12-02 — 닫힌 메뉴가 표 HTML 의 63% 였다) */
 import { ui, data, MODELS, EFFORTS, WINDOWS, WIN, modelName, policyName, can, scopeName, scopeSlots } from '../state.js';
 import { I, esc } from '../fmt.js';
 import { canOn, managedRun, powerSwitch } from './slot.js';
@@ -105,10 +106,12 @@ function groupsHtml(groups, id) {
 }
 
 /** 메뉴 안 (폰 상세 시트 · PC 펼침이 같이 씀) — 세션 하나: 폰에는 「세션」 묶음 맨 앞에 「전원」(스위치) · 「설정」이 든다
- *  (PC 는 전원이 표의 「전원」 칸 · 상세의 동작에 · 설정은 표 · 상세에서 바로 고른다) */
+ *  (PC 는 전원이 표의 「전원」 칸 · 상세의 동작에 · 설정은 표 · 상세에서 바로 고른다)
+ *  폰의 「열기」는 시트 머리의 주 단추라 메뉴에서 뺀다 (uiux#10 2026-12-02 · PC 상세 · 이상 줄과 같은 무게 — detail.js) */
 export function menuBody(v, withSettings) {
   const groups = slotMenuGroups(v);
   if (withSettings) {
+    groups[1][1] = groups[1][1].filter((r) => r[2] !== 'rc');
     groups[1][1].unshift(['settings', '설정', 'edit']);
     const power = powerSwitch(v);
     if (power) groups[1][1].unshift(['power', '전원', null, false, null, power]);
@@ -117,21 +120,31 @@ export function menuBody(v, withSettings) {
 }
 export const bulkMenuBody = () => groupsHtml(bulkMenuGroups(), ALL);
 
-/** PC 펼침 메뉴 (줄 끝 ⋯ · 카드 머리 「전체」 · 표의 고르기 칸 — 같은 부품) · left = 왼쪽에 맞춰 펼침 · up = 위로 펼침 (표의 아래쪽 줄) */
+/** PC 펼침 메뉴 (줄 끝 ⋯ · 카드 머리 「전체」 · 표의 고르기 칸 — 같은 부품) · left = 왼쪽에 맞춰 펼침 · up = 위로 펼침 (표의 아래쪽 줄)
+ *  body = 안 (글자 또는 () => 글자 — 열렸을 때만 부른다 · 비었으면 단추도 숨긴다: 함수면 부르는 쪽이 비었을 때 null 을 준다) */
 export function pcMenu(id, body, btn, left = false, up = false) {
   if (!body) return '';
   const open = ui.menu === id;
-  return `<span class="more${left ? ' mm-l' : ''}${up ? ' mm-up' : ''}${open ? ' mm-open' : ''}">${btn(open)}<span class="mmenu">${body}</span></span>`;
+  const inner = open ? `<span class="mmenu">${typeof body === 'function' ? body() : body}</span>` : '';
+  return `<span class="more${left ? ' mm-l' : ''}${up ? ' mm-up' : ''}${open ? ' mm-open' : ''}">${btn(open)}${inner}</span>`;
+}
+/** 표의 아래쪽 세 줄은 메뉴를 위로 편다 (세션이 6개부터 · 화면 밖으로 안 나가게 — 모델 · 문맥 칸 · 줄 끝 ⋯ 이 같은 규칙 · uiux#8) */
+export function menuUp(v) {
+  const list = scopeSlots();
+  const i = list.findIndex((x) => x.id === v.id);
+  return list.length > 5 && i >= list.length - 3;
 }
 export const rowMenu = (v) =>
-  can() ? pcMenu(v.id, menuBody(v, false), (open) => `<button type="button" class="ic" data-act="menu" data-id="${esc(v.id)}" aria-label="${esc(v.title)} 더보기" aria-haspopup="menu" aria-expanded="${open}">${I('more')}</button>`) : '';
+  can() && slotMenuGroups(v).some(([, rows]) => rows.length)
+    ? pcMenu(v.id, () => menuBody(v, false), (open) => `<button type="button" class="ic" data-act="menu" data-id="${esc(v.id)}" aria-label="${esc(v.title)} 더보기" aria-haspopup="menu" aria-expanded="${open}">${I('more')}</button>`, false, menuUp(v))
+    : '';
 
-/** 세션 카드 머리의 「전체」 — 폰은 아래 시트 · PC 는 펼침 메뉴 */
+/** 세션 카드 머리의 「전체」 — 폰은 아래 시트 · PC 는 펼침 메뉴 (세션이 있으면 「설정」이 늘 있어 비지 않는다) */
 export function bulkButton(phone) {
   if (!can() || !data.status.slots.length) return '';
   const label = `${I('more')}${esc(scopeName() || '전체')}`;
   if (phone) return `<button type="button" class="btn sm ghost" data-act="sheet" data-id="${ALL}">${label}</button>`;
-  return pcMenu(ALL, bulkMenuBody(), (open) => `<button type="button" class="btn sm ghost" data-act="menu" data-id="${ALL}" aria-haspopup="menu" aria-expanded="${open}">${label}</button>`);
+  return pcMenu(ALL, bulkMenuBody, (open) => `<button type="button" class="btn sm ghost" data-act="menu" data-id="${ALL}" aria-haspopup="menu" aria-expanded="${open}">${label}</button>`);
 }
 
 /* ───── PC 표에서 바로 고르기: 값 목록 (고른 것에 ✓) — 고르면 「쉴 때 · 지금」 팝업 (actions.js pickSetting) ───── */

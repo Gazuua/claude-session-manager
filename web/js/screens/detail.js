@@ -27,10 +27,12 @@ function infoRows(v, pc) {
   return `<dl class="ds-kv">${rows.map(([k, val]) => `<div><dt>${k}</dt><dd>${val}</dd></div>`).join('')}</dl>`;
 }
 
-/** 폰: 상세 시트 안 — 머리 · 상태 · 값 · 동작 줄 (전원 · 설정 · 재시작 · … · 빼기) — 전원 스위치는 이름을 붙여 「세션」 묶음에 (머리에 이름 없이 두지 않는다) */
+/** 폰: 상세 시트 안 — 머리 · 상태 · 「열기」 · 값 · 동작 줄 (전원 · 설정 · 재시작 · … · 빼기) — 전원 스위치는 이름을 붙여 「세션」 묶음에 (머리에 이름 없이 두지 않는다)
+ *  열기(Remote Control)는 가장 잦은 일이라 상태 줄 아래 주 단추 (uiux#10 2026-12-02 · PC 상세 · 이상 줄과 같은 무게 — 메뉴에서는 뺀다) */
 export function detailSheetBody(v) {
   const menu = can() ? menuBody(v, true) : '';
-  return `<div class="ds-h">${slotLamp(v)}<b class="ds-n">${esc(v.title)}</b>${tagsOf(v)}</div><div class="ds-st">${stateLine(v)}</div>${infoRows(v, false)}${menu ? `<hr>${menu}` : ''}`;
+  const rc = can() && v.rc ? `<div class="ds-row"><button type="button" class="btn" data-act="rc" data-id="${esc(v.id)}">${I('right')}열기</button></div>` : '';
+  return `<div class="ds-h">${slotLamp(v)}<b class="ds-n">${esc(v.title)}</b>${tagsOf(v)}</div><div class="ds-st">${stateLine(v)}</div>${rc}${infoRows(v, false)}${menu ? `<hr>${menu}` : ''}`;
 }
 
 /* PC 상세의 설정: 고르기 칸 셋 (바꿔서 적용 대기인 칸은 강조색) — 고르면 「쉴 때 · 지금」 팝업 */
