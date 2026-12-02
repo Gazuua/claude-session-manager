@@ -115,6 +115,45 @@ test('잠금: 처음이면 잡고 · 살아 있는 같은 데몬이 잡고 있�
   assert.equal(fs.existsSync(file), false);
 });
 
+test('잠금: 묻기가 실패하면 한 번 더 · 시작 시각 없이 적힌 잠금은 node 가 아니면 지난 것 · 지우기 전에 그사이 바뀌었는지 본다 (2026-12-02)', async (t) => {
+  const cfg = { dataDir: tmp(t, 'csm-lock-') };
+  const file = path.join(cfg.dataDir, 'daemon.lock');
+  const OLD = 4321;
+  const put = (o) => fs.writeFileSync(file, JSON.stringify(o));
+  /** 가짜 묻기: 차례대로 답한다 (Error = 실패 · null = 없음 · 객체 = 그 프로세스) — 내 것은 늘 '111' */
+  const asker = (answers) => async ([pid]) => {
+    if (pid === process.pid) return new Map([[pid, { start: '111', name: 'node' }]]);
+    const a = answers.shift();
+    if (a instanceof Error) throw a;
+    return a ? new Map([[pid, a]]) : new Map();
+  };
+  const lock = (answers) => acquireLock(cfg, { query: asker(answers), exists: (p) => p === OLD });
+  // 한 번 실패한 뒤 같은 데몬 → 실행 중 · 두 번 실패 → 모르면 실행 중
+  put({ pid: OLD, start: '999' });
+  await assert.rejects(lock([new Error('cim'), { start: '999', name: 'node' }]), /이미 실행 중/);
+  await assert.rejects(lock([new Error('cim'), new Error('cim')]), /이미 실행 중/);
+  // 한 번 실패한 뒤 다른 프로세스(시작 시각이 다름) → 넘겨받는다
+  let release = await lock([new Error('cim'), { start: '555', name: 'node' }]);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).pid, process.pid);
+  release();
+  // 시작 시각 없이 적힌 잠금: 그 pid 가 node 면 모르니 실행 중 · node 가 아니면 지난 것
+  put({ pid: OLD, start: null });
+  await assert.rejects(lock([{ start: '777', name: 'node' }]), /이미 실행 중/);
+  release = await lock([{ start: '777', name: 'chrome' }]);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).pid, process.pid);
+  release();
+  // 지난 잠금을 보는 사이에 다른 기동이 새로 잡았다 → 그 잠금은 지우지 않고 다시 본다 (그 데몬이 실행 중)
+  put({ pid: OLD, start: '1' });
+  const other = { pid: OLD, start: '2' };
+  const racing = async ([pid]) => {
+    if (pid === process.pid) return new Map([[pid, { start: '111', name: 'node' }]]);
+    if (JSON.parse(fs.readFileSync(file, 'utf8')).start === '1') put(other); // 묻는 동안 바뀜
+    return new Map([[pid, { start: '2', name: 'node' }]]);
+  };
+  await assert.rejects(acquireLock(cfg, { query: racing, exists: (p) => p === OLD }), /이미 실행 중/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), other, '새로 잡은 잠금은 그대로');
+});
+
 test('잠금: 지난 잠금(죽은 pid · 시작 시각이 다른 pid · 깨진 파일)은 넘겨받는다 · 남의 잠금은 놓을 때 지우지 않는다', async (t) => {
   const cfg = { dataDir: tmp(t, 'csm-lock-') };
   const file = path.join(cfg.dataDir, 'daemon.lock');

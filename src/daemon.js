@@ -48,11 +48,14 @@ function tabHostText(cfg) {
   return cfg.tabHost === 'shell' ? '래퍼 탭 (PowerShell 7 없음)' : '래퍼 탭';
 }
 
-/** 잠금: data/daemon.lock = { pid, start } · 남아 있어도 그 pid 의 실제 시작 시각이 다르면 지난 것 */
-async function acquireLock(cfg) {
+/** 잠금: data/daemon.lock = { pid, start } · 남아 있어도 그 pid 의 실제 시작 시각이 다르면 지난 것
+ *  모르면 실행 중으로 본다 (둘이 뜨는 것보다 작업 스케줄러가 다시 해 보는 쪽이 낫다) — 다만 (2026-12-02)
+ *  묻기가 실패하면 한 번 더 묻는다 (로그인 직후) · 시작 시각 없이 적힌 잠금은 그 pid 가 node 가 아니면 지난 것 · 지울 때는 읽은 그대로일 때만 */
+async function acquireLock(cfg, { query = queryProcesses, exists = pidExists } = {}) {
   fs.mkdirSync(cfg.dataDir, { recursive: true });
   const file = path.join(cfg.dataDir, 'daemon.lock');
-  const me = (await queryProcesses([process.pid]).catch(() => new Map())).get(process.pid);
+  const ask = (pid) => query([pid]).then((m) => m.get(pid) || null, () => undefined); // undefined = 못 물음 · null = 없음
+  const me = await ask(process.pid);
   const mine = JSON.stringify({ pid: process.pid, start: me ? me.start : null, at: Date.now() });
   for (let i = 0; i < 2; i++) {
     try {
@@ -68,20 +71,32 @@ async function acquireLock(cfg) {
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;
     }
+    let raw = null;
     let old = null;
     try {
-      old = JSON.parse(fs.readFileSync(file, 'utf8'));
+      raw = fs.readFileSync(file, 'utf8');
+      old = JSON.parse(raw);
     } catch {
       // 깨진 잠금 → 지난 것으로 본다
     }
-    if (old && Number.isInteger(old.pid) && pidExists(old.pid)) {
-      const p = (await queryProcesses([old.pid]).catch(() => new Map())).get(old.pid);
-      if (!p || !old.start || p.start === old.start) throw new Error(`이미 실행 중 (pid ${old.pid})`);
+    if (old && Number.isInteger(old.pid) && exists(old.pid)) {
+      let p = await ask(old.pid);
+      if (p === undefined) p = await ask(old.pid);
+      const notNode = !!p && !/^node/i.test(p.name || '');
+      if (!p || (!old.start && !notNode) || p.start === old.start) throw new Error(`이미 실행 중 (pid ${old.pid})`);
     }
-    fs.rmSync(file, { force: true }); // 지난 잠금
+    if (readOr(file) === raw) fs.rmSync(file, { force: true }); // 지난 잠금 — 그사이 다른 기동이 새로 잡았으면 두고 다시 본다
   }
   throw new Error('잠금 파일을 만들 수 없음');
 }
+
+const readOr = (file, d = null) => {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return d;
+  }
+};
 
 /** 로그인 세션 SID (`whoami /logonid` → S-1-5-5-X-Y) — 로그인할 때마다 바뀌고, 같은 로그인 안에서 데몬을 다시 띄워도 같다 (FINDINGS 10.17) */
 function logonId({ run = execFile } = {}) {
@@ -123,87 +138,179 @@ function watchParent(onGone, { ppid = process.ppid, every = 2000, exists = pidEx
   return timer;
 }
 
-async function start(cfg, { boot = false } = {}) {
-  const release = await acquireLock(cfg);
-  const token = ensureToken(cfg.dataDir);
-  fs.mkdirSync(path.join(cfg.dataDir, 'probe'), { recursive: true }); // probe 전용 빈 폴더 (SPEC 13)
-  const events = new EventLog(path.join(cfg.dataDir, 'events.jsonl'));
-  const { slots, created } = loadSlots(cfg);
-  const { state, fresh } = loadState(cfg, { onWarn: (m) => events.append({ kind: 'system', level: 'warn', action: '상태 파일', text: m }) });
-  events.append({ kind: 'system', action: '시작', text: `v${VERSION} · ${cfg.dryRun ? 'dry-run' : '실제'} · 슬롯 ${slots.length}${created ? ' · 새로 만듦' : ''}` });
-  // 셸 탭으로 정했는데 PowerShell 7 이 없으면 새 탭은 래퍼 탭으로 뜬다 — 알려 둔다
-  if (cfg.tabHost === 'shell' && !resolveTabShell(cfg)) events.append({ kind: 'system', level: 'warn', action: '탭 방식', text: 'PowerShell 7 없음 · 래퍼 탭으로 띄움' });
+/** 점검 실패: 같은 오류가 이어지면 처음 한 번만 남긴다 (로그의 스택 · 「점검 실패」 경고 → 폰 알림) · 한 번 성공하면 다시 남긴다
+ *  (2026-12-02 · 전에는 5초마다 스택 한 벌과 경고 줄이 붙었다) — 같은 오류 = 종류 · 코드 · 처음 난 자리 */
+function tickFailures(events, log = (...a) => console.error(...a)) {
+  let last = null;
+  return {
+    ok: () => {
+      last = null;
+    },
+    fail: (e) => {
+      const stack = String((e && e.stack) || e);
+      const at = stack.split('\n').find((l) => /^\s+at /.test(l)) || stack.split('\n')[0];
+      const key = `${(e && e.name) || ''}|${(e && e.code) || ''}|${at.trim()}`;
+      if (key === last) return;
+      last = key;
+      log('[tick]', stack);
+      events.append({ kind: 'system', level: 'warn', action: '점검 실패', text: String(e && e.code ? e.code : 'error') });
+    },
+  };
+}
 
-  // 세션 탭으로 가기: PowerShell 하나를 늘 띄워 두고 물어본다 (탭이 있는 동안 · 사용자 요청 2026-12-01 · SPEC 14.7)
-  const focusServer = new FocusServer({ script: path.join(cfg.root, 'bin', 'focus-tab.ps1') });
-  const monitor = new Monitor({ cfg, slots, state, fresh, events, liveness: new Liveness(), version: VERSION, persist: (st) => saveState(cfg, st), updater, auth: authStatus, pushSend: cfg.access === 'local' ? null : sendPush, focus: (c, title, o) => focusTab(c, title, { ...o, server: focusServer }) }); // 로컬 모드는 폰 알림 없이 — 알림은 PC 트레이로 (SPEC 15.1)
-  await monitor.tick();
-  focusServer.keep(() => ((monitor.snap && monitor.snap.slots) || []).some((s) => s.tab));
+/** 바깥과 닿는 것 — start 의 두 번째 인자 sys 로 바꿔 끼운다 (시험: 포트가 막힘 · 끝낼 때 · 2026-12-02) */
+const SYS = {
+  lock: (cfg) => acquireLock(cfg),
+  makeMonitor: (o) => new Monitor(o),
+  makeFocus: (o) => new FocusServer(o),
+  makePc: (o) => new PcStat(o),
+  makeResources: ({ cfg, pc, roots }) => new Resources({ pc, probe: new UsageProbe({ script: path.join(cfg.root, 'bin', 'res-probe.ps1') }), roots }),
+  watchSessions: (dir, fn) => watchSessions(dir, fn),
+  watchParent: (fn) => watchParent(fn),
+  signals: process,
+  exit: (code) => process.exit(code),
+};
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP'];
 
-  let stopRef = null; // 아래에서 정한다 (트레이의 데몬 끄기 · /internal/quit)
-  const pc = new PcStat({ disks: [process.env.SystemDrive || 'C:', cfg.workspace] }); // 계기판 · 자원 화면의 CPU · 메모리 · 디스크 (1초마다 표본 · node 값만 · SPEC 14.2 · 14.15)
-  pc.start();
-  // 자원 화면: 세션 · 프로세스마다 쓰는 양 — 화면이 열려 있는 동안만 PowerShell 하나에 물어본다 (읽기만 · SPEC 14.15)
-  const res = new Resources({ pc, probe: new UsageProbe({ script: path.join(cfg.root, 'bin', 'res-probe.ps1') }), roots: () => monitor.pids });
-  res.start();
-  const api = makeApi({ cfg, monitor, events, getSlots: () => monitor.slots, token, quit: (why) => stopRef && stopRef(why), pc, resources: res });
-  const server = createServer({ cfg, api, onError: (e) => console.error('[http]', e && e.stack ? e.stack : e) });
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(cfg.port, cfg.host, resolve);
-  });
-  console.log(`listening http://${cfg.host}:${cfg.port} · ${path.basename(cfg.configFile)}`);
+async function start(cfg, { boot = false, sys: over = {} } = {}) {
+  const sys = { ...SYS, ...over };
+  const release = await sys.lock(cfg);
+  // 잠금 뒤에 실패하면 띄운 것을 거두고 잠금을 놓는다 — 전에는 listen 이 실패하면 띄워 둔 도우미 PowerShell 때문에
+  // HTTP 없이 잠금을 쥔 채 남았다 (작업 스케줄러도 다시 안 띄움 · 2026-12-02)
+  let focusServer = null;
+  let monitor = null;
+  let pc = null;
+  let res = null;
+  let server = null;
+  let stopRef = null; // 다 뜬 뒤에 정한다 (트레이의 데몬 끄기 · /internal/quit · 신호 · 부모 끝남)
+  let parentWatch = null;
+  const undo = () => {
+    if (parentWatch) clearInterval(parentWatch);
+    if (focusServer) focusServer.close();
+    if (res) res.stop();
+    if (pc) pc.stop();
+    if (monitor) monitor.pacer.stop();
+    if (server && server.listening) server.close();
+    release();
+  };
+  // 부모 감시는 잠금 바로 뒤부터 (뜨는 사이에 작업 스케줄러가 끝내도 남지 않게)
+  parentWatch = sys.watchParent((ppid) => (stopRef ? stopRef(`부모 ${ppid} 끝남`) : (undo(), sys.exit(0))));
+  let events;
+  try {
+    const token = ensureToken(cfg.dataDir);
+    fs.mkdirSync(path.join(cfg.dataDir, 'probe'), { recursive: true }); // probe 전용 빈 폴더 (SPEC 13)
+    events = new EventLog(path.join(cfg.dataDir, 'events.jsonl'));
+    const { slots, created } = loadSlots(cfg);
+    const { state, fresh } = loadState(cfg, { onWarn: (m) => events.append({ kind: 'system', level: 'warn', action: '상태 파일', text: m }) });
+    events.append({ kind: 'system', action: '시작', text: `v${VERSION} · ${cfg.dryRun ? 'dry-run' : '실제'} · 슬롯 ${slots.length}${created ? ' · 새로 만듦' : ''}` });
+    // 셸 탭으로 정했는데 PowerShell 7 이 없으면 새 탭은 래퍼 탭으로 뜬다 — 알려 둔다
+    if (cfg.tabHost === 'shell' && !resolveTabShell(cfg)) events.append({ kind: 'system', level: 'warn', action: '탭 방식', text: 'PowerShell 7 없음 · 래퍼 탭으로 띄움' });
+
+    // 세션 탭으로 가기: PowerShell 하나를 늘 띄워 두고 물어본다 (탭이 있는 동안 · 사용자 요청 2026-12-01 · SPEC 14.7) — 띄우는 것은 HTTP 가 열린 뒤
+    focusServer = sys.makeFocus({ script: path.join(cfg.root, 'bin', 'focus-tab.ps1') });
+    const mon = sys.makeMonitor({ cfg, slots, state, fresh, events, liveness: new Liveness(), version: VERSION, persist: (st) => saveState(cfg, st), updater, auth: authStatus, pushSend: cfg.access === 'local' ? null : sendPush, focus: (c, title, o) => focusTab(c, title, { ...o, server: focusServer }) }); // 로컬 모드는 폰 알림 없이 — 알림은 PC 트레이로 (SPEC 15.1)
+    monitor = mon;
+    pc = sys.makePc({ disks: [process.env.SystemDrive || 'C:', cfg.workspace] }); // 계기판 · 자원 화면의 CPU · 메모리 · 디스크 (1초마다 표본 · node 값만 · SPEC 14.2 · 14.15)
+    // 자원 화면: 세션 · 프로세스마다 쓰는 양 — 화면이 열려 있는 동안만 PowerShell 하나에 물어본다 (읽기만 · SPEC 14.15)
+    res = sys.makeResources({ cfg, pc, roots: () => mon.pids });
+    const api = makeApi({ cfg, monitor: mon, events, getSlots: () => mon.slots, token, quit: (why) => stopRef && stopRef(why), pc, resources: res });
+    server = createServer({ cfg, api, onError: (e) => console.error('[http]', e && e.stack ? e.stack : e) });
+    // HTTP 는 잠금 바로 뒤 (SPEC 17 기동 3) — 첫 점검 전에는 상태가 503 starting · 트레이 요약은 starting
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(cfg.port, cfg.host, resolve);
+    });
+    console.log(`listening http://${cfg.host}:${cfg.port} · ${path.basename(cfg.configFile)}`);
+    await mon.tick(); // 세션 목록 훑기 (SPEC 17 기동 4)
+    focusServer.keep(() => ((mon.snap && mon.snap.slots) || []).some((s) => s.tab));
+    pc.start();
+    res.start();
+  } catch (e) {
+    undo();
+    throw e;
+  }
 
   // 로그인해서 뜬 것이면 탭이 없는 슬롯을 띄운다 (SPEC 17 · 5) — 작업 스케줄러가 --boot 를 붙인다 · 같은 로그인에서 두 번은 안 함
   if (boot) {
     await bootLaunch({ monitor, events }).catch((e) => events.append({ kind: 'restart', level: 'warn', action: '띄우기 실패', text: String(e && e.code ? e.code : 'error') }));
   }
 
-  const timer = setInterval(() => {
-    monitor.tick().catch((e) => {
-      console.error('[tick]', e && e.stack ? e.stack : e);
-      events.append({ kind: 'system', level: 'warn', action: '점검 실패', text: String(e && e.code ? e.code : 'error') });
-    });
-  }, cfg.tickSec * 1000);
+  const fails = tickFailures(events);
+  const timer = setInterval(() => monitor.tick().then(fails.ok, fails.fail), cfg.tickSec * 1000);
   // 세션 목록 폴더가 바뀌면 바로 점검한다 (세션이 뜸 · 끝남 · 작업 중 · 쉼) — 주기는 그 밖의 것과 못 지켜볼 때를 맡는다
-  const unwatch = watchSessions(cfg.claudeHome, () => monitor.kick());
+  const unwatch = sys.watchSessions(cfg.claudeHome, () => monitor.kick());
 
   let stopping = false;
-  let parentWatch = null;
-  const stop = (sig) => {
+  const onSignal = new Map(SIGNALS.map((sig) => [sig, () => stop(sig)]));
+  const stop = (why) => {
     if (stopping) return;
     stopping = true;
     clearInterval(timer);
     unwatch();
     monitor.pacer.stop();
+    // 상태를 한 번 쓴다 — 기록을 읽은 자리는 15초에 한 번만 써서, 다시 띄우면 그사이의 줄(한도 · 압축)을 또 처리했다 (로그 · 알림 두 번 · 2026-12-02)
+    //   여기(트레이 · 신호 · 부모 끝남)를 거치지 않고 프로세스째 끝나는 길(처리 못 한 오류 · 프로세스를 바로 끔)에서는 쓰지 못한다
+    monitor.save();
     res.stop(); // 띄워 둔 PowerShell 은 입력이 닫히면 스스로 끝난다
+    pc.stop();
     focusServer.close();
     if (parentWatch) clearInterval(parentWatch);
-    events.append({ kind: 'system', action: '종료', text: sig });
+    for (const [sig, fn] of onSignal) sys.signals.off(sig, fn);
+    events.append({ kind: 'system', action: '종료', text: why });
     server.close();
     release();
-    setTimeout(() => process.exit(0), 300).unref();
+    setTimeout(() => sys.exit(0), 300).unref();
   };
   stopRef = stop;
-  for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) process.on(sig, () => stop(sig));
-  parentWatch = watchParent((ppid) => stop(`부모 ${ppid} 끝남`));
+  for (const [sig, fn] of onSignal) sys.signals.on(sig, fn);
   return { server, monitor, events, stop };
+}
+
+/** 로그 파일: 붙여 쓰다가 max 를 넘으면 .1 로 밀어내고 새로 연다
+ *  (2026-12-02 · 전에는 뜰 때만 봐서, 같은 실패가 이어지면 다시 띄울 때까지 커졌다) */
+function openLog(file, { max = 1024 * 1024 } = {}) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  let size = 0;
+  try {
+    size = fs.statSync(file).size;
+  } catch {
+    // 없으면 새로
+  }
+  let stream = null;
+  const roll = () => {
+    if (stream) stream.end(); // 남은 것은 밀어낸 파일로 마저 써진다
+    stream = null;
+    try {
+      fs.renameSync(file, `${file}.1`);
+    } catch {
+      // 못 밀면 그대로 붙인다 (다음 max 에 다시)
+    }
+    size = 0;
+  };
+  if (size > max) roll();
+  return {
+    write(text, cb) {
+      if (size > max) roll();
+      if (!stream) stream = fs.createWriteStream(file, { flags: 'a' });
+      size += Buffer.byteLength(text);
+      return stream.write(text, cb);
+    },
+    close(cb = () => {}) {
+      if (stream) stream.end(cb);
+      else cb();
+      stream = null;
+    },
+  };
 }
 
 /** --log <파일>: 창 없이(conhost --headless) 돌 때 출력을 파일로 (1MB 넘으면 .1 로 밀어냄) · 처리 안 된 오류는 남기고 끝낸다 (작업 스케줄러가 다시 띄움) */
 function setupLog(file) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  try {
-    if (fs.statSync(file).size > 1024 * 1024) fs.renameSync(file, `${file}.1`);
-  } catch {
-    // 없으면 새로
-  }
-  const stream = fs.createWriteStream(file, { flags: 'a' });
-  const line = (lvl) => (...a) => stream.write(`${new Date().toISOString()} ${lvl} ${a.map((x) => (x instanceof Error ? x.stack : typeof x === 'string' ? x : JSON.stringify(x))).join(' ')}\n`);
+  const log = openLog(file);
+  const line = (lvl) => (...a) => log.write(`${new Date().toISOString()} ${lvl} ${a.map((x) => (x instanceof Error ? x.stack : typeof x === 'string' ? x : JSON.stringify(x))).join(' ')}\n`);
   console.log = line('info');
   console.error = line('error');
   process.on('uncaughtException', (e) => {
-    stream.write(`${new Date().toISOString()} fatal ${e && e.stack ? e.stack : e}\n`, () => process.exit(1));
+    log.write(`${new Date().toISOString()} fatal ${e && e.stack ? e.stack : e}\n`, () => process.exit(1));
   });
   process.on('unhandledRejection', (e) => console.error('unhandledRejection', e));
 }
@@ -227,10 +334,12 @@ async function main(argv = process.argv) {
     await start(cfg, { boot: argv.includes('--boot') });
   } catch (e) {
     console.error(e && e.message ? e.message : e);
+    // 확실히 끝낸다 (작업 스케줄러가 「끝남」으로 보고 다시 띄운다) — 띄운 것은 start 가 거뒀다 · 로그가 써질 틈만 둔다
     process.exitCode = 1;
+    setTimeout(() => process.exit(1), 1000).unref();
   }
 }
 
 if (require.main === module) main();
 
-module.exports = { main, start, summary, logonId, bootLaunch, watchParent, acquireLock };
+module.exports = { main, start, summary, logonId, bootLaunch, watchParent, acquireLock, openLog, tickFailures };
