@@ -467,3 +467,50 @@ test('알림(push.js)의 실패 글자도 failText 한 길: 알림만의 뜻은 
   assert.ok(!/const failText =/.test(src), 'push.js 에 따로 둔 실패 글자 함수 — actions.js failText 로');
   assert.match(src, /import \{[^}]*\bfailText\b[^}]*\} from '\.\/actions\.js'/);
 });
+
+/* ───── 보내기가 연결 오류로 바로 실패해도 「응답 없음」 (리뷰 2026-12-02 3절의 남은 것) ───── */
+
+test('보내기가 연결이 끊겨 바로 실패해도(fetch TypeError) 「… · 응답 없음」 · 창을 닫는다 — 서버에 닿았을 수 있다 (전에는 「… 안 함」이라 다시 눌러 두 번 돌 수 있었다)', async () => {
+  const Api = await load('api.js');
+  reply = () => Promise.reject(new TypeError('Failed to fetch'));
+  assert.deepEqual(await Api.postJson('api/x', {}), { ok: false, status: 0, body: { error: '응답 없음' } });
+  allIdle();
+  A.confirmRestart('sm');
+  await S.ui.layer.run();
+  assert.equal(toastText(), '세션 재시작 · session_manager · 응답 없음');
+  assert.equal(S.ui.layer, null, '창을 닫는다');
+  // act 에 넘긴 보내기가 던져도 답이 없는 것과 같다
+  await A.act(Promise.reject(new Error('x')), '전체 설정', '전체 설정 안 함');
+  assert.equal(toastText(), '전체 설정 · 응답 없음');
+  // Fable 복귀 (act 를 거치지 않는 길)
+  S.data.status.mode.mode = 'opus';
+  A.confirmMode('fable');
+  await S.ui.layer.run();
+  assert.equal(toastText(), '복귀 · Fable · 응답 없음');
+});
+
+test('알림 끄기: 서버에서 이 기기를 빼는 보내기에 답이 없으면 이 기기는 그대로 둔다 (앱 연결을 끊지 않는다) · 답이 오면 끈다', async () => {
+  const P = await load('push.js');
+  const keep = { ...S.ui.push };
+  let off = 0;
+  globalThis.csmApp = { state: () => '{"enabled":true}', id: () => 'a1b2c3d4e5f6', version: () => '1.2.4', disable: () => off++ };
+  try {
+    Object.assign(S.ui.push, { app: true, supported: true, id: 'a1b2c3d4e5f6', busy: false }); // 꾸민 상태의 앱 기기
+    reply = () => Promise.reject(new TypeError('Failed to fetch'));
+    P.togglePush();
+    await tick();
+    await tick();
+    assert.equal(toastText(), '알림 끄기 · 응답 없음');
+    assert.equal(off, 0, '답이 없는데 앱 연결을 끊었다');
+    assert.equal(S.ui.push.busy, false);
+    reply = () => ({ status: 200, body: { ok: true } });
+    P.togglePush();
+    await tick();
+    await tick();
+    assert.equal(off, 1);
+    assert.equal(toastText(), '알림 · 끔');
+  } finally {
+    delete globalThis.csmApp;
+    Object.assign(S.ui.push, keep);
+  }
+});

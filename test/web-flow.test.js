@@ -299,6 +299,16 @@ test('보내는 중에 상태 읽기가 끊기면 그만 기다린다 — 「응
   assert.equal((await slow).ok, true);
 });
 
+test('보내기가 연결이 끊겨 바로 실패해도(fetch TypeError) 「응답 없음」 — 서버에 닿았을 수 있다 · 그 밖의 던짐은 그대로 던진다', async () => {
+  fresh();
+  const sent = A.postJson('api/slots/sm/restart', { confirm: true, now: true });
+  calls.find((c) => c.method === 'POST').fail(new TypeError('Failed to fetch'));
+  assert.deepEqual(await sent, { ok: false, status: 0, body: { error: '응답 없음' } });
+  const odd = A.postJson('api/slots/sm/restart', { confirm: true, now: true });
+  calls.filter((c) => c.method === 'POST')[1].fail(new Error('다른 까닭'));
+  await assert.rejects(odd, /다른 까닭/);
+});
+
 test('보내기 전에 출발해 멎어 있던 읽기가 실패해도 그 뒤에 보낸 것은 끊지 않는다 — 그 뒤에 출발한 읽기까지 실패해야 (2차 리뷰 — 재시작이 「실패」로 보이고 다시 누르면 두 번 돌았다)', async () => {
   fresh();
   A.poll(); // 연결이 멎은 동안 출발한 읽기

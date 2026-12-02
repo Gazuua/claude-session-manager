@@ -47,12 +47,21 @@ async function enableApp() {
   }
 }
 
+/** 끄기 전에 서버의 기기 목록에서 이 기기를 뺀다 — 답이 없으면(status 0 · 서버에 닿았는지 모른다) 이 기기는 그대로 두고 false (다음 읽기가 스위치를 맞춘다) */
+async function leave() {
+  if (!ui.push.id) return true;
+  const r = await postJson('api/push', { action: 'unsubscribe', id: ui.push.id });
+  if (r.status !== 0) return true;
+  toast('알림 끄기 · 응답 없음');
+  return false;
+}
+
 async function disableApp() {
   const a = bridge();
   ui.push.busy = true;
   render(true);
   try {
-    if (ui.push.id) await postJson('api/push', { action: 'unsubscribe', id: ui.push.id });
+    if (!(await leave())) return;
     a.disable();
     syncApp();
     toast('알림 · 끔');
@@ -200,7 +209,7 @@ async function disablePush() {
   ui.push.busy = true;
   render(true);
   try {
-    if (ui.push.id) await postJson('api/push', { action: 'unsubscribe', id: ui.push.id });
+    if (!(await leave())) return;
     const sub = reg ? await reg.pushManager.getSubscription() : null;
     if (sub) await sub.unsubscribe();
     ui.push.id = null;

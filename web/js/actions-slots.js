@@ -158,7 +158,7 @@ export function dropOrder(from, to) {
   render(true);
   postJson('api/slots/order', { order: next })
     .then((r) => {
-      if (!r.ok) toast(failText('순서 안 바꿈')(r));
+      if (!r.ok) toast(r.status === 0 ? '순서 · 응답 없음' : failText('순서 안 바꿈')(r)); // 답이 없으면 바뀌었는지 모른다 (다시 읽은 목록이 맞춘다)
       return loadFolders();
     })
     .catch(() => {})

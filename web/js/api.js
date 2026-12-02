@@ -24,13 +24,16 @@ export async function getJson(url) {
 
 /** 보내기는 끝까지 기다린다 (Fable 복귀는 확인 질의를 기다린다 · 1분 넘게) — 다만 보낸 뒤에 출발한 상태 읽기가 끊기면 그만 기다리고 「응답 없음」
  *  (창이 「보내는 중」으로 굳어 닫히지 않던 것 · 리뷰 2026-12-02) — 서버는 했을 수 있어 보낸 쪽이 바로 다시 읽는다 (pollSoon)
- *  보내기 전에 출발해 멎어 있던 읽기의 실패로는 끊지 않는다 (그 뒤의 연결은 모른다 · 2차 리뷰 — 재시작이 「실패」로 보이고 다시 누르면 두 번 돌았다) */
+ *  보내기 전에 출발해 멎어 있던 읽기의 실패로는 끊지 않는다 (그 뒤의 연결은 모른다 · 2차 리뷰 — 재시작이 「실패」로 보이고 다시 누르면 두 번 돌았다)
+ *  연결이 끊겨 바로 실패한 것(fetch 의 TypeError)도 같다 — 보낸 것이 서버에 닿았을 수 있다 (2026-12-02 · 전에는 「… 안 함」)
+ *  → 답이 없으면 늘 { ok: false, status: 0, body: { error: '응답 없음' } } (act 가 「… · 응답 없음」으로 알린다) */
 export async function postJson(url, body) {
+  const payload = JSON.stringify(body || {});
   const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
   postAt = Date.now();
   if (ac) posts.set(ac, postAt);
   try {
-    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSM-Request': '1' }, body: JSON.stringify(body || {}), cache: 'no-store', credentials: 'same-origin', ...(ac ? { signal: ac.signal } : {}) });
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSM-Request': '1' }, body: payload, cache: 'no-store', credentials: 'same-origin', ...(ac ? { signal: ac.signal } : {}) });
     let j = null;
     try {
       j = await r.json();
@@ -39,7 +42,7 @@ export async function postJson(url, body) {
     }
     return { ok: r.ok, status: r.status, body: j || {} };
   } catch (e) {
-    if (ac && ac.signal.aborted) return { ok: false, status: 0, body: { error: '응답 없음' } };
+    if ((ac && ac.signal.aborted) || e instanceof TypeError) return { ok: false, status: 0, body: { error: '응답 없음' } };
     throw e;
   } finally {
     if (ac) posts.delete(ac);

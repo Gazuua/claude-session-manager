@@ -25,7 +25,8 @@ export const failText = (head, more = {}) => (r) => {
 
 /** 보내고 결과를 알린다 — 창이 열려 있으면 그동안 막고, 되면 닫는다 · fail 은 글자 또는 (응답) => 글자 (failText)
  *  답이 올 때는 보낸 창만 건드린다 — 그사이 사용자가 연 다른 창은 그대로 (webcode#1 2026-12-02)
- *  끊겨서 그만 기다린 것(status 0 · api.js)은 「실패」가 아니라 「okText · 응답 없음」 — 서버가 했을 수 있어 창을 닫고 바로 다시 읽는다 (다시 눌러 두 번 돌지 않게 · 2차 리뷰) */
+ *  답이 없는 것(status 0 — 끊겨서 그만 기다렸거나 연결이 끊겨 바로 실패 · api.js postJson · 보내기가 던져도 같다)은 「실패」가 아니라 「okText · 응답 없음」
+ *  — 서버가 했을 수 있어 창을 닫고 바로 다시 읽는다 (다시 눌러 두 번 돌지 않게 · 2차 리뷰 · 2026-12-02) */
 export async function act(promise, okText, fail) {
   const L0 = ui.layer;
   if (L0) {
@@ -36,7 +37,7 @@ export async function act(promise, okText, fail) {
   try {
     r = await promise;
   } catch {
-    r = { ok: false, body: {} };
+    r = { ok: false, status: 0, body: {} };
   }
   const mine = !!L0 && ui.layer === L0;
   if (L0) L0.busy = false;
@@ -242,11 +243,11 @@ export function confirmMode(target) {
       try {
         r = await postJson('api/mode', { target: 'fable', confirm: true, force: !!L.force });
       } catch {
-        r = { ok: false, body: {} };
+        r = { ok: false, status: 0, body: {} };
       }
       L.busy = false;
       if (r.ok || r.status === 0) {
-        // 끊겨서 그만 기다렸으면 「응답 없음」 (확인 질의를 기다리는 동안 끊기기 쉽다 · 서버가 했을 수 있다 — act 와 같다)
+        // 답이 없으면 「응답 없음」 (확인 질의를 기다리는 동안 끊기기 쉽다 · 서버가 했을 수 있다 — act 와 같다)
         if (ui.layer === L) closeLayer();
         toast(r.ok ? '복귀 · Fable' : '복귀 · Fable · 응답 없음');
       } else if (r.body && r.body.probe && !L.force) {
