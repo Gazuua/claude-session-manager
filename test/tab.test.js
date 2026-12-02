@@ -381,6 +381,37 @@ test('셸 탭: 데몬이 연결만 받고 답을 못 해도 claude 를 끝내면
   assert.ok(held.filter((u) => u === '/internal/report').length >= 2, 'claude 끝남 · 이 프로그램 끝남을 알리려 했다');
 });
 
+test('claudePath 가 .cmd 면 띄우지 않고 까닭을 남긴다 (전에는 「claude 실행 실패: EINVAL」 · 2026-12-02 리뷰)', { timeout: 60000 }, async (t) => {
+  const ctx = setup(t, { plan: 'exit:0', withDaemon: false });
+  ensureToken(ctx.cfg.dataDir);
+  const cmd = path.join(ctx.root, 'npm', 'claude.cmd');
+  fs.mkdirSync(path.dirname(cmd));
+  fs.writeFileSync(cmd, '@echo off\r\nexit /b 0\r\n');
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    let s = '';
+    req.on('data', (d) => (s += d));
+    req.on('end', () => {
+      const b = JSON.parse(s || '{}');
+      seen.push([req.url, b.phase || b.event]);
+      const plan = req.url === '/internal/launch' && b.phase === 'start' ? { action: 'run', claudePath: cmd, args: [], cwd: path.join(ctx.cfg.workspace, 's1'), title: 's1' } : { action: 'prompt' };
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(req.url === '/internal/launch' ? plan : {}));
+    });
+  });
+  await new Promise((r) => server.listen(ctx.cfg.port, '127.0.0.1', r));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const tab = startTab(ctx, ['--shell', '--phase', 'start']);
+  assert.equal(await tab.exited, 0);
+  assert.match(tab.out(), /세션 매니저 · claude 실행 실패: claudePath 는 claude\.exe 경로 \(\.cmd · \.bat · \.ps1 안 됨\)/);
+  assert.doesNotMatch(tab.out(), /EINVAL/);
+  assert.ok(seen.some(([u, e]) => u === '/internal/report' && e === 'claude-exit'), '데몬에 끝남을 알린다');
+  assert.ok(!seen.some(([, e]) => e === 'claude-start'), '띄우지 않았다');
+});
+
 /* ───── 실제 PowerShell 7: 창 없는 콘솔(conhost --headless)에 셸 탭을 그대로 띄운다 (WT · 세션은 건드리지 않음) ───── */
 const WIN = process.platform === 'win32';
 const PWSH = WIN ? resolveTabShell(loadDefaults()) : null;

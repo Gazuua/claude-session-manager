@@ -11,7 +11,7 @@
 const http = require('node:http');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { loadConfig, resolveConfigPath } = require('../src/config.js');
+const { loadConfig, resolveConfigPath, isScriptPath } = require('../src/config.js');
 const { readToken, readJson } = require('../src/lib/store.js');
 const { planFor } = require('../src/claude/launchplan.js');
 const { launchText } = require('../src/claude/launchspec.js');
@@ -175,6 +175,8 @@ function resetTerminal(title) {
 /** claude 를 같은 콘솔에서 실행하고 끝날 때까지 기다린다. onSpawn(pid) 은 뜨자마자 한 번
  *  환경 변수: 세션 전용 변수는 빼고 (lib/env.js) · PATH 는 띄울 때마다 최신으로 (win/env-path.js — 이 래퍼가 뜬 뒤 설치한 도구도 보이게) */
 async function runClaude(plan, onSpawn) {
+  // .cmd · .bat · .ps1 은 셸 없이 못 띄운다 — 띄우지 않고 까닭을 남긴다 (전에는 「EINVAL」 한 마디 · 확장자 없는 값은 Windows 가 .exe 를 찾아 그대로)
+  if (isScriptPath(plan.claudePath)) return { code: -1, ms: 0, error: 'claudePath 는 claude.exe 경로 (.cmd · .bat · .ps1 안 됨)' };
   const base = await withFreshPath(cleanEnv(process.env));
   // 탭 제목은 계획이 정한다 (설정 tabTitle) — 물려받은 값은 뺀다 (WT 는 wt.exe 를 부른 쪽의 환경 변수를 새 탭에 넘긴다 · FINDINGS 10.16)
   for (const k of Object.keys(base)) if (/^CLAUDE_CODE_DISABLE_TERMINAL_TITLE$/i.test(k)) delete base[k];
