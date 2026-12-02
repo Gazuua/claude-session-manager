@@ -10,16 +10,18 @@ const { makeMonitor } = require('./kit.js');
 const WS = 'C:\\w';
 const T0 = Date.parse('2026-11-12T00:00:00Z');
 
-/** 프로세스 표: claude ← cmd /k claude --continue ← WindowsTerminal (실제 기존 탭 모양 · FINDINGS 10.15) */
+/** 프로세스 표: claude ← cmd /k claude --continue ← WindowsTerminal (실제 기존 탭 모양 · FINDINGS 10.15)
+ *  시작 시각도 실제 차례대로: WT → cmd · PowerShell → claude */
+const CLAUDE_START = (pid) => `13438800000000${1000 + pid}`;
 function procTable(over = {}) {
   const t = new Map([
-    [11, { start: '134388000000000011', name: 'claude', ppid: 501 }],
-    [12, { start: '134388000000000012', name: 'claude', ppid: 502 }],
-    [13, { start: '134388000000000013', name: 'claude', ppid: 503 }],
+    [11, { start: CLAUDE_START(11), name: 'claude', ppid: 501 }],
+    [12, { start: CLAUDE_START(12), name: 'claude', ppid: 502 }],
+    [13, { start: CLAUDE_START(13), name: 'claude', ppid: 503 }],
     [501, { start: '134388000000000501', name: 'cmd', ppid: 900, cmdline: 'cmd /k claude --continue' }],
     [502, { start: '134388000000000502', name: 'cmd', ppid: 900, cmdline: 'cmd /k claude --continue' }],
     [503, { start: '134388000000000503', name: 'powershell', ppid: 900, cmdline: 'powershell.exe' }],
-    [900, { start: '134388000000000900', name: 'WindowsTerminal', ppid: 4 }],
+    [900, { start: '134388000000000100', name: 'WindowsTerminal', ppid: 4 }],
   ]);
   for (const [k, v] of Object.entries(over)) t.set(Number(k), { ...t.get(Number(k)), ...v });
   return t;
@@ -47,7 +49,7 @@ function setup(t, { dryRun = false, table = procTable(), busy = [], zeroFails = 
   });
   const sid = { a: uuid(), b: uuid(), c: uuid() };
   for (const [i, id] of ['a', 'b', 'c'].entries())
-    sessionFile(w.home, { pid: 11 + i, sessionId: sid[id], cwd: path.join(WS, id), status: busy.includes(id) ? 'busy' : 'idle', startedAt: T0 - 3600e3, procStart: `1343880000000000${11 + i}` });
+    sessionFile(w.home, { pid: 11 + i, sessionId: sid[id], cwd: path.join(WS, id), status: busy.includes(id) ? 'busy' : 'idle', startedAt: T0 - 3600e3, procStart: CLAUDE_START(11 + i) });
   return { cfg: w.cfg, mon: w.mon, events: w.events, kills: w.calls.kills, zeros: w.calls.zeros, launches: w.calls.launches, sid, setNow: w.setNow, table, home: w.home };
 }
 
@@ -73,6 +75,9 @@ test('끌 대상: cmd 명령줄이 다르거나 · 래퍼(node) 탭이거나 · 
     [{ 501: { name: 'node', cmdline: 'node tab.js' } }, '부모 node'],
     [{ 900: { name: 'Code' } }, 'WT 탭 아님'],
     [{ 11: { start: '134388000000000099' } }, '시작 시각 다름'],
+    // pid 재사용: claude 의 부모(cmd)가 먼저 끝나고 그 pid 를 다른 탭의 cmd 가 받음 · WT 도 같다 (2026-12-02 리뷰)
+    [{ 501: { start: '134388000000002000' } }, '부모 다름 · 늦게 뜸'],
+    [{ 900: { start: '134388000000000600' } }, 'WT 탭 아님 · 늦게 뜸'],
   ]) {
     const s = setup(t, { table: procTable(over) });
     await s.mon.tick();

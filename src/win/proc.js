@@ -53,8 +53,24 @@ function parseQuery(out) {
   return m;
 }
 
+/** 시작 시각(FILETIME 글자) → µs 까지의 BigInt · 모르면 null
+ *  프로세스 표(CIM CreationDate)는 µs 에서 잘려 끝자리가 0 이고 조회(Get-Process StartTime)는 100ns 까지다
+ *  (같은 프로세스가 표 134406405636439840 · 조회 134406405636439847 — 열에 아홉이 다르다 · 2026-12-02 리뷰)
+ *  → 둘을 견주거나 앞뒤를 볼 때는 이것으로 µs 에 맞춘다 */
+function startUs(ft) {
+  return typeof ft === 'string' && /^\d{10,20}$/.test(ft) ? BigInt(ft) / 10n : null;
+}
+
+/** 자식이 부모보다 먼저 떴다 = 그 부모의 자식이 아니다 (부모가 끝난 뒤 그 pid 를 다시 쓴 프로세스 · lib/proctree.js 와 같은 규칙)
+ *  시작 시각을 모르면 false (가르지 않는다) */
+function startedBefore(child, parent) {
+  const c = startUs(child && child.start);
+  const p = startUs(parent && parent.start);
+  return c !== null && p !== null && c < p;
+}
+
 /** 프로세스 표 전체 (pid → 이름 · 부모 · 명령줄 · 시작 시각 ms) — 백그라운드 셸 찾기용 (shells.js · 읽기만)
- *  명령줄은 base64(UTF-8) 로 받는다 (탭 · 줄바꿈) */
+ *  명령줄은 base64(UTF-8) 로 받는다 (탭 · 줄바꿈) · 시작 시각은 µs 까지다 (startUs) */
 function processTable({ timeoutMs = 20000, run = runPowerShell } = {}) {
   const script = [
     '$ErrorActionPreference = "SilentlyContinue"',
@@ -114,4 +130,4 @@ function runPowerShell(script, timeoutMs, env = process.env) {
   });
 }
 
-module.exports = { pidExists, queryProcesses, parseQuery, processTable, parseTable, runPowerShell, ps51Env, POWERSHELL };
+module.exports = { pidExists, queryProcesses, parseQuery, processTable, parseTable, startUs, startedBefore, runPowerShell, ps51Env, POWERSHELL };

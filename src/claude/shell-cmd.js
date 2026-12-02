@@ -5,6 +5,8 @@
  * - PowerShell 도구: cmd.exe → powershell.exe 가 명령을 환경 변수로 받고 바로 지운다 → 명령줄로는 안 보임 → 그 아래에서 도는 프로그램
  * - 비밀이 섞일 수 있어 가린다 (토큰 · 비밀번호 · 키 · 인증 헤더 · 긴 무작위 글자) · 경로는 끝 이름만 · 120자까지 */
 
+const { startedBefore } = require('../win/proc.js');
+
 const SHELL_RE = /^(bash|sh|zsh|dash|cmd|powershell|pwsh)(\.exe)?$/i;
 const SKIP_RE = /^(conhost|openconsole)(\.exe)?$/i;
 const MAX = 120;
@@ -75,12 +77,13 @@ function describeScript(script) {
 /**
  * claude 아래의 백그라운드 셸들
  * @param {number} claudePid
- * @param {Map<number, {name: string, ppid: number|null, cmdline?: string, startMs?: number}>} table 프로세스 표 (proc.processTable)
+ * @param {Map<number, {name: string, ppid: number|null, cmdline?: string, start?: string|null, startMs?: number}>} table 프로세스 표 (proc.processTable)
  * @returns {{pid: number, start: string|null, shell: string, what: string, since: number|null}[]}
  */
 function shellTasks(claudePid, table) {
   const kids = new Map();
   for (const [pid, p] of table) {
+    if (startedBefore(p, table.get(p.ppid))) continue; // 부모보다 먼저 떴다 = 끝난 부모의 pid 를 다시 쓴 남의 자식 (2026-12-02 리뷰)
     if (!kids.has(p.ppid)) kids.set(p.ppid, []);
     kids.get(p.ppid).push(pid);
   }

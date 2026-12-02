@@ -1,13 +1,14 @@
 'use strict';
 /* 프로세스 끄기 — 이 데몬에서 프로세스를 끄는 곳은 여기 하나뿐이다 (test/safety.test.js 가 지킨다 · SPEC 8 · 수용 기준 A8)
  * - 끄기 전 확인: 관리 슬롯의 것인지 (세션 목록 pid · 실제 시작 시각 · cwd = 슬롯 폴더 · 이름 · 부모) — 하나라도 다르면 끄지 않는다
+ *   부모는 pid 만 보지 않는다: 자식보다 늦게 뜬 「부모」는 끝난 부모의 pid 를 다시 쓴 남이다 (startedBefore · 2026-12-02 리뷰)
  *   · verifyTarget       래퍼 탭의 claude (재시작 · 빼기)
  *   · verifyLegacyTarget 래퍼 없이 뜬 기존 탭 (교체 · SPEC 11)
  *   · verifyShell        세션의 백그라운드 셸 (대시보드 셸 종료 · SPEC 18)
  * - 끄는 방법: taskkill /PID <pid> /T /F (하위 프로세스도 같이 · 의도된 동작)
  *   예외 하나: 기존 탭 교체에서 「cmd /k claude」 탭의 cmd 는 종료 코드 0 으로 (exitZero · 탭이 닫히게 · FINDINGS 10.16) */
 const { execFile } = require('node:child_process');
-const { queryProcesses, runPowerShell } = require('./proc.js');
+const { queryProcesses, runPowerShell, startUs, startedBefore } = require('./proc.js');
 const { readSessionFile } = require('../claude/registry.js');
 const { normDir } = require('../lib/paths.js');
 const { SHELL_RE } = require('../claude/shell-cmd.js');
@@ -44,7 +45,7 @@ async function verifyTarget({ cfg, slot, st, query = queryProcesses, readSession
     } catch {
       return { ok: false, why: '프로세스 확인 실패' };
     }
-    if (!sh || sh.start !== st.shellStart || !/^(pwsh|powershell)$/i.test(sh.name)) return { ok: false, why: '셸 다름' };
+    if (!sh || sh.start !== st.shellStart || !/^(pwsh|powershell)$/i.test(sh.name) || startedBefore(real, sh)) return { ok: false, why: '셸 다름' };
     return { ok: true, pid, sessionId: sess.sessionId, byHand: true };
   }
   return { ok: false, why: '부모 다름' };
@@ -70,11 +71,13 @@ async function verifyLegacyTarget({ cfg, slot, entry, query = queryProcesses, re
     if (!/^claude$/i.test(real.name)) return { ok: false, why: '이름 다름' };
     parent = real.ppid ? (await query([real.ppid], { cmdline: true })).get(real.ppid) : null;
     if (!parent) return { ok: false, why: '부모 없음' };
+    if (startedBefore(real, parent)) return { ok: false, why: '부모 다름 · 늦게 뜸' };
     grand = parent.ppid ? (await query([parent.ppid])).get(parent.ppid) : null;
   } catch {
     return { ok: false, why: '프로세스 확인 실패' };
   }
   if (!grand || !/^WindowsTerminal$/i.test(grand.name)) return { ok: false, why: 'WT 탭 아님' };
+  if (startedBefore(parent, grand)) return { ok: false, why: 'WT 탭 아님 · 늦게 뜸' };
   if (/^cmd$/i.test(parent.name)) {
     if (!/^\s*"?cmd(\.exe)?"?\s+\/k\s+claude\b/i.test(parent.cmdline || '')) return { ok: false, why: 'cmd 명령줄 다름' };
     return { ok: true, killPid: real.ppid, killStart: parent.start, kind: 'cmd', claudePid: entry.pid, sessionId: sess.sessionId };
@@ -86,7 +89,8 @@ async function verifyLegacyTarget({ cfg, slot, entry, query = queryProcesses, re
 /** 백그라운드 셸 끄기 전 확인 (대시보드 「셸 종료」 · SPEC 18 · 사용자 요청 2026-11-12)
  *  관리 슬롯 세션의 일부만 끈다: 그 슬롯의 claude 바로 아래 셸과 그 아래
  *  claude: 세션 목록 pid · 시작 시각(procStart) · cwd = 슬롯 폴더 · 대화형 · 이름 claude
- *  셸: 지금 프로세스 표에서 pid 가 있고 · 실제 시작 시각 = 화면에 보낸 값(pid 재사용 막기) · 셸 프로그램 · 부모 = 그 claude */
+ *  셸: 지금 프로세스 표에서 pid 가 있고 · 실제 시작 시각 = 화면에 보낸 값(pid 재사용 막기) · 셸 프로그램 · 부모 = 그 claude (그보다 늦게 뜸)
+ *  화면에 보낸 시작 시각은 프로세스 표 것이라 µs 까지다 → µs 로 맞춰 견준다 (startUs · 100ns 째로 견주면 열에 아홉이 「다름」이었다) */
 async function verifyShell({ cfg, slot, entry, pid, start, query = queryProcesses, readSession = readSessionFile }) {
   if (!entry || !Number.isInteger(entry.pid)) return { ok: false, why: '세션 없음' };
   if (!Number.isInteger(pid) || pid <= 4 || pid === entry.pid) return { ok: false, why: 'pid' };
@@ -105,9 +109,10 @@ async function verifyShell({ cfg, slot, entry, pid, start, query = queryProcesse
   if (!c || c.start !== sess.procStart || !/^claude$/i.test(c.name)) return { ok: false, why: 'claude 다름' };
   const s = m.get(pid);
   if (!s) return { ok: false, why: '이미 끝남' };
-  if (s.start !== start) return { ok: false, why: '시작 시각 다름' };
+  if (startUs(s.start) === null || startUs(s.start) !== startUs(start)) return { ok: false, why: '시작 시각 다름' };
   if (!SHELL_RE.test(s.name)) return { ok: false, why: '셸 아님' };
   if (s.ppid !== entry.pid) return { ok: false, why: '부모 다름' };
+  if (startedBefore(s, c)) return { ok: false, why: '부모 다름 · 먼저 뜸' };
   return { ok: true, pid, claudePid: entry.pid };
 }
 

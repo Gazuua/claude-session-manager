@@ -411,13 +411,15 @@ test('손으로 띄운 claude (부모 = 그 탭의 셸): 그 슬롯의 세션으
 test('끌 대상 확인: 손으로 띄운 claude 는 부모가 등록된 셸일 때만 — 셸의 시작 시각 · 이름까지 다시 본다 (A8)', async () => {
   const cfg = buildConfig({ workspace: 'C:\\w' });
   const slot = { id: 'a', title: 'a', dir: 'a' };
-  const sess = { pid: 100, sessionId: 'sid-1', cwd: 'C:\\w\\a', procStart: '555', entrypoint: 'cli' };
+  const sess = { pid: 100, sessionId: 'sid-1', cwd: 'C:\\w\\a', procStart: '134389000000005557', entrypoint: 'cli' };
   const run = (st, table) => verifyTarget({ cfg, slot, st, query: async (pids) => new Map(pids.filter((p) => table[p]).map((p) => [p, table[p]])), readSession: () => sess });
-  const claude = { start: '555', name: 'claude', ppid: 300 };
-  const shell = { start: '777', name: 'pwsh', ppid: 1 };
-  const st = { claudePid: 100, shellPid: 300, shellStart: '777' };
+  const claude = { start: '134389000000005557', name: 'claude', ppid: 300 };
+  const shell = { start: '134389000000003337', name: 'pwsh', ppid: 1 };
+  const st = { claudePid: 100, shellPid: 300, shellStart: '134389000000003337' };
   assert.deepEqual(await run(st, { 100: claude, 300: shell }), { ok: true, pid: 100, sessionId: 'sid-1', byHand: true });
-  assert.equal((await run(st, { 100: claude, 300: { ...shell, start: '778' } })).why, '셸 다름', '그 pid 가 다른 프로세스가 됐다');
+  assert.equal((await run(st, { 100: claude, 300: { ...shell, start: '134389000000003338' } })).why, '셸 다름', '그 pid 가 다른 프로세스가 됐다');
+  const late = { ...shell, start: '134389000000007777' };
+  assert.equal((await run({ ...st, shellStart: late.start }, { 100: claude, 300: late })).why, '셸 다름', 'claude 보다 늦게 뜬 셸 = claude 의 옛 부모 pid 를 다시 쓴 셸 (2026-12-02 리뷰)');
   assert.equal((await run(st, { 100: claude, 300: { ...shell, name: 'cmd' } })).why, '셸 다름');
   assert.equal((await run(st, { 100: claude })).why, '셸 다름', '셸이 없다');
   assert.equal((await run(st, { 100: { ...claude, ppid: 301 }, 300: shell })).why, '부모 다름', '다른 탭 · 다른 곳에서 띄운 claude');
