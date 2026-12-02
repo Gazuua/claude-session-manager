@@ -85,7 +85,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `win/env-path.js` | 최신 PATH: claude 를 띄울 때마다 레지스트리의 시스템 · 사용자 PATH 를 다시 읽는다 |
 
 ### engine/ — 감시 · 판단 · 동작
-`engine/monitor.js`가 점검 한 번을 차례대로 돌리고 기능 모듈을 묶는다. 기능 모듈은 monitor 객체(`m`)의 `cfg · slots · state · events`를 같이 쓴다 (점검은 한 번에 하나 — 겹쳐 돌지 않는다). 끄기 · 프로세스 조회 · 세션 파일 읽기는 감시가 받은 바깥 함수(`killFn · endZeroFn · procQuery · procTable · readSession` — 시험은 `test/kit.js` 의 가짜)를 바로 쓴다.
+`engine/monitor.js`가 점검 한 번을 차례대로 돌리고 기능 모듈을 묶는다. 기능 모듈은 monitor 객체(`m`)의 `cfg · slots · state · events`를 같이 쓴다 (점검은 한 번에 하나 — 겹쳐 돌지 않는다). 끄기 · 프로세스 조회 · 세션 파일 읽기는 감시가 받은 바깥 함수(`killFn · endZeroFn · procQuery · procTable · readSession` — 시험은 `test/kit.js` 의 가짜)를 바로 쓴다. 모듈마다 `m` 의 무엇을 쓰는지는 생성자 주석에 (`test/engine-deps.test.js` 가 코드와 맞춰 본다). 모듈 사이 호출(`m.restarter` · `m.mode` …)에 고리는 없다 — 기록 → 모드 → 사용량 · 멈춤 → 기록 · 장애는 한 방향이다.
 | 파일 | 하는 일 |
 |---|---|
 | `engine/monitor.js` | 점검 한 번을 차례대로 (단계마다 `guard` — 던지면 경고 한 번 · 점검은 이어 간다) · 기능 모듈 묶기 · 경고 한 번(`warnOnce`) — 풀린 것이 보이는 것(세션 겹침 · 세션 목록 · 기록 읽기 · 상태 저장 · 셸 확인 · git 상태 · 알림 읽기 · 저장)은 풀리면 지워(`clearWarns`) 다시 생기면 다시 남긴다 · 형식 경고 · 오류 글자는 데몬이 뜬 동안 한 번 |

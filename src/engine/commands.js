@@ -17,7 +17,7 @@ const commandable = (v, t, acct) => v.running && v.wrapper && !['check', 'off'].
 const cmdsFor = (v, t = Date.now(), acct = {}) => (commandable(v, t, acct) ? Object.keys(CMDS).filter((k) => CMDS[k].ok(v)) : []);
 
 class Commands {
-  /** m: 감시(monitor) — slots · state · cfg · events · procQuery · sendInputFn · tick · viewById · snap · kick */
+  /** m: 감시(monitor) — slots · state · cfg · events · now · procQuery · sendInputFn · tick · viewById · snap · kick */
   constructor(m) {
     this.m = m;
     this.inflight = new Set(); // 보내는 중인 「슬롯|명령」 — 끝날 때까지 같은 것은 받지 않는다

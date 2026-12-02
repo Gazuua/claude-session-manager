@@ -6,7 +6,8 @@ const { cmpVer } = require('../claude/releases.js');
 const UPDATE_CHECK_MS = 3 * 3_600_000; // 최신 버전 확인 간격
 
 class UpdateManager {
-  /** m: 감시(monitor) · fns: claude/releases.js 의 함수들 (데몬만 넘긴다 — 없으면 이 기능은 꺼짐 · 테스트는 가짜) */
+  /** m: 감시(monitor) — cfg · events · now · kick · snap · restarter(옛 버전 세션 재시작)
+   *  fns: claude/releases.js 의 함수들 (데몬만 넘긴다 — 없으면 이 기능은 꺼짐 · 테스트는 가짜) */
   constructor(m, fns) {
     this.m = m;
     this.fns = fns;

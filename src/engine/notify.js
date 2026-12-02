@@ -65,7 +65,8 @@ function groupOf(rec) {
 }
 
 class Notifier {
-  /** m: 감시(monitor) · send: lib/webpush.js 의 sendPush (데몬만 넘긴다 — 없으면 기능 꺼짐 · 시험은 가짜) */
+  /** m: 감시(monitor) — cfg · slots · events · now · snap · warnOnce · clearWarns
+   *  send: lib/webpush.js 의 sendPush (데몬만 넘긴다 — 없으면 기능 꺼짐 · 시험은 가짜) */
   constructor(m, send) {
     this.m = m;
     this.send = send;

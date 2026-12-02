@@ -46,7 +46,8 @@ function mergeUsage(prev, next, t) {
 }
 
 class UsageWatch {
-  /** read: 시험이 바꿔 끼운다 */
+  /** m: 감시(monitor) — cfg · state · events · save · warnOnce
+   *  read: 시험이 바꿔 끼운다 (claude/usage.js readUsage) */
   constructor(m, read = readUsage) {
     this.m = m;
     this.read = read;

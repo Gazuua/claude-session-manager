@@ -18,7 +18,7 @@ const STEP_MS = 500; // 그동안 살펴보는 간격
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 class Recreate {
-  /** m: 감시(monitor) — cfg · slots · state · events · now · save · kick · snap · launch · procQuery · restarter · cutover · regErrors */
+  /** m: 감시(monitor) — cfg · slots · state · events · now · save · kick · snap · launch · procQuery · readSession · killFn · restarter(대기열이 비었나) · cutover · nudger · regErrors */
   constructor(m, { exists = pidExists, wait = sleep } = {}) {
     this.m = m;
     this.exists = exists; // 프로세스가 있는지 (시험은 가짜)

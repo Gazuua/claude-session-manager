@@ -21,7 +21,7 @@ const SHELL_NAME_RE = /^(pwsh|powershell)$/i;
 const isPid = (v) => Number.isInteger(v) && v > 0;
 
 class Wrappers {
-  /** m: 감시(monitor) — cfg · slots · state · events · now · save · procQuery */
+  /** m: 감시(monitor) — cfg · slots · state · events · now · save · kick · procQuery · launchedAt */
   constructor(m) {
     this.m = m;
     this.shellAsked = new Map(); // 슬롯 → 셸을 다시 찾아 본 래퍼 pid (retryAdopt)

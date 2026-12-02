@@ -16,7 +16,8 @@ const AUTH_RE = /auth|login|oauth|token|unauthori[sz]ed|\b401\b/i;
 const authError = (r) => !!r && r.k === 'err' && (AUTH_RE.test(r.apiError || '') || AUTH_RE.test(r.error || ''));
 
 class LoginWatch {
-  /** m: 감시(monitor) · fn: claude/auth.js 의 authStatus (데몬만 넘긴다 — 없으면 기능 꺼짐 · 시험은 가짜) */
+  /** m: 감시(monitor) — cfg · state · events · now · save
+   *  fn: claude/auth.js 의 authStatus (데몬만 넘긴다 — 없으면 기능 꺼짐 · 시험은 가짜) */
   constructor(m, fn) {
     this.m = m;
     this.fn = fn;

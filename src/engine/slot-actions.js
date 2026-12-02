@@ -30,7 +30,8 @@ const IDLE_TEXT = { on: '20만부터', '100k': '10만부터', off: '끔' }; // �
 const idleOf = (ac) => normAc(ac).idle;
 
 class SlotActions {
-  /** m: 감시(monitor) — cfg · slots(바꾸면 다시 넣는다) · state · events · now · save · kick · tick · snap · viewById · launch · procQuery · restarter */
+  /** m: 감시(monitor) — cfg · slots(바꾸면 다시 넣는다) · state · events · now · save · kick · tick · snap · viewById · launch · restarter · mode(전체 모델) · nudger(빼기)
+   *  (빼기의 세션 끄기 · 쉬는지 다시 보기는 slot-power.js 함수에 m 을 넘긴다) */
   constructor(m) {
     this.m = m;
   }

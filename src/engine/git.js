@@ -13,7 +13,8 @@ const { dayStart } = require('../lib/schedule.js');
 const EVERY_MS = 60_000;
 
 class GitWatch {
-  /** m: 감시(monitor) — cfg · slots · warnOnce · now · run: 시험용 (lib/git.js gitStatus 와 같은 모양) */
+  /** m: 감시(monitor) — cfg · slots · now · warnOnce · clearWarns
+   *  status · commits: 시험이 바꿔 끼운다 (lib/git.js gitStatus · gitTodayCommits 와 같은 모양) */
   constructor(m, { status = gitStatus, commits = gitTodayCommits } = {}) {
     this.m = m;
     this.status = status;

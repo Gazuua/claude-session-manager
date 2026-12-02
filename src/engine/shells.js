@@ -10,7 +10,7 @@ const { dur } = require('../lib/format.js');
 const SHELL_REQUERY_MS = 60_000; // 셸이 도는 동안 무엇이 도는지 다시 보는 간격
 
 class ShellWatch {
-  /** m: 감시(monitor) — slots · events · cfg · procTable · procQuery · restarter(끄기) · lastBySlot · now · kick · warnOnce */
+  /** m: 감시(monitor) — slots · events · cfg · procTable · procQuery · readSession · killFn · lastBySlot · now · kick · warnOnce · clearWarns */
   constructor(m) {
     this.m = m;
     this.state = new Map(); // slot → { since, queriedAt, text, pid(claude), tasks }

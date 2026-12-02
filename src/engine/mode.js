@@ -11,6 +11,8 @@ const { FAMILY_LABEL, MODE_KEYS, FALLBACK_KEYS } = require('../claude/models.js'
 const { resumeOnRestart, fallbackModel, fableBlocked, fableLimited, limitSeen, slotState } = require('./state.js');
 
 class ModeEngine {
+  /** monitor: 감시 — cfg · slots · state · events · now · save · kick · snap · syncSnapFlags · usage(손으로 복귀하면 사용량을 파일부터 다시)
+   *  probe: Fable 이 풀렸는지 확인 (claude/probe.js · 시험은 가짜) */
   constructor({ monitor, probe = (cfg) => probeFable(cfg) }) {
     this.m = monitor;
     this.probe = probe;

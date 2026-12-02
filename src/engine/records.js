@@ -21,7 +21,7 @@ const KEEP_TRANSCRIPT_STATE_MS = 14 * 24 * 3600 * 1000; // 끝난 세션의 읽�
 const COMPACT_CANCEL_MS = 10_000; // 시킨 압축: 작업 중이던 세션이 압축 흔적 없이 쉰 지 이만큼이면 탭에서 취소한 것 (끝난 압축은 쉴 즈음에 흔적이 적힌다 — 늦어도 0.25초 · FINDINGS 10.60)
 
 class Records {
-  /** m: 감시(monitor) — cfg · state · events · mode · warnOnce */
+  /** m: 감시(monitor) — cfg · state · events · now · warnOnce · wake · mode(Fable 한도) · outage(API 오류) · login(인증 오류) */
   constructor(m) {
     this.m = m;
     this.trackers = new Map(); // sessionId → TranscriptTracker

@@ -11,7 +11,7 @@
 const LOG_TEXT = { tool: '도구 실행', reply: '응답 없음' };
 
 class StallWatch {
-  /** m: 감시(monitor) — cfg · events · records */
+  /** m: 감시(monitor) — cfg · events · records(부속 에이전트 기록 시각) · outage(여러 세션이 같이 멈춤) */
   constructor(m) {
     this.m = m;
     this.told = new Map(); // slot id → 알린 움직임 시각 (같은 멈춤은 한 번만)
