@@ -183,6 +183,8 @@ async function start(cfg, { boot = false, sys: over = {} } = {}) {
   let res = null;
   let server = null;
   let stopRef = null; // 다 뜬 뒤에 정한다 (트레이의 데몬 끄기 · /internal/quit · 신호 · 부모 끝남)
+  // 다 뜨기 전(첫 점검 · 빠진 세션 띄우기)에 받은 데몬 끄기 — 기억해 뒀다가 다 뜨면 끈다 (전에는 200 을 주고 아무것도 안 해 트레이에는 끈 것처럼 보였다 · 2026-12-02)
+  let quitAsked = null;
   let parentWatch = null;
   const undo = () => {
     if (parentWatch) clearInterval(parentWatch);
@@ -213,7 +215,7 @@ async function start(cfg, { boot = false, sys: over = {} } = {}) {
     pc = sys.makePc({ disks: [process.env.SystemDrive || 'C:', cfg.workspace] }); // 계기판 · 자원 화면의 CPU · 메모리 · 디스크 (1초마다 표본 · node 값만 · SPEC 14.2 · 14.15)
     // 자원 화면: 세션 · 프로세스마다 쓰는 양 — 화면이 열려 있는 동안만 PowerShell 하나에 물어본다 (읽기만 · SPEC 14.15)
     res = sys.makeResources({ cfg, pc, roots: () => mon.pids });
-    const api = makeApi({ cfg, monitor: mon, events, getSlots: () => mon.slots, token, quit: (why) => stopRef && stopRef(why), pc, resources: res });
+    const api = makeApi({ cfg, monitor: mon, events, getSlots: () => mon.slots, token, quit: (why) => (stopRef ? stopRef(why) : (quitAsked = quitAsked || why)), pc, resources: res });
     server = createServer({ cfg, api, onError: (e) => console.error('[http]', e && e.stack ? e.stack : e) });
     // HTTP 는 잠금 바로 뒤 (SPEC 17 기동 3) — 첫 점검 전에는 상태가 503 starting · 트레이 요약은 starting
     await new Promise((resolve, reject) => {
@@ -231,7 +233,8 @@ async function start(cfg, { boot = false, sys: over = {} } = {}) {
   }
 
   // 로그인해서 뜬 것이면 탭이 없는 슬롯을 띄운다 (SPEC 17 · 5) — 작업 스케줄러가 --boot 를 붙인다 · 같은 로그인에서 두 번은 안 함
-  if (boot) {
+  //   그새 데몬 끄기를 받았으면 띄우지 않는다 (끄라고 했다)
+  if (boot && !quitAsked) {
     await bootLaunch({ monitor, events }).catch((e) => events.append({ kind: 'restart', level: 'warn', action: '띄우기 실패', text: String(e && e.code ? e.code : 'error') }));
   }
 
@@ -263,6 +266,7 @@ async function start(cfg, { boot = false, sys: over = {} } = {}) {
   };
   stopRef = stop;
   for (const [sig, fn] of onSignal) sys.signals.on(sig, fn);
+  if (quitAsked) stop(quitAsked);
   return { server, monitor, events, stop };
 }
 

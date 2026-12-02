@@ -117,6 +117,42 @@ test('뜨면: HTTP 가 첫 점검보다 먼저 열린다 (그동안 트레이 �
   assert.deepEqual(f.exits, [0]);
 });
 
+/** 내부 요청 (127.0.0.1 · 토큰 — 트레이가 하는 것) */
+const internal = (port, p, token) =>
+  new Promise((resolve, reject) => {
+    const headers = { host: `127.0.0.1:${port}`, 'content-type': 'application/json', 'x-csm-token': token };
+    const r = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', agent: false, headers }, (res) => {
+      let s = '';
+      res.on('data', (d) => (s += d));
+      res.on('end', () => resolve({ status: res.statusCode, body: s ? JSON.parse(s) : null }));
+    });
+    r.on('error', reject);
+    r.end('{}');
+  });
+
+test('다 뜨기 전에 받은 데몬 끄기 (트레이 · /internal/quit): 기억해 뒀다가 다 뜨면 끈다 — 전에는 200 만 주고 그대로 돌았다 (2026-12-02)', async (t) => {
+  const port = await freePort();
+  const cfg = cfgAt(t, port);
+  const f = fakes();
+  let r = null;
+  f.monitor.onTick = async () => {
+    if (r) return;
+    const token = fs.readFileSync(path.join(cfg.dataDir, 'internal-token'), 'utf8').trim();
+    r = await internal(port, '/internal/quit', token);
+    await new Promise((res) => setTimeout(res, 250)); // 끄기는 답한 뒤 0.1초에 부른다 (api.js) — 첫 점검이 끝나기 전에
+  };
+  const d = await start(cfg, { sys: f.sys });
+  t.after(() => d.stop('시험 끝'));
+  assert.deepEqual([r.status, r.body], [200, { ok: true }]);
+  assert.equal(f.monitor.saved, 1, '다 뜨자 끈다 (끝낼 때 상태를 한 번 쓴다)');
+  assert.equal(fs.existsSync(path.join(cfg.dataDir, 'daemon.lock')), false, '잠금을 놓았다');
+  assert.equal(f.signals.listenerCount('SIGTERM'), 0, '건 신호는 뗀다');
+  const ev = fs.readFileSync(path.join(cfg.dataDir, 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(ev.filter((e) => e.action === '종료').map((e) => e.text), ['트레이']);
+  await new Promise((res) => setTimeout(res, 400));
+  assert.deepEqual(f.exits, [0]);
+});
+
 test('로그 파일: 붙여 쓰다가 넘으면 .1 로 밀어내고 새로 연다 (뜰 때만 보던 것)', async (t) => {
   const file = path.join(tmp(t, 'csm-log-'), 'logs', 'daemon.log');
   fs.mkdirSync(path.dirname(file), { recursive: true });
