@@ -100,6 +100,25 @@ test('bin/tray.ps1: 프로세스를 끄지 않는다 (데몬 끄기는 /internal
   assert.match(wsf, /bin\\\\tray\.ps1/);
 });
 
+test('bin/install-task.ps1: 데몬 로그는 설정의 dataDir 에 — 트레이 「로그」 · 반영 스크립트가 보는 곳과 같다 (리뷰 2026-12-02)', (t) => {
+  const src = fs.readFileSync(path.join(ROOT, 'bin', 'install-task.ps1'), 'utf8');
+  assert.doesNotMatch(src, /Join-Path \$root 'data\\daemon\.log'/, 'data\\ 로 고정하지 않는다');
+  assert.match(src, /\$log = Join-Path \$dataDir 'daemon\.log'/);
+  assert.match(src, /if \(\$LASTEXITCODE -ne 0 -or -not \$dataDir\) \{ Write-Host "설정을 읽지 못함: \$cfg"; exit 1 \}/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'bin', 'tray.ps1'), 'utf8'), /\$Log = Join-Path \$cfg\.dataDir 'daemon\.log'/);
+  // 스크립트가 node 에 넘기는 한 줄을 그대로 돌려 본다 (큰따옴표 안에 $ · ` 가 없으니 PowerShell 이 바꾸지 않는다) — 한글 경로도 ASCII 로 와서 그대로
+  const js = src.match(/\$js = "([^"]+)"/)[1];
+  assert.doesNotMatch(js, /[$`]/);
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'csm-it-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const cfgFile = path.join(dir, 'config.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({ dataDir: path.join(dir, '자료') }));
+  const r = require('node:child_process').spawnSync(process.execPath, ['-e', js, path.join(ROOT, 'src', 'config.js'), cfgFile], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout.trim(), /^"[\x20-\x7e]+"$/, 'ASCII 만 (관리자 콘솔의 코드 페이지와 상관없이)');
+  assert.equal(JSON.parse(r.stdout), require('../src/config.js').loadConfig(cfgFile).dataDir);
+});
+
 test('bin/tray.ps1: 5초마다 도는 길은 화면 스레드를 막지 않는다 — 작업 유무는 COM 으로 가끔 · Tailscale 은 30초마다 · 알림 가져오기는 기다리지 않음 (리뷰 2026-12-02)', () => {
   const src = fs.readFileSync(path.join(ROOT, 'bin', 'tray.ps1'), 'utf8').replace(/\r\n/g, '\n');
   const body = (name) => {

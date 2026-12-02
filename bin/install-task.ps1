@@ -84,8 +84,14 @@ $nodeCmd = Get-Command node.exe -ErrorAction SilentlyContinue
 $node = if ($nodeCmd) { $nodeCmd.Source } else { 'C:\Program Files\nodejs\node.exe' }
 $daemon = Join-Path $root 'src\daemon.js'
 $cfg = if ($Config) { (Resolve-Path $Config).Path } else { Join-Path $root 'config.json' }
-$log = Join-Path $root 'data\daemon.log'
 foreach ($p in @($node, $daemon, $cfg)) { if (-not (Test-Path $p)) { Write-Host "없음: $p"; exit 1 } }
+# 로그는 설정의 dataDir 에 — 데몬과 같은 코드로 읽는다 (트레이 「로그」 · restart-daemon.ps1 이 보는 곳 · 전에는 늘 data\ 였다 · 리뷰 2026-12-02)
+#   경로는 ASCII 로 받는다 (관리자 콘솔의 코드 페이지와 상관없이)
+$js = "const c = require(process.argv[1]).loadConfig(process.argv[2]); console.log(JSON.stringify(c.dataDir).replace(/[^\x20-\x7e]/g, (ch) => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0')))"
+$dataDir = $null
+try { $dataDir = (& $node -e $js (Join-Path $root 'src\config.js') $cfg) | ConvertFrom-Json } catch {}
+if ($LASTEXITCODE -ne 0 -or -not $dataDir) { Write-Host "설정을 읽지 못함: $cfg"; exit 1 }
+$log = Join-Path $dataDir 'daemon.log'
 $arg = "--headless `"$node`" `"$daemon`" --config `"$cfg`" --boot --log `"$log`""
 
 $action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument $arg -WorkingDirectory $root
