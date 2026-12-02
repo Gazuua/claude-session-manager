@@ -162,6 +162,23 @@ test('창에는 이름 · 시트도 열면 포커스 · 고른 값은 aria-press
   const choices = screens.match(/<button[^>]*class="choice[^>]*>/g) || [];
   assert.ok(choices.length >= 10);
   assert.ok(choices.every((b) => /aria-pressed="(true|false)"/.test(b) && /aria-pressed="true"/.test(b) === /class="choice on"/.test(b)));
+  // PC 표에서 바로 고르는 메뉴 (모델 · effort · Ultracode · 자동 압축 · 쉴 때 압축): 고른 값이 ✓ 만이 아니다 (2차 리뷰 — webcode#12 나머지)
+  const { modelMenuBody, acMenuBody } = await web('screens/menus.js');
+  const st = (await web('state.js')).data.status;
+  for (const v of st.slots.filter((x) => x.autocompact && x.autocompact.enabled).slice(0, 3)) {
+    const opts = `${modelMenuBody(v)}${acMenuBody(v)}`.match(/<button[^>]*data-act="set"[^>]*>/g);
+    assert.ok(opts.length >= 15);
+    assert.ok(opts.every((b) => /aria-pressed="(true|false)"/.test(b) && /aria-pressed="true"/.test(b) === /class="mm-i on"/.test(b)), v.id);
+    for (const f of ['model', 'effort', 'uc', 'ac', 'idle']) assert.equal(opts.filter((b) => b.includes(`data-field="${f}"`) && b.includes('aria-pressed="true"')).length, 1, `${v.id} ${f}: 고른 값은 하나`);
+  }
+});
+
+test('쉴 때 압축의 이름은 한 표 (screens/menus.js IDLE_NAME — 설정 창 · 표의 문맥 칸 · PC 상세 · 2차 리뷰)', () => {
+  for (const f of files()) {
+    if (f.endsWith(path.join('screens', 'menus.js'))) continue;
+    assert.ok(!/(const|let) IDLE_NAME\b/.test(fs.readFileSync(f, 'utf8')), `${path.relative(WEB, f)}: 쉴 때 압축 이름표를 따로 둠 — menus.js 것을 쓴다`);
+  }
+  assert.match(read('dialogs.js'), /import \{[^}]*\bIDLE_NAME\b[^}]*\} from '\.\/screens\/menus\.js'/);
 });
 
 test('누르는 줄은 키보드로도 (2026-12-02 리뷰): 이상 줄은 이름 · 무엇이 단추 · 하위 폴더 줄은 끝의 › 가 단추 — div 에 data-act 만 두지 않는다', async () => {

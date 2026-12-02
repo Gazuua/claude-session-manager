@@ -8,7 +8,7 @@
  *   고른 값은 aria-pressed · 시트도 열면 포커스가 시트로 (data-autofocus — Tab 이 뒤 화면으로 새지 않게) */
 import { data, MODELS, EFFORTS, WINDOWS, WIN, policyName, slotOf, scopeName, scopeWhole } from './state.js';
 import { I, esc, runFor, sw, pressed } from './fmt.js';
-import { bulkMenuBody, ALL } from './screens/menus.js';
+import { bulkMenuBody, ALL, IDLE_NAME } from './screens/menus.js';
 import { statusTime, subLine, stOf } from './screens/slot.js';
 import { detailSheetBody } from './screens/detail.js';
 import { dashSheetBody } from './screens/dash.js';
@@ -71,7 +71,6 @@ const keepLabel = (f) => (x) => (x === KEEP ? '그대로' : f(x));
 const modelChoice = (m) => policyName(m); // 자동 · Fable 5.2 · Opus 5.5 · Sonnet (버전까지)
 const effortName = (e) => (e === 'auto' ? '자동' : e);
 const acName = (k) => (k === 'off' ? '꺼짐' : WIN[k]);
-const IDLE_NAME = { on: '20만부터', '100k': '10만부터', off: '끔' };
 const idleName = (k) => IDLE_NAME[k];
 const UC_NAME = { on: '켬', off: '끔' };
 const ucName = (k) => UC_NAME[k];

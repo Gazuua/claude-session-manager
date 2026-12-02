@@ -5,7 +5,7 @@
  * PC 표의 고르기 (모델 · effort · 자동 압축 · 쉴 때 압축): 칸은 평소 글자 · 누르면 같은 펼침 메뉴에 고를 값 (DESIGN 7)
  * 펼침 메뉴의 안은 열렸을 때만 그린다 (perf#4 2026-12-02 — 닫힌 메뉴가 표 HTML 의 63% 였다) */
 import { ui, data, MODELS, EFFORTS, WINDOWS, WIN, modelName, policyName, can, scopeName, scopeSlots } from '../state.js';
-import { I, esc } from '../fmt.js';
+import { I, esc, pressed } from '../fmt.js';
 import { canOn, managedRun, powerSwitch } from './slot.js';
 
 /** 전체 메뉴 · 시트의 id (세션 id 는 영문 숫자 _ - 라서 겹치지 않는다) */
@@ -147,9 +147,9 @@ export function bulkButton(phone) {
   return pcMenu(ALL, bulkMenuBody, (open) => `<button type="button" class="btn sm ghost" data-act="menu" data-id="${ALL}" aria-haspopup="menu" aria-expanded="${open}">${label}</button>`);
 }
 
-/* ───── PC 표에서 바로 고르기: 값 목록 (고른 것에 ✓) — 고르면 「쉴 때 · 지금」 팝업 (actions.js pickSetting) ───── */
+/* ───── PC 표에서 바로 고르기: 값 목록 (고른 것에 ✓ · 낭독기는 aria-pressed — 세그먼트 · 고르기 단추와 같다 · 2차 리뷰) — 고르면 「쉴 때 · 지금」 팝업 (actions.js pickSetting) ───── */
 
-const opt = (id, field, value, name, on) => `<button type="button" class="mm-i${on ? ' on' : ''}" data-act="set" data-id="${esc(id)}" data-field="${field}" data-v="${value}"><span>${name}</span>${on ? I('check', 'chk') : ''}</button>`;
+const opt = (id, field, value, name, on) => `<button type="button" class="mm-i${on ? ' on' : ''}"${pressed(on)} data-act="set" data-id="${esc(id)}" data-field="${field}" data-v="${value}"><span>${name}</span>${on ? I('check', 'chk') : ''}</button>`;
 
 /** 모델 · effort · Ultracode (표의 모델 칸) */
 export function modelMenuBody(v) {
