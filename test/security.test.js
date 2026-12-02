@@ -108,6 +108,25 @@ test('서버: healthz · Host · 신원 · 정해 둔 파일만 · 보안 헤더
   assert.equal((await call(18766, '/internal/launch/x', H)).status, 404);
 });
 
+test('서버: /api 는 GET 도 다른 사이트의 페이지가 부른 것은 거절 (Sec-Fetch-Site) · 트레이 요약(?tray=1)은 Host 검사 뒤에서만 (2026-12-02)', async (t) => {
+  const cfg = buildConfig({ port: 18766, allowedHosts: ['127.0.0.1:18766'], allowLocalUi: true });
+  const touched = [];
+  const api = { get: { '/api/pc': () => (touched.push(1), { ok: 1 }) }, post: {}, health: () => ({ ok: true, slots: 2 }) };
+  const server = createServer({ cfg, api });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const port = server.address().port;
+  const H = { host: '127.0.0.1:18766' };
+  // <img src="http://127.0.0.1:18766/api/pc"> 같은 것 — 응답은 CORP 가 막아도 요청은 닿아 자원 읽기를 켰다
+  for (const site of ['cross-site', 'same-site', 'CROSS-SITE']) assert.equal((await call(port, '/api/pc', { ...H, 'sec-fetch-site': site })).status, 403, site);
+  assert.deepEqual(touched, [], '처리 함수까지 가지 않는다');
+  for (const site of ['same-origin', 'none', undefined]) assert.equal((await call(port, '/api/pc', { ...H, ...(site ? { 'sec-fetch-site': site } : {}) })).status, 200, `${site} (머리 없음 = 트레이 · 앱 · 도구)`);
+  // 트레이 요약: Host 가 맞을 때만 · 그냥 /healthz 는 누구나 「ok」
+  assert.equal((await call(port, '/healthz?tray=1', { host: 'evil.example' })).status, 421, 'DNS 리바인딩');
+  assert.deepEqual(JSON.parse((await call(port, '/healthz?tray=1', H)).body), { ok: true, slots: 2 });
+  assert.equal((await call(port, '/healthz', { host: 'evil.example' })).body, 'ok');
+});
+
 test('서버: 운영 설정은 신원 헤더 없는 로컬 요청을 거부한다 (healthz 만 예외)', async (t) => {
   const cfg = buildConfig({ port: 18767, allowedHosts: ['127.0.0.1:18767'], allowedLogins: ['me@github'] });
   const server = createServer({ cfg, api: { get: { '/api/status': () => ({ ok: 1 }) }, post: {} } });

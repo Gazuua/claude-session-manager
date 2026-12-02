@@ -59,6 +59,30 @@ test('처리 결과는 { status: 숫자, body } 일 때만 상태 코드 · 화�
   assert.deepEqual(await getJson('/api/c'), { status: 200, body: { status: 409 } }, 'body 가 없으면 값 그대로');
 });
 
+test('본문이 16KB 를 넘으면 연결을 끊지 않고 413 으로 답한다 — 길이를 미리 알 때 · 나눠 보낼 때 (전에는 보낸 쪽이 연결 끊김을 받았다 · 2026-12-02)', async (t) => {
+  const got = [];
+  const api = { get: {}, post: { '/api/x': async ({ req, readBody }) => (got.push(await readBody(req)), { ok: true }) } };
+  const port = await open(t, createServer({ cfg: cfgOf(), api }));
+  const post = (body, { chunked = false } = {}) =>
+    new Promise((resolve, reject) => {
+      const headers = { host: HOST, 'content-type': 'application/json', ...(chunked ? {} : { 'content-length': Buffer.byteLength(body) }) };
+      const r = http.request({ host: '127.0.0.1', port, path: '/api/x', method: 'POST', headers }, (res) => {
+        let s = '';
+        res.on('data', (d) => (s += d));
+        res.on('end', () => resolve({ status: res.statusCode, body: s }));
+      });
+      r.on('error', reject);
+      if (!chunked) return r.end(body);
+      for (let i = 0; i < body.length; i += 4096) r.write(body.slice(i, i + 4096)); // Transfer-Encoding: chunked
+      return r.end();
+    });
+  const big = JSON.stringify({ x: 'a'.repeat(40 * 1024) });
+  assert.deepEqual(await post(big), { status: 413, body: '{"error":"too large"}' });
+  assert.deepEqual(await post(big, { chunked: true }), { status: 413, body: '{"error":"too large"}' });
+  assert.deepEqual(await post(JSON.stringify({ y: 1 })), { status: 200, body: '{"ok":true}' });
+  assert.deepEqual(got, [{ y: 1 }], '넘은 것은 처리 함수에 닿지 않는다');
+});
+
 test('화면 모듈: 모든 import 와 index.html 이 부르는 파일이 내보내는 목록(STATIC)에 있다 · 목록에 없는 모듈 파일이 없다', () => {
   const web = path.join(__dirname, '..', 'web');
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));

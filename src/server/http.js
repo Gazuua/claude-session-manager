@@ -4,7 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const path = require('node:path');
-const { hostOk, identify, SEC_HEADERS } = require('./security.js');
+const { hostOk, identify, otherSite, SEC_HEADERS } = require('./security.js');
 
 const WEB = path.join(__dirname, '..', '..', 'web'); // src/server → 프로젝트 → web
 const T = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2', png: 'image/png', manifest: 'application/manifest+json; charset=utf-8' };
@@ -114,18 +114,22 @@ function serveApk(res, cfg) {
   return send(res, 200, buf, 'application/vnd.android.package-archive', { 'Cache-Control': 'no-store', 'Content-Disposition': `attachment; filename="csm${ver}.apk"` });
 }
 
-/** JSON 본문 (16KB 까지) */
+/** JSON 본문 (16KB 까지) — 넘으면 받기를 그만두고 413 (남은 본문은 node 가 읽어 버린다)
+ *  (2026-12-02 · 전에는 소켓을 바로 끊어 보낸 쪽이 413 대신 연결 끊김을 받았다) */
 function readBody(req, limit = 16 * 1024) {
   return new Promise((resolve, reject) => {
+    const tooLarge = () => Object.assign(new Error('too large'), { status: 413 });
+    if (Number(req.headers['content-length']) > limit) return reject(tooLarge()); // 길이를 미리 알면 읽지도 않는다
     let size = 0;
     const chunks = [];
-    req.on('data', (c) => {
+    const onData = (c) => {
       size += c.length;
-      if (size > limit) {
-        reject(Object.assign(new Error('too large'), { status: 413 }));
-        req.destroy();
-      } else chunks.push(c);
-    });
+      if (size <= limit) return void chunks.push(c);
+      req.off('data', onData);
+      chunks.length = 0;
+      reject(tooLarge());
+    };
+    req.on('data', onData);
     req.on('end', () => {
       if (!chunks.length) return resolve({});
       try {
@@ -163,19 +167,26 @@ function createServer({ cfg, api, onError = () => {} }) {
         onError(new Error(`bad url ${req.method} ${badTarget(req)}`));
         return json(res, 400, { error: 'bad url' });
       }
-      // 생존 확인 — ?tray=1 이면 PC 트레이용 짧은 요약 (SPEC 14.7 · 이 PC 의 어느 프로세스나 읽으므로 대화 · 경로 · 세션 ID 는 넣지 않는다)
-      if (req.method === 'GET' && url.pathname === '/healthz') {
-        const h = url.searchParams.get('tray') === '1' && api.health ? api.health() : null;
-        return h ? json(res, 200, h) : send(res, 200, 'ok', 'text/plain; charset=utf-8', { 'Cache-Control': 'no-store' });
-      }
+      // 생존 확인 (반영 스크립트 · 누구나) — 「ok」 글자뿐
+      const health = req.method === 'GET' && url.pathname === '/healthz';
+      const okText = () => send(res, 200, 'ok', 'text/plain; charset=utf-8', { 'Cache-Control': 'no-store' });
+      if (health && url.searchParams.get('tray') !== '1') return okText();
       if (req.method === 'GET' && url.pathname === '/favicon.ico') return send(res, 204, '', 'text/plain', { 'Cache-Control': 'public, max-age=86400' });
       if (!hostOk(req, cfg)) return json(res, 421, { error: 'host' });
+      // ?tray=1 = PC 트레이용 짧은 요약 (SPEC 14.7 · 대화 · 경로 · 세션 ID 는 넣지 않는다) — Host 검사 뒤에서만 (DNS 리바인딩으로 남의 페이지가 읽지 못하게 ·
+      //   트레이는 127.0.0.1:<port> 로 온다 · 2026-12-02)
+      if (health) {
+        const h = api.health ? api.health() : null;
+        return h ? json(res, 200, h) : okText();
+      }
       if (url.pathname.startsWith('/internal/')) return api.internal ? await api.internal(req, res, url, { json, readBody }) : json(res, 404, { error: 'not found' });
       const who = identify(req, cfg);
       if (!who.ok) return json(res, 403, { error: 'forbidden' });
       if (req.method === 'GET' && STATIC.has(url.pathname)) return serveStatic(req, res, STATIC.get(url.pathname));
       if (req.method === 'GET' && url.pathname === '/apk') return serveApk(res, cfg);
       if (url.pathname.startsWith('/api/')) {
+        // 다른 사이트의 페이지가 부른 것은 GET 도 받지 않는다 — 읽기 중에도 상태를 바꾸는 것이 있다 (자원 읽기 켜기 · 앱 알림 받음 · 2026-12-02)
+        if (otherSite(req)) return json(res, 403, { error: 'site' });
         const table = req.method === 'GET' ? api.get : req.method === 'POST' ? api.post : null;
         const h = (table && table[url.pathname]) || (api.match && api.match(req.method, url.pathname));
         if (!h) return json(res, table ? 404 : 405, { error: table ? 'not found' : 'method' });
