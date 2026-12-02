@@ -236,6 +236,31 @@ test('세션 화면의 구역은 셋으로 고정 (DESIGN 7): 계기판 · 이�
   assert.match(read('frame.js'), /masterOf\(alertsOf\(data\.status\)\)/);
 });
 
+test('PC 상세는 옆에 (DESIGN 7 「자세한 것은 옆」 · uiux#4 2026-12-02): 본문 700 ~ 1,279px 에서도 표 옆 열 — 떠 있는 패널이 이상 줄의 단추 · 계기판 · 표의 전원 · ⋯ 를 덮지 않게', () => {
+  const app = css('app.css');
+  const block = (head) => {
+    const i = app.indexOf(head);
+    assert.ok(i >= 0, head);
+    return app.slice(i, app.indexOf('\n}\n', i));
+  };
+  // 덜 넓은 창: 고르면 두 열 · 계기판 · 이상은 위에 온 폭 (왼쪽 열을 풀어 칸을 바로 놓는다) · 표만 상세와 나란히
+  const mid = block('@container con (min-width: 700px) and (max-width: 1279px) {');
+  assert.match(mid, /\.con-2:has\(> \.con-side > \.dcard\) \{\s*grid-template-columns: minmax\(0, 1fr\) 328px;/);
+  assert.match(mid, /> \.con-main \{\s*display: contents;/);
+  assert.match(mid, /> \.con-main > \* \{\s*grid-column: 1 \/ -1;/);
+  assert.match(mid, /> \.con-main > \.ses-card \{\s*grid-column: 1;/);
+  assert.match(mid, /> \.con-side \{\s*grid-column: 2;\s*position: sticky;/);
+  // 떠 있는 패널은 옆에 열을 둘 수 없는 폭에서만
+  assert.match(app, /@container con \(max-width: 699px\) \{\s*\.con-side \.dcard \{\s*position: fixed;/);
+  assert.ok(!/@container con \(max-width: 1279px\)/.test(app), '1,279px 아래 전부를 떠 있는 패널로 되돌렸다');
+  // 왼쪽 열을 풀어도 계기판이 좁은 모양을 고르게 — 계기판 카드 자신의 폭으로 본다 (왼쪽 열 컨테이너에 기대지 않는다)
+  assert.match(app, /\.pc \.dash \{[^}]*container: pd \/ inline-size;/);
+  assert.match(app, /@container pd \(max-width: 1002px\) \{\s*\.pd \{/);
+  assert.ok(!/container: conm|@container conm/.test(app), '계기판이 왼쪽 열(conm) 폭에 다시 기댄다 — 덜 넓은 창에서 왼쪽 열은 상자가 없다');
+  // 상세 옆의 가장 좁은 표: 이름 · 상태만 (전원 · ⋯ 는 상세의 동작에)
+  assert.match(app, /@container ses \(max-width: 407px\) \{\s*\.con-t \.c-op \{\s*display: none;/);
+});
+
 test('보기만 해도 무엇인지 안다 (DESIGN 7 · 사용자 지적 2026-11-28): 스위치에는 이름 · 막대에는 이름이나 값 · 눈금에는 범례', () => {
   // 전원 스위치: 폰 상세 = 「세션」 묶음의 「전원」 줄 · PC 상세 = 동작의 「전원」 · PC 표 = 칸 머리 「전원」 — 머리에 이름 없이 두지 않는다
   assert.match(read('screens/menus.js'), /groups\[1\]\[1\]\.unshift\(\['power', '전원', null, false, null, power\]\)/);
