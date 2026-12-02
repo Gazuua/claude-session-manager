@@ -70,6 +70,26 @@ test('계획: 종료 의도 > 재시작 의도 > (끝남 → 기다림) > 실행
   assert.equal(planFor({ cfg, slots, state: st, slotId: 'zzz', phase: 'start' }).action, 'detach');
 });
 
+test('계획: 꺼 둔 세션(SPEC 12.4)에 남은 재시작 의도는 쓰지 않고 거둔다 — 사람이 그 탭에서 친 것만 띄운다 (메시지 없이 · 코드 리뷰 2026-12-02)', (t) => {
+  const { cfg, slots, transcript } = setup(t);
+  const sid = uuid();
+  transcript(sid);
+  const parked = [{ ...slots[0], parked: true }];
+  const st = initialState();
+  const intent = () => ({ reason: '모델 전환(Fable → Opus)', firstInput: 'resume', sessionId: sid, requestedAt: 5 });
+  st.slots.a = { sessionId: sid, restartIntent: intent() };
+  assert.equal(planFor({ cfg, slots: parked, state: st, slotId: 'a', phase: 'poll' }).action, 'prompt', '「세션 종료됨」에서 묻는 래퍼');
+  assert.equal(st.slots.a.restartIntent, undefined);
+  st.slots.a.restartIntent = intent();
+  const p = planFor({ cfg, slots: parked, state: st, slotId: 'a', phase: 'manual' });
+  assert.deepEqual([p.action, p.firstInput, p.reason, st.slots.a.restartIntent], ['run', null, null, undefined]);
+  // 래퍼 혼자일 때 (데몬 없음): 지우지 않고 한 번 본 것으로
+  st.slots.a.restartIntent = intent();
+  const used = new Set();
+  assert.equal(planFor({ cfg, slots: parked, state: st, slotId: 'a', phase: 'exit', consume: false, usedIntents: used }).action, 'prompt');
+  assert.deepEqual([used.has(5), !!st.slots.a.restartIntent], [true, true]);
+});
+
 test('재부팅 후 이어서 진행: 기동 때 띄운 것 · 설정이 켜져 있을 때만 · 새 대화에는 안 보냄 (SPEC 9)', (t) => {
   const { cfg, slots, transcript } = setup(t);
   const sid = uuid();

@@ -166,6 +166,49 @@ test('끄기: 예약해 둔 재시작 · 다시 뜨기 확인을 거둔다 (꺼 
   assert.deepEqual(dry.evs().at(-1), ['끄기', 'a', 'dry-run']);
 });
 
+test('끄기 (래퍼 탭 · PowerShell 7 이 없는 PC): 꺼 둔 뒤 모델 전환 · 설정 변경이 와도 띄우지 않는다 — 켜면 그 탭에서 그때의 목표로 (코드 리뷰 2026-12-02)', async (t) => {
+  // 래퍼 탭은 claude 를 끈 뒤에도 래퍼가 「세션 종료됨」에서 3초마다 묻는다 — 전에는 적용 대기가 되어 재시작 의도를 받아 띄웠다 (이어서 진행까지)
+  const alive = new Set([100, 200]);
+  const procs = new Map([
+    [200, { start: start(200), name: 'node', ppid: 1, cmdline: 'node C:\\x\\bin\\tab.js --slot a --config c' }],
+    [100, { start: start(100), name: 'claude', ppid: 200 }],
+  ]);
+  const w = makeMonitor(t, {
+    slots: [{ id: 'a', title: 'a', dir: 'a' }],
+    config: { dryRun: false, restartGapSec: 0, idleDebounceSec: 0 },
+    now: T0,
+    procQuery: async (pids) => new Map(pids.filter((p) => procs.has(p) && alive.has(p)).map((p) => [p, procs.get(p)])),
+    procTable: async () => new Map([...procs].filter(([p]) => alive.has(p))),
+    kill: async (pid) => {
+      w.calls.kills.push(pid);
+      alive.delete(pid);
+    },
+  });
+  const sid = uuid();
+  w.state.slots.a = { wrapperPid: 200, wrapperStart: start(200), claudePid: 100, sessionId: sid, launchedSpec: FABLE };
+  sessionFile(w.home, { pid: 100, sessionId: sid, cwd: path.join(w.ws, 'a'), status: 'idle', startedAt: T0 - 3600e3, procStart: start(100) });
+  w.mon.liveness.check = async (es) => new Map(es.map((e) => [e.pid, { alive: alive.has(e.pid), verified: true, ppid: (procs.get(e.pid) || {}).ppid ?? 1 }]));
+  await w.mon.tick();
+  assert.deepEqual(await w.mon.slotOff('a'), { ok: true, stopped: true });
+  w.mon.report({ slot: 'a', event: 'claude-exit', wrapperPid: 200, code: 1, ms: 60_000 });
+  assert.equal((await w.mon.plan({ slot: 'a', phase: 'exit', wrapperPid: 200 })).action, 'prompt');
+  await w.mon.mode.manual('opus');
+  w.mon.updateSlotSettings('a', { effort: 'high' });
+  for (let i = 0; i < 3; i++) {
+    w.setNow(w.getNow() + 15e3);
+    await w.mon.tick();
+  }
+  const v = w.mon.viewById('a');
+  assert.deepEqual([v.tab, v.parked, v.pending, v.queued, w.state.slots.a.restartIntent], [true, true, false, false, undefined]);
+  assert.equal((await w.mon.plan({ slot: 'a', phase: 'poll', wrapperPid: 200 })).action, 'prompt', '래퍼는 「세션 종료됨」에서 그대로 기다린다');
+  assert.deepEqual([w.mon.slots[0].parked, w.calls.kills], [true, [100]]);
+  // 켜면 그 탭에서 — 지금 목표(Opus · high)로 · 메시지 없이
+  assert.deepEqual(w.mon.slotOn('a'), { ok: true });
+  await w.mon.tick();
+  const p = await w.mon.plan({ slot: 'a', phase: 'poll', wrapperPid: 200 });
+  assert.deepEqual([p.action, p.spec.modelKey, p.spec.effort, p.firstInput], ['run', 'opus', 'high', null]);
+});
+
 test('켜기: 탭이 없는 세션 → 다음 점검에서 작업 창에 새 탭 · 꺼 둠을 푼다 · 켜는 중에는 또 받지 않는다 · 메시지 없음', async (t) => {
   const x = world(t);
   x.mon.slots = x.mon.slots.map((s) => (s.id === 'c' ? { ...s, parked: true } : s));

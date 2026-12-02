@@ -64,7 +64,14 @@ function planFor({ cfg, slots, state, slotId, phase, consume = true, usedIntents
   }
   const slot = slots.find((s) => s.id === slotId);
   if (!slot) return { action: 'detach' };
-  const it = st.restartIntent;
+  let it = st.restartIntent;
+  // 꺼 둔 세션(SPEC 12.4)에 남은 재시작 의도는 쓰지 않고 거둔다 — 켜기는 꺼 둠을 먼저 풀고 의도를 남기므로 여기 오는 것은 끄기와 엇갈린 것이다 (코드 리뷰 2026-12-02)
+  //   사람이 그 탭에서 claude 를 친 것(manual)은 아래에서 그대로 띄운다 (이어서 진행 메시지 없이)
+  if (it && slot.parked) {
+    if (consume) delete st.restartIntent;
+    else if (usedIntents) usedIntents.add(it.requestedAt);
+    it = null;
+  }
   if (it && !(usedIntents && usedIntents.has(it.requestedAt))) {
     if (consume) delete st.restartIntent;
     else if (usedIntents) usedIntents.add(it.requestedAt);

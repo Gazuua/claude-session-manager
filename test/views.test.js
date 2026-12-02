@@ -72,6 +72,11 @@ test('적용 대기: 띄울 때 사양과 지금 목표가 다를 때 · 데몬�
   assert.deepEqual(opus.launched, { model: 'fable', effort: null, autocompact: { enabled: true, window: 'auto' }, ultracode: false }, '옛 사양(Ultracode 칸 없음)은 꺼짐');
   assert.equal(wrapped({ st: { ...st, forceRelaunch: true } }).pending, true);
   assert.equal(wrapped({ st, mode: 'opus', live: { alive: true, ppid: 1 } }).pending, false, '기존 탭은 적용 대기가 아니다 (교체 대상)');
+  // 꺼 둔 세션 (SPEC 12.4): 래퍼가 「세션 종료됨」에서 기다리는 탭이어도 적용 대기가 아니다 — 켜기 전까지 안 뜬다 (코드 리뷰 2026-12-02)
+  const parked = { ...slot, parked: true };
+  const waitTab = { slot: parked, ent: null, live: null, st: { wrapperPid: 900, launchedSpec }, mode: 'opus' };
+  assert.equal(wrapped({ ...waitTab, slot }).pending, true, '시험 준비: 꺼 두지 않았으면 적용 대기');
+  assert.deepEqual([wrapped(waitTab).pending, wrapped({ ...waitTab, st: { ...waitTab.st, forceRelaunch: true } }).pending], [false, false]);
 });
 
 test('탭에서 직접 바꿈: 이번에 띄운 뒤 친 /model · /effort 만', () => {

@@ -79,7 +79,8 @@ function slotView({ slot, ent = null, live = null, cur = null, summary = null, w
   const wrapper = launched || byHand;
   // 적용 대기 (SPEC 6.5): 관리 탭의 세션이고, 띄울 때 쓴 실행 사양과 지금 목표가 다름 · 또는 데몬이 다시 띄우기로 한 것(Fable 풀림 등)
   //   래퍼 탭은 claude 가 꺼져 있어도 (래퍼가 「세션 종료됨」에서 묻는다) · 셸 탭의 꺼진 세션은 아니다 (사용자가 끝낸 탭에 스스로 띄우지 않는다 — 다음에 띄울 때 지금 목표로 뜬다)
-  const pending = !!((wrapper || (wrapperAlive && !shellAlive && !running)) && ((st.launchedSpec && !sameSpec(spec, st.launchedSpec)) || st.forceRelaunch));
+  //   꺼 둔 세션(SPEC 12.4)은 아니다 — 켜기 전까지 안 뜬다 (래퍼 탭에서 전환 · 설정 변경이 꺼 둔 세션을 띄웠다 · 코드 리뷰 2026-12-02) · 켜면 그때의 목표로 뜬다
+  const pending = !slot.parked && !!((wrapper || (wrapperAlive && !shellAlive && !running)) && ((st.launchedSpec && !sameSpec(spec, st.launchedSpec)) || st.forceRelaunch));
   // 탭에서 직접 바꿈 (SPEC 6.5): 이번에 띄운 뒤 탭에서 /model · /effort 를 쳤다 · 또는 손으로 띄웠다 — 되돌리지 않고 표시만
   const since = st.claudeStartedAt || 0;
   const manual = !!(byHand || (wrapper && summary && ((summary.lastModelCmd && summary.lastModelCmd.t > since) || (summary.lastEffortCmd && summary.lastEffortCmd.t > since))));
