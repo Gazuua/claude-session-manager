@@ -45,6 +45,10 @@ const STARTED_AT = Date.now(); // 이 프로그램이 뜬 때 (셸 탭 · 데몬
 const EXIT_CLOSE = 87; // 셸에 알림: 탭을 닫는다 (종료 의도)
 const EXIT_DETACHED = 88; // 목록에서 빠짐 (claude 가 끝난 뒤 알게 됨)
 const EXIT_UNMANAGED = 89; // 목록에서 빠져 있음 (아무것도 띄우지 않았다 → 셸이 보통 claude 를 띄운다)
+// claude 가 끝난 뒤 데몬에 알리고 묻는 것은 짧게 기다린다 — 데몬이 연결만 받고 답을 못 하면 그동안 프롬프트가 안 돌아온다 (Ctrl+C 도 무시 · 전에는 8초 × 3 · 리뷰 2026-12-02)
+//   알림(보고)을 못 해도 데몬이 점검에서 본다 · 묻기(exit)를 못 하면 혼자 정한다 (planAlone — 데몬이 탭을 다시 알아보느라 PowerShell 을 부르는 수가 있어 조금 더 기다린다)
+const EXIT_REPORT_MS = 2000;
+const EXIT_ASK_MS = 5000;
 /** 탭에 남기는 한 줄: 래퍼 탭은 [csm] · 셸 탭은 풀어서 */
 const note = (s) => say(SHELL ? `세션 매니저 · ${s}` : `[csm] ${s}`);
 /** 끝낼 때는 직접 끝낸다: Windows 에서는 한 번 읽은 stdin 이 pause 뒤에도 프로세스를 붙잡아 탭이 닫히지 않는다 (FINDINGS 10.11) */
@@ -202,13 +206,14 @@ async function main() {
     return;
   }
   const cfg = loadConfig(resolveConfigPath());
-  const ask = async (route, body) => {
+  const ask = async (route, body, timeoutMs) => {
     const token = readToken(cfg.dataDir);
     if (!token) throw new Error('no token');
     // 셸 탭: 이 프로그램의 부모가 그 탭의 셸이다 — 데몬이 탭이 살아 있는지 · 손으로 띄운 claude 의 부모인지 이것으로 알아본다
-    return post(cfg, token, route, { slot: slotId, wrapperPid: process.pid, ...(SHELL ? { shellPid: process.ppid } : {}), ...body });
+    return post(cfg, token, route, { slot: slotId, wrapperPid: process.pid, ...(SHELL ? { shellPid: process.ppid } : {}), ...body }, timeoutMs);
   };
-  const report = (body) => ask('/internal/report', body).catch(() => null);
+  const report = (body, timeoutMs) => ask('/internal/report', body, timeoutMs).catch(() => null);
+  const reportExit = (body) => report(body, EXIT_REPORT_MS); // claude · 이 프로그램이 끝날 때 (기다리는 동안 프롬프트가 안 돌아온다)
 
   let phase = SHELL && arg('--phase') === 'manual' ? 'manual' : 'start'; // 셸 탭: 탭이 열리고 처음 = start · 그 뒤 claude 를 친 것 = manual
   let detached = false;
@@ -218,7 +223,7 @@ async function main() {
     let plan = null;
     if (!detached) {
       try {
-        plan = await ask('/internal/launch', { phase });
+        plan = await ask('/internal/launch', { phase }, phase === 'exit' ? EXIT_ASK_MS : undefined);
       } catch {
         plan = planAlone(cfg, slotId, phase);
         if (plan.action === 'run') note(`${plan.title || title} · 데몬 없음 · 혼자 띄움`);
@@ -228,7 +233,7 @@ async function main() {
     if (typeof plan.title === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(plan.title)) title = plan.title;
 
     if (plan.action === 'stop') {
-      await report({ event: 'wrapper-exit' });
+      await reportExit({ event: 'wrapper-exit' });
       return quit(SHELL ? EXIT_CLOSE : 0); // 탭이 닫힌다 (셸 탭: 셸이 이 코드를 보고 끝난다 · 래퍼 탭: closeOnExit 기본값 — 정상 종료면 닫힘)
     }
     if (plan.action === 'detach') {
@@ -240,7 +245,7 @@ async function main() {
     }
     if (plan.action === 'prompt' && SHELL) {
       // 셸 탭: 사용자가 끝냈거나 오류로 끝남 → 이 프로그램도 끝나 평소 프롬프트로 돌아간다 (다시 띄우려면 claude)
-      await report({ event: 'wrapper-exit' });
+      await reportExit({ event: 'wrapper-exit' });
       return quit(0);
     }
     if (plan.action === 'prompt') {
@@ -248,13 +253,13 @@ async function main() {
       say('세션 종료됨 — Enter: 다시 시작 / q: 탭 닫기');
       const k = await waitKey(detached ? null : () => ask('/internal/launch', { phase: 'poll' }));
       if (k === 'q') {
-        if (!detached) await report({ event: 'wrapper-exit' });
+        if (!detached) await reportExit({ event: 'wrapper-exit' });
         return quit(0);
       }
       if (k && typeof k === 'object') {
         // 기다리는 동안 데몬이 준 계획 (재시작 · 종료 의도)
         if (k.action === 'stop') {
-          await report({ event: 'wrapper-exit' });
+          await reportExit({ event: 'wrapper-exit' });
           return quit(0);
         }
         plan = k;
@@ -278,7 +283,7 @@ async function main() {
     });
     resetTerminal(title);
     if (r.error) note(`claude 실행 실패: ${r.error}`);
-    if (!detached) await report({ event: 'claude-exit', code: r.code, ms: r.ms, launchId: plan.launchId });
+    if (!detached) await reportExit({ event: 'claude-exit', code: r.code, ms: r.ms, launchId: plan.launchId });
     phase = 'exit';
   }
 }

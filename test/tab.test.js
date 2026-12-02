@@ -9,6 +9,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const http = require('node:http');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { loadConfig } = require('../src/config.js');
@@ -346,6 +347,38 @@ test('셸 탭 · 데몬 없음: 혼자 띄우되 남은 의도는 보지 않는�
     assert.equal(runs(ctx).length, i);
     assert.deepEqual(runs(ctx)[i - 1].argv, ['--resume', sid, '--model', 'fable'], '이어서 진행 메시지를 다시 넣지 않는다');
   }
+});
+
+test('셸 탭: 데몬이 연결만 받고 답을 못 해도 claude 를 끝내면 프롬프트가 곧 돌아온다 (보고 2초 · 묻기 5초 — 전에는 8초씩 세 번 · 리뷰 2026-12-02)', async (t) => {
+  const ctx = setup(t, { plan: 'exit:0', withDaemon: false });
+  ensureToken(ctx.cfg.dataDir);
+  // 처음 묻기(start)에만 답하고 그 뒤(보고 · 끝난 뒤 묻기)는 붙잡아 둔다 — 데몬의 이벤트 루프가 막힌 것처럼
+  const held = [];
+  const server = http.createServer((req, res) => {
+    let s = '';
+    req.on('data', (d) => (s += d));
+    req.on('end', () => {
+      held.push(req.url);
+      const b = JSON.parse(s || '{}');
+      if (req.url === '/internal/launch' && b.phase === 'start') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ action: 'run', claudePath: process.execPath, args: [FAKE], cwd: path.join(ctx.cfg.workspace, 's1'), title: 's1' }));
+      }
+    });
+  });
+  await new Promise((r) => server.listen(ctx.cfg.port, '127.0.0.1', r));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const tab = startTab(ctx, ['--shell', '--phase', 'start']);
+  await waitRuns(ctx, 1);
+  const t0 = Date.now();
+  assert.equal(await tab.exited, 0);
+  const ms = Date.now() - t0;
+  assert.ok(ms < 12_000, `프롬프트까지 ${ms}ms`);
+  assert.deepEqual(held.filter((u) => u !== '/internal/report').slice(0, 2), ['/internal/launch', '/internal/launch'], '끝난 뒤에도 물었다 (답이 없어 혼자 정함)');
+  assert.ok(held.filter((u) => u === '/internal/report').length >= 2, 'claude 끝남 · 이 프로그램 끝남을 알리려 했다');
 });
 
 /* ───── 실제 PowerShell 7: 창 없는 콘솔(conhost --headless)에 셸 탭을 그대로 띄운다 (WT · 세션은 건드리지 않음) ───── */
