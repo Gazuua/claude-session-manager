@@ -3,9 +3,11 @@
  *   모델(전체는 계기판의 모델 고르기와 같은 것 · SPEC 7.2) · effort · 자동 압축(한 줄 고르기 — PC 표의 고르기 칸과 같은 목록) · 쉴 때 압축(자동 압축이 켜졌을 때만 · SPEC 6.6) · Ultracode(스위치 · 전체는 그대로 · 켬 · 끔 · SPEC 6.7) · 적용(쉴 때 · 지금 — 하나 · 전체)
  * 켜고 끄는 것은 스위치 (hyper_hq 6.4.1 · fmt.js sw) — 폴더 추가의 「새 대화」 · 「바로 켜기」
  * ui.layer = { kind, …, busy } — busy 동안은 단추를 막는다 · 여닫기는 frame.js · 누름은 events.js
- * 창이 보여 줄 계산(전체 설정의 바뀌는 세션 수 등)은 여는 쪽(actions.js)이 함수로 넘긴다 — 여기는 그리기만 */
+ * 창이 보여 줄 계산(전체 설정의 바뀌는 세션 수 등)은 여는 쪽(actions.js)이 함수로 넘긴다 — 여기는 그리기만
+ * 낭독기 (2026-12-02 리뷰): 창마다 이름 (aria-labelledby → 제목 #ly-t · 확인 창의 영향 줄은 describedby #ly-d — 겹치는 것은 한 번에 하나라 id 가 겹치지 않는다)
+ *   고른 값은 aria-pressed · 시트도 열면 포커스가 시트로 (data-autofocus — Tab 이 뒤 화면으로 새지 않게) */
 import { data, MODELS, EFFORTS, WINDOWS, WIN, policyName, slotOf, scopeName, scopeWhole } from './state.js';
-import { I, esc, runFor, sw } from './fmt.js';
+import { I, esc, runFor, sw, pressed } from './fmt.js';
 import { bulkMenuBody, ALL } from './screens/menus.js';
 import { statusTime, subLine, stOf } from './screens/slot.js';
 import { detailSheetBody } from './screens/detail.js';
@@ -21,35 +23,38 @@ export const IDLE_KEYS = ['on', '100k', 'off'];
 export function layerHtml(L) {
   const dis = L.busy ? ' disabled' : '';
   if (L.kind === 'confirm') {
-    const seg = L.seg ? `<span class="seg">${L.seg.options.map(([k, n]) => `<button type="button" data-act="seg" data-v="${k}" class="${L.seg.value === k ? 'on' : ''}">${n}</button>`).join('')}</span>` : '';
+    const seg = L.seg ? `<span class="seg">${L.seg.options.map(([k, n]) => `<button type="button" data-act="seg" data-v="${k}" class="${L.seg.value === k ? 'on' : ''}"${pressed(L.seg.value === k)}>${n}</button>`).join('')}</span>` : '';
     const detail = typeof L.detail === 'function' ? L.detail(L) : L.detail;
     // off: 고른 것으로는 할 일이 없음 → 확인 단추를 숨긴다 (할 수 없는 동작은 숨김 · DESIGN 2.1)
-    const okBtn = L.off && L.off(L) ? '' : `<button type="button" class="btn${L.danger ? ' danger' : ''}" data-act="ok" data-autofocus${dis}>${esc(L.ok)}</button>`;
-    return `<div class="modal-bg" data-bg="1"><div class="modal" role="alertdialog" aria-modal="true" tabindex="-1"><h4>${esc(L.title)}</h4>${seg}${detail ? `<p>${detail}</p>` : ''}<div class="mbtn"><button type="button" class="btn ghost" data-act="close"${dis}>취소</button>${okBtn}</div></div></div>`;
+    // 첫 포커스: 위험하면(빨간 확인 단추 — 끄기 · 빼기 · 즉시 중단 · 지금 적용 …) 취소에 — Enter 한 번에 넘어가지 않게 (2026-12-02 리뷰) · 아니면 확인 단추
+    const danger = !!L.danger;
+    const okBtn = L.off && L.off(L) ? '' : `<button type="button" class="btn${danger ? ' danger' : ''}" data-act="ok"${danger ? '' : ' data-autofocus'}${dis}>${esc(L.ok)}</button>`;
+    return `<div class="modal-bg" data-bg="1"><div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="ly-t"${detail ? ' aria-describedby="ly-d"' : ''} tabindex="-1"><h4 id="ly-t">${esc(L.title)}</h4>${seg}${detail ? `<p id="ly-d">${detail}</p>` : ''}<div class="mbtn"><button type="button" class="btn ghost" data-act="close"${danger ? ' data-autofocus' : ''}${dis}>취소</button>${okBtn}</div></div></div>`;
   }
   if (L.kind === 'sheet') {
     if (L.id === ALL) return sheet(scopeName() ? `${scopeName()} 세션` : '전체 세션', bulkMenuBody());
     // 세션 하나 = 상세 (머리 · 상태 · 값 · 동작 — screens/detail.js)
     const v = slotOf(L.id);
-    return v ? `<div class="sheet-bg" data-bg="1"><div class="sheet dsheet" role="dialog" aria-modal="true" aria-label="${esc(v.title)}">${detailSheetBody(v)}</div></div>` : '';
+    return v ? `<div class="sheet-bg" data-bg="1"><div class="sheet dsheet" role="dialog" aria-modal="true" aria-label="${esc(v.title)}" tabindex="-1" data-autofocus>${detailSheetBody(v)}</div></div>` : '';
   }
   // 모델 상세 (폰 계기판을 누르면 — screens/dash.js)
-  if (L.kind === 'dash') return `<div class="sheet-bg" data-bg="1"><div class="sheet dsheet" role="dialog" aria-modal="true"><div class="sheet-h">모델</div>${dashSheetBody()}</div></div>`;
+  if (L.kind === 'dash') return `<div class="sheet-bg" data-bg="1"><div class="sheet dsheet" role="dialog" aria-modal="true" aria-labelledby="ly-t" tabindex="-1" data-autofocus><div class="sheet-h" id="ly-t">모델</div>${dashSheetBody()}</div></div>`;
   if (L.kind === 'slot') return slotDialog(L, dis);
   if (L.kind === 'all') return allDialog(L, dis);
   if (L.kind === 'shells') return shellsDialog(L, dis);
   if (L.kind === 'add') return addDialog(L, dis);
   if (L.kind === 'group') return groupDialog(L, dis);
   if (L.kind === 'pop') {
-    return `<div class="pop-bg" data-bg="1"><div class="pop" role="dialog" aria-modal="true" tabindex="-1"><div class="pop-h">${esc(L.title)}</div>${applySeg('seg', L.apply)}<div class="pop-f"><button type="button" class="btn ghost" data-act="close"${dis}>취소</button><button type="button" class="btn" data-act="ok" data-autofocus${dis}>적용</button></div></div></div>`;
+    return `<div class="pop-bg" data-bg="1"><div class="pop" role="dialog" aria-modal="true" aria-labelledby="ly-t" tabindex="-1"><div class="pop-h" id="ly-t">${esc(L.title)}</div>${applySeg('seg', L.apply)}<div class="pop-f"><button type="button" class="btn ghost" data-act="close"${dis}>취소</button><button type="button" class="btn" data-act="ok" data-autofocus${dis}>적용</button></div></div></div>`;
   }
   return '';
 }
 
-const sheet = (title, body) => `<div class="sheet-bg" data-bg="1"><div class="sheet" role="menu"><div class="sheet-h">${esc(title)}</div>${body}</div></div>`;
+/** 아래 시트 (전체): 창이다 (menu 가 아니다 — 줄은 보통 단추) */
+const sheet = (title, body) => `<div class="sheet-bg" data-bg="1"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="ly-t" tabindex="-1" data-autofocus><div class="sheet-h" id="ly-t">${esc(title)}</div>${body}</div></div>`;
 
 function choices(name, list, cur, label = (x) => x) {
-  return `<div class="choices">${list.map((x) => `<button type="button" class="choice${cur === x ? ' on' : ''}" data-act="pick" data-name="${name}" data-v="${x}">${esc(label(x))}</button>`).join('')}</div>`;
+  return `<div class="choices">${list.map((x) => `<button type="button" class="choice${cur === x ? ' on' : ''}"${pressed(cur === x)} data-act="pick" data-name="${name}" data-v="${x}">${esc(label(x))}</button>`).join('')}</div>`;
 }
 
 /** 쉴 때 · 지금 (세션 하나 · 전체 설정 창 · PC 표의 팝업 — 같은 세그먼트) */
@@ -58,7 +63,7 @@ function applySeg(act, cur) {
     ['idle', '쉴 때'],
     ['now', '지금'],
   ]
-    .map(([k, n]) => `<button type="button" data-act="${act}"${act === 'pick' ? ' data-name="apply"' : ''} data-v="${k}" class="${cur === k ? 'on' : ''}">${n}</button>`)
+    .map(([k, n]) => `<button type="button" data-act="${act}"${act === 'pick' ? ' data-name="apply"' : ''} data-v="${k}" class="${cur === k ? 'on' : ''}"${pressed(cur === k)}>${n}</button>`)
     .join('')}</span>`;
 }
 
@@ -87,8 +92,8 @@ function settingRows(f, keep = false, models = MODELS) {
 
 /** 창 틀 (편집 창 .edm): 머리 · 몸 · 바닥 (취소 · 확인 단추 — saveText 가 없으면 확인 단추를 숨긴다) */
 function editor({ icon, title, body, saveText, dis }) {
-  return `<div class="edm-bg" data-bg="1"><div class="edm" role="dialog" aria-modal="true" tabindex="-1">
-<div class="edm-h">${I(icon)}<div class="edm-t"><h3>${title}</h3></div><button type="button" class="ic edm-x" data-act="close" aria-label="닫기" tabindex="-1">${I('x')}</button></div>
+  return `<div class="edm-bg" data-bg="1"><div class="edm" role="dialog" aria-modal="true" aria-labelledby="ly-t" tabindex="-1">
+<div class="edm-h">${I(icon)}<div class="edm-t"><h3 id="ly-t">${title}</h3></div><button type="button" class="ic edm-x" data-act="close" aria-label="닫기" tabindex="-1">${I('x')}</button></div>
 <div class="edm-b">${body}</div>
 <div class="edm-f"><span class="edm-sp"></span><button type="button" class="btn ghost" data-act="close"${dis}>취소</button>${saveText ? `<button type="button" class="btn" data-act="save"${dis}>${I('check')}${saveText}</button>` : ''}</div>
 </div></div>`;
@@ -134,8 +139,8 @@ function shellsDialog(L, dis) {
         )
         .join('')
     : '<div class="muted">셸 없음</div>';
-  return `<div class="edm-bg" data-bg="1"><div class="edm" role="dialog" aria-modal="true" tabindex="-1">
-<div class="edm-h">${I('power')}<div class="edm-t"><h3>${esc(v.title)} 셸</h3></div><button type="button" class="ic edm-x" data-act="close" aria-label="닫기" tabindex="-1">${I('x')}</button></div>
+  return `<div class="edm-bg" data-bg="1"><div class="edm" role="dialog" aria-modal="true" aria-labelledby="ly-t" tabindex="-1">
+<div class="edm-h">${I('power')}<div class="edm-t"><h3 id="ly-t">${esc(v.title)} 셸</h3></div><button type="button" class="ic edm-x" data-act="close" aria-label="닫기" tabindex="-1">${I('x')}</button></div>
 <div class="edm-b shells">${rows}</div>
 <div class="edm-f"><span class="edm-sp"></span><button type="button" class="btn ghost" data-act="close"${dis}>닫기</button></div>
 </div></div>`;

@@ -64,6 +64,19 @@ test('화면에 놓인 동작마다 누름 처리가 있다 (글자로 박힌 da
   assert.deepEqual(missing, [], '누름 처리가 없는 동작');
 });
 
+test('위험한 확인 창은 첫 포커스가 취소 (2026-12-02 리뷰 — Enter 한 번에 끄기 · 빼기 · 즉시 중단이 넘어갔다) · 아니면 확인 단추', async () => {
+  const { layerHtml } = await web('dialogs.js');
+  const focusOf = (html) => /<button[^>]*data-act="([a-z]+)"[^>]*data-autofocus/.exec(html)[1];
+  assert.equal(focusOf(layerHtml({ kind: 'confirm', title: 'proj-shell 끄기', ok: '끄기', danger: true, detail: '작업 중 · 지금 끊김' })), 'close');
+  assert.equal(focusOf(layerHtml({ kind: 'confirm', title: 'proj-shell 재시작', ok: '재시작', detail: '이어서 진행' })), 'ok');
+  // 고른 것에 따라 위험해지는 창 (쉴 때 → 지금): 다시 그릴 때 따라간다
+  const L = { kind: 'confirm', title: '압축', ok: '압축', seg: { options: [['idle', '쉴 때'], ['now', '지금']], value: 'idle' }, get danger() { return this.seg.value === 'now'; } };
+  assert.equal(focusOf(layerHtml(L)), 'ok');
+  L.seg.value = 'now';
+  assert.equal(focusOf(layerHtml(L)), 'close');
+  assert.equal((layerHtml(L).match(/data-autofocus/g) || []).length, 1, '첫 포커스는 하나');
+});
+
 test('토스트는 모든 막(창 · 시트 · 팝업 · 편집 창) 위 (2026-12-02 리뷰 — 실패 토스트가 열린 창의 막 밑에 깔렸다)', () => {
   const all = css('base.css') + css('app.css');
   const z = (sel) => [...all.matchAll(new RegExp(`(?:^|\\n)[^{}\\n]*${sel.replace('.', '\\.')}\\s*\\{[^}]*?z-index:\\s*(\\d+)`, 'g'))].map((m) => Number(m[1]));
@@ -72,6 +85,59 @@ test('토스트는 모든 막(창 · 시트 · 팝업 · 편집 창) 위 (2026-1
   const layers = ['.modal-bg', '.sheet-bg', '.pop-bg', '.edm-bg'].flatMap(z);
   assert.ok(layers.length >= 4, `막의 z-index ${layers}`);
   assert.ok(toast[0] > Math.max(...layers), `토스트 ${toast[0]} ≤ 막 ${Math.max(...layers)}`);
+});
+
+test('창에는 이름 · 시트도 열면 포커스 · 고른 값은 aria-pressed (2026-12-02 리뷰 — 낭독기가 「대화 상자」라고만 읽고 · 시트에서 Tab 이 뒤 화면을 돌았다)', async () => {
+  const { layerHtml } = await web('dialogs.js');
+  const { ALL } = await web('screens/menus.js');
+  const { sessionsScreen } = await web('screens/sessions.js');
+  const { dashSheetBody } = await web('screens/dash.js');
+  const { logScreen } = await web('screens/log.js');
+  const { resScreen } = await web('screens/res.js');
+  const { settingsScreen } = await web('screens/settings.js');
+  const { ui } = await web('state.js');
+  const setPages = ['model', 'screen'].map((p) => {
+    ui.setPage = p;
+    return settingsScreen(false);
+  });
+  ui.setPage = null;
+  const form = { model: 'auto', effort: 'auto', ac: 'auto', idle: 'on', uc: 'off', apply: 'idle' };
+  const layers = {
+    confirm: { kind: 'confirm', title: 'proj-shell 빼기', ok: '빼기', danger: true, detail: '폴더 · 대화 기록은 남음', seg: { options: [['list', '목록에서만'], ['stop', '세션도 종료']], value: 'list' } },
+    all: { kind: 'sheet', id: ALL },
+    one: { kind: 'sheet', id: 'sh' },
+    dash: { kind: 'dash' },
+    slot: { kind: 'slot', id: 'sm', form },
+    allSet: { kind: 'all', form: { ...form, model: 'keep', effort: 'keep', ac: 'keep', idle: 'keep', uc: 'keep' } },
+    shells: { kind: 'shells', id: 'sh' },
+    add: { kind: 'add', dir: 'new-proj', form: { ...form, title: 'new-proj', position: 11, launchNow: true, newConv: false } },
+    group: { kind: 'group', form: { name: '', members: [] } },
+    pop: { kind: 'pop', title: '설정 · proj-legacy', apply: 'idle' },
+  };
+  const htmls = [];
+  for (const [k, L] of Object.entries(layers)) {
+    const h = layerHtml(L);
+    htmls.push(h);
+    const box = /<div class="(?:modal|sheet[^"]*|edm|pop)" role="(?:alert)?dialog" aria-modal="true"([^>]*)>/.exec(h);
+    assert.ok(box, `${k}: role=dialog 인 창`);
+    const named = /aria-label="[^"]+"/.test(box[1]) || (/aria-labelledby="ly-t"/.test(box[1]) && /id="ly-t">[^<]+</.test(h));
+    assert.ok(named, `${k}: 창에 이름 (aria-labelledby · aria-label)`);
+    if (/class="sheet/.test(h)) assert.match(box[1], /tabindex="-1" data-autofocus/, `${k}: 시트에 포커스`);
+  }
+  assert.match(layerHtml(layers.confirm), /aria-describedby="ly-d"[\s\S]*<p id="ly-d">/, '확인 창의 영향 줄');
+  assert.ok(!/role="menu"/.test(htmls.join('')), '전체 시트는 메뉴가 아니라 창 (menuitem 이 없다)');
+  // 세그먼트 · 고르기 칸: 모든 단추에 aria-pressed · 세그먼트마다 눌린 것은 하나
+  const screens = [sessionsScreen(true), sessionsScreen(false), dashSheetBody(), logScreen(true), resScreen(true), ...setPages, ...htmls].join('');
+  const segs = [...screens.matchAll(/<span class="seg[^"]*"[^>]*>([\s\S]*?)<\/span>/g)].map((m) => m[1]);
+  assert.ok(segs.length >= 10, `세그먼트 ${segs.length}개`);
+  for (const s of segs) {
+    const btns = s.match(/<button[^>]*>/g) || [];
+    assert.ok(btns.every((b) => /aria-pressed="(true|false)"/.test(b)), `aria-pressed 없음: ${btns.find((b) => !/aria-pressed/.test(b))}`);
+    assert.equal(btns.filter((b) => /aria-pressed="true"/.test(b)).length, 1, s.slice(0, 120));
+  }
+  const choices = screens.match(/<button[^>]*class="choice[^>]*>/g) || [];
+  assert.ok(choices.length >= 10);
+  assert.ok(choices.every((b) => /aria-pressed="(true|false)"/.test(b) && /aria-pressed="true"/.test(b) === /class="choice on"/.test(b)));
 });
 
 test('세션 하나 · 전체 메뉴는 같은 묶음 이름을 쓴다 (작업 · 세션) · 전체 메뉴에만 탭', () => {

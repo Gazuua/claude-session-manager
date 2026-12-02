@@ -82,6 +82,9 @@ export const cardHead = (icon, title, meta, act) =>
  *  attrs: data-act · data-id · data-name · data-v · aria-label · disabled (속성 글자 그대로) */
 export const sw = (on, attrs = '') => `<button type="button" role="switch" aria-checked="${on ? 'true' : 'false'}" class="tgl"${attrs ? ` ${attrs}` : ''}></button>`;
 
+/** 고른 값 (세그먼트 · 고르기 칸 · class="on" 과 같이): 낭독기도 지금 것을 안다 (2026-12-02 리뷰) */
+export const pressed = (on) => ` aria-pressed="${on ? 'true' : 'false'}"`;
+
 /** 등 (상태 점 · DESIGN 7): kind = bad · ask · pend · run · idle · off (watch.js lampOf) */
 export const lamp = (kind) => `<span class="lamp l-${kind}"></span>`;
 

@@ -5,7 +5,7 @@
  * 이상: 볼 일이 있을 때만 · 한 줄에 하나 (점 · 이름 · 무엇 · 할 일 하나) — 무엇이 볼 일인지는 watch.js 가 정한다
  *   무엇 = 세션 이름 · 시간이 앞 (좁은 폰에서는 뒤부터 잘린다) */
 import { data, LIMIT, modelName, slotOf, slotTitle, can } from '../state.js';
-import { I, esc, stamp, left, ago, sw, gauge, lamp, size } from '../fmt.js';
+import { I, esc, stamp, left, ago, sw, gauge, lamp, size, pressed } from '../fmt.js';
 import { alertsOf, levelOf, USE_LV, PC_LV, USE_WINDOW, elapsedPct } from '../watch.js';
 import { managedRun } from './slot.js';
 
@@ -17,7 +17,7 @@ const modeName = () => modelName(data.status.mode.mode);
 /** 모델 고르기 (SPEC 7.2 · 사용자 요청 2026-11-28 — Fable ↔ Opus 단추와 전체 설정의 모델 칸을 하나로): 고를 수 있는 모델들 · 지금 것이 켜짐 · 다른 것을 누르면 확인 창 */
 function modeSeg() {
   const m = data.status.mode;
-  return `<span class="seg mode-seg" role="group" aria-label="모델">${(m.models || ['fable', 'opus']).map((k) => `<button type="button" data-act="mode" data-target="${k}" class="${m.mode === k ? 'on' : ''}">${esc(modelName(k))}</button>`).join('')}</span>`;
+  return `<span class="seg mode-seg" role="group" aria-label="모델">${(m.models || ['fable', 'opus']).map((k) => `<button type="button" data-act="mode" data-target="${k}" class="${m.mode === k ? 'on' : ''}"${pressed(m.mode === k)}>${esc(modelName(k))}</button>`).join('')}</span>`;
 }
 
 /** Fable 복귀 단추 (「복귀 시각 지남」 줄의 할 일) */

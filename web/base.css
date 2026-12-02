@@ -641,7 +641,8 @@ label:has(> .tgl) {
 }
 .pop:focus,
 .edm:focus,
-.modal:focus {
+.modal:focus,
+.sheet:focus {
   outline: none;
 }
 .pop {

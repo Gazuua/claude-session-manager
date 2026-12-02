@@ -5,7 +5,7 @@
  * 줄 = [이름, 값(HTML), 스위치 줄인가] — 켜고 끄는 칸은 스위치 (hyper_hq 6.4.1 · 줄 글자를 눌러도 바뀐다) · 줄마다 할 일은 하나 · 조작에는 이름 (아이콘만 두지 않는다)
  * 세션을 한꺼번에 하는 일(기존 탭 교체 · 탭 다시 만들기)은 세션 카드의 「전체」 메뉴 (2026-11-26) */
 import { ui, data, WD, RESUME_RS, SET_PAGES, modelName, can, pushOn, appState, appNewer, RES_EVERY } from '../state.js';
-import { I, esc, span, stamp, left, pageHead, cardHead, sw } from '../fmt.js';
+import { I, esc, span, stamp, left, pageHead, cardHead, sw, pressed } from '../fmt.js';
 import { sysNote, pushNote, newerVer } from '../watch.js';
 
 const val = (html) => `<span class="set-v muted">${html}</span>`;
@@ -14,7 +14,7 @@ const onOff = (b) => (b ? '켜짐' : '꺼짐');
 const toggle = (act, on, attrs = '') => (can() ? sw(on, `data-act="${act}"${attrs}`) : val(onOff(on)));
 const btn = (act, icon, name, attrs = '') => `<button type="button" class="btn ghost sm" data-act="${act}"${attrs}>${icon ? I(icon) : ''}${name}</button>`;
 /** 고르기 (세그먼트): [값, 이름] 들 · 고른 값 · 누름 속성 (data-…) */
-const seg = (list, cur, attr) => `<span class="seg">${list.map(([k, n]) => `<button type="button" ${attr(k)} class="${cur === k ? 'on' : ''}">${n}</button>`).join('')}</span>`;
+const seg = (list, cur, attr) => `<span class="seg">${list.map(([k, n]) => `<button type="button" ${attr(k)} class="${cur === k ? 'on' : ''}"${pressed(cur === k)}>${n}</button>`).join('')}</span>`;
 
 const THEMES = [
   ['system', '시스템'],

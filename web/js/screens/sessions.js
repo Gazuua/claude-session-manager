@@ -5,7 +5,7 @@
  *        표의 모델 · 문맥 칸은 평소 글자 — 누르면 고르는 메뉴 (모델 · effort · 자동 압축)
  * 묶음 (SPEC 12.7): 걸러 보기(전체 · 묶음 이름들) — 고른 묶음의 세션만 보이고 「전체」 메뉴도 그 묶음만 (단추 이름 = 묶음 이름) */
 import { ui, data, slotOf, can, groupNames, scopeName, scopeSlots } from '../state.js';
-import { I, esc, tokens, cardHead } from '../fmt.js';
+import { I, esc, tokens, cardHead, pressed } from '../fmt.js';
 import { evRow } from './log.js';
 import { phoneDash, pcDash, alertsCard } from './dash.js';
 import { detailCard } from './detail.js';
@@ -37,7 +37,7 @@ function groupSeg() {
   const names = groupNames();
   if (!names.length) return '';
   const cur = scopeName();
-  const btn = (v, n) => `<button type="button" data-act="group-pick" data-v="${esc(v)}" class="${(cur || '') === v ? 'on' : ''}">${esc(n)}</button>`;
+  const btn = (v, n) => `<button type="button" data-act="group-pick" data-v="${esc(v)}" class="${(cur || '') === v ? 'on' : ''}"${pressed((cur || '') === v)}>${esc(n)}</button>`;
   return `<span class="seg grp-seg">${btn('', '전체')}${names.map((n) => btn(n, n)).join('')}</span>`;
 }
 
