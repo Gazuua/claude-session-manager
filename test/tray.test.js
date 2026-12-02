@@ -100,6 +100,36 @@ test('bin/tray.ps1: 프로세스를 끄지 않는다 (데몬 끄기는 /internal
   assert.match(wsf, /bin\\\\tray\.ps1/);
 });
 
+test('bin/tray.ps1: 5초마다 도는 길은 화면 스레드를 막지 않는다 — 작업 유무는 COM 으로 가끔 · Tailscale 은 30초마다 · 알림 가져오기는 기다리지 않음 (리뷰 2026-12-02)', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'bin', 'tray.ps1'), 'utf8').replace(/\r\n/g, '\n');
+  const body = (name) => {
+    const i = src.indexOf(`function ${name} {`);
+    assert.ok(i > 0, name);
+    return src.slice(i, src.indexOf('\n}\n', i));
+  };
+  // 작업 유무: Get-ScheduledTask(WMI · 0.4초)가 아니라 작업 스케줄러 COM · 상태를 만들 때마다 재지 않는다
+  assert.match(body('Test-Task'), /New-Object -ComObject Schedule\.Service/);
+  assert.doesNotMatch(body('Test-Task'), /Get-ScheduledTask/);
+  assert.match(src, /function New-State\(\$h, \$ts\) \{\s*if \(\$null -eq \$script:task\) \{ Update-Task \}/);
+  assert.match(src, /task = \$script:task;/);
+  assert.doesNotMatch(body('Step-Probe'), /Test-Task|Update-Task|Get-ScheduledTask/, '5초마다 재지 않는다');
+  assert.match(src, /\$menu\.add_Opening\(\{[^\n]*Update-Task; Request-Fresh;/);
+  assert.match(src, /if \(-not \$script:act\) \{ Update-Task; \$script:next = Get-Date \}/);
+  // Tailscale: 30초마다 · 메뉴를 열면 다음 틱에 — 안 잰 번은 지난 값
+  const probe = body('Step-Probe');
+  assert.match(src, /\$TS_EVERY = 30\b/);
+  assert.match(probe, /\$withTs = \(Get-Date\) -ge \$script:tsNext/);
+  assert.match(probe, /ts = \$\(if \(\$withTs\) \{ Start-TsProbe \} else \{ \$null \}\)/);
+  assert.match(probe, /\$ts = if \(\$p\.withTs\) \{ Read-Ts \(Stop-TsProbe \$p\.ts\) \} else \{ \[bool\]\$script:st\.ts \}/);
+  assert.match(body('Request-Fresh'), /\$script:tsNext = Get-Date/);
+  // 알림 가져오기 (로컬 모드): 요청만 걸고 1초 틱에서 끝났는지 본다 — 동기 Invoke-Internal 로 기다리지 않는다
+  assert.doesNotMatch(src, /Invoke-Internal \$noticesUrl/);
+  assert.match(body('Start-Notices'), /\$script:noteJob = \$http\.SendAsync\(\$req\)/);
+  assert.match(body('Step-Notices'), /if \(-not \$j -or -not \$j\.IsCompleted\) \{ return \}/);
+  assert.match(probe, /\n  Start-Notices\n/);
+  assert.match(src, /Step-Probe\s*try \{ Step-Notices \} catch/);
+});
+
 test('bin/tray.ps1: 주 화면의 지금 배율로 직접 그린다 (늘린 그림이 아니다 · FINDINGS 10.62) · 배율이 바뀌면 알림 창 · 메뉴를 다시 맞춘다', () => {
   const src = fs.readFileSync(path.join(ROOT, 'bin', 'tray.ps1'), 'utf8');
   // 프로세스 = 화면마다 (per-monitor v2 먼저) · 이 스레드도 — 시스템 배율(-2)만이면 뜰 때 배율로 굳고 Windows 가 늘린다

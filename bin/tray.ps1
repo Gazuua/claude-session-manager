@@ -5,7 +5,8 @@
 #   오른쪽 클릭 메뉴: 상태(못 누름 · 실행 · 모드 · 세션 · Tailscale) · 열기 · 로그 · 데몬 재시작 · 시작 · 종료 · 아이콘 두 번 누름 = 열기
 #     세션 줄에 올리면 세션 목록 (상태 점 · 이름 · 상태) — 누르면 그 세션 탭으로 (SPEC 14.7 · 데몬이 UI Automation 으로 · bin/focus-tab.ps1)
 #   알림 창의 답 대기 · 그 세션의 경고를 누르면 그 세션 탭으로 · 못 찾으면 대시보드
-#   상태: 5초마다 /healthz?tray=1 (모드 · 복귀 시각 · 세션 수만) · Tailscale = tailscale CLI 의 BackendState (못 읽으면 100.64/10 주소가 있는지)
+#   상태: 5초마다 /healthz?tray=1 (모드 · 복귀 시각 · 세션 수만) · Tailscale = tailscale CLI 의 BackendState (못 읽으면 100.64/10 주소가 있는지 · 30초마다 · 메뉴를 열 때)
+#     주기마다 도는 일은 화면 스레드를 막지 않는다 (요청 · tailscale 은 따로 돌고 1초마다 끝났는지만 · 작업 유무는 뜰 때 · 메뉴를 열 때 · 동작 뒤에만)
 #   로컬 모드(설정 access: local · SPEC 15.1 · Tailscale · 폰을 쓰면 안 되는 PC): Tailscale 줄 · 확인 없음 · 열기 = 127.0.0.1 ·
 #     알림(답 대기 · 모드 · 사용량 · 경고 · 데몬 멈춤)을 폰 대신 알림 창으로 (데몬에서 /internal/notices 로 가져온다)
 #     알림 창 = 화면과 같은 디자인의 카드가 슬랙처럼 오른쪽 아래에 미끄러져 들어온다 (Windows 알림은 잘 안 보여서 · 사용자 요청 2026-11-28) — 아래 CSMTray.Stack
@@ -197,9 +198,21 @@ function Get-HealthNow([int]$ms = 2500) {
     try { (New-Object IO.StreamReader($res.GetResponseStream(), [Text.Encoding]::UTF8)).ReadToEnd() } finally { $res.Close() }
   } catch { $null }
 }
-function Test-Task { [bool](Get-ScheduledTask -TaskName $Task -ErrorAction SilentlyContinue) }
+# 작업이 있는가: 작업 스케줄러 COM 으로 (1ms — Get-ScheduledTask 는 WMI 를 거쳐 0.4초씩 화면 스레드를 막았다 · 보통 권한에서도 같은 답 · 리뷰 2026-12-02)
+#   거의 바뀌지 않으니 트레이가 뜰 때 · 메뉴를 열 때 · 동작이 끝난 뒤에만 잰다 (Update-Task · 5초마다 재지 않는다)
+function Test-Task {
+  try {
+    $svc = New-Object -ComObject Schedule.Service
+    $svc.Connect()
+    [void]$svc.GetFolder('\').GetTask($Task)
+    $true
+  } catch { $false }
+}
+$script:task = $null
+function Update-Task { $script:task = Test-Task }
 function New-State($h, $ts) {
-  @{ up = $h.up; dry = $h.dry; mode = $h.mode; modeName = $h.modeName; back = $h.back; backShort = $h.backShort; ses = $h.ses; ts = $ts; log = (Test-Path -LiteralPath $Log); task = (Test-Task); busy = $false }
+  if ($null -eq $script:task) { Update-Task }
+  @{ up = $h.up; dry = $h.dry; mode = $h.mode; modeName = $h.modeName; back = $h.back; backShort = $h.backShort; ses = $h.ses; ts = $ts; log = (Test-Path -LiteralPath $Log); task = $script:task; busy = $false }
 }
 function Get-StateNow {
   $t = Start-TsProbe
@@ -1272,11 +1285,26 @@ function Show-Tip($title, $body, $hash, $tag = '', $g = '', $t = $null, $slot = 
 }
 # 데몬이 쌓아 둔 알림 가져오기 (로컬 모드 · /internal/notices · 처음은 번호만 — 트레이가 뜨기 전 것은 띄우지 않는다) · 하나씩 창으로 (4개까지)
 #   asking = 지금 답 대기 — 그새 답한 세션의 답 대기 창은 닫는다
+#   기다리지 않는다: 요청만 걸고 1초마다 끝났는지 본다 (전에는 화면 스레드에서 1.5초까지 기다렸다 · 리뷰 2026-12-02)
 $script:noteSeq = $null
-function Step-Notices {
-  if (-not $local -or -not $script:st.up) { return }
+$script:noteJob = $null
+function Start-Notices {
+  if (-not $local -or -not $script:st.up -or $script:noteJob) { return }
   $body = if ($null -eq $script:noteSeq) { '{}' } else { "{`"since`":$($script:noteSeq)}" }
-  $text = Invoke-Internal $noticesUrl $body 1500
+  try {
+    $tok = (Get-Content -LiteralPath (Join-Path $cfg.dataDir 'internal-token') -Raw).Trim()
+    $req = New-Object Net.Http.HttpRequestMessage([Net.Http.HttpMethod]::Post, $noticesUrl)
+    [void]$req.Headers.TryAddWithoutValidation('x-csm-token', $tok)
+    $req.Content = New-Object Net.Http.StringContent($body, [Text.Encoding]::UTF8, 'application/json')
+    $script:noteJob = $http.SendAsync($req)
+  } catch { Write-Err "알림 가져오기: $_" }
+}
+function Step-Notices {
+  $j = $script:noteJob
+  if (-not $j -or -not $j.IsCompleted) { return }
+  $script:noteJob = $null
+  $text = $null
+  try { if ($j.Status -eq 'RanToCompletion' -and $j.Result.IsSuccessStatusCode) { $text = $j.Result.Content.ReadAsStringAsync().Result } } catch { }
   if (-not $text) { return }
   try { $r = $text | ConvertFrom-Json } catch { return }
   $list = @($r.notices)
@@ -1341,7 +1369,7 @@ function Step-Focus {
 $script:clicked = $null
 $menu.add_ItemClicked({ $script:clicked = $_.ClickedItem })
 $menu.add_Closing({ if ($_.CloseReason -eq 'ItemClicked' -and $script:clicked -and $script:clicked.Tag -eq 'status') { $_.Cancel = $true } }) # 상태 줄은 눌러도 그대로
-$menu.add_Opening({ try { Sync-Dpi } catch { Write-Err "배율: $_" }; Update-Ui; try { Update-Sessions } catch { Write-Err "세션 목록: $_" } })
+$menu.add_Opening({ try { Sync-Dpi } catch { Write-Err "배율: $_" }; Update-Task; Request-Fresh; Update-Ui; try { Update-Sessions } catch { Write-Err "세션 목록: $_" } })
 $menu.add_Opened({ [CSMTray.Win]::Round($menu.Handle) })
 $items['open'].add_Click({ Open-Home })
 $items['log'].add_Click({ if (Test-Path -LiteralPath $Log) { Start-Process notepad.exe -ArgumentList "`"$Log`"" } })
@@ -1355,6 +1383,8 @@ foreach ($k in 'restart', 'start', 'stop') {
 $ni.add_MouseDoubleClick({ if ($_.Button -eq 'Left') { Open-Home } })
 
 # 5초마다 재기 — 기다리지 않는다 (요청 · tailscale 은 따로 돌고 1초마다 끝났는지만 본다)
+#   Tailscale 은 30초마다 · 메뉴를 열면 다음 틱에 (tailscale.exe 를 5초마다 띄우지 않는다 · 리뷰 2026-12-02)
+$TS_EVERY = 30
 $handler = New-Object Net.Http.HttpClientHandler
 $handler.UseProxy = $false
 $http = New-Object Net.Http.HttpClient($handler)
@@ -1363,24 +1393,33 @@ $httpFocus = New-Object Net.Http.HttpClient($handler)
 $httpFocus.Timeout = [TimeSpan]::FromSeconds(12)
 $script:probe = $null
 $script:next = (Get-Date).AddSeconds(5)
+$script:tsNext = (Get-Date).AddSeconds($TS_EVERY) # 뜰 때 한 번 쟀다 (Get-StateNow)
 $script:upSeen = [bool]$script:st.up # 떠 있는 것을 본 뒤에만 「멈춤」을 알린다 (로그인 직후 데몬이 뜨기 전에 알리지 않게)
 $script:fails = 0
 $script:downSent = $false
 $script:pushProc = $null
+# 메뉴를 열 때: 다음 틱에 Tailscale 까지 잰다 (기다리지 않는다 — 다 재면 떠 있는 메뉴가 바뀐다)
+function Request-Fresh {
+  $script:tsNext = Get-Date
+  if (-not $script:probe) { $script:next = Get-Date }
+}
 function Step-Probe {
   $p = $script:probe
   if (-not $p) {
     if ((Get-Date) -lt $script:next) { return }
-    $script:probe = @{ h = $http.GetStringAsync($healthUrl); ts = (Start-TsProbe); t0 = Get-Date }
+    $withTs = (Get-Date) -ge $script:tsNext
+    if ($withTs) { $script:tsNext = (Get-Date).AddSeconds($TS_EVERY) }
+    $script:probe = @{ h = $http.GetStringAsync($healthUrl); withTs = $withTs; ts = $(if ($withTs) { Start-TsProbe } else { $null }); t0 = Get-Date }
     return
   }
   $done = $p.h.IsCompleted -and ((-not $p.ts) -or $p.ts.out.IsCompleted)
   if (-not $done -and ((Get-Date) - $p.t0).TotalSeconds -lt 6) { return }
   $text = if ($p.h.IsCompleted -and $p.h.Status -eq 'RanToCompletion') { $p.h.Result } else { $null }
-  $script:st = New-State (Read-Health $text) (Read-Ts (Stop-TsProbe $p.ts))
+  $ts = if ($p.withTs) { Read-Ts (Stop-TsProbe $p.ts) } else { [bool]$script:st.ts } # 이번에 안 쟀으면 지난 값
+  $script:st = New-State (Read-Health $text) $ts
   $script:probe = $null
   $script:next = (Get-Date).AddSeconds(5)
-  try { Step-Notices } catch { Write-Err "알림 가져오기: $_" }
+  Start-Notices
   # 데몬 멈춤 · 다시 뜸 폰 알림 — 세 번 연달아(20 ~ 30초) 못 읽고 · 트레이가 끈 것이 아니고 · 동작 중이 아닐 때
   if ($script:st.up) {
     if ($script:fails -ge 3) { Write-Err "데몬 다시 뜸 ($Port)" }
@@ -1407,10 +1446,11 @@ $timer.add_Tick({
       if ($quitEv.WaitOne(0)) { [Windows.Forms.Application]::Exit(); return } # -Quit (새 트레이로 바꿀 때)
       if ($script:act) {
         Step-Act
-        if (-not $script:act) { $script:next = Get-Date } # 동작이 끝나면 바로 다시 잼
+        if (-not $script:act) { Update-Task; $script:next = Get-Date } # 동작이 끝나면 바로 다시 잼
         Update-Ui
       }
       Step-Probe
+      try { Step-Notices } catch { Write-Err "알림 가져오기: $_" }
       Step-Focus
       $pp = $script:pushProc
       if ($pp -and $pp.p.HasExited) {
