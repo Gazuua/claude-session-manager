@@ -60,7 +60,7 @@ function actualOf(cur, st, wrapper, manual, names) {
  * @param o.wrapperAlive 래퍼가 살아 있음 (래퍼 탭 · 또는 셸 탭에서 claude 를 띄우는 프로그램이 도는 중)
  * @param o.shellAlive   셸 탭의 셸이 살아 있음 (SPEC 10 — claude 가 꺼져 있어도 탭은 평소 프롬프트로 남아 있다)
  * @param o.st           슬롯 상태 (state.slots[id])
- * @param o.mode         지금 모드 (fable | opus) — 목표 실행 사양이 모드를 따른다
+ * @param o.mode         지금 모드 (fable | opus | sonnet) — 목표 실행 사양이 모드를 따른다
  * @param o.shell        셸 { shell, shells } (engine/shells.js)
  * @param o.ask          답 대기 { reason } | null (engine/asks.js)
  * @param o.queued       재시작 대기열에 있음

@@ -118,7 +118,7 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
       };
     },
     get: {
-      // pc = 이 PC 의 CPU · 메모리 (계기판 · lib/pcstat.js — 데몬이 넘긴다) · 점검(15초) 사이에도 바뀌므로 읽을 때 값
+      // pc = 이 PC 의 CPU · 메모리 (계기판 · lib/pcstat.js — 데몬이 넘긴다) · 점검(tickSec · 기본 5초) 사이에도 바뀌므로 읽을 때 값
       // slotUse = 세션마다 쓰는 CPU · 메모리 (세션 상세의 자원 줄 · engine/resources.js — 화면이 열려 있는 동안만 잰다)
       '/api/status': ({ who }) => {
         if (!monitor.snap) return { status: 503, body: { error: 'starting' } };
