@@ -77,6 +77,10 @@ const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const SLOT_MODELS = ['auto', ...MODEL_KEYS];
 const SLOT_EFFORTS = ['auto', ...EFFORTS];
 const SLOT_IDLE = ['on', '100k', 'off'];
+// claudePath 가 스크립트면 셸 없이 못 띄운다 (Node 는 .cmd · .bat 에 EINVAL · .ps1 은 실행 파일이 아님 · 2026-12-02 리뷰)
+//   확장자 없는 값은 받는다 (Windows 가 .com · .exe 를 붙여 찾는다) · 끝의 빈칸 · 점은 Windows 가 버리므로 같이 본다 · 탭(bin/tab.js)도 이것으로 본다
+const SCRIPT_EXT_RE = /\.(cmd|bat|ps1)[\s.]*$/i;
+const isScriptPath = (p) => typeof p === 'string' && SCRIPT_EXT_RE.test(p);
 const slotAcOk = (ac, wins) =>
   isObj(ac) && (ac.enabled === undefined || typeof ac.enabled === 'boolean') && (ac.window === undefined || (Array.isArray(wins) && wins.includes(ac.window))) && (ac.idle === undefined || SLOT_IDLE.includes(ac.idle));
 
@@ -129,6 +133,7 @@ function validate(c) {
   need(intIn(c.port, 1024, 65535), 'port: 1024 ~ 65535 정수');
   need(c.host === '127.0.0.1', 'host: 127.0.0.1 만 (SPEC 15 · 0.0.0.0 금지)');
   need(typeof c.claudePath === 'string' && path.isAbsolute(c.claudePath), 'claudePath: 절대경로');
+  need(!isScriptPath(c.claudePath), 'claudePath: claude.exe 경로 (.cmd · .bat · .ps1 안 됨)');
   need(c.claudeHome === null || (typeof c.claudeHome === 'string' && path.isAbsolute(c.claudeHome)), 'claudeHome: null 또는 절대경로');
   need(c.usageFile === null || (typeof c.usageFile === 'string' && path.isAbsolute(c.usageFile)), 'usageFile: null 또는 절대경로');
   need(typeof c.workspace === 'string' && path.isAbsolute(c.workspace), 'workspace: 절대경로 (~ · %환경변수% 가능)');
@@ -288,4 +293,4 @@ function buildConfig(raw, file = '(memory)') {
   });
 }
 
-module.exports = { ROOT, EFFORTS, ID_RE, ConfigError, loadConfig, buildConfig, resolveConfigPath, merge, expandPath };
+module.exports = { ROOT, EFFORTS, ID_RE, ConfigError, loadConfig, buildConfig, resolveConfigPath, merge, expandPath, isScriptPath };

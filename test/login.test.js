@@ -48,12 +48,13 @@ test('claudePath 가 .cmd 면 부르지 않고 까닭(NOT_EXE)을 낸다 — 로
   const { probeFable } = require('../src/claude/probe.js');
   const { installedVersion, runUpdate } = require('../src/claude/releases.js');
   const { tmp } = require('./helpers.js');
-  const cfg = buildConfig({ claudePath: 'C:\\nowhere\\npm\\claude.cmd', dataDir: tmp(t, 'csm-exe-'), dryRun: false });
+  // 설정 검사가 먼저 막지만 (test/config.test.js) 부르는 자리에서도 막는다 — 검사를 거치지 않은 값으로
+  const cfg = { ...buildConfig({ dataDir: tmp(t, 'csm-exe-'), dryRun: false }), claudePath: 'C:\\nowhere\\npm\\claude.cmd' };
   await assert.rejects(authStatus(cfg), { code: 'NOT_EXE' });
   assert.deepEqual((({ result, detail }) => ({ result, detail }))(await probeFable(cfg)), { result: 'unknown', detail: 'NOT_EXE' });
   await assert.rejects(installedVersion(cfg), { code: 'NOT_EXE' });
   assert.deepEqual(await runUpdate(cfg), { ok: false, code: 'NOT_EXE', locked: false, upToDate: false });
-  const bat = buildConfig({ claudePath: 'C:\\nowhere\\claude.BAT', dataDir: cfg.dataDir });
+  const bat = { ...cfg, claudePath: 'C:\\nowhere\\claude.BAT' };
   await assert.rejects(authStatus(bat), { code: 'NOT_EXE' });
 });
 

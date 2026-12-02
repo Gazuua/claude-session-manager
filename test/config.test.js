@@ -81,6 +81,14 @@ test('틀린 값은 모두 모아서 던진다', () => {
     assert.ok(all.includes(k), `${k} 를 잡아야 함:\n${all}`);
 });
 
+test('claudePath: .cmd · .bat · .ps1 은 설정 검사에서 막는다 (셸 없이 못 띄움 · 끝의 점 · 빈칸도) · .exe · 확장자 없는 값 · 기본값은 그대로 (2026-12-02 리뷰)', () => {
+  const MSG = 'claudePath: claude.exe 경로 (.cmd · .bat · .ps1 안 됨)';
+  for (const p of ['C:\\npm\\claude.cmd', 'C:\\x\\claude.BAT', 'C:\\x\\claude.ps1', 'C:\\x\\claude.cmd.', 'C:\\x\\claude.bat '])
+    assert.throws(() => buildConfig({ claudePath: p }), (e) => e instanceof ConfigError && e.problems.includes(MSG), JSON.stringify(p));
+  for (const p of ['C:\\x\\claude.exe', 'C:\\x\\CLAUDE.EXE', 'C:\\x\\claude', 'C:\\cmd\\claude.exe', 'C:\\x.bat\\claude']) assert.equal(buildConfig({ claudePath: p }).claudePath, p);
+  assert.equal(buildConfig({}).claudePath, path.join(os.homedir(), '.local', 'bin', 'claude.exe'), '기본값');
+});
+
 test('defaultSlots 의 폴더: 하위 폴더도 받는다 — 대시보드에서 넣는 것과 같은 규칙 (SPEC 12.1 · 6단계까지 · 2026-11-30 전에는 바로 아래만 받았다)', () => {
   const dirs = (list) => buildConfig({ defaultSlots: list.map((dir, i) => ({ id: `s${i}`, title: `s${i}`, dir })) }).defaultSlots.map((s) => s.dir);
   assert.deepEqual(dirs(['a', 'a/b/c', 'x\\y', '1/2/3/4/5/6']), ['a', 'a/b/c', 'x\\y', '1/2/3/4/5/6']);
