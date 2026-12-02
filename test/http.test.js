@@ -47,6 +47,60 @@ test('정해 둔 화면 파일이 모두 web/ 에 있고 서버가 그대로 내
   assert.equal((await get('/../package.json')).status, 404, '정해 둔 것 말고는 내보내지 않는다');
 });
 
+test('압축: 받는 쪽이 푼다고 할 때만 (br 먼저 · 다음 gzip) · 1KB 넘는 글자만 · 앱의 알림 대기 · 글꼴은 그대로 (2026-12-02)', async (t) => {
+  const zlib = require('node:zlib');
+  const big = { slots: Array.from({ length: 40 }, (_, i) => ({ id: `s${i}`, status: 'idle', model: 'opus' })) };
+  const api = { get: { '/api/big': () => big, '/api/small': () => ({ ok: true }), '/api/app/poll': () => big }, post: {} };
+  const port = await open(t, createServer({ cfg: cfgOf(), api }));
+  const unzip = { br: zlib.brotliDecompressSync, gzip: zlib.gunzipSync, undefined: (b) => b };
+  const got = async (p, ae) => {
+    const r = await fetchRaw(port, p, ae === undefined ? {} : { 'accept-encoding': ae });
+    const enc = r.headers['content-encoding'];
+    assert.equal(Number(r.headers['content-length']), r.body.length, `${p} 길이는 보낸 그대로`);
+    return { enc, vary: r.headers.vary, etag: r.headers.etag, status: r.status, text: r.status === 200 ? unzip[enc](r.body).toString('utf8') : '', size: r.body.length };
+  };
+  const plain = await got('/api/big');
+  assert.equal(plain.enc, undefined, '말하지 않으면 그대로');
+  assert.equal(plain.vary, 'Accept-Encoding');
+  assert.deepEqual(JSON.parse(plain.text), big);
+  for (const [ae, want] of [
+    ['gzip, deflate, br, zstd', 'br'],
+    ['gzip', 'gzip'],
+    ['br;q=0, gzip', 'gzip'],
+    ['identity', undefined],
+  ]) {
+    const r = await got('/api/big', ae);
+    assert.equal(r.enc, want, ae);
+    assert.deepEqual(JSON.parse(r.text), big, `${ae} 풀면 같다`);
+    if (want) assert.ok(r.size < plain.size / 2, `${ae} 줄었다 ${r.size} / ${plain.size}`);
+  }
+  assert.equal((await got('/api/small', 'br')).enc, undefined, '1KB 보다 작으면 그대로');
+  assert.equal((await got('/api/app/poll', 'br')).enc, undefined, '앱의 알림 대기는 그대로');
+  // 화면 파일: 압축한 것은 꼬리표가 다르다 · 같은 방식으로 다시 물으면 304
+  const js = await got('/js/main.js', 'br');
+  assert.equal(js.enc, 'br');
+  assert.equal(js.text, fs.readFileSync(path.join(__dirname, '..', 'web', 'js', 'main.js'), 'utf8'));
+  assert.match(js.etag, /^"[A-Za-z0-9_-]{20}-br"$/);
+  assert.notEqual((await got('/js/main.js')).etag, js.etag, '그대로 받은 것과 꼬리표가 다르다');
+  assert.equal((await got('/js/main.js', 'gzip')).etag, js.etag.replace('-br"', '-gz"'));
+  assert.equal((await got('/js/main.js', 'br')).etag, js.etag, '같은 파일 · 같은 방식이면 같은 꼬리표');
+  assert.equal((await fetchRaw(port, '/js/main.js', { 'accept-encoding': 'br', 'if-none-match': js.etag })).status, 304);
+  assert.equal((await got('/fonts/PretendardVariable.woff2', 'br')).enc, undefined, '글꼴은 이미 압축돼 있다');
+});
+
+test('화면 파일은 고친 시각 · 크기가 그대로면 다시 읽지 않는다 (304 를 줄 때도 읽고 해시하던 것 · 2026-12-02)', async (t) => {
+  const port = await open(t, createServer({ cfg: cfgOf(), api: { get: {}, post: {} } }));
+  const first = await fetchRaw(port, '/app.css');
+  const read = fs.readFileSync;
+  const reads = [];
+  fs.readFileSync = (...a) => (reads.push(String(a[0])), read(...a));
+  t.after(() => (fs.readFileSync = read));
+  assert.equal((await fetchRaw(port, '/app.css')).status, 200);
+  assert.equal((await fetchRaw(port, '/app.css', { 'if-none-match': first.headers.etag })).status, 304);
+  fs.readFileSync = read;
+  assert.deepEqual(reads.filter((f) => f.endsWith('app.css')), []);
+});
+
 test('처리 결과는 { status: 숫자, body } 일 때만 상태 코드 · 화면용 status 글자가 든 결과는 200 그대로', async (t) => {
   const api = { get: { '/api/a': () => ({ status: 'idle', n: 1 }), '/api/b': () => ({ status: 409, body: { error: 'x' } }), '/api/c': () => ({ status: 409 }) }, post: {} };
   const port = await open(t, createServer({ cfg: cfgOf(), api }));

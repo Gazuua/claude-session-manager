@@ -4,6 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const { hostOk, identify, otherSite, SEC_HEADERS } = require('./security.js');
 
 const WEB = path.join(__dirname, '..', '..', 'web'); // src/server → 프로젝트 → web
@@ -49,10 +50,37 @@ const STATIC = new Map([
   ['/fonts/PretendardVariable.woff2', ['fonts/PretendardVariable.woff2', T.woff2]],
 ]);
 
-function send(res, code, body, type, extra = {}) {
-  const buf = Buffer.isBuffer(body) ? body : Buffer.from(String(body));
+/* 압축 (2026-12-02 · 폰이 모바일 데이터로 대시보드를 켜 두면 5초마다 상태 10KB · 열 때 화면 파일 270KB 를 그대로 받았다)
+ * 받는 쪽이 푼다고 한 것(Accept-Encoding)만 — br 이 되면 br · 아니면 gzip · 1KB 보다 작은 것 · 글자가 아닌 것(글꼴 · 그림 · 앱) ·
+ * 오래 기다리는 요청(앱의 알림 대기 · SPEC 14.14) · 304 는 그대로 */
+const SQUEEZE_MIN = 1024;
+const LONG = new Set(['/api/app/poll']);
+const squeezable = (type) => /^(text\/|application\/(json|manifest\+json))/.test(type);
+function encodingFor(req) {
+  if (!req || LONG.has(String(req.url || '').split('?')[0])) return null;
+  const ok = new Set();
+  for (const part of String(req.headers['accept-encoding'] || '').toLowerCase().split(',')) {
+    const [name, ...params] = part.split(';').map((s) => s.trim());
+    const q = params.find((p) => p.startsWith('q='));
+    if (name && !(q && Number(q.slice(2)) === 0)) ok.add(name);
+  }
+  return ok.has('br') ? 'br' : ok.has('gzip') ? 'gzip' : null;
+}
+const BR = zlib.constants;
+/** quality: br 의 세기 — 요청마다 만드는 것(JSON)은 가볍게 · 한 번 만들어 기억하는 것(화면 파일)은 끝까지 */
+const squeeze = (buf, enc, quality = 5) => (enc === 'br' ? zlib.brotliCompressSync(buf, { params: { [BR.BROTLI_PARAM_QUALITY]: quality, [BR.BROTLI_PARAM_SIZE_HINT]: buf.length } }) : zlib.gzipSync(buf));
+
+/** 그대로 쓴다 (압축은 부르는 쪽이 정했다) */
+function write(res, code, buf, type, extra = {}) {
   res.writeHead(code, { ...SEC_HEADERS, 'Content-Type': type, 'Content-Length': buf.length, ...extra });
   res.end(buf);
+}
+
+function send(res, code, body, type, extra = {}) {
+  const buf = Buffer.isBuffer(body) ? body : Buffer.from(String(body));
+  if (!squeezable(type) || code === 204) return write(res, code, buf, type, extra);
+  const enc = buf.length >= SQUEEZE_MIN ? encodingFor(res.req) : null;
+  return write(res, code, enc ? squeeze(buf, enc) : buf, type, { ...extra, Vary: 'Accept-Encoding', ...(enc ? { 'Content-Encoding': enc } : {}) });
 }
 
 const json = (res, code, obj) => send(res, code, JSON.stringify(obj), 'application/json; charset=utf-8', { 'Cache-Control': 'no-store' });
@@ -80,20 +108,42 @@ function webVersion(now = Date.now()) {
   return webVer.v;
 }
 
-/** 정해 둔 화면 파일 하나 — 안 바뀐 파일은 다시 보내지 않는다 (ETag → 304 · 전에는 열 때마다 35개 · 290KB 를 다시 보냈다 · FINDINGS 10.61) */
+/** 화면 파일 기억: 고친 시각 · 크기가 그대로면 다시 읽지 않는다 — 내용 · 꼬리표 · 압축한 것 (2026-12-02 · 전에는 304 를 줄 때도 읽고 해시했다) */
+const fileCache = new Map(); // 파일 → { mtimeMs, size, buf, tag, enc: { br, gzip } }
+function readStatic(file) {
+  const full = path.join(WEB, file);
+  const st = fs.statSync(full);
+  let c = fileCache.get(file);
+  if (!c || c.mtimeMs !== st.mtimeMs || c.size !== st.size) {
+    const buf = fs.readFileSync(full);
+    c = { mtimeMs: st.mtimeMs, size: st.size, buf, tag: tagOf(buf), enc: {} };
+    fileCache.set(file, c);
+  }
+  return c;
+}
+
+/** 정해 둔 화면 파일 하나 — 안 바뀐 파일은 다시 보내지 않는다 (ETag → 304 · 전에는 열 때마다 35개 · 290KB 를 다시 보냈다 · FINDINGS 10.61)
+ *  압축한 것은 꼬리표 끝에 방식을 붙인다 (내용이 다르다) */
 function serveStatic(req, res, [file, type]) {
-  let buf;
+  let c;
   try {
-    buf = fs.readFileSync(path.join(WEB, file));
+    c = readStatic(file);
   } catch {
     return json(res, 404, { error: 'not found' });
   }
-  const head = { 'Cache-Control': type === T.woff2 ? 'public, max-age=604800' : 'no-cache', ETag: tagOf(buf) };
+  const enc = squeezable(type) && c.buf.length >= SQUEEZE_MIN ? encodingFor(req) : null;
+  const head = {
+    'Cache-Control': type === T.woff2 ? 'public, max-age=604800' : 'no-cache',
+    ETag: enc ? `${c.tag.slice(0, -1)}-${enc === 'br' ? 'br' : 'gz'}"` : c.tag,
+    ...(squeezable(type) ? { Vary: 'Accept-Encoding' } : {}),
+  };
   if (sameTag(req.headers['if-none-match'], head.ETag)) {
     res.writeHead(304, { ...SEC_HEADERS, ...head });
     return res.end();
   }
-  return send(res, 200, buf, type, head);
+  if (!enc) return write(res, 200, c.buf, type, head);
+  if (!c.enc[enc]) c.enc[enc] = squeeze(c.buf, enc, 11);
+  return write(res, 200, c.enc[enc], type, { ...head, 'Content-Encoding': enc });
 }
 
 /** 안드로이드 앱 파일 (SPEC 14.14): tools/apk.js 가 <dataDir>/app/csm.apk 로 둔다 — 설정 화면의 「받기」 (신원 확인 뒤에만) */
