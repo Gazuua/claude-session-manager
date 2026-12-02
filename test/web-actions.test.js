@@ -47,7 +47,7 @@ globalThis.fetch = async (url, o = {}) => {
     posts.push({ url, body: JSON.parse(o.body) });
     r = await reply(url, JSON.parse(o.body));
   } else r = { status: 200, body: url.startsWith('api/status') ? S.data.status : { events: [] } };
-  return { ok: r.status < 400, status: r.status, json: async () => r.body };
+  return { ok: r.status >= 200 && r.status < 400, status: r.status, json: async () => r.body }; // status 0 = 끊겨서 그만 기다린 모양 (api.js postJson)
 };
 
 let A, AS, M, D, F;
@@ -114,6 +114,36 @@ test('webcode#1 act: 답이 오면 보낸 창만 닫는다 — 그사이 연 다
   await A.act(fetch('api/x', { method: 'POST', body: '{}' }), '됨', '실패');
   assert.equal(S.ui.layer, null);
   assert.equal(C.busy, false);
+});
+
+test('act: 끊겨서 그만 기다린 것(status 0)은 「실패」가 아니라 「… · 응답 없음」 · 창을 닫는다 (서버가 했을 수 있다 — 다시 눌러 두 번 돌지 않게 · 2차 리뷰)', async () => {
+  const lost = () => Promise.resolve({ ok: false, status: 0, body: { error: '응답 없음' } }); // api.js postJson 이 그만 기다린 모양
+  A.confirmRestart('sm');
+  const L = S.ui.layer;
+  await A.act(lost(), '세션 재시작 · session_manager', A.failText('세션 재시작 안 함'));
+  assert.equal(toastText(), '세션 재시작 · session_manager · 응답 없음');
+  assert.equal(S.ui.layer, null, '창을 닫는다');
+  assert.equal(L.busy, false);
+  // 응답 코드가 온 실패는 그대로 (창은 남는다)
+  F.openLayer(L);
+  await A.act(Promise.resolve({ ok: false, status: 409, body: { error: 'busy' } }), '세션 재시작 · session_manager', A.failText('세션 재시작 안 함'));
+  assert.equal(toastText(), '세션 재시작 안 함 · 작업 중');
+  assert.equal(S.ui.layer, L);
+  // 성공 글자가 따로인 것(전체 설정 · 전체 켜기 · 끄기)도 무엇이 응답 없는지
+  S.ui.layer = null;
+  reply = () => ({ status: 0, body: { error: '응답 없음' } });
+  A.openAllDialog();
+  Object.assign(S.ui.layer.form, { effort: 'low' });
+  A.saveAll(S.ui.layer);
+  await tick();
+  await tick();
+  assert.equal(toastText(), '전체 설정 · 응답 없음');
+  // Fable 복귀 (확인 질의를 기다리는 동안 끊기기 쉽다)
+  S.data.status.mode.mode = 'opus';
+  A.confirmMode('fable');
+  await S.ui.layer.run();
+  assert.equal(toastText(), '복귀 · Fable · 응답 없음');
+  assert.equal(S.ui.layer, null);
 });
 
 /* ───── webcode#0: 쉬는 줄 알고 연 확인 창 ───── */

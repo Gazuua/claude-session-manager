@@ -24,7 +24,8 @@ export const failText = (head, more = {}) => (r) => {
 };
 
 /** 보내고 결과를 알린다 — 창이 열려 있으면 그동안 막고, 되면 닫는다 · fail 은 글자 또는 (응답) => 글자 (failText)
- *  답이 올 때는 보낸 창만 건드린다 — 그사이 사용자가 연 다른 창은 그대로 (webcode#1 2026-12-02) */
+ *  답이 올 때는 보낸 창만 건드린다 — 그사이 사용자가 연 다른 창은 그대로 (webcode#1 2026-12-02)
+ *  끊겨서 그만 기다린 것(status 0 · api.js)은 「실패」가 아니라 「okText · 응답 없음」 — 서버가 했을 수 있어 창을 닫고 바로 다시 읽는다 (다시 눌러 두 번 돌지 않게 · 2차 리뷰) */
 export async function act(promise, okText, fail) {
   const L0 = ui.layer;
   if (L0) {
@@ -39,13 +40,11 @@ export async function act(promise, okText, fail) {
   }
   const mine = !!L0 && ui.layer === L0;
   if (L0) L0.busy = false;
+  const lost = !r.ok && r.status === 0;
+  if (mine) (r.ok || lost ? closeLayer : renderLayer)();
   if (r.ok) {
-    if (mine) closeLayer();
     if (okText) toast(okText);
-  } else {
-    if (mine) renderLayer();
-    toast((typeof fail === 'function' ? fail(r) : fail) || '실패');
-  }
+  } else toast(lost ? `${okText || '보냄'} · 응답 없음` : (typeof fail === 'function' ? fail(r) : fail) || '실패');
   pollSoon();
   return r;
 }
@@ -247,9 +246,10 @@ export function confirmMode(target) {
         r = { ok: false, body: {} };
       }
       L.busy = false;
-      if (r.ok) {
-        closeLayer();
-        toast('복귀 · Fable');
+      if (r.ok || r.status === 0) {
+        // 끊겨서 그만 기다렸으면 「응답 없음」 (확인 질의를 기다리는 동안 끊기기 쉽다 · 서버가 했을 수 있다 — act 와 같다)
+        if (ui.layer === L) closeLayer();
+        toast(r.ok ? '복귀 · Fable' : '복귀 · Fable · 응답 없음');
       } else if (r.body && r.body.probe && !L.force) {
         // probe 가 막힘 · 모름 → 경고와 「그래도 복귀」 (확인 창의 경고만 예외로 문장 · SPEC 7.2)
         L.force = true;
@@ -387,7 +387,7 @@ export function saveAll(L) {
   if (f.uc !== KEEP) body.ultracode = f.uc === 'on';
   // Fable 로 가는데 아직 막혀 있으면 서버가 아무것도 바꾸지 않는다 (409 fable · 「그래도 복귀」는 계기판의 모델 고르기에서)
   // 세션 수는 서버가 바꾼 것으로 — 로그와 같은 수 (arch#1 · 화면의 셈 ch 는 미리 보기)
-  const send = () => act(postJson('api/slots/settings', body), null, failText(`${head} 설정 안 함`)).then((r) => r.ok && toast(`${head} 설정 · 세션 ${(Array.isArray(r.body.changed) ? r.body.changed : ch).length}개`));
+  const send = () => act(postJson('api/slots/settings', body), `${head} 설정`, failText(`${head} 설정 안 함`)).then((r) => r.ok && toast(`${head} 설정 · 세션 ${(Array.isArray(r.body.changed) ? r.body.changed : ch).length}개`));
   const busy = f.apply === 'now' ? ch.filter((v) => v.busy && relaunches(v, afterOf(v, f))).length : 0;
   // 확인 창에서 취소하면 이 창으로 돌아온다 (고른 값 그대로 · cancelTo — events.js · webcode#14) · 적용하면 닫는다
   if (busy) return openLayer({ kind: 'confirm', title: `${head} 지금 적용`, detail: `<span class="st-bad">작업 중 <span class="num">${busy}</span>개 · 지금 끊김</span>`, ok: '적용', danger: true, run: send, cancelTo: L });
