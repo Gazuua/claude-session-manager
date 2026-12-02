@@ -239,8 +239,8 @@ test('다시 만들기: 탭이 닫히기를 기다리는 30초는 시계로 잰�
     return fn(...a);
   };
   x.mon.procQuery = overlap(x.mon.procQuery);
-  const kill = x.mon.restarter.kill;
-  x.mon.restarter.kill = overlap(kill);
+  const kill = x.mon.killFn;
+  x.mon.killFn = overlap(kill);
   // 바퀴마다 0.5초 기다림 + 깨우기 0.7초 (셸 탭의 프로세스 조회) — 실제로 1.2초씩 간다
   let turns = 0;
   const wait = x.mon.recreate.wait;

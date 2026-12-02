@@ -30,11 +30,11 @@ function rig({ dryRun = false, sess = {}, real = {}, st = {}, cfg: over = {} } =
       this.saved++;
     },
     now: () => t,
+    launchedAt: new Map(),
   };
   const r = new Restarter({
     monitor: m,
     kill: async (pid) => kills.push(pid),
-    endZero: async () => {},
     query: async (pids) => new Map(pids.filter((p) => p === session.pid).map((p) => [p, proc])),
     readSession: (home, pid) => (pid === session.pid ? session : null),
     now: () => t,
@@ -309,11 +309,10 @@ function many({ gap = 0, n = 3 } = {}) {
   const kills = [];
   const wakes = [];
   ids.forEach((id, i) => (state.slots[id] = { claudePid: 200 + i, wrapperPid: 100 + i, sessionId: `sid-${id}` }));
-  const m = { cfg, state, slots: ids.map((id, i) => ({ ...SLOT, id, title: id, dir: `proj-${id}`, order: i + 1 })), events: { append: () => {} }, save() {}, now: () => t, wake: (ms) => wakes.push(ms) };
+  const m = { cfg, state, slots: ids.map((id, i) => ({ ...SLOT, id, title: id, dir: `proj-${id}`, order: i + 1 })), events: { append: () => {} }, save() {}, now: () => t, wake: (ms) => wakes.push(ms), launchedAt: new Map() };
   const r = new Restarter({
     monitor: m,
     kill: async (pid) => kills.push(pid),
-    endZero: async () => {},
     query: async (pids) => new Map(pids.filter((p) => p >= 200 && p < 200 + n).map((p) => [p, { start: '555', name: 'claude', ppid: p - 100 }])),
     readSession: (home, pid) => (pid >= 200 && pid < 200 + n ? { pid, sessionId: `sid-${ids[pid - 200]}`, cwd: path.join(WS, `proj-${ids[pid - 200]}`), procStart: '555', entrypoint: 'cli' } : null),
     now: () => t,

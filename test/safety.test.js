@@ -167,16 +167,22 @@ test('시험은 감시(Monitor)를 test/kit.js 로만 만든다 — 끄기 · �
   assert.ok(params.length >= 15, 'Monitor 인자를 실제로 읽었다');
 });
 
-test('시험의 재시작기(Restarter)도 끄기 · 종료 코드 0 을 가짜로 넘긴다', () => {
+test('시험의 재시작기(Restarter)도 끄기를 가짜로 넘긴다', () => {
   let n = 0;
   for (const f of TESTS) {
     const c = code(f);
     for (let i = c.indexOf('new Restarter('); i !== -1; i = c.indexOf('new Restarter(', i + 1)) {
       const args = objectAt(c, c.indexOf('{', i));
       assert.match(args, /\bkill\s*:/, `${rel(f)}: Restarter 에 kill`);
-      assert.match(args, /\bendZero\s*:/, `${rel(f)}: Restarter 에 endZero`);
       n++;
     }
   }
   assert.ok(n >= 3, '시험의 Restarter 를 실제로 찾았다');
+});
+
+test('진짜 끄기 함수(killTree · exitZero)를 쥐는 곳은 감시(monitor.js)의 기본값 하나 — 기능 모듈은 감시가 받은 것(killFn · endZeroFn)을 쓴다', () => {
+  // 기능 모듈이 기본값으로 진짜 끄기를 쥐면 시험의 가짜 감시(test/kit.js)를 비켜 실제 프로세스를 끌 수 있다
+  const holders = files.filter((f) => rel(f) !== ONLY.kill && /\b(killTree|exitZero)\b/.test(code(f))).map(rel);
+  assert.deepEqual(holders, ['src/engine/monitor.js']);
+  assert.match(code(path.join(ROOT, 'src', 'engine', 'monitor.js')), /kill = killTree, endZero = exitZero/, '감시의 기본값 (시험은 test/kit.js 가 가짜로 덮는다)');
 });

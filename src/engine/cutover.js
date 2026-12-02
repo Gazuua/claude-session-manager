@@ -10,8 +10,26 @@ const { slotPath } = require('../slots.js');
 
 const CUTOVER_VERIFY_MS = 3 * 60_000; // 교체 뒤 모두 같은 sessionId 로 떴는지 기다리는 시간
 
+/** 기존 탭 하나 끝내기 (SPEC 11 · 대상은 verifyLegacyTarget 이 확인한 것만) — kill · endZero = 감시가 받은 끄기 함수 (monitor.js killFn · endZeroFn · 기본값 없음)
+ *  claude 와 그 하위는 taskkill /T /F · 「cmd /k claude」 탭이면 cmd 는 종료 코드 0 으로 (WT 가 탭을 닫는다)
+ *  코드 0 으로 못 끝내면 cmd 도 taskkill (끝난 탭이 남는다) → { tabClosed: true | false | null(PowerShell 탭 · 탭은 사용자 것) } */
+async function endLegacy(x, { kill, endZero }) {
+  if (x.kind !== 'cmd') {
+    await kill(x.claudePid);
+    return { tabClosed: null };
+  }
+  await kill(x.claudePid).catch(() => {}); // 이미 꺼졌어도 cmd 는 끝낸다 · 남은 claude 는 탭이 닫힐 때 같이 꺼진다
+  try {
+    await endZero(x.killPid, x.killStart);
+    return { tabClosed: true };
+  } catch (e) {
+    await kill(x.killPid);
+    return { tabClosed: false, why: e.code ? String(e.code) : 'error' };
+  }
+}
+
 class Cutover {
-  /** m: 감시(monitor) — cfg · slots · state · events · now · save · kick · snap · launch · procQuery · restarter · lastBySlot · regErrors */
+  /** m: 감시(monitor) — cfg · slots · state · events · now · save · kick · snap · launch · procQuery · readSession · killFn · endZeroFn · lastBySlot · regErrors */
   constructor(m) {
     this.m = m;
     this.check = null; // 교체 뒤 확인 { deadline, expect: Map(slot → sessionId) }
@@ -94,7 +112,7 @@ class Cutover {
     const targets = [];
     for (const v of legacy) {
       const slot = m.slots.find((x) => x.id === v.id);
-      const r = await verifyLegacyTarget({ cfg: m.cfg, slot, entry: m.lastBySlot && m.lastBySlot.get(v.id), query: m.procQuery, readSession: m.restarter.readSession });
+      const r = await verifyLegacyTarget({ cfg: m.cfg, slot, entry: m.lastBySlot && m.lastBySlot.get(v.id), query: m.procQuery, readSession: m.readSession });
       if (!r.ok) {
         m.events.append({ kind: 'restart', level: 'warn', action: '교체 보류', slot: v.id, text: r.why });
         st.cutoverPending = null;
@@ -121,7 +139,7 @@ class Cutover {
     // 2. 기존 탭의 프로세스만 끈다 (cmd /k claude 면 claude 뒤에 cmd 를 종료 코드 0 으로 → 탭이 닫힘 · PowerShell 이면 claude 만)
     for (const x of targets) {
       try {
-        const r = await m.restarter.endLegacy(x);
+        const r = await endLegacy(x, { kill: m.killFn, endZero: m.endZeroFn });
         if (r.tabClosed === false) m.events.append({ kind: 'restart', level: 'warn', action: '교체 · 탭 남음', slot: x.slot.id, text: r.why });
       } catch (e) {
         m.events.append({ kind: 'restart', level: 'warn', action: '교체 · 끄기 실패', slot: x.slot.id, text: e.code ? String(e.code) : '' });
@@ -148,4 +166,4 @@ class Cutover {
   }
 }
 
-module.exports = { Cutover };
+module.exports = { Cutover, endLegacy };

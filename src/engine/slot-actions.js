@@ -207,13 +207,13 @@ class SlotActions {
     if (!v || !v.tab || m.cfg.dryRun) return { ok: true, stopped: false };
     st.stopIntent = { requestedAt: m.now() };
     if (v.running) {
-      const target = await verifyTarget({ cfg: m.cfg, slot, st, query: m.procQuery, readSession: m.restarter.readSession });
+      const target = await verifyTarget({ cfg: m.cfg, slot, st, query: m.procQuery, readSession: m.readSession });
       if (!target.ok) {
         delete st.stopIntent;
         return { ok: false, status: 409, error: target.why };
       }
       try {
-        await m.restarter.kill(target.pid);
+        await m.killFn(target.pid);
       } catch (e) {
         delete st.stopIntent;
         m.events.append({ kind, level: 'warn', action: failAction, slot: slot.id, text: String(e.code || 'error').slice(0, 40) });
@@ -238,7 +238,7 @@ class SlotActions {
     const st = m.state.slots[id] || (m.state.slots[id] = {});
     let target = null;
     if (v && v.running && !m.cfg.dryRun) {
-      target = await verifyTarget({ cfg: m.cfg, slot, st, query: m.procQuery, readSession: m.restarter.readSession });
+      target = await verifyTarget({ cfg: m.cfg, slot, st, query: m.procQuery, readSession: m.readSession });
       if (!target.ok) return { ok: false, status: 409, error: target.why };
     }
     // 예약해 둔 것은 끄기 전에 거둔다 (재시작 · 켜기 · 전환 전 압축 · 다시 뜨기 확인) — 끈 claude 를 래퍼가 다시 띄우지 않게 · 다음에 켤 때 그때의 목표로 뜬다
@@ -254,7 +254,7 @@ class SlotActions {
     if (target) {
       st.offIntent = { requestedAt: m.now() }; // 끄기로 끈 것 — 「바로 끝남」이 아니다 (wrappers.js) · 의도는 남기지 않는다 → 래퍼는 평소 프롬프트(래퍼 탭은 「세션 종료됨」)
       try {
-        await m.restarter.kill(target.pid);
+        await m.killFn(target.pid);
         stopped = true;
       } catch (e) {
         delete st.offIntent;

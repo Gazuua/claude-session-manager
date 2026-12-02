@@ -14,9 +14,10 @@
  *   stall.js         멈춘 세션                       git.js        세션 폴더의 git 상태
  *   outage.js        API 장애 묶기                   pace.js       점검 당기기 (지금 · 조금 뒤)
  * 밖(server/api.js · daemon.js)에서 부르는 메서드는 monitor-api.js (Monitor 가 이어받는다) — 모드 · 알림은 API 가 monitor.mode · monitor.notify 를 바로 부른다 */
-const { readSessionFiles, lastingErrors, matchSlots } = require('../claude/registry.js');
+const { readSessionFiles, readSessionFile, lastingErrors, matchSlots } = require('../claude/registry.js');
 const { launchTabs } = require('../win/launcher.js');
 const { queryProcesses, processTable } = require('../win/proc.js');
+const { killTree, exitZero } = require('../win/kill.js');
 const { sendInput } = require('../win/console-input.js');
 const { focusTab } = require('../win/focus.js');
 const { saveState, StateSaver, resumeOnRestart } = require('./state.js');
@@ -46,7 +47,7 @@ const PROC_FAIL_MS = 30_000; // 프로세스 확인이 이만큼 이어서 실�
 const WARN_HOLD_MS = 60_000; // 풀린 경고: 이만큼 다시 안 나면 지운다 (한두 점검 잠깐 안 보인 것은 이어진 것으로)
 
 class Monitor extends MonitorApi {
-  constructor({ cfg, slots, state, fresh, events, liveness, now = Date.now, persist = (st) => saveState(cfg, st), version = '0.0.0', launch = launchTabs, procQuery = queryProcesses, procTable = processTable, kill, endZero, probe, readSession, updater = null, auth = null, pushSend = null, input = sendInput, focus = focusTab }) {
+  constructor({ cfg, slots, state, fresh, events, liveness, now = Date.now, persist = (st) => saveState(cfg, st), version = '0.0.0', launch = launchTabs, procQuery = queryProcesses, procTable = processTable, kill = killTree, endZero = exitZero, probe, readSession = readSessionFile, updater = null, auth = null, pushSend = null, input = sendInput, focus = focusTab }) {
     super();
     this.cfg = cfg;
     this.slots = slots;
@@ -82,6 +83,10 @@ class Monitor extends MonitorApi {
     this.convCache = new Map(); // 폴더 → { at, conv } — 꺼진 세션의 「새 대화로 켜기」를 보일지 (기록 폴더를 훑는 일이라 1분에 한 번)
     this.procQuery = procQuery; // 프로세스 몇 개 (win/proc.js)
     this.procTable = procTable; // 프로세스 표 전체 (셸 찾기)
+    this.readSession = readSession; // 세션 파일 하나 (claude/registry.js · 끌 대상 확인)
+    // 끄기 (win/kill.js): 끌 대상 확인을 거친 pid 만 넘긴다 — 끄는 모듈(재시작기 · 켜고 끄기 · 다시 만들기 · 교체 · 셸 종료)이 모두 이것을 쓴다
+    this.killFn = kill; // 그 프로세스와 그 아래 (taskkill /T /F)
+    this.endZeroFn = endZero; // 기존 탭의 cmd 를 종료 코드 0 으로 (기존 탭 교체 · WT 가 탭을 닫는다)
     this.sendInputFn = input; // 세션 탭에 입력 (win/console-input.js)
     this.focusFn = focus; // 세션 탭으로 가기 (win/focus.js · 입력 없음)
     this.startedAt = now();
@@ -97,7 +102,7 @@ class Monitor extends MonitorApi {
     this.ticking = null;
     this.tickMs = null; // 지난 점검에 걸린 시간
     this.pacer = new Pacer({ tick: () => this.tick(), ticking: () => this.ticking, now });
-    this.restarter = new Restarter({ monitor: this, ...(kill ? { kill } : {}), ...(endZero ? { endZero } : {}), query: procQuery, ...(readSession ? { readSession } : {}) });
+    this.restarter = new Restarter({ monitor: this, kill, query: procQuery, readSession });
     this.mode = new ModeEngine({ monitor: this, ...(probe ? { probe } : {}) });
     this.records = new Records(this);
     this.wrappers = new Wrappers(this);

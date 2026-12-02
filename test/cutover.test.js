@@ -230,8 +230,8 @@ test('못 읽은 세션 파일이 있으면 교체를 기다린다 · 없어지�
 test('띄우기 직전에 그 폴더에 살아 있는 claude 가 있으면 그 슬롯은 띄우지 않는다', async (t) => {
   const s = setup(t);
   // 끄는 사이에 d 폴더에서 대화형 claude 가 떴다고 친다 (살아 있는 pid = 이 테스트 프로세스)
-  const origKill = s.mon.restarter.kill;
-  s.mon.restarter.kill = async (pid) => {
+  const origKill = s.mon.killFn;
+  s.mon.killFn = async (pid) => {
     sessionFile(s.home, { pid: process.pid, sessionId: uuid(), cwd: path.join(WS, 'd'), status: 'idle', procStart: '134388000000000999' });
     return origKill(pid);
   };

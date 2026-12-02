@@ -64,7 +64,7 @@ class ShellWatch {
     const slot = m.slots.find((s) => s.id === id);
     if (!slot) return { ok: false, status: 404, error: 'slot' };
     const entry = m.lastBySlot && m.lastBySlot.get(id);
-    const r = await verifyShell({ cfg: m.cfg, slot, entry, pid, start, query: m.procQuery, readSession: m.restarter.readSession });
+    const r = await verifyShell({ cfg: m.cfg, slot, entry, pid, start, query: m.procQuery, readSession: m.readSession });
     const known = ((this.state.get(id) || {}).tasks || []).find((x) => x.pid === pid);
     const what = known ? `${known.shell} · ${known.what}${known.since ? ` · ${dur(m.now() - known.since)}` : ''}` : `pid ${pid}`;
     if (!r.ok) {
@@ -76,7 +76,7 @@ class ShellWatch {
       return { ok: true, dryRun: true };
     }
     try {
-      await m.restarter.kill(pid);
+      await m.killFn(pid);
     } catch (e) {
       m.events.append({ kind: 'restart', level: 'warn', action: '셸 종료 실패', slot: id, text: `${e.code || 'error'} · ${what}` });
       return { ok: false, status: 500, error: 'kill' };

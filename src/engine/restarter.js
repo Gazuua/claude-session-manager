@@ -8,12 +8,10 @@
  * - 이어서 진행 메시지 (SPEC 9): 슬롯에 정해 둔 것(Fable 복귀 · Fable 한도 풀림)이 없으면 설정(이어서 진행 · 모두 · 끊긴 세션 · 없음)을 따른다
  *   — 일에 bySetting 을 달아 두면 끄는 순간에 정한다 (적용 대기 · 수동 재시작 · 옛 버전 세션 재시작 모두 같다)
  * - 켜기 (SPEC 12.4): 꺼진 세션을 띄우는 일(start)도 여기서 한다 — 실행하는 점검의 탭 유무로 정한다 (탭이 없으면 작업 창에 새 탭 · 있으면 그 탭에서)
- * - 끄기 전 확인과 끄기는 win/kill.js (verifyTarget · killTree) — 여기는 언제 · 무엇을 다시 띄울지만
+ * - 끄기 전 확인은 win/kill.js (verifyTarget) · 끄기는 감시가 받은 함수 (monitor.js killFn) — 여기는 언제 · 무엇을 다시 띄울지만
  * - dry-run 이면 의도도 쓰지 않고 끄지도 않는다. 할 일만 로그에 남긴다 */
 const crypto = require('node:crypto');
-const { queryProcesses } = require('../win/proc.js');
-const { readSessionFile } = require('../claude/registry.js');
-const { verifyTarget, killTree, exitZero } = require('../win/kill.js');
+const { verifyTarget } = require('../win/kill.js');
 const { kTok } = require('../lib/format.js');
 const { resumeOnRestart, fableLimited } = require('./state.js');
 const { limitOver, acctOf } = require('../lib/limits.js');
@@ -24,12 +22,11 @@ const HOLD_RETRIES = 3; // 사용자가 누른 일이 끌 대상 확인에서 �
 const HOLD_RETRY_MS = 3000; // 그 간격 (점검 주기를 기다리지 않는다)
 
 class Restarter {
-  /** monitor: { cfg, state, slots, snap, events, save(), now() } */
-  constructor({ monitor, kill = killTree, endZero = exitZero, query = queryProcesses, readSession = readSessionFile, now = () => monitor.now() }) {
+  /** monitor: 감시 — cfg · state · slots · events · now · save · launch · launchedAt(띄운 때 · monitor.js) · wake
+   *  kill · query · readSession: 감시가 받은 바깥 함수 (끄기 · 프로세스 조회 · 세션 파일 — 기본값이 없다: 시험은 가짜를 넘긴다) */
+  constructor({ monitor, kill, query, readSession, now = () => monitor.now() }) {
     this.m = monitor;
-    if (!monitor.launchedAt) monitor.launchedAt = new Map(); // 띄운 때 (감시가 띄우기마다 적는다 · 시험의 가짜 감시에는 없다)
     this.kill = kill;
-    this.endZero = endZero;
     this.query = query;
     this.readSession = readSession;
     this.now = now;
@@ -43,24 +40,6 @@ class Restarter {
 
   get cfg() {
     return this.m.cfg;
-  }
-
-  /** 기존 탭 하나 끝내기 (교체 · SPEC 11 · 대상은 verifyLegacyTarget 이 확인한 것만)
-   *  claude 와 그 하위는 taskkill /T /F · 「cmd /k claude」 탭이면 cmd 는 종료 코드 0 으로 (WT 가 탭을 닫는다)
-   *  코드 0 으로 못 끝내면 cmd 도 taskkill (끝난 탭이 남는다) → { tabClosed: true | false | null(PowerShell 탭 · 탭은 사용자 것) } */
-  async endLegacy(x) {
-    if (x.kind !== 'cmd') {
-      await this.kill(x.claudePid);
-      return { tabClosed: null };
-    }
-    await this.kill(x.claudePid).catch(() => {}); // 이미 꺼졌어도 cmd 는 끝낸다 · 남은 claude 는 탭이 닫힐 때 같이 꺼진다
-    try {
-      await this.endZero(x.killPid, x.killStart);
-      return { tabClosed: true };
-    } catch (e) {
-      await this.kill(x.killPid);
-      return { tabClosed: false, why: e.code ? String(e.code) : 'error' };
-    }
   }
 
   stOf(id) {

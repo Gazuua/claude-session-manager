@@ -73,8 +73,9 @@ test('재시작 한 시간 횟수 제한 경고는 한 시간에 한 번씩 다�
     events: { append: (e) => ev.push(e.action) },
     now: () => now,
     save: () => {},
+    launchedAt: new Map(),
   };
-  const r = new Restarter({ monitor: m, kill: async () => {}, endZero: async () => {}, query: async () => new Map(), readSession: () => null });
+  const r = new Restarter({ monitor: m, kill: async () => {}, query: async () => new Map(), readSession: () => null });
   const snap = { slots: [{ id: 'a', tab: true, running: false, wrapper: false }] };
   st.restartHistory = [now - 10e3];
   r.runJob({ id: 'j1', slot: 'a', reason: 'x', firstInput: 'resume', user: false }, snap);

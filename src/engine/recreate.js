@@ -116,7 +116,7 @@ class Recreate {
       tabs.map(async (v) => {
         const slot = m.slots.find((x) => x.id === v.id);
         const sst = st.slots[v.id] || (st.slots[v.id] = {});
-        const claude = v.running ? await verifyTarget({ cfg: m.cfg, slot, st: sst, query: m.procQuery, readSession: m.restarter.readSession }) : null;
+        const claude = v.running ? await verifyTarget({ cfg: m.cfg, slot, st: sst, query: m.procQuery, readSession: m.readSession }) : null;
         return { v, slot, sst, claude };
       }),
     );
@@ -155,7 +155,7 @@ class Recreate {
         .filter((x) => x.claudePid)
         .map(async (x) => {
           try {
-            await m.restarter.kill(x.claudePid);
+            await m.killFn(x.claudePid);
             x.killed = true;
           } catch (e) {
             m.events.append({ kind: 'restart', level: 'warn', action: '다시 만들기 · 끄기 실패', slot: x.slot.id, text: e.code ? String(e.code) : '' });

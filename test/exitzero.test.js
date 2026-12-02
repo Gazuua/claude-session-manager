@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
-const { Restarter } = require('../src/engine/restarter.js');
+const { endLegacy } = require('../src/engine/cutover.js');
 const { exitZero, exitZeroScript } = require('../src/win/kill.js');
 const { queryProcesses } = require('../src/win/proc.js');
 
@@ -34,33 +34,31 @@ test('결과: ok 만 성공 · 나머지는 그 이유를 code 로', async () =>
 
 test('endLegacy: cmd 탭 = claude taskkill → cmd 코드 0 · 실패하면 cmd taskkill · PowerShell 탭 = claude 만', async () => {
   const log = [];
-  const mk = (zeroFails = false, claudeFails = false) =>
-    new Restarter({
-      monitor: { now: () => 0 },
-      kill: async (pid) => {
-        log.push(['kill', pid]);
-        if (claudeFails && pid === 11) throw new Error('gone');
-      },
-      endZero: async (pid, start) => {
-        log.push(['zero', pid, start]);
-        if (zeroFails) throw Object.assign(new Error('x'), { code: 'name' });
-      },
-    });
+  const fns = (zeroFails = false, claudeFails = false) => ({
+    kill: async (pid) => {
+      log.push(['kill', pid]);
+      if (claudeFails && pid === 11) throw new Error('gone');
+    },
+    endZero: async (pid, start) => {
+      log.push(['zero', pid, start]);
+      if (zeroFails) throw Object.assign(new Error('x'), { code: 'name' });
+    },
+  });
   const cmd = { kind: 'cmd', claudePid: 11, killPid: 501, killStart: '134388000000000501' };
-  assert.deepEqual(await mk().endLegacy(cmd), { tabClosed: true });
+  assert.deepEqual(await endLegacy(cmd, fns()), { tabClosed: true });
   assert.deepEqual(log.splice(0), [
     ['kill', 11],
     ['zero', 501, '134388000000000501'],
   ]);
-  assert.deepEqual(await mk(true).endLegacy(cmd), { tabClosed: false, why: 'name' });
+  assert.deepEqual(await endLegacy(cmd, fns(true)), { tabClosed: false, why: 'name' });
   assert.deepEqual(log.splice(0), [
     ['kill', 11],
     ['zero', 501, '134388000000000501'],
     ['kill', 501],
   ]);
-  assert.deepEqual(await mk(false, true).endLegacy(cmd), { tabClosed: true }, 'claude 가 이미 없어도 cmd 는 끝낸다');
+  assert.deepEqual(await endLegacy(cmd, fns(false, true)), { tabClosed: true }, 'claude 가 이미 없어도 cmd 는 끝낸다');
   log.splice(0);
-  assert.deepEqual(await mk().endLegacy({ kind: 'shell', claudePid: 13, killPid: 13 }), { tabClosed: null });
+  assert.deepEqual(await endLegacy({ kind: 'shell', claudePid: 13, killPid: 13 }, fns()), { tabClosed: null });
   assert.deepEqual(log.splice(0), [['kill', 13]]);
 });
 
