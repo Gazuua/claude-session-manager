@@ -307,6 +307,8 @@ test('화면 모듈은 처음부터 한꺼번에 받는다 (2026-12-02 리뷰 �
   };
   const main = path.join(WEB, 'main.js');
   walk(main);
+  // web/js 의 모듈은 모두 main.js 에서 닿는다 — 닿지 않는 새 파일은 미리 받기 목록에서도 빠진다 (2026-12-02)
+  assert.deepEqual(files().filter((f) => !seen.has(path.resolve(f))).map((f) => path.relative(WEB, f)), [], 'main.js 에서 import 로 닿지 않는 화면 모듈');
   seen.delete(main); // 시작점은 <script type="module"> 이 받는다
   const want = [...seen].map((f) => `js/${path.relative(WEB, f).split(path.sep).join('/')}`).sort();
   const html = fs.readFileSync(path.join(WEB, '..', 'index.html'), 'utf8');
