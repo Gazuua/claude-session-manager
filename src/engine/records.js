@@ -136,11 +136,17 @@ class Records {
     this.fresh.push([slot, l]);
   }
 
-  /** 모은 새 줄을 시각 순으로 처리 */
+  /** 모은 새 줄을 시각 순으로 처리 — 한 줄에서 난 오류가 남은 줄(같은 점검에 몰린 한도 등)을 버리지 않게 줄마다 (읽은 자리는 이미 넘어갔다) */
   apply() {
     const fresh = this.fresh.sort((x, y) => x[1].t - y[1].t);
     this.fresh = [];
-    for (const [slot, r] of fresh) this.onRecord(slot, r);
+    for (const [slot, r] of fresh) {
+      try {
+        this.onRecord(slot, r);
+      } catch (e) {
+        this.m.warnOnce(`line:${e.code || e.message}`, { kind: 'system', action: '기록 처리 오류', slot: slot.id, text: String(e.code || e.message).slice(0, 60) });
+      }
+    }
   }
 
   /** 세션 · 주간 한도 (Fable 한도가 아닌 것): 계정의 일이라 그 주기에 한 번만 경고로 남긴다 (알림 한 번) · 세션마다는 「멈춤」 한 줄 (SPEC 7.7)

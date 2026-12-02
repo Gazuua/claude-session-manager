@@ -71,6 +71,23 @@ test('한꺼번에 몰린 한도(계정 단위)는 전환 한 번 · 감지는 �
   assert.equal(s.state.lastLimitEvent.slot, 'a2');
 });
 
+test('기록 줄 하나를 처리하다 오류가 나도 같은 점검의 남은 줄은 처리한다 — 읽은 자리는 이미 넘어갔다 (2026-12-02 리뷰)', async (t) => {
+  const s = setup(t);
+  await s.mon.tick();
+  const real = s.mon.mode.onFableLimit.bind(s.mon.mode);
+  let failed = 0;
+  s.mon.mode.onFableLimit = (id, rec) => {
+    if (!failed++) throw Object.assign(new Error('x'), { code: 'EBUSY' });
+    return real(id, rec);
+  };
+  s.setNow(T0 + 60e3);
+  s.add('a2', [L.fableLimit(T0 + 10e3, RESET)]);
+  s.add('a1', [L.fableLimit(T0 + 30e3, RESET)]);
+  await s.mon.tick();
+  assert.deepEqual([s.state.mode, s.state.lastLimitEvent.slot], ['opus', 'a1'], '남은 줄(a1 한도)로 전환한다');
+  assert.ok(s.events.read({ level: 'warn' }).some((e) => e.action === '기록 처리 오류' && e.text === 'EBUSY'));
+});
+
 test('A12: 자동 전환이 꺼져 있으면 감지 · 알림만 · 다시 켜면 바로 전환', async (t) => {
   const s = setup(t, { autoSwitch: false });
   await s.mon.tick();

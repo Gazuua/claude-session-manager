@@ -88,6 +88,37 @@ test('이벤트 로그: 크기가 넘으면 회전하고 옛 파일도 읽는다
   assert.equal(log.read({ limit: 1 })[0].slot, 's29');
 });
 
+test('이벤트 로그: 파일에 못 써도 던지지 않는다 · 듣는 쪽(알림)에는 넘긴다 · 다음에 쓸 수 있을 때 「로그 쓰기 실패」 한 줄 (2026-12-02 리뷰)', (t) => {
+  const f = path.join(tmpdir(t), 'events.jsonl');
+  const log = new EventLog(f);
+  const heard = [];
+  log.onAppend((r) => heard.push(r.action));
+  log.append({ kind: 'system', action: 'a' });
+  const orig = fs.appendFileSync;
+  fs.appendFileSync = (p, ...a) => {
+    if (path.resolve(String(p)) === path.resolve(f)) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    return orig(p, ...a);
+  };
+  try {
+    assert.equal(log.append({ kind: 'switch', level: 'warn', action: 'Fable 한도' }).action, 'Fable 한도');
+    log.append({ kind: 'system', action: 'b' });
+  } finally {
+    fs.appendFileSync = orig;
+  }
+  log.append({ kind: 'system', action: 'c' });
+  assert.deepEqual(heard, ['a', 'Fable 한도', 'b', 'c', '로그 쓰기 실패']);
+  assert.deepEqual(
+    log.read().map((r) => [r.action, r.text || '']),
+    [
+      ['로그 쓰기 실패', '2줄 · EBUSY'],
+      ['c', ''],
+      ['a', ''],
+    ],
+  );
+  log.append({ kind: 'system', action: 'd' });
+  assert.equal(log.read({ level: 'warn' }).length, 1, '한 번만');
+});
+
 test('이벤트 로그 더 보기: 같은 밀리초에 쓴 것이 여럿이어도 건너뛰지 않는다 (마지막으로 본 것의 번호로 이어서)', (t) => {
   let now = 1000;
   const log = new EventLog(path.join(tmpdir(t), 'events.jsonl'), { now: () => now });

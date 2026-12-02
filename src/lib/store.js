@@ -113,18 +113,32 @@ class EventLog {
     }
   }
 
-  /** ev = { kind, level?, action, slot?, text? } → 시각(t) · 번호(id)를 붙여 쓴다 */
+  /** ev = { kind, level?, action, slot?, text? } → 시각(t) · 번호(id)를 붙여 쓴다
+   *  파일에 못 써도 던지지 않는다 (백신 등이 잠깐 잡음 — 던지면 점검이 멈추고 그 점검에 읽은 기록 줄을 잃는다 · 2026-12-02 리뷰):
+   *  못 쓴 줄을 세어 두었다가 다음에 쓸 수 있을 때 「로그 쓰기 실패」 한 줄 · 듣는 쪽(알림)에는 그대로 넘긴다 */
   append(ev) {
     const rec = { t: this.now(), id: crypto.randomBytes(5).toString('hex'), level: 'info', ...ev };
     const line = `${JSON.stringify(rec)}\n`;
-    this.rotateIfNeeded(Buffer.byteLength(line));
-    fs.appendFileSync(this.file, line);
+    let ok = true;
+    try {
+      this.rotateIfNeeded(Buffer.byteLength(line));
+      fs.appendFileSync(this.file, line);
+    } catch (e) {
+      ok = false;
+      this.lost = { n: ((this.lost && this.lost.n) || 0) + 1, code: e.code || 'error' };
+    }
     for (const fn of this.listeners || []) {
       try {
         fn(rec);
       } catch {
         // 받는 쪽(알림)의 오류가 로그 쓰기를 막지 않는다
       }
+    }
+    if (ok && this.lost) {
+      const { n, code } = this.lost;
+      this.lost = null;
+      this.append({ kind: 'system', level: 'warn', action: '로그 쓰기 실패', text: `${n}줄 · ${code}` });
+      if (this.lost) this.lost = { n, code: this.lost.code }; // 그 한 줄도 못 썼다 — 다음에 다시
     }
     return rec;
   }
