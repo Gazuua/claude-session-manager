@@ -6,11 +6,11 @@
  * - 언제: 의도(재시작 · 종료)가 있고 · 그 탭의 셸이 살아 있고 · claude 를 띄우는 프로그램이 돌고 있지 않을 때
  *   (돌고 있으면 claude 가 끝날 때 스스로 묻는다)
  * - 넣기 전 확인: 그 탭의 셸 (pid · 시작 시각 · 이름 · 명령줄 · win/console-input.js) · 셸 아래에 도는 프로그램이 없음
- *   (있으면 사용자가 그 탭에서 다른 일을 하는 중 — 건드리지 않는다)
+ *   (있으면 사용자가 그 탭에서 다른 일을 하는 중 — 건드리지 않는다 · 셸보다 먼저 뜬 「자식」은 pid 가 겹친 고아라 빼고 본다)
  * - 3초에 한 번 · 의도 하나에 10번까지 · 안 되면 경고 하나
  * - 여러 탭은 한꺼번에 (2026-12-02 리뷰 · 「명령 뒤 5초 안에」): 셸 확인은 한 번에 묻고 · 프로세스 표는 한 번 읽어 나눠 쓰고 · 키는 함께 넣는다
  *   (차례로 하면 탭 하나에 PowerShell 셋 · 약 0.8초 — 전체 켜기 때 8번째 탭은 6초 넘게 기다렸다) */
-const { pidExists } = require('../win/proc.js');
+const { pidExists, startedBefore } = require('../win/proc.js');
 const { verifyShellTab } = require('../win/console-input.js');
 
 const GAP_MS = 3000; // 한 번 보고(넣고) 다시 보기까지 — 프로세스 조회가 무겁다
@@ -87,7 +87,9 @@ class Nudger {
         out.set(x.id, '프로세스 확인 실패');
         continue;
       }
-      if ([...table.values()].some((p) => p.ppid === x.st.shellPid)) {
+      // 셸보다 먼저 뜬 것은 그 셸의 자식이 아니다 (부모가 끝난 고아 · 셸이 그 pid 를 다시 씀) — 시작 시각을 모르면 자식으로 본다
+      const shell = { start: x.st.shellStart };
+      if ([...table.values()].some((p) => p.ppid === x.st.shellPid && !startedBefore(p, shell))) {
         if (x.rec.busySince === null) x.rec.busySince = t;
         if (t - x.rec.busySince >= BUSY_WARN_MS) this.warn(x, '탭 사용 중');
         out.set(x.id, 'busy');

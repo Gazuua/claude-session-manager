@@ -304,6 +304,34 @@ test('깨우기는 여러 탭을 한꺼번에: 셸 확인 한 번 · 프로세�
   assert.equal(await n.poke('nope'), 'none');
 });
 
+test('깨우기: 셸보다 먼저 뜬 「자식」(셸이 pid 를 다시 쓴 고아)은 그 탭의 프로그램이 아니다 — 넣는다 · 시작 시각을 모르거나 같은 µs 면 자식으로 (2026-12-02 리뷰)', async () => {
+  const procs = new Map([[501, { start: start(501), name: 'pwsh', ppid: 1, cmdline: shellCmd('s1') }]]);
+  procs.set(90, { start: start(90), name: 'node', ppid: 501, cmdline: 'node old.js' }); // 셸보다 먼저 뜸
+  const sent = [];
+  let now = T0;
+  const m = {
+    cfg: { dryRun: false },
+    state: { slots: { s1: { shellPid: 501, shellStart: start(501), restartIntent: { requestedAt: T0, reason: '켜기' } } } },
+    events: { append() {} },
+    now: () => now,
+    procQuery: async (pids) => new Map(pids.filter((p) => procs.has(p)).map((p) => [p, procs.get(p)])),
+    procTable: async () => procs,
+    sendInputFn: async (p, opts) => sent.push([p, opts]),
+  };
+  const n = new Nudger(m, { exists: () => false });
+  assert.equal(await n.poke('s1'), 'sent');
+  assert.deepEqual(sent, [[501, F24]]);
+  // 시작 시각을 모르면 가르지 않는다 (바쁜 것으로)
+  procs.get(90).start = null;
+  now += GAP_MS;
+  assert.equal(await n.poke('s1'), 'busy');
+  // 표의 시작 시각은 µs 에서 잘린 값 (끝자리 0 · 셸은 조회 값 100ns) — 같은 µs 에 뜬 자식은 자식이다
+  procs.get(90).start = `${start(501).slice(0, -1)}0`;
+  now += GAP_MS;
+  assert.equal(await n.poke('s1'), 'busy');
+  assert.equal(sent.length, 1);
+});
+
 test('띄우는 프로그램이 돌고 있으면 깨우지 않는다 — claude 가 끝날 때 스스로 묻는다 (재시작은 그대로 끄고 다시)', async (t) => {
   const x = world(t);
   await x.mon.tick();
