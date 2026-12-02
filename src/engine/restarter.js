@@ -16,9 +16,12 @@ const { readSessionFile } = require('../claude/registry.js');
 const { verifyTarget, killTree, exitZero } = require('../win/kill.js');
 const { kTok } = require('../lib/format.js');
 const { resumeOnRestart, fableLimited } = require('./state.js');
+const { limitOver, acctOf } = require('../lib/limits.js');
 
 const RELAUNCH_WAIT_MS = 120_000; // 다시 뜨기를 기다리는 시간 (SPEC 8 절차 5)
 const START_WAIT_MS = 60_000; // 켜기를 누른 뒤 「켜는 중」으로 보는 시간 — 그동안 또 누른 것은 받지 않는다 (탭이 둘이 되지 않게)
+const HOLD_RETRIES = 3; // 사용자가 누른 일이 끌 대상 확인에서 보류되면 더 해 보는 횟수 (세션 파일을 쓰는 순간 · 프로세스 조회 실패 — 잠깐이다)
+const HOLD_RETRY_MS = 3000; // 그 간격 (점검 주기를 기다리지 않는다)
 
 class Restarter {
   /** monitor: { cfg, state, slots, snap, events, save(), now() } */
@@ -33,6 +36,7 @@ class Restarter {
     this.queue = []; // { id, slot, reason, firstInput, bySetting, when, user, requestedAt }
     this.inflight = new Map(); // slot → { jobId, prevPid, sessionId, at, deadline, retried, job }
     this.starts = new Map(); // slot → 켜기를 누른 때 (뜨면 지운다)
+    this.holds = new Map(); // slot → 마지막 「… 보류」 경고 { key, at } (같은 것은 한 시간에 한 번)
     this.lastRunAt = 0;
     this.busy = false;
   }
@@ -86,6 +90,7 @@ class Restarter {
     this.queue = this.queue.filter((q) => q.slot !== slotId);
     this.inflight.delete(slotId);
     this.starts.delete(slotId);
+    this.holds.delete(slotId);
   }
 
   /** 켜기 (SPEC 12.4): 꺼진 세션을 띄우는 일을 넣는다 — 이어서 진행 메시지는 보내지 않는다 (사용자가 꺼 둔 것 · 끊긴 일이 없다) */
@@ -129,10 +134,12 @@ class Restarter {
       const st = this.stOf(v.id);
       const pc = st.preCompact;
       if (pc && pc.phase === 'running') {
-        if (t <= pc.deadline && !v.stopped) continue; // 압축이 끝나기를 기다린다 (기록에 압축 흔적이 생기면 records.js 가 done 으로 바꾼다)
+        // 압축하다 한도에 걸렸다 = 압축을 시작한 뒤의 한도 오류 · 지금도 걸린 한도 — 풀린 한도의 「멈춤」(새 응답 전까지 남는다 · SPEC 7.7)은 압축을 막지 않는다
+        const hit = !!v.stopped && (v.stopped.t >= pc.at || this.held(v, t));
+        if (t <= pc.deadline && !hit) continue; // 압축이 끝나기를 기다린다 (기록에 압축 흔적이 생기면 records.js 가 done 으로 바꾼다)
         pc.phase = 'failed'; // 기한이 지났거나 압축하다 한도에 걸렸다 → 기다리지 않고 그대로 전환
         st.compactWatch = null;
-        this.m.events.append({ kind: 'restart', level: 'warn', action: '전환 전 압축 실패', slot: v.id, text: `${v.stopped ? '한도로 멈춤' : `압축 흔적 없음 · ${Math.round(this.cfg.preSwitchCompact.timeoutSec / 60)}분`} · 그대로 전환` });
+        this.m.events.append({ kind: 'restart', level: 'warn', action: '전환 전 압축 실패', slot: v.id, text: `${hit ? '한도로 멈춤' : `압축 흔적 없음 · ${Math.round(this.cfg.preSwitchCompact.timeoutSec / 60)}분`} · 그대로 전환` });
         this.m.save();
       }
       // 사용자가 누른 것인가 (횟수 제한에서 뺀다 · SPEC 8): 「지금」 적용 · 대시보드에서 바꾼 설정 · 손으로 고른 모델 (applyBy) — 자동 전환만 센다
@@ -189,16 +196,42 @@ class Restarter {
   }
 
   /** 전환 전 압축을 할 것인가 (SPEC 8.2 · 2026-11-23 어떤 모델로 바뀌든): 띄울 모델이 지금 떠 있는 모델과 다르고 · 문맥이 크다
-   *  새 모델이 큰 문맥을 처음부터 다시 읽지 않게, 바꾸기 전 모델로 먼저 줄인다
-   *  · 지금 모델로 압축할 수 없으면 하지 않는다 — 한도로 멈춘 세션 · 막혀 있는 Fable (한도 때 Opus 로) */
+   *  새 모델이 큰 문맥을 처음부터 다시 읽지 않게, 바꾸기 전 모델로 먼저 줄인다 (지금 모델로 압축할 수 없으면 하지 않는다 · canCompactBefore) */
   wantsPreCompact(v, t = this.now()) {
     const pc = this.cfg.preSwitchCompact;
     if (!pc || !pc.enabled || !this.cfg.compactEnabled) return false;
-    if (!v.launched || !v.launched.model || v.launched.model === v.target.model) return false;
-    if (!v.running || !v.wrapper || v.stopped) return false;
-    if (v.launched.model === 'fable' && fableLimited(this.m.state, t)) return false;
+    if (!this.canCompactBefore(v, t)) return false;
     if (v.compacted) return false; // 마지막 응답 뒤에 이미 압축했다 (손으로 · 쉴 때) — 또 넣어도 「압축할 것 없음」이다 (기준이 낮아도 두 번 하지 않는다)
     return !!(v.actual && v.actual.ctx >= pc.minTokens);
+  }
+
+  /** 바뀌기 전 모델(지금 떠 있는 모델)로 압축할 수 있는가: 띄울 모델이 떠 있는 모델과 다르고 · 관리 탭에 떠 있고 · 막혀 있지 않다
+   *  안 되는 것: 지금도 걸린 한도로 멈춘 세션 · 막혀 있는 Fable (한도 때 Opus 로) — 풀린 한도의 「멈춤」은 된다 (새 응답 전까지 남는다 · SPEC 7.7 · 코드 리뷰 2026-12-02) */
+  canCompactBefore(v, t = this.now()) {
+    if (!v || !v.launched || !v.launched.model || !v.target || v.launched.model === v.target.model) return false;
+    if (!v.running || !v.wrapper || this.held(v, t)) return false;
+    return !(v.launched.model === 'fable' && fableLimited(this.m.state, t));
+  }
+
+  /** 지금도 걸려 있는 한도로 멈췄나 (commands.js 와 같은 기준 · lib/limits.js) — 한도 종류를 모르면 걸린 것으로 */
+  held(v, t = this.now()) {
+    if (!v.stopped) return false;
+    return v.stopped.kind ? !limitOver(v.stopped, t, acctOf(this.m.state)) : true;
+  }
+
+  /** 지금 압축 · 전체 압축의 일 (SPEC 8.1): 적용 대기 중 모델이 바뀌는 세션이면 지금 모델로 압축하고 그것을 전환 전 압축으로 삼는다 (8.2 · asPre)
+   *  — 목표 모델로 띄워 압축하면 새 모델이 문맥 전체를 처음부터 읽는다 (코드 리뷰 2026-12-02) · 지금 모델로 압축할 수 없으면 전처럼 목표 모델로 */
+  compactJob(v, t = this.now()) {
+    return { firstInput: 'compact', ...(v && v.pending && this.canCompactBefore(v, t) ? { keepSpec: true, asPre: true } : {}) };
+  }
+
+  /** 「… 보류」 경고: 슬롯 · 까닭마다 한 번 (같은 것은 한 시간에 한 번) — 적용 대기는 점검마다 다시 넣어 또 보류된다 (5초마다 쌓였다 · 코드 리뷰 2026-12-02) */
+  hold(slotId, action, why, t) {
+    const key = `${action}|${why}`;
+    const h = this.holds.get(slotId);
+    if (h && h.key === key && t - h.at < 3600e3) return;
+    this.holds.set(slotId, { key, at: t });
+    this.m.events.append({ kind: 'restart', level: 'warn', action, slot: slotId, text: why });
   }
 
   /** 전환 전 압축의 상태 (state.slots[id].preCompact): 원래 전환의 이유 · 언제 · 이어서 진행 메시지(정해 둔 것이 있을 때만 — 없으면 전환할 때의 설정) · 누가
@@ -289,7 +322,7 @@ class Restarter {
     const t = this.now();
     // 켜기(start)는 pumpStarts 가 탭이 있는 꺼진 슬롯만 넘긴다 (셸 탭의 평소 프롬프트 · 「세션 종료됨」) → 아래에서 의도를 남기면 그 탭이 띄운다
     if (!v.tab || (v.running && !v.wrapper)) {
-      ev.append({ kind: 'restart', level: 'warn', action: '재시작 보류', slot: slot.id, text: v.running ? '기존 탭' : '탭 없음' });
+      this.hold(slot.id, '재시작 보류', v.running ? '기존 탭' : '탭 없음', t);
       return;
     }
     // 횟수 제한: 사용자가 누른 것은 빼고 · 전환 전 압축 뒤의 전환은 압축 때 이미 한 번으로 셌다
@@ -305,16 +338,25 @@ class Restarter {
         return;
       }
     }
+    // 지금 압축을 전환 전 압축으로 삼은 일(asPre)인데 그사이 목표가 떠 있는 모델로 돌아왔으면 그냥 압축이다
+    if (job.asPre && !(v.launched && v.target && v.launched.model !== v.target.model)) Object.assign(job, { asPre: false, keepSpec: false });
     const label = job.pre ? '전환 전 압축' : job.start ? '켜기' : job.firstInput === 'compact' ? '압축' : '재시작';
     const ctxText = `문맥 ${kTok(v.actual && v.actual.ctx)}`;
     let target = null;
     if (v.running) {
       target = await verifyTarget({ cfg, slot, st, query: this.query, readSession: this.readSession });
       if (!target.ok) {
-        ev.append({ kind: 'restart', level: 'warn', action: `${label} 보류`, slot: slot.id, text: target.why });
+        this.hold(slot.id, `${label} 보류`, target.why, t);
+        // 사용자가 누른 일(재시작 · 압축)은 잠깐의 실패로 사라지지 않게 몇 번 더 해 본다 — 적용 대기에서 나온 일은 다음 점검이 다시 넣는다
+        const tries = job.holds || 0;
+        if (job.user && tries < HOLD_RETRIES && !this.queue.some((q) => q.slot === slot.id)) {
+          this.queue.push({ ...job, holds: tries + 1 });
+          this.wake(HOLD_RETRY_MS);
+        }
         return;
       }
     }
+    this.holds.delete(slot.id);
     if (cfg.dryRun) {
       ev.append({ kind: 'restart', action: `${label} (dry-run)`, slot: slot.id, text: job.pre ? ctxText : job.reason || '' });
       return;
@@ -330,9 +372,12 @@ class Restarter {
     // 1. 재시작 의도를 남긴다 (래퍼가 claude 종료를 보고 이것을 받아 같은 탭에서 다시 띄운다)
     //    keepSpec = 띄울 때 쓴 실행 사양 그대로 (전환 전 압축: 바뀌기 전 모델로 /compact)
     st.restartIntent = { reason: job.reason, firstInput: job.firstInput, sessionId: (target && target.sessionId) || st.sessionId || null, requestedAt: t, jobId: job.id, ...(job.keepSpec ? { keepSpec: true } : {}) };
-    if (job.pre) {
-      st.preCompact = this.preState(st, t); // 원래 전환의 이유 · 언제 · 이어서 진행 메시지를 적어 둔다
-      ev.append({ kind: 'restart', action: '전환 전 압축', slot: slot.id, text: ctxText });
+    if (job.pre || job.asPre) {
+      // 원래 전환의 이유 · 언제 · 이어서 진행 메시지를 적어 둔다 (다시 띄우면 슬롯의 것은 지워진다) · 지금 압축을 삼은 것(asPre)은 세지 않았으니 뒤의 전환을 센다 (adopted)
+      //   전환 전 압축을 이미 한 번 한 뒤면(전환이 쉴 때를 기다리는 중) 그때 적어 둔 것을 그대로 쓴다 — 슬롯의 이유는 그때 지워졌다
+      const was = job.asPre && st.preCompact;
+      st.preCompact = was ? { ...was, phase: 'running', at: t, deadline: t + this.cfg.preSwitchCompact.timeoutSec * 1000 } : this.preState(st, t, job.asPre ? { adopted: true } : {});
+      if (job.pre) ev.append({ kind: 'restart', action: '전환 전 압축', slot: slot.id, text: ctxText });
     }
     st.applyWhen = null;
     if (counted) st.restartHistory = [...(st.restartHistory || []).filter((x) => t - x < 3600e3), t];
@@ -344,7 +389,7 @@ class Restarter {
         await this.kill(target.pid);
       } catch (e) {
         delete st.restartIntent;
-        if (job.pre) delete st.preCompact;
+        if (job.pre || job.asPre) delete st.preCompact;
         this.m.save();
         ev.append({ kind: 'restart', level: 'warn', action: `${label} 실패`, slot: slot.id, text: e.code || 'error' });
         return;

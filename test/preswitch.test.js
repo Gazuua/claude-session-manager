@@ -302,9 +302,9 @@ test('작업 중이면 쉴 때까지 압축도 기다린다 · dry-run 은 할 �
 });
 
 test('이어서 진행 메시지: Fable 로 돌아올 때 쉬던 세션에는 안 보낸다 · 한도로 멈춰 있던 세션에는 보낸다 (SPEC 9)', async (t) => {
-  // 한도로 멈춘 세션 (기록의 마지막 줄이 한도 오류) — 복귀 때도 끊긴 일을 잇게 보낸다 · 막힌 모델로는 먼저 압축하지 않는다
+  // 한도로 멈춘 세션 (기록의 마지막 줄이 한도 오류) — 복귀 때도 끊긴 일을 잇게 보낸다 · 막힌 모델로는 먼저 압축하지 않는다 (한도가 아직 걸려 있다 · 1시간 뒤 초기화)
   const x = world(t);
-  appendJsonl(x.file, [L.generalLimit(T0 - 600e3)]);
+  appendJsonl(x.file, [{ ...L.generalLimit(T0 - 600e3), apiErrorParams: { rate_limit_info: { status: 'rejected', resetsAt: (T0 + 3600e3) / 1000, rateLimitType: 'five_hour' } } }]);
   x.up(100);
   await x.mon.tick();
   assert.equal(x.view().status, 'glimit', '시험 준비: 한도로 멈춤');
@@ -323,6 +323,30 @@ test('이어서 진행 메시지: Fable 로 돌아올 때 쉬던 세션에는 �
   await y.mon.tick();
   await y.mon.mode.manual('fable', { force: true });
   assert.equal(y.st().pendingResume, false);
+});
+
+test('풀린 한도의 「멈춤」(새 응답 전까지 남는다 · SPEC 7.7)은 전환 전 압축을 막지 않는다 — 지금 모델로 먼저 압축 → 전환 · 끊긴 일은 잇는다 (코드 리뷰 2026-12-02)', async (t) => {
+  const x = world(t);
+  appendJsonl(x.file, [L.generalLimit(T0 - 600e3)]); // 세션 한도 — 초기화 시각이 이미 지났다
+  x.up(100);
+  await x.mon.tick();
+  assert.deepEqual([x.view().status, x.view().stopped.kind], ['glimit', 'fiveHour'], '시험 준비: 「멈춤」은 남아 있다');
+  await x.mon.mode.manual('fable', { force: true });
+  assert.equal(x.st().pendingResume, true);
+  await x.mon.tick();
+  assert.deepEqual(x.calls.kills, [100]);
+  assert.deepEqual([x.st().restartIntent.firstInput, x.st().restartIntent.keepSpec, x.st().preCompact.phase, x.st().preCompact.resume], ['compact', true, 'running', true]);
+  assert.equal((await x.relaunch(101)).spec.modelKey, 'opus', '바뀌기 전 모델로');
+  x.advance(60e3);
+  await x.mon.tick();
+  assert.deepEqual([x.calls.kills, x.st().preCompact.phase], [[100], 'running'], '남은 「멈춤」을 압축하다 걸린 한도로 보지 않는다');
+  appendJsonl(x.file, [L.compact(x.getNow(), 'manual', 400_000, 12_000)]);
+  x.advance(15e3);
+  await x.mon.tick();
+  assert.deepEqual(x.calls.kills, [100, 101]);
+  const p = await x.relaunch(102);
+  assert.equal(p.spec.modelKey, 'fable');
+  assert.match(p.args.at(-1), /모델 전환\(Opus → Fable\) 때문에/, '압축 전에 적어 둔 이어서 진행');
 });
 
 test('Fable 이 막힌 줄 모르고 Fable 로 압축하다 실패하면 (손으로 Opus 전환 · 한도를 못 봄 · 2026-11-26) 기한을 기다리지 않고 그대로 전환 · 그것을 Fable 한도로 친다', async (t) => {
@@ -489,6 +513,50 @@ test('시킨 압축(지금 압축 · 전체 압축)이 도는 중에 모델이 �
     ['압축', '400k → 12k'],
     ['재시작', 'Fable'],
   ]);
+});
+
+test('모델이 바뀌기를 기다리는 세션에 지금 압축 · 전체 압축을 누르면 지금 모델로 압축하고 그것을 전환 전 압축으로 삼는다 — 끝나면 전환 (코드 리뷰 2026-12-02)', async (t) => {
+  // 전에는 목표 모델(Fable)로 띄워 /compact — 새 모델이 문맥 전체를 처음부터 읽었다 (전환 전 압축이 막으려던 것)
+  const x = world(t);
+  x.up(100);
+  setStatus(x, 100, 'busy'); // 작업 중 — 전환이 쉴 때를 기다린다
+  await x.mon.tick();
+  x.mon.mode.returnToFable('auto-reset');
+  await x.mon.tick();
+  assert.deepEqual([x.view().pending, x.mon.restarter.pendingOf('a').pre, x.calls.kills], [true, true, []], '시험 준비');
+  assert.equal(x.mon.actions.requestRestart('a', { now: true, compact: true }).ok, true); // 대시보드의 지금 압축
+  await x.mon.tick();
+  assert.deepEqual(x.calls.kills, [100]);
+  const pc = x.st().preCompact;
+  assert.deepEqual([x.st().restartIntent.firstInput, x.st().restartIntent.keepSpec, pc.phase, pc.adopted, pc.resume, pc.reason], ['compact', true, 'running', true, false, '모델 전환(Opus → Fable)']);
+  const p1 = await x.relaunch(101);
+  assert.deepEqual([p1.spec.modelKey, p1.firstInput], ['opus', 'compact'], '바뀌기 전 모델로');
+  setStatus(x, 101, 'busy');
+  x.advance(60e3);
+  await x.mon.tick();
+  assert.deepEqual([x.calls.kills, x.view().pending, x.view().compacting], [[100], true, true], '압축이 도는 동안은 기다린다');
+  appendJsonl(x.file, [L.compact(x.getNow(), 'manual', 400_000, 12_000)]);
+  setStatus(x, 101, 'idle');
+  x.advance(46e3);
+  await x.mon.tick();
+  assert.deepEqual(x.calls.kills, [100, 101]);
+  assert.deepEqual([x.st().restartIntent.firstInput, x.st().restartIntent.reason, x.st().restartIntent.keepSpec], [null, '모델 전환(Opus → Fable)', undefined], '전환의 이유 · 메시지는 압축 전에 적어 둔 것');
+  assert.equal((await x.relaunch(102)).spec.modelKey, 'fable');
+  await x.mon.tick();
+  assert.deepEqual([x.view().pending, x.st().preCompact], [false, undefined]);
+  assert.equal(x.st().restartHistory.length, 1, '손으로 누른 압축은 세지 않았으니 전환을 센다');
+
+  // 전체 압축도 같다
+  const y = world(t);
+  y.up(100);
+  setStatus(y, 100, 'busy');
+  await y.mon.tick();
+  y.mon.mode.returnToFable('auto-reset');
+  await y.mon.tick();
+  assert.equal((await y.mon.actions.restartAll({ compact: true, when: 'now' })).ok, true);
+  await y.mon.tick();
+  assert.deepEqual([y.calls.kills, y.st().restartIntent.keepSpec, y.st().preCompact.adopted], [[100], true, true]);
+  assert.equal((await y.relaunch(101)).spec.modelKey, 'opus');
 });
 
 test('전환 전 압축을 탭에서 취소(Esc)하면 기한 10분을 기다리지 않는다: 작업 중이던 세션이 압축 흔적 없이 쉰 지 10초 → 그대로 전환 (기록에는 아무것도 안 남는다 · FINDINGS 10.60)', async (t) => {

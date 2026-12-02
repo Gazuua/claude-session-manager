@@ -133,7 +133,8 @@ class SlotActions {
     if (!v) return { ok: false, status: 404, error: 'slot' };
     if (!v.tab || (v.running && !v.wrapper)) return { ok: false, status: 409, error: v.running ? 'legacy' : 'no-tab' };
     // 이어서 진행 메시지는 설정(이어서 진행 · SPEC 9)을 따른다 — 끄는 순간에 정한다 (restarter.js bySetting)
-    const job = m.restarter.enqueue({ slot: id, reason: compact ? '압축' : '수동 재시작', ...(compact ? { firstInput: 'compact' } : { bySetting: true }), when: now ? 'now' : 'idle', user: true });
+    // 압축: 모델이 바뀌기를 기다리는 세션이면 지금 모델로 (전환 전 압축으로 삼는다 · restarter.js compactJob) · 재시작은 바꾼 설정을 적용한다
+    const job = m.restarter.enqueue({ slot: id, reason: compact ? '압축' : '수동 재시작', ...(compact ? m.restarter.compactJob(v) : { bySetting: true }), when: now ? 'now' : 'idle', user: true });
     m.kick();
     return { ok: true, queued: job.id, when: job.when };
   }
@@ -152,7 +153,7 @@ class SlotActions {
     });
     if (!targets.length) return { ok: false, status: 409, error: 'none' };
     const waiting = targets.filter((s) => when !== 'now' && m.viewById(s.id).busy).map((s) => s.id);
-    for (const s of targets) m.restarter.enqueue({ slot: s.id, reason: compact ? '압축' : '수동 재시작', ...(compact ? { firstInput: 'compact' } : { bySetting: true }), when: waiting.includes(s.id) ? 'idle' : 'now', user: true });
+    for (const s of targets) m.restarter.enqueue({ slot: s.id, reason: compact ? '압축' : '수동 재시작', ...(compact ? m.restarter.compactJob(m.viewById(s.id)) : { bySetting: true }), when: waiting.includes(s.id) ? 'idle' : 'now', user: true });
     m.events.append({ kind: 'restart', action: `${group || '전체'} ${compact ? '압축' : '재시작'}`, text: `${targets.map((s) => s.title).join(' ')}${waiting.length ? ` · 쉴 때 ${waiting.length}` : ''}` });
     m.kick();
     return { ok: true, queued: targets.map((s) => s.id), waiting };

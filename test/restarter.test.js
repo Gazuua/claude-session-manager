@@ -146,6 +146,69 @@ test('기존 탭(래퍼 없음)은 재시작하지 않는다 · 확인이 안 �
   assert.equal(y.state.slots.a.restartIntent, undefined);
 });
 
+test('끌 대상 확인이 잠깐 실패해도 사용자가 누른 재시작 · 압축은 사라지지 않는다 (3번 더) · 보류 경고는 슬롯 · 까닭마다 한 번 (코드 리뷰 2026-12-02)', async () => {
+  // 잠깐: 세션 파일을 쓰는 순간이라 못 읽음 → 다음 점검에 다시
+  const x = rig();
+  let gone = true;
+  const read = x.r.readSession;
+  x.r.readSession = (home, pid) => (gone ? null : read(home, pid));
+  x.r.enqueue({ slot: 'a', reason: '수동 재시작', bySetting: true, when: 'now', user: true });
+  await x.r.tick({ slots: [x.view()] });
+  assert.deepEqual([x.kills, x.r.queue.length], [[], 1], '다시 해 보려고 남긴다');
+  gone = false;
+  await x.r.tick({ slots: [x.view()] });
+  assert.deepEqual([x.kills, x.state.slots.a.restartIntent.reason], [[200], '수동 재시작']);
+  assert.deepEqual(x.events.filter((e) => e.action === '재시작 보류').map((e) => e.text), ['세션 목록에 없음']);
+
+  // 계속 실패: 3번 더 해 보고 거둔다 · 경고는 한 번
+  const y = rig({ real: { start: '999' } });
+  y.r.enqueue({ slot: 'a', reason: '압축', firstInput: 'compact', when: 'now', user: true });
+  for (let i = 0; i < 6; i++) {
+    y.advance(5000);
+    await y.r.tick({ slots: [y.view()] });
+  }
+  assert.deepEqual([y.kills, y.r.queue.length], [[], 0]);
+  assert.equal(y.events.filter((e) => e.action === '압축 보류').length, 1);
+
+  // 적용 대기(자동 전환)는 점검마다 다시 들어와 또 보류된다 — 경고는 한 시간에 한 번 (전에는 5초마다 쌓였다)
+  const z = rig({ real: { start: '999' } });
+  const pend = () => ({ slots: [z.view({ pending: true, since: z.now() - 60_000 })] });
+  for (let i = 0; i < 5; i++) {
+    z.advance(5000);
+    await z.r.tick(pend());
+  }
+  assert.equal(z.events.filter((e) => /보류/.test(e.action)).length, 1);
+  z.advance(3600e3);
+  await z.r.tick(pend());
+  assert.equal(z.events.filter((e) => /보류/.test(e.action)).length, 2);
+});
+
+test('지금 압축을 전환 전 압축으로 삼을 때 (모델이 바뀌기를 기다리는 세션 · 코드 리뷰 2026-12-02): 지금 모델로 · 전환의 이유를 적어 둔다 — 전환 전 압축을 이미 한 번 했으면 그때 적은 것 그대로', async () => {
+  const x = rig({ st: { pendingReason: '모델 전환(Opus → Fable)', pendingResume: false } });
+  const v = x.view({ pending: true, status: 'pending', launched: { model: 'opus' }, target: { model: 'fable' } });
+  assert.deepEqual(x.r.compactJob(v), { firstInput: 'compact', keepSpec: true, asPre: true });
+  assert.deepEqual(x.r.compactJob({ ...v, pending: false }), { firstInput: 'compact' }, '적용 대기가 아니면 그냥 압축');
+  assert.deepEqual(x.r.compactJob({ ...v, target: { model: 'opus' } }), { firstInput: 'compact' }, '같은 모델');
+  assert.deepEqual(x.r.compactJob({ ...v, stopped: { kind: 'fiveHour', t: x.now() - 60e3, resetsAt: x.now() + 3600e3 } }), { firstInput: 'compact' }, '한도에 걸려 있으면 지금 모델로는 압축할 수 없다');
+  x.r.enqueue({ slot: 'a', reason: '압축', ...x.r.compactJob(v), when: 'now', user: true });
+  await x.r.tick({ slots: [v] });
+  assert.deepEqual(x.kills, [200]);
+  const pc = x.state.slots.a.preCompact;
+  assert.deepEqual([x.state.slots.a.restartIntent.keepSpec, pc.phase, pc.reason, pc.resume, pc.adopted], [true, 'running', '모델 전환(Opus → Fable)', false, true]);
+
+  const y = rig({ st: { preCompact: { phase: 'done', at: 1, deadline: 2, reason: '모델 전환(Opus → Fable)', when: 'idle', resume: true } } }); // 슬롯의 이유는 다시 띄울 때 지워졌다
+  y.r.enqueue({ slot: 'a', reason: '압축', ...y.r.compactJob(v), when: 'now', user: true });
+  await y.r.tick({ slots: [v] });
+  const pc2 = y.state.slots.a.preCompact;
+  assert.deepEqual([pc2.phase, pc2.reason, pc2.resume, pc2.adopted, pc2.at], ['running', '모델 전환(Opus → Fable)', true, undefined, y.now()]);
+
+  // 그사이 목표가 떠 있는 모델로 돌아왔으면 그냥 압축
+  const z = rig();
+  z.r.enqueue({ slot: 'a', reason: '압축', ...z.r.compactJob(v), when: 'now', user: true });
+  await z.r.tick({ slots: [{ ...v, pending: false, target: { model: 'opus' } }] });
+  assert.deepEqual([z.state.slots.a.restartIntent.keepSpec, z.state.slots.a.preCompact], [undefined, undefined]);
+});
+
 test('claude 가 꺼진 탭(래퍼만 기다림): 끄지 않고 의도만 남긴다 (래퍼가 물어서 받는다)', async () => {
   const x = rig();
   x.r.enqueue({ slot: 'a', reason: '수동 재시작', when: 'idle', user: true });
