@@ -671,7 +671,7 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
   | 매번 Windows PowerShell 을 새로 띄움 | 0.24초 · 그동안 PC 전체 CPU 시간 약 0.5초 |
   | 띄워 둔 PowerShell 하나에서 되풀이 | 0.06초 · CPU 약 0.05초 (PowerShell 0.016 + WMI 0.03) |
   - 대부분이 PowerShell 을 띄우는 비용이었다 → 하나를 띄워 두고 표준 입력으로 묻는다. 1초마다 읽어도 코어 하나의 5% (32코어 PC 의 0.2% 아래)
-  - `[Diagnostics.Process]::GetProcesses()`는 0.005초로 더 빠르지만 부모 pid 가 없다 (세션의 프로세스를 못 묶는다) → 안 씀
+  - `[Diagnostics.Process]::GetProcesses()`는 0.005초로 더 빠르지만 부모 pid 가 없다 (세션의 프로세스를 못 묶는다) → 안 씀 (→ 2026-12-02 부터는 부모까지 주는 `NtQuerySystemInformation` 한 번 · 10.68)
 - GPU · 네트워크: `Get-Counter` (`\GPU Engine(*engtype_3D)\Utilization Percentage` · `\GPU Adapter Memory(*)\Dedicated Usage` · `\Network Interface(*)\Bytes …/sec`) — 1초를 재므로 한 번에 약 1.04초 · CPU 0.02 ~ 0.05초. 값이 맞게 나온다 (3D 사용률은 장치 · 프로세스를 더한 값)
   - 1초 주기에는 못 쓴다 (한 번이 1초를 넘는다 · 그동안 프로세스 표도 못 읽는다) → **.NET 성능 카운터를 직접 읽는다** (2026-11-29): `PerformanceCounterCategory(…).ReadCategory()`로 묶음을 통째로 읽고 지난번 것과 `CounterSample.Calculate`로 값을 낸다. 처음 한 번 0.6초(준비) · 그 뒤 0.003 ~ 0.007초 · 값은 `Get-Counter`와 같다 (GPU 0.3 ~ 0.6% · 메모리 1,57xMB · 받기 2 ~ 3KB/s). 묶음 이름은 영어 그대로 (.NET 은 표시 언어를 타지 않는다) · 없는 묶음은 `$null`. 지난번 것이 없거나 10초 넘게 묵었으면 0.25초 사이로 두 번 읽는다 (오래 묵은 평균을 내놓지 않게)
   - WMI 의 성능 클래스(`Win32_PerfFormattedData_GPUPerformanceCounters_…`)는 이름이 언어를 타지 않지만, 처음 5.4초 · 그 뒤 0.3초이고 사용률이 늘 0 으로 나왔다 → 안 씀
@@ -948,11 +948,15 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
   - 셸 탭 깨우기 한 탭: 프로세스 조회 0.27 ~ 0.29초 · 프로세스 표 0.28 ~ 0.30초 · 콘솔 입력(`Add-Type`) 0.22 ~ 0.25초 → 탭 하나 0.8초. 차례로 하면 셸 탭 8개 전체 켜기에 6.4 ~ 7초 (명령 뒤 5초 · 10.53 을 넘는다) → 한꺼번에 (SPEC 10.2)
   - 트레이의 `Get-ScheduledTask`: 평균 383ms (15번 · 369 ~ 475ms) · WMI 를 거쳐 WmiPrvSE CPU 0.11초씩 — 5초마다 화면 스레드에서 돌아 그동안 메뉴 · 알림 창이 멎었다 (운영 트레이 CPU 누적 57초 · 약 7시간). 작업 스케줄러 COM(`Schedule.Service` · `GetFolder('\').GetTask`)은 1ms 이고, 보통 권한(`runas /trustlevel`)에서도 답이 같다 → COM 으로 (SPEC 14.7). `tailscale status` 는 18ms
   - 자원 읽기(`res-probe` · 1초마다): 프로세스 표(331개) 58ms · CPU 12 ~ 16ms + WmiPrvSE 약 47ms · GPU 카운터 2ms (처음만 느림) → 코어 하나의 6.5% · 32코어 PC 의 0.2% (10.49 와 같은 크기)
+    - 고친 뒤 (같은 날 오후 · `1327ac4` · SPEC 14.15): 프로세스 표를 C# 의 `NtQuerySystemInformation(SystemProcessInformation)` 한 번으로 — Win32_Process 가 안에서 읽는 것과 같은 값이고 프로세스 핸들을 열지 않는다. 옛것과 같은 때 읽어 견주니 pid 349개의 부모 · 이름 · 뜬 시각(µs 에서 버림)이 모두 같았다 (Idle · System 이름도). 컴파일을 일부러 깨면 WMI 로 돌아가 같은 표
+    - 잰 값 (1초마다 20 ~ 30번 · 다른 일이 돌아 바탕 WmiPrvSE 가 0 ~ 40ms/초로 흔들려 따로 쟀다): 한 번 80ms → 6ms · CPU 약 100ms (PowerShell 24 ~ 34 + WmiPrvSE 65 ~ 75) → 7ms (WmiPrvSE 0) · 첫 답(뜨기 + 컴파일) 0.28 ~ 0.5초 → 0.25초. 문서를 맞추며 다시 재 봄 (옛 · 새 스크립트 20번씩 두 차례 · 프로세스 약 390개): 중앙값 107 · 150ms → 6 · 7ms
   - 평소 점검: 생존 확인 PowerShell 1분에 한 번 280ms · git 은 슬롯마다 1분에 두 번 17 ~ 23ms
 - **git status 는 clean 필터를 띄운다**: `--no-optional-locks status` 는 stat 만 바뀐 파일에 clean 필터(LFS 등)를 부르고 인덱스를 고쳐 쓰지 않아 다음에도 또 부른다 (필터를 건 스크래치 저장소에서 두 번 돌리니 두 번 뜸) → 필터를 끈 채 묻는다 (SPEC 14.11). reflog 제목을 `%<(18,trunc)` 로 자르면 첫 커밋이 `commit (initial)..` 이 되어 오늘 커밋 수에서 빠졌다 → 20칸
 - **화면 · 서버 크기** (꾸민 세션 8개)
   - `/api/status` 9.6KB · 만드는 데 0.03ms · gzip 이면 2.4KB (5초마다면 시간당 약 7MB → 2MB). 화면 글자 파일 273KB → gzip 100KB. 글꼴 `PretendardVariable.woff2` 2,057,688B (`font-display: swap` 이라 그리기를 막지 않는다)
   - 화면을 통째로 다시 그려도 PC 3ms · 폰(CPU 4배 느리게) 6ms. PC 세션 표 `#scr` 51KB · 노드 1,051 가운데 닫힌 메뉴가 31KB · 639 → 열 때만 그려 19KB · 412
   - 화면 모듈은 import 를 따라 HTML 뒤로 네 번 왕복한 뒤에야 상태를 읽었다 → `modulepreload` 21개
+- **트레이 나누기** (같은 날 오후 · `bdf0175`): `tray.ps1` 1,473 → 437줄 — C# 약 740줄을 `bin/tray/*.cs` 넷(Menu · Gdi · Card · Stack — 뜰 때 한 번에 컴파일)으로 · 나머지를 점 소싱 셋(`state.ps1` · `act.ps1` · `draw.ps1` — 함수 · 변수만 · 흐름 · exit 는 `tray.ps1` 에)으로. 나누기 전과 `-Dump` 글자 · `-Render` 그림(100% · 150% · 알림 창)이 바이트까지 같고 함수 41개가 그대로다 (AST). 문서를 맞추며 옛 · 새 `bin` 을 따로 꺼내 `-Dump -State on,opus` · `-Render -State toast` · 150% 메뉴를 다시 견줌 — 같음
+- **다크의 빨강 · 강조색** (uiux#13 · 토큰 값으로 계산 · 그대로 둠 — DESIGN 7): 빨강 ↔ 강조색 ΔE2000 다크(`#f07466` ↔ `#e2895c`) 11.5 · 라이트(`#c4302b` ↔ `#a9532e`) 10.7 — 다크만의 일이 아니다. a* 차이는 다크 17 · 라이트 25 라 9px 등에서는 다크가 더 가깝게 보인다. 제2색맹 흉내(Machado 2009 · 정도 1.0)에서는 빨강 ↔ 강조색 라이트 1.6 · 다크 2.4 로 거의 같은 색 · 초록과도 9 ~ 14 (등 옆의 낱말로 읽힌다)
 - **로그 · 기록 읽기**: 실제 `events.jsonl` 121KB (813줄 · 20일) — 최근 8줄 0.20ms · 세션 · 경고로 거르기 0.38ms · 하루 6KB 쯤이라 2MB(돌려쓰기)까지 약 11개월 · 꽉 찬 로그(3만 3천 줄)도 14 ~ 18ms. 큰 기록의 처음 읽기: Fable 흔적 없는 200MB 185ms · Opus 만 쓴 150MB 284ms (뜰 때 한 번). `state.json` 26KB
-- **시험**: 510개 80초 → 622개 36초 (`node --test test/` · 32코어). `tab.test.js` 의 `Promise.race` 60초 타이머가 남아 시험이 끝난 뒤 그 파일이 60초를 더 살았다 → `unref`. 510개 때 줄 커버리지 94.9% · 분기 89.8% — 화면 JS 3,833줄(`web/js` 3,657 + `web` 바로 아래 176)은 측정 밖이었다 (지금은 node 에서 화면 모듈을 그려 보는 시험이 있다)
+- **시험**: 510개 80초 → 622개 36초 (`node --test test/` · 32코어) → 남은 제안 고침 뒤 637개 34초. `tab.test.js` 의 `Promise.race` 60초 타이머가 남아 시험이 끝난 뒤 그 파일이 60초를 더 살았다 → `unref`. 510개 때 줄 커버리지 94.9% · 분기 89.8% — 화면 JS 3,833줄(`web/js` 3,657 + `web` 바로 아래 176)은 측정 밖이었다 (지금은 node 에서 화면 모듈을 그려 보는 시험이 있다)

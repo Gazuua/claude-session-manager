@@ -3,11 +3,11 @@
 데몬(`daemon.js`) 하나와 탭에서 claude 를 띄우는 프로그램(`../bin/tab.js`)이 이 코드를 쓴다. 시험은 `../test/`.
 탭의 첫 프로세스는 보통 PowerShell 7 이고(셸 탭 · `../bin/tab.ps1`), `tab.js`는 그 안에서 claude 가 도는 동안만 산다. PowerShell 7 이 없거나 `tabHost: wrapper`면 `tab.js`가 첫 프로세스다(래퍼 탭 · SPEC 10).
 화면은 `../web/`(정적 파일): 빌드 없이 ES 모듈(`../web/js/` · 모듈 지도는 `../web/js/main.js` 머리). 그리는 모듈(`screens/` · `dialogs` · `fmt` · `state`)은 서버 · 동작 · 이벤트에 기대지 않는다 (`test/structure.test.js`).
-기획은 `../docs/SPEC.md`, 실제 데이터 형식은 `../docs/FINDINGS.md`, 리뷰 기록은 `../docs/REVIEW.md`.
+기획은 `../docs/SPEC.md`(버전 이력 `../docs/SPEC-HISTORY.md`), 실제 데이터 형식은 `../docs/FINDINGS.md`, 리뷰 기록은 `../docs/REVIEW.md`.
 
 ## 층과 의존 방향
 
-아래 층은 위 층을 모른다. `test/structure.test.js`가 지킨다 (고리 없음 · 파일 하나 500줄 · 32,000자까지 — `bin` 의 `.ps1` · `.cs` 도 · 이 문서에 모든 파일).
+아래 층은 위 층을 모른다. `test/structure.test.js`가 지킨다 (고리 없음 · 파일 하나 500줄 · 32,000자까지 — `bin` 의 `.ps1` · `.cs` 와 `web/js` 도 · 이 문서에 모든 파일).
 
 ```
 daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
@@ -81,7 +81,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `win/console-input.js` | 탭 확인(셸 · 래퍼) · 탭 콘솔에 글 · Enter · Esc · 깨우는 키(F24) |
 | `win/launcher.js` | `wt.exe` 로 창 · 탭 띄우기 (셸 탭 · 래퍼 탭 · 셸 찾기) |
 | `win/focus.js` | 세션 탭으로 가기: `bin/focus-tab.ps1` (UI Automation · 탭 제목 = 슬롯 이름 또는 「상태 표시 + 세션 이름」 · 입력 없음) — 트레이가 앞으로 가져오기를 허락한 뒤에만 · 띄워 둔 도우미(`FocusServer` · `-Serve`)에 묻고 못 물으면 한 번 띄운다 |
-| `win/usage.js` | 자원 값 읽기: 띄워 둔 PowerShell 하나(`bin/res-probe.ps1`)에 프로세스 표 · GPU · 네트워크를 묻는다 (읽기만 · 이름 · 숫자만 · 그만 볼 때는 입력을 닫는다) |
+| `win/usage.js` | 자원 값 읽기: 띄워 둔 PowerShell 하나(`bin/res-probe.ps1`)에 프로세스 표(NtQuerySystemInformation 한 번 · 못 하면 WMI — 줄 모양은 같다) · GPU · 네트워크를 묻는다 (읽기만 · 이름 · 숫자만 · 그만 볼 때는 입력을 닫는다) |
 | `win/env-path.js` | 최신 PATH: claude 를 띄울 때마다 레지스트리의 시스템 · 사용자 PATH 를 다시 읽는다 |
 
 ### engine/ — 감시 · 판단 · 동작
@@ -140,4 +140,4 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | 설정 값 하나 더 | `config.js` 기본값 · 검사 → `docs/SPEC.md` 16 |
 | 프로세스를 끄는 새 경우 | `win/kill.js` 에 확인 함수 하나 더 (다른 곳에 두면 시험이 막는다) |
 | 셸 탭에 얹는 것 (claude · 깨우는 키) | `../bin/tab.ps1` (그 탭의 PowerShell 안에서 돈다 · 프로세스를 끄거나 입력을 넣지 않는다) → `../bin/tab.js` `--shell` |
-| PC 트레이 (메뉴 · 알림 창) | `../bin/tray.ps1` (흐름 · 트레이) · `../bin/tray/` 의 `state.ps1` (메뉴 모양 · 상태) · `act.ps1` (동작) · `draw.ps1` (아이콘 · 메뉴) · `*.cs` (C# · 알림 창) → `tray.ps1 -Render` 그림 · `test/tray.test.js` |
+| PC 트레이 (메뉴 · 알림 창) | `../bin/tray.ps1` (흐름 · 트레이) · `../bin/tray/` 의 `state.ps1` (메뉴 모양 · 상태) · `act.ps1` (동작) · `draw.ps1` (아이콘 · 메뉴) · `*.cs` (C# · 메뉴 색 · Win32 · 알림 창 — 뜰 때 한 번에 컴파일) → `tray.ps1 -Render` 그림 · `test/tray.test.js` |

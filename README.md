@@ -37,11 +37,11 @@ Windows Terminal 탭에 띄워 둔 Claude Code 세션 여러 개를 데몬 하�
 | 폰 앱 | 안드로이드(Java · WebView · 상시 연결 서비스). 라이브러리 없이 기본 기능만 — 받는 것은 빌드 도구(Gradle · AGP)뿐입니다 |
 | 화면 | 빌드 없는 ES 모듈, HTML, CSS. 글꼴은 Pretendard. PWA(서비스 워커 · 매니페스트) |
 | 알림 | Web Push — 내용 암호화(RFC 8291)와 VAPID 서명(RFC 8292)을 `node:crypto`로 직접 |
-| Windows | Windows Terminal(`wt.exe`), PowerShell 7(탭의 셸), CIM(프로세스 조회), `WriteConsoleInputW`(탭에 키 넣기) |
+| Windows | Windows Terminal(`wt.exe`), PowerShell 7(탭의 셸), CIM(프로세스 조회), `NtQuerySystemInformation`(자원 화면의 프로세스 표), `WriteConsoleInputW`(탭에 키 넣기) |
 | 외부 노출 | Tailscale serve. 서버는 127.0.0.1에만 엽니다 |
-| 시험 | `node:test` 622개(화면 모듈도 브라우저 없이 node에서 그리고 눌러 봅니다). 화면 비교 · 찍기 도구는 Edge headless(DevTools 프로토콜)로 손으로 돌립니다 |
+| 시험 | `node:test` 639개(화면 모듈도 브라우저 없이 node에서 그리고 눌러 봅니다). 화면 비교 · 찍기 도구는 Edge headless(DevTools 프로토콜)로 손으로 돌립니다 |
 
-JavaScript 약 15,600줄(데몬 9,700, 화면 4,200, 탭 · 도구 1,700), 시험 14,600줄. 그 밖에 화면 CSS · HTML 3,200줄, PowerShell(탭 · 트레이) 2,100줄, 안드로이드 앱(Java) 1,200줄 (2026-12-02 기준).
+JavaScript 약 15,500줄(데몬 9,800, 화면 4,100, 탭 · 도구 1,700), 시험 15,000줄. 그 밖에 화면 CSS · HTML 3,300줄, PowerShell(탭 · 트레이 · 자원 읽기) 1,400줄, C#(트레이) 800줄, 안드로이드 앱(Java) 1,200줄 (2026-12-02 기준).
 
 ## 구조
 
@@ -73,7 +73,7 @@ flowchart LR
 - 셸을 거치는 실행(`exec`, `shell: true`)은 쓰지 않습니다. claude도 실행 파일(`claude.exe`)로 부르고, npm으로 깐 `claude.cmd` 같은 스크립트는 받지 않습니다.
 - 요청마다 Tailscale 로그인, Host, Origin을 확인하고, 상태를 바꾸는 요청은 JSON과 전용 머리글이 있을 때만 받습니다. 다른 사이트의 페이지가 부른 읽기(`/api` GET)도 거절합니다.
 - 폴더는 경로를 입력받지 않고, 서버가 준 목록에서만 고릅니다. 서버는 실제 경로를 다시 확인해서 링크나 정션이 끼었거나 워크스페이스 밖이면 거절합니다.
-- 코드는 층을 나누고 위 층만 아래 층을 씁니다. `test/structure.test.js`가 고리, 파일 크기(500줄까지), 코드 지도(`src/README.md`)를 확인합니다.
+- 코드는 층을 나누고 위 층만 아래 층을 씁니다. `test/structure.test.js`가 고리, 파일 크기(500줄 · 32,000자까지 — `bin`의 PowerShell · C#과 화면 모듈도), 코드 지도(`src/README.md`)를 확인합니다.
 
 ### 화면
 
@@ -193,7 +193,7 @@ node tools/ui-compare/run.js <옛 web 폴더>        # 화면 코드를 크게 �
 ```
 
 - 개발 · 시험은 샌드박스 슬롯(`~/.workspace/.csm-sandbox`)과 dry-run으로만 합니다. 운영 설정(`config.json`)으로 개발 데몬을 띄우지 않습니다.
-- 구조와 안전 규칙은 시험이 지킵니다: `test/structure.test.js`(층 · 고리 · 500줄 · 코드 지도), `test/safety.test.js`(끄기 · 키 입력은 한 곳에만 · 화면 문구 · 외부 노출).
+- 구조와 안전 규칙은 시험이 지킵니다: `test/structure.test.js`(층 · 고리 · 500줄 · 32,000자 · 코드 지도), `test/safety.test.js`(끄기 · 키 입력은 한 곳에만 · 화면 문구 · 외부 노출).
 - 시험에서 감시(Monitor)는 `test/kit.js`의 `makeMonitor`로만 만듭니다. 끄기, 종료 코드 0, 키 입력, 탭 띄우기, 프로세스 조회가 모두 가짜입니다.
 - 화면 모듈도 브라우저 없이 시험합니다: `test/web-render.test.js`(화면마다 그려 보기) · `test/web-flow.test.js`(읽기 · 다시 그리기 · 끊김) · `test/web-actions.test.js`(누름 · 확인 창). 실제 모듈을 가짜 문서 · fetch 위에서 돌리고, 데이터는 꾸민 상태(`tools/ui-compare/fixture.js`)와 시험용 감시가 만든 상태입니다.
 - 화면 코드를 크게 고칠 때: 고치기 전 화면을 `git archive HEAD web | tar -x -C <임시 폴더>`로 받아 두고 `node tools/ui-compare/run.js <임시 폴더>/web`. 다르면 처음 다른 자리를 보여 줍니다.
@@ -206,7 +206,7 @@ node tools/ui-compare/run.js <옛 web 폴더>        # 화면 코드를 크게 �
   1. 상태를 읽어 진행 중인 일이 없는지 봅니다: 켜는 중 · 재시작 · 압축 대기 · 적용 대기 · 압축 중 · 기존 탭 교체 · 탭 다시 만들기 · 업데이트, 그리고 상태 파일에 남은 5분 안의 재시작 · 종료 의도. 있거나 상태 · 상태 파일을 못 읽으면 멈춥니다. 꺼 둔 세션 · 프롬프트에 있는 셸 탭 · 「세션 종료됨」의 래퍼 탭(평소 상태)으로는 막지 않습니다.
   2. 작업을 멈추고, 옛 데몬이 끝난 것을 확인한 뒤에만 다시 시작합니다. 손으로 할 때도 이 순서를 지킵니다. 옛 데몬이 살아 있을 때 시작하면 새 데몬이 잠금에 막혀 끝나고 데몬이 빕니다 (FINDINGS 10.30).
   3. 데몬만 다시 뜹니다. 세션 탭은 그대로입니다. 새 데몬이 같은 수의 세션을 보는지까지 확인합니다.
-- 트레이는 데몬과 따로 떠 있어서 데몬을 다시 띄워도 옛 코드 그대로입니다. `bin/tray.ps1`을 고쳤으면 트레이도 다시 띄웁니다: `powershell -ExecutionPolicy Bypass -File bin\install-task.ps1 -Tray` (떠 있는 트레이를 끄고 새로 띄웁니다 · 관리자 아니어도 됨).
+- 트레이는 데몬과 따로 떠 있어서 데몬을 다시 띄워도 옛 코드 그대로입니다. `bin/tray.ps1`이나 `bin/tray/`(나눠 둔 PowerShell · C#)를 고쳤으면 트레이도 다시 띄웁니다: `powershell -ExecutionPolicy Bypass -File bin\install-task.ps1 -Tray` (떠 있는 트레이를 끄고 새로 띄웁니다 · 관리자 아니어도 됨).
 - 다른 PC(회사 PC 등)에서 받을 때: `git pull` 뒤 먼저 `npm run check`. 설정 검사가 엄격해져서(2026-12-02 · `allowedHosts`의 `127.0.0.1:<port>` · `defaultSlots`의 칸 · `claudePath` · `allowLocalUi`의 plan 모드) 전에 되던 `config.json`으로 데몬이 안 뜰 수 있습니다. 통과하면 데몬(필요하면 트레이도)을 다시 띄웁니다.
 - 탭은 뜰 때의 방식(셸 탭 · 래퍼 탭 · SPEC 10)과 그때의 `bin/tab.ps1`을 그대로 쥐고 있습니다. 방식을 바꾸거나 `bin/tab.ps1`을 고쳤으면 탭을 다시 만듭니다 (대시보드 세션 → 전체 → `탭 다시 만들기` · 또는 재부팅). `bin/tab.js`만 고친 것은 셸 탭이면 다음에 claude를 띄울 때부터 쓰입니다.
 - 손으로 탭 띄우기: `node bin/open-tabs.js`. 안 떠 있는 슬롯만 슬롯 순서대로 띄웁니다(데몬이 떠 있으면 데몬이, 꺼져 있으면 직접). 떠 있는 세션은 그대로 두고 아무것도 끄지 않습니다. `--dry-run`은 보여 주기만 합니다 (SPEC 17).
@@ -218,6 +218,7 @@ node tools/ui-compare/run.js <옛 web 폴더>        # 화면 코드를 크게 �
 | 무엇 | 어디 |
 |---|---|
 | 기획 (무엇을 · 왜) | [`docs/SPEC.md`](docs/SPEC.md) |
+| 기획 변경 이력 (버전마다) | [`docs/SPEC-HISTORY.md`](docs/SPEC-HISTORY.md) |
 | 작업 순서 · 진행 기록 | [`docs/WORKPLAN.md`](docs/WORKPLAN.md) |
 | 실제 데이터 형식 · 시험 기록 (근거) | [`docs/FINDINGS.md`](docs/FINDINGS.md) |
 | 디자인 | [`docs/DESIGN.md`](docs/DESIGN.md) |
