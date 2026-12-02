@@ -80,12 +80,12 @@ function savedGroup() {
   }
 }
 
-/** 설정의 항목 (SPEC 14.2 · 첫 화면의 줄 차례 · 주소 #settings/<항목>): 모델 전환 · 이어서 진행 · 알림 · 화면 · 앱 · 시스템 */
 /** 탭 밑의 화면 → 그 탭: 폴더 화면은 세션 화면의 「추가」로 들어간다 (탭 바에는 없다 · 주소는 #folders 그대로 · SPEC 14.2) */
 export const SUB = { folders: 'sessions' };
 export const navTab = (t) => SUB[t] || t;
 export const isScreen = (t) => TABS.some((x) => x[0] === t) || !!SUB[t];
 
+/** 설정의 항목 (SPEC 14.2 · 첫 화면의 줄 차례 · 주소 #settings/<항목>): 모델 전환 · 이어서 진행 · 알림 · 화면 · 앱 · 시스템 */
 export const SET_PAGES = ['model', 'resume', 'push', 'screen', 'app', 'sys'];
 
 /** 주소 → [탭, 설정 항목 | null] (#settings/push → ['settings', 'push'] · 모르는 것은 세션 화면 · 항목 없음) */
@@ -112,7 +112,6 @@ export const slotTitle = (id) => {
   const s = slotOf(id);
   return s ? s.title : id || '';
 };
-/** 이 기기 알림이 켜져 있나 (이 브라우저의 구독이 데몬의 기기 목록에 있다) */
 /** 안드로이드 앱 안인가 (SPEC 14.14): 앱이 window.csmApp 을 준다 */
 export const appBridge = () => (window.csmApp && typeof window.csmApp.state === 'function' ? window.csmApp : null);
 /** 앱 상태 (앱 안이 아니면 null) → { enabled, notify, battery, id, version, code } (code = 버전 번호 · 번호 없던 옛 빌드는 0) */
@@ -127,6 +126,7 @@ export function appState() {
 }
 /** 받을 앱(s = 상태의 app)이 이 앱(a = appState)보다 새것인가 — 번호로 견준다 (번호 없던 옛 빌드는 번호가 만든 때(분)라 훨씬 크다 → 늘 새 버전) */
 export const appNewer = (a, s) => !!(a && s) && (!(a.code >= 1_000_000 && a.code < 20_000_000) || s.code > a.code);
+/** 이 기기 알림이 켜져 있나 (이 브라우저의 구독이 데몬의 기기 목록에 있다) */
 export const pushOn = () => !!(ui.push.id && data.status && data.status.push && data.status.push.devices.some((d) => d.id === ui.push.id));
 /** 묶음 이름들 (슬롯 순서대로 · SPEC 12.7) */
 export const groupNames = () => [...new Set((data.status ? data.status.slots : []).map((v) => v.group).filter(Boolean))];

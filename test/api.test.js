@@ -304,6 +304,8 @@ test('쉬는 줄 알고 연 확인 창 (idleSeen · webcode#0): 세션 하나의
   assert.deepEqual(mon.calls.at(-1), ['restart', 'a', { now: true, compact: true, idleSeen: true }]);
   await call('/api/slots/a/off', { confirm: true, idleSeen: true });
   assert.deepEqual(mon.calls.at(-1), ['off', 'a', { idleSeen: true }]);
+  await call('/api/slots/off', { confirm: true, idleSeen: true });
+  assert.deepEqual(mon.calls.at(-1), ['off-all', { group: undefined, idleSeen: true }], '전체 끄기도');
   await call('/api/slots/a/restart', { confirm: true, now: true, idleSeen: 'yes' });
   assert.deepEqual(mon.calls.at(-1), ['restart', 'a', { now: true }], 'true 만');
   // 감시는 다시 본 뒤에 답한다 (Promise) — 409 busy 가 상태 코드로 간다

@@ -766,7 +766,8 @@ label.set-row {
 #scr.stale .w-pend,
 #scr.stale .w-bad,
 #scr.stale .p-warn,
-#scr.stale .p-bad {
+#scr.stale .p-bad,
+#scr.stale .cellb.pend {
   color: var(--ink3);
 }
 

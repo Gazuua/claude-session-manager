@@ -89,6 +89,7 @@ test('쉬는 줄 알고 연 확인 창 (idleSeen · webcode#0): 다시 보고 �
   assert.deepEqual(await w.mon.requestRestart('a', { now: true, idleSeen: true }), busy);
   assert.deepEqual(await w.mon.requestRestart('a', { now: true, compact: true, idleSeen: true }), busy);
   assert.deepEqual(await w.mon.slotOff('a', { idleSeen: true }), busy);
+  assert.deepEqual(await w.mon.slotsOff({ idleSeen: true }), busy, '전체 끄기도 (그새 일을 시작한 대상이 하나라도 있으면 아무것도 끄지 않는다)');
   assert.deepEqual([w.mon.restarter.pendingOf('a'), w.calls.kills, !!w.mon.slots.find((s) => s.id === 'a').parked], [null, [], false], '아무것도 하지 않았다');
   assert.equal(w.mon.requestRestart('a', { now: true }).ok, true, 'idleSeen 없이 (작업 중인 줄 알고 연 창) 는 그대로');
   w.mon.restarter.drop('a');

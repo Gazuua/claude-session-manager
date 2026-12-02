@@ -271,15 +271,18 @@ class SlotActions {
   }
 
   /** 전체 끄기 (SPEC 12.4): 끌 수 있는 세션을 모두 끈다 — 보호 슬롯 · 기존 탭 · 이미 꺼 둔 것(닫을 탭도 없음)은 빼고 · 작업 중이어도 끈다 (확인 창이 알린다)
-   *  한꺼번에 한다 (대상 확인 · 끄기가 세션마다 1초쯤이라 하나씩 하면 오래 걸린다) · 로그는 한 줄 · 안 된 것은 슬롯마다 경고 */
-  async offAll({ group } = {}) {
+   *  한꺼번에 한다 (대상 확인 · 끄기가 세션마다 1초쯤이라 하나씩 하면 오래 걸린다) · 로그는 한 줄 · 안 된 것은 슬롯마다 경고
+   *  idleSeen: 모두 쉬는 줄 알고 연 확인 창 — 다시 보고 그새 일을 시작한 대상이 있으면 아무것도 끄지 않는다 (409 busy · ifStillIdle 과 같다) */
+  async offAll({ group, idleSeen = false } = {}) {
     const m = this.m;
+    if (idleSeen) await m.tick();
     const pool = this.scoped(group);
     if (!pool) return { ok: false, status: 404, error: 'group' };
     const targets = pool.filter((s) => {
       const v = m.viewById(s.id);
       return v && !s.protected && !(v.running && !v.wrapper) && (v.running || !s.parked); // 떠 있는 것 · 꺼졌는데 꺼 둔 것은 아닌 것 (오는 중인 탭 포함)
     });
+    if (idleSeen && targets.some((s) => m.viewById(s.id).busy)) return { ok: false, status: 409, error: 'busy' };
     const results = await Promise.all(targets.map((s) => this.off(s.id, { log: false }).catch((e) => ({ ok: false, error: String((e && e.code) || 'error') }))));
     const done = targets.filter((_, i) => results[i].ok);
     const failed = targets.map((s, i) => ({ id: s.id, error: results[i].error })).filter((_, i) => !results[i].ok);

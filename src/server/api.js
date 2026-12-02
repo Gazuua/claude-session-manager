@@ -284,7 +284,7 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
       '/api/slots/off': post(async ({ body: b }) => {
         if (groupOf(b) === false) return bad('group');
         if (!needConfirm(b)) return bad('confirm', 428);
-        return out(await monitor.slotsOff({ group: groupOf(b) }));
+        return out(await monitor.slotsOff({ group: groupOf(b), ...seenOf(b) }));
       }),
       // 전체 재시작 · 전체 압축 (SPEC 8 · 8.1 · 14.4 · 14.6): 언제나 confirm 필요 · when = 작업 중인 세션을 쉴 때(기본) · 지금 → { ok, queued: [슬롯 id], waiting: [쉴 때를 기다리는 슬롯 id] }
       '/api/slots/restart': post(async ({ body: b }) => bulkRestart(b, false)),
