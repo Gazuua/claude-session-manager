@@ -7,14 +7,14 @@
 import { ui, data, pushOn, appBridge as bridge, appState, appNewer } from './state.js';
 import { postJson, poll } from './api.js';
 import { render, toast } from './frame.js';
-import { act } from './actions.js';
+import { act, failText } from './actions.js';
 
 const GROUP = { ask: '답 대기', mode: '모델 전환', usage: '사용량', warn: '경고' };
-const FAIL = { endpoint: '지원 안 하는 푸시 서버', keys: '구독 열쇠', max: '기기 가득 참', push: '꺼져 있음', gone: '구독 없어짐', device: '기기 없음', offline: '앱 끊김', id: '기기 번호' };
-const failText = (head) => (r) => `${head} · ${FAIL[r.body && r.body.error] || (r.body && r.body.error) || '실패'}`;
+/** 알림에서만 다른 뜻의 서버 오류 코드 (engine/notify.js) — 실패 글자는 actions.js failText 한 길 (2차 리뷰) */
+const FAIL = { endpoint: '지원 안 하는 푸시 서버', keys: '구독 열쇠', max: '기기 가득 참', push: '꺼져 있음', gone: '구독 없어짐', device: '기기 없음', offline: '앱 끊김', id: '기기 번호', file: '알림 파일 못 읽음' };
+const pushFail = (head) => failText(head, FAIL);
 
 let reg = null;
-
 
 /** 앱 상태 → 화면 상태 (이 기기 번호 = 앱이 켜져 있을 때만) */
 function syncApp() {
@@ -34,7 +34,7 @@ async function enableApp() {
   try {
     const r = await postJson('api/push', { action: 'app', id: a.id(), name: 'Android · 앱' });
     if (!r.ok) {
-      toast(failText('알림 안 켬')(r));
+      toast(pushFail('알림 안 켬')(r));
       return;
     }
     a.enable(); // 앱이: 알림 권한을 묻고 · 연결을 걸고 · 배터리 제한을 풀지 묻는다
@@ -184,7 +184,7 @@ async function enablePush() {
     const j = sub.toJSON();
     const r = await postJson('api/push', { action: 'subscribe', subscription: { endpoint: j.endpoint, keys: j.keys }, name: deviceName() });
     if (!r.ok) {
-      toast(failText('알림 안 켬')(r));
+      toast(pushFail('알림 안 켬')(r));
       return;
     }
     ui.push.id = r.body.id;
@@ -229,7 +229,7 @@ export function setPushGroup(g) {
   const on = !p.groups[g];
   p.groups[g] = on;
   render(true);
-  act(postJson('api/push', { action: 'group', group: g, enabled: on }), `알림 · ${GROUP[g]} ${on ? '켬' : '끔'}`, failText('알림'));
+  act(postJson('api/push', { action: 'group', group: g, enabled: on }), `알림 · ${GROUP[g]} ${on ? '켬' : '끔'}`, pushFail('알림'));
 }
 
 /** 조용한 시간: 스위치 · 시각 · 그동안 보낼 것 — 누르는 즉시 그 모양으로 그리고 보낸다 */
@@ -239,19 +239,19 @@ export function setPushQuiet(change) {
   Object.assign(p.quiet, change);
   render(true);
   const q = p.quiet;
-  act(postJson('api/push', { action: 'quiet', ...change }), q.enabled ? `조용한 시간 · ${q.from}시 ~ ${q.to}시 · ${q.keep === 'ask' ? '답 대기만' : '모두 끔'}` : '조용한 시간 · 끔', failText('조용한 시간'));
+  act(postJson('api/push', { action: 'quiet', ...change }), q.enabled ? `조용한 시간 · ${q.from}시 ~ ${q.to}시 · ${q.keep === 'ask' ? '답 대기만' : '모두 끔'}` : '조용한 시간 · 끔', pushFail('조용한 시간'));
 }
 
 export function testPush() {
   const p = data.status && data.status.push;
-  if (p && p.channel === 'tray') return act(postJson('api/push', { action: 'test' }), '시험 알림 · PC 트레이', failText('시험 알림 안 감')); // 로컬 모드 (SPEC 15.1)
+  if (p && p.channel === 'tray') return act(postJson('api/push', { action: 'test' }), '시험 알림 · PC 트레이', pushFail('시험 알림 안 감')); // 로컬 모드 (SPEC 15.1)
   if (!ui.push.id) return undefined;
-  return act(postJson('api/push', { action: 'test', id: ui.push.id }), '시험 알림 · 보냄', failText('시험 알림 안 감'));
+  return act(postJson('api/push', { action: 'test', id: ui.push.id }), '시험 알림 · 보냄', pushFail('시험 알림 안 감'));
 }
 
 /** 기기 빼기 (다른 기기 · 잃어버린 폰) — 이 기기면 끄기와 같다 */
 export function removePushDevice(id) {
   if (id === ui.push.id) return togglePush();
-  act(postJson('api/push', { action: 'unsubscribe', id }), '알림 기기 뺌', failText('빼기 실패'));
+  act(postJson('api/push', { action: 'unsubscribe', id }), '알림 기기 뺌', pushFail('빼기 실패'));
   return undefined;
 }

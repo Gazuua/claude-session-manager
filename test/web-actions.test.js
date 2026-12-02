@@ -365,3 +365,23 @@ test('webcode#13 단추가 아닌 role=button (위 띠의 종합 등): Enter · 
   fire('keydown', { key: 'Enter', target: span, preventDefault() {} });
   assert.equal(clicked, 2);
 });
+
+/* ───── 2차 리뷰: 알림의 실패 글자도 한 길 ───── */
+
+test('알림(push.js)의 실패 글자도 failText 한 길: 알림만의 뜻은 more 표 · 알림 파일을 못 읽음(503 file) · 모르는 영문 코드는 「실패」', async () => {
+  const P = await load('push.js');
+  S.data.status.push.channel = 'tray'; // 로컬 모드: 시험 알림은 PC 트레이로
+  for (const [error, want] of [
+    ['file', '시험 알림 안 감 · 알림 파일 못 읽음'],
+    ['max', '시험 알림 안 감 · 기기 가득 참'],
+    ['offline', '시험 알림 안 감 · 앱 끊김'],
+    ['whatever', '시험 알림 안 감 · 실패'],
+  ]) {
+    reply = () => ({ status: error === 'file' ? 503 : 409, body: { error } });
+    await P.testPush();
+    assert.equal(toastText(), want, error);
+  }
+  const src = require('node:fs').readFileSync(path.join(WEB, 'push.js'), 'utf8');
+  assert.ok(!/const failText =/.test(src), 'push.js 에 따로 둔 실패 글자 함수 — actions.js failText 로');
+  assert.match(src, /import \{[^}]*\bfailText\b[^}]*\} from '\.\/actions\.js'/);
+});
