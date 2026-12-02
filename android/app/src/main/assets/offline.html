@@ -72,16 +72,22 @@ button {
     why.textContent = TEXT[s === 'ts' ? 'ts' : 'pc'];
   }
   show(last);
-  // 스스로 다시 연 횟수: 못 열면 이 화면이 다시 뜨니 sessionStorage 에 둔다 (2분 넘게 안 열었으면 처음부터 · 「다시」를 누르면 0)
+  // 스스로 다시 연 횟수: 못 열면 이 화면이 다시 뜨니 sessionStorage 에도 둔다 (2분 넘게 안 열었으면 처음부터 · 「다시」를 누르면 0)
   var KEY = 'csm.offline';
+  var MAX = 60000; // 간격의 끝 · 다시 연 뒤 결과를 기다리는 끝
   var tries = 0;
   try {
     var r = JSON.parse(sessionStorage.getItem(KEY) || 'null');
     if (r && Date.now() - r.at < 120000) tries = Number(r.n) || 0;
   } catch (e) {}
+  // 다시 열기를 시작한 때: 결과가 나면(열림 · 또 못 엶) 이 화면이 바뀐다 — 그때까지 다시 부르지 않는다
+  //   (다시 부르면 읽던 것을 끊는다 — 4초를 넘는 읽기는 끝내 못 열었다 · 리뷰 2026-12-02 2차)
+  var going = 0;
   function retry(auto) {
+    tries = auto ? tries + 1 : 0;
+    since = going = Date.now();
     try {
-      sessionStorage.setItem(KEY, JSON.stringify({ n: auto ? tries + 1 : 0, at: Date.now() }));
+      sessionStorage.setItem(KEY, JSON.stringify({ n: tries, at: since }));
     } catch (e) {}
     if (app) app.retry();
   }
@@ -89,22 +95,22 @@ button {
     retry(false);
   });
   // 스스로 다시 연다 (리뷰 2026-12-02 — 전에는 상태가 바뀔 때만 열어서, 상시 연결이 내내 닿아 있거나(첫 읽기만 실패) 알림을 꺼 둔 기기(늘 pc)는 「다시」를 눌러야 했다)
-  //   Tailscale 을 켰거나 상시 연결이 다시 닿으면 바로 · 닿아 있는데 못 연 것이면 4 · 8 · 16 … 60초 뒤 · PC에 못 닿음이면 30초마다 · Tailscale 꺼짐이면 기다린다
+  //   Tailscale 을 켰거나 상시 연결이 다시 닿으면 바로 (읽는 중이어도 한 번) · 닿아 있는데 못 연 것이면 4 · 8 · 16 … 60초 뒤 · PC에 못 닿음이면 30초마다 · Tailscale 꺼짐이면 기다린다
+  //   읽는 중이면 기다린다 — 60초가 지나도 결과가 없으면 그때 다시
   setInterval(function () {
+    var now = Date.now();
     var s = net();
     if (s !== last) {
       var back = s === 'ok' || last === 'ts';
       last = s;
-      since = Date.now();
+      since = now;
       show(s);
       if (back) return retry(true);
     }
     if (s === 'ts') return;
-    var wait = s === 'ok' ? Math.min(4000 * Math.pow(2, tries), 60000) : 30000;
-    if (Date.now() - since >= wait) {
-      since = Date.now();
-      retry(true);
-    }
+    if (going && now - going < MAX) return;
+    var wait = s === 'ok' ? Math.min(4000 * Math.pow(2, tries), MAX) : 30000;
+    if (now - since >= wait) retry(true);
   }, 2000);
 })();
 </script>

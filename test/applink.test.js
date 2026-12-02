@@ -218,14 +218,15 @@ test('못 닿을 때 화면: 상태가 그대로여도 스스로 다시 연다 �
   o = offline(store, 'ok', o.now + 121000);
   o.run(4000);
   assert.equal(o.retries, 1);
-  // 알림을 꺼 둔 기기: 상시 연결이 없어 늘 pc → 30초마다
+  // 알림을 꺼 둔 기기: 상시 연결이 없어 늘 pc → 30초마다 (못 열면 이 화면이 다시 뜬다)
   o = offline(new Map(), 'pc');
   o.run(28000);
   assert.equal(o.retries, 0);
   o.run(2000);
   assert.equal(o.retries, 1, '30초마다');
+  o = offline(new Map(), 'pc', o.now);
   o.run(30000);
-  assert.equal(o.retries, 2);
+  assert.equal(o.retries, 1);
   // Tailscale 꺼짐: 기다린다 · 켜면 바로
   o = offline(new Map(), 'ts');
   assert.equal(o.why(), 'Tailscale 꺼짐');
@@ -239,6 +240,47 @@ test('못 닿을 때 화면: 상태가 그대로여도 스스로 다시 연다 �
   o.net = 'ok';
   o.run(2000);
   assert.equal(o.retries, 1);
+});
+
+test('못 닿을 때 화면: 다시 열기를 시작하면 결과(이 화면이 바뀜)가 날 때까지 다시 부르지 않는다 — 60초가 지나도 그대로면 그때 · 횟수는 이 화면 안에서도 는다 (리뷰 2026-12-02 2차)', () => {
+  const n = (store) => JSON.parse(store.get('csm.offline')).n;
+  // 상시 연결은 닿아 있는데 tailnet 첫 연결이 느려 읽기가 4초를 넘는다 (전에는 4초마다 다시 불러 읽던 것을 끊었다)
+  const store = new Map();
+  let o = offline(store, 'ok');
+  o.run(4000);
+  assert.equal(o.retries, 1, '4초 뒤 다시 연다');
+  o.run(58000);
+  assert.equal(o.retries, 1, '읽는 동안 다시 부르지 않는다');
+  o.run(2000);
+  assert.equal(o.retries, 2, '60초가 지나도 결과가 없으면 그때 다시');
+  assert.equal(n(store), 2, '이 화면 안에서 다시 연 것도 센다 (다음 화면의 간격)');
+  // 「다시」: 바로 · 처음부터 · 그 읽기도 끊지 않는다 (전에는 누르고 2초 뒤에 끊었다)
+  const s2 = new Map();
+  o = offline(s2, 'ok');
+  o.run(2000);
+  o.click();
+  assert.equal(o.retries, 1);
+  assert.equal(n(s2), 0);
+  o.run(58000);
+  assert.equal(o.retries, 1, '누른 뒤 읽는 동안 다시 부르지 않는다');
+  o.run(2000);
+  assert.equal(o.retries, 2);
+  // 알림을 꺼 둔 기기(늘 pc): 30초에 다시 열고 그 읽기는 60초까지 기다린다
+  o = offline(new Map(), 'pc');
+  o.run(30000);
+  assert.equal(o.retries, 1);
+  o.run(58000);
+  assert.equal(o.retries, 1, '30초마다 끊지 않는다');
+  o.run(2000);
+  assert.equal(o.retries, 2);
+  // 읽는 중이어도 상태가 돌아오면(상시 연결이 다시 닿음) 바로 한 번 · 그 읽기도 끊지 않는다
+  o = offline(new Map(), 'pc');
+  o.run(30000);
+  o.net = 'ok';
+  o.run(2000);
+  assert.equal(o.retries, 2);
+  o.run(30000);
+  assert.equal(o.retries, 2);
 });
 
 test('못 닿을 때 화면: 다크 모드가 바뀌면 따라간다 (앱이 액티비티를 다시 만들지 않는다)', () => {
