@@ -7,7 +7,8 @@
 const { computeSpec, sameSpec } = require('../claude/launchspec.js');
 const { blockedUntil, nextWeekly, fmtStamp } = require('../lib/schedule.js');
 const { probeFable } = require('../claude/probe.js');
-const { FAMILY_LABEL, MODE_KEYS, FALLBACK_KEYS } = require('../claude/models.js');
+const { FAMILY_LABEL, FALLBACK_KEYS } = require('../claude/models.js');
+const { MODEL_KEYS } = require('../config.js');
 const { resumeOnRestart, fallbackModel, fableBlocked, fableLimited, limitSeen, slotState } = require('./state.js');
 
 class ModeEngine {
@@ -135,7 +136,7 @@ class ModeEngine {
 
   /** 수동 전환 (SPEC 7.2 · 14.4): 고른 모델로 (Opus 전환 · Sonnet 전환) · Fable 복귀 · when = 언제 다시 띄울지 (쉴 때 · now) */
   async manual(target, { force = false, when = 'idle' } = {}) {
-    if (!MODE_KEYS.includes(target)) return { ok: false, error: 'target' };
+    if (!MODEL_KEYS.includes(target)) return { ok: false, error: 'target' };
     if (target !== 'fable') {
       const changed = this.setMode(target, `manual-${target}`, { when });
       return { ok: true, mode: this.state.mode, changed };
@@ -193,7 +194,7 @@ class ModeEngine {
     const bufMs = this.m.cfg.fableReset.bufferMinutes * 60000;
     return {
       mode: st.mode,
-      models: MODE_KEYS,
+      models: MODEL_KEYS,
       fallback: fallbackModel(st),
       fallbacks: FALLBACK_KEYS,
       autoSwitch: st.autoSwitch,

@@ -8,13 +8,13 @@
  *   초기화권은 초기화 시각을 그대로 둔 채 사용률을 내린다 — 큰 값만 믿으면 초기화 전 값이 남는다 (FINDINGS 10.66) */
 const path = require('node:path');
 const { readUsage } = require('../claude/usage.js');
-const { OK_AFTER_MS } = require('../lib/limits.js');
+const { OK_AFTER_MS, LIMIT_NAME } = require('../lib/limits.js');
 const { fmtStamp } = require('../lib/schedule.js');
 
-// [칸, 화면 이름, 알릴 사용률]
+// [칸, 화면 이름(lib/limits.js LIMIT_NAME), 알릴 사용률]
 const LIMITS = [
-  ['fiveHour', '세션 한도', 90],
-  ['sevenDay', '주간 한도', 80],
+  ['fiveHour', LIMIT_NAME.fiveHour, 90],
+  ['sevenDay', LIMIT_NAME.sevenDay, 80],
 ];
 
 const SAME_MS = 60_000; // 초기화 시각이 이 안에서 같으면 같은 주기
@@ -119,4 +119,4 @@ class UsageWatch {
   }
 }
 
-module.exports = { UsageWatch, LIMITS, mergeUsage };
+module.exports = { UsageWatch, mergeUsage };

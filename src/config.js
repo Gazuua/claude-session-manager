@@ -70,19 +70,21 @@ const DEFAULTS = {
   },
 };
 
+/** 모델 (SPEC 7 · models 의 키 · 모드로 고를 수 있는 모델 — 「자동」 슬롯이 쓸 모델 · 평소는 fable) */
 const MODEL_KEYS = ['fable', 'opus', 'sonnet'];
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
-// defaultSlots 의 선택 칸 — slots.js 의 MODEL_POLICIES · EFFORT_POLICIES · IDLE_COMPACT 와 같은 값 (config 는 slots 를 모른다 · 같은지는 test/config.test.js 가 본다)
-const SLOT_MODELS = ['auto', ...MODEL_KEYS];
-const SLOT_EFFORTS = ['auto', ...EFFORTS];
-const SLOT_IDLE = ['on', '100k', 'off'];
+// 슬롯의 선택 칸 — defaultSlots · slots.json(slots.js) · 대시보드(server/api.js)가 이것 하나를 쓴다
+const MODEL_POLICIES = ['auto', ...MODEL_KEYS];
+const EFFORT_POLICIES = ['auto', ...EFFORTS];
+// 쉴 때 압축 (Claude Code 의 idleCompaction · SPEC 6.6 · 사용자 요청 2026-11-28): on = 켬 (Claude Code 기본 · 문맥 20만 토큰부터) · 100k = 10만부터 · off = 끔
+const IDLE_COMPACT = ['on', '100k', 'off'];
 // claudePath 가 스크립트면 셸 없이 못 띄운다 (Node 는 .cmd · .bat 에 EINVAL · .ps1 은 실행 파일이 아님 · 2026-12-02 리뷰)
 //   확장자 없는 값은 받는다 (Windows 가 .com · .exe 를 붙여 찾는다) · 끝의 빈칸 · 점은 Windows 가 버리므로 같이 본다 · 탭(bin/tab.js)도 이것으로 본다
 const SCRIPT_EXT_RE = /\.(cmd|bat|ps1)[\s.]*$/i;
 const isScriptPath = (p) => typeof p === 'string' && SCRIPT_EXT_RE.test(p);
 const slotAcOk = (ac, wins) =>
-  isObj(ac) && (ac.enabled === undefined || typeof ac.enabled === 'boolean') && (ac.window === undefined || (Array.isArray(wins) && wins.includes(ac.window))) && (ac.idle === undefined || SLOT_IDLE.includes(ac.idle));
+  isObj(ac) && (ac.enabled === undefined || typeof ac.enabled === 'boolean') && (ac.window === undefined || (Array.isArray(wins) && wins.includes(ac.window))) && (ac.idle === undefined || IDLE_COMPACT.includes(ac.idle));
 
 /** extraClaudeArgs 가 plan 모드로만 띄우는가 — 마지막 --permission-mode 가 plan · 권한 건너뛰기 없음 · 한 칸에 띄어쓰기 없음
  *  (2026-12-02 · 전에는 이어 붙인 글자에 「--permission-mode plan」이 있는지만 봐서 planx · 뒤에 다른 모드 · 건너뛰기를 놓쳤다) */
@@ -157,9 +159,9 @@ function validate(c) {
       need(!!dirParts(s.dir), `${at}.dir: 워크스페이스 기준 폴더 (a · a/b/c · ${MAX_DEPTH}단계까지 · 드라이브 · . · .. 없이)`);
       need(s.protected === undefined || typeof s.protected === 'boolean', `${at}.protected: true/false`);
       // 선택 칸은 처음 만드는 슬롯 목록에 그대로 들어간다 — 틀리면 첫 기동은 되고 다음 기동이 data/slots.json 오류로 멈췄다 (2026-12-02)
-      need(s.model === undefined || SLOT_MODELS.includes(s.model), `${at}.model: ${SLOT_MODELS.join(' · ')}`);
-      need(s.effort === undefined || SLOT_EFFORTS.includes(s.effort), `${at}.effort: ${SLOT_EFFORTS.join(' · ')}`);
-      need(s.autocompact === undefined || slotAcOk(s.autocompact, c.autocompactWindows), `${at}.autocompact: { enabled: true/false, window: autocompactWindows 가운데 하나, idle: ${SLOT_IDLE.join(' · ')} }`);
+      need(s.model === undefined || MODEL_POLICIES.includes(s.model), `${at}.model: ${MODEL_POLICIES.join(' · ')}`);
+      need(s.effort === undefined || EFFORT_POLICIES.includes(s.effort), `${at}.effort: ${EFFORT_POLICIES.join(' · ')}`);
+      need(s.autocompact === undefined || slotAcOk(s.autocompact, c.autocompactWindows), `${at}.autocompact: { enabled: true/false, window: autocompactWindows 가운데 하나, idle: ${IDLE_COMPACT.join(' · ')} }`);
       for (const k of ['ultracode', 'parked']) need(s[k] === undefined || typeof s[k] === 'boolean', `${at}.${k}: true/false`);
       for (const k of ['id', 'title', 'dir']) {
         const v = typeof s[k] === 'string' ? ((k === 'dir' && normRel(s[k])) || s[k]).toLowerCase() : s[k]; // a\b 와 a/b 는 같은 폴더
@@ -293,4 +295,4 @@ function buildConfig(raw, file = '(memory)') {
   });
 }
 
-module.exports = { ROOT, EFFORTS, ID_RE, ConfigError, loadConfig, buildConfig, resolveConfigPath, merge, expandPath, isScriptPath };
+module.exports = { ROOT, MODEL_KEYS, EFFORTS, MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT, ID_RE, ConfigError, loadConfig, buildConfig, resolveConfigPath, merge, expandPath, isScriptPath };

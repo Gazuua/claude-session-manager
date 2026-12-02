@@ -4,7 +4,8 @@
  * 화면은 모델을 가리킬 때 이 이름을 쓴다 (다시 띄운 뒤 아직 응답이 없는 세션 · 모델 고르기 · 설정 칸)
  * 본 적이 없는 계열은 정해 둔 이름 (claude/models.js DEFAULT_MODEL_NAME · 「Sonnet 5.5」) — 한 번 응답을 보면 그때부터는 본 이름이다
  * 새 버전이 나오면: 별칭으로 띄우므로 새 버전으로 뜨고 → 그 응답의 이름이 더 새로 본 것이라 이름이 바뀐다 (스스로 따라간다) */
-const { modelLabel, modelFamily, FAMILY_LABEL, DEFAULT_MODEL_NAME, MODE_KEYS } = require('../claude/models.js');
+const { modelLabel, modelFamily, FAMILY_LABEL, DEFAULT_MODEL_NAME } = require('../claude/models.js');
+const { MODEL_KEYS } = require('../config.js');
 
 /** 응답 줄의 모델 ID 하나를 적는다 (그 계열에서 더 새로 본 것이면) → 이름이 바뀌었는가
  *  버전이 없는 이름(별칭 그대로)은 적지 않는다 */
@@ -31,7 +32,7 @@ function seedModels(st) {
 /** 화면에 줄 이름: { fable: 'Fable 5.2', opus: 'Opus 5.5', sonnet: 'Sonnet 5.5' } — 본 이름 · 없으면 정해 둔 이름 */
 function modelNames(st) {
   const out = {};
-  for (const k of MODE_KEYS) out[k] = (st && st.modelSeen && st.modelSeen[k] && st.modelSeen[k].label) || DEFAULT_MODEL_NAME[k] || FAMILY_LABEL[k];
+  for (const k of MODEL_KEYS) out[k] = (st && st.modelSeen && st.modelSeen[k] && st.modelSeen[k].label) || DEFAULT_MODEL_NAME[k] || FAMILY_LABEL[k];
   return out;
 }
 

@@ -9,9 +9,8 @@
  * - 글 → 0.3초 쉼 → Enter (한 덩어리로 들어가 붙여넣기로 보이지 않게) · Esc 는 Claude Code 의 「중단」
  * - 깨우는 키(F24)는 키보드에 없는 키다: 탭의 PowerShell 이 프롬프트가 비어 있을 때만 claude 를 실행한다 (bin/tab.ps1)
  *   다른 프로그램이 앞에서 돌고 있으면 그 프로그램에는 아무것도 들어가지 않는다 (FINDINGS 10.33) */
-const { queryProcesses, runPowerShell } = require('./proc.js');
+const { queryProcesses, runPowerShell, SHELL_NAME_RE } = require('./proc.js');
 
-const SHELL_NAME_RE = /^(pwsh|powershell)$/i;
 const TAB_PS1_RE = /[\\/]bin[\\/]tab\.ps1\b/i;
 const slotArg = (flag, id) => new RegExp(`${flag}\\s+"?${id}"?(\\s|$)`, 'i');
 /** 그 프로세스(이름 · 명령줄)가 그 슬롯 탭의 셸인가: PowerShell · 명령줄에 bin\tab.ps1 과 -Slot <id> */
@@ -130,4 +129,4 @@ function sendInput(pid, opts, { run = runPowerShell } = {}) {
   });
 }
 
-module.exports = { verifyWrapper, verifyShellTab, verifyTab, isSlotShell, inputScript, sendInput, SHELL_NAME_RE };
+module.exports = { verifyWrapper, verifyShellTab, verifyTab, isSlotShell, inputScript, sendInput };

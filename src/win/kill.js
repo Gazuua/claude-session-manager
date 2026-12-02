@@ -8,7 +8,7 @@
  * - 끄는 방법: taskkill /PID <pid> /T /F (하위 프로세스도 같이 · 의도된 동작)
  *   예외 하나: 기존 탭 교체에서 「cmd /k claude」 탭의 cmd 는 종료 코드 0 으로 (exitZero · 탭이 닫히게 · FINDINGS 10.16) */
 const { execFile } = require('node:child_process');
-const { queryProcesses, runPowerShell, startUs, startedBefore } = require('./proc.js');
+const { queryProcesses, runPowerShell, startUs, startedBefore, SHELL_NAME_RE } = require('./proc.js');
 const { readSessionFile } = require('../claude/registry.js');
 const { normDir } = require('../lib/paths.js');
 const { SHELL_RE } = require('../claude/shell-cmd.js');
@@ -45,7 +45,7 @@ async function verifyTarget({ cfg, slot, st, query = queryProcesses, readSession
     } catch {
       return { ok: false, why: '프로세스 확인 실패' };
     }
-    if (!sh || sh.start !== st.shellStart || !/^(pwsh|powershell)$/i.test(sh.name) || startedBefore(real, sh)) return { ok: false, why: '셸 다름' };
+    if (!sh || sh.start !== st.shellStart || !SHELL_NAME_RE.test(sh.name) || startedBefore(real, sh)) return { ok: false, why: '셸 다름' };
     return { ok: true, pid, sessionId: sess.sessionId, byHand: true };
   }
   return { ok: false, why: '부모 다름' };
@@ -82,7 +82,7 @@ async function verifyLegacyTarget({ cfg, slot, entry, query = queryProcesses, re
     if (!/^\s*"?cmd(\.exe)?"?\s+\/k\s+claude\b/i.test(parent.cmdline || '')) return { ok: false, why: 'cmd 명령줄 다름' };
     return { ok: true, killPid: real.ppid, killStart: parent.start, kind: 'cmd', claudePid: entry.pid, sessionId: sess.sessionId };
   }
-  if (/^(powershell|pwsh)$/i.test(parent.name)) return { ok: true, killPid: entry.pid, kind: 'shell', claudePid: entry.pid, sessionId: sess.sessionId };
+  if (SHELL_NAME_RE.test(parent.name)) return { ok: true, killPid: entry.pid, kind: 'shell', claudePid: entry.pid, sessionId: sess.sessionId };
   return { ok: false, why: `부모 ${parent.name}` };
 }
 

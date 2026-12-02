@@ -13,7 +13,8 @@ const { hasConversation } = require('../claude/projects.js');
 const { newSessionId } = require('../claude/launchspec.js');
 const { slotState } = require('./state.js');
 const { ifStillIdle, stopAndClose } = require('./slot-power.js');
-const { saveSlots, scopeSlots, validGroupName, addableDir, dirParts, normRel, newSlot, validFolderName, createFolder, MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT, normAc } = require('../slots.js');
+const { saveSlots, scopeSlots, validGroupName, addableDir, dirParts, normRel, newSlot, validFolderName, createFolder, normAc } = require('../slots.js');
+const { MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT } = require('../config.js');
 
 /** 탭 이름 기본값: 폴더의 마지막 마디 · 이미 있으면 「위 마디-마지막 마디」 (여러 단계 폴더에서 같은 이름이 흔하다 · 예: app) */
 function defaultTitle(dir, slots) {

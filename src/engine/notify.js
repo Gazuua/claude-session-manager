@@ -19,10 +19,12 @@ const path = require('node:path');
 const { readJsonOrQuarantine, writeJsonAtomic } = require('../lib/store.js');
 const { endpointOk, keysOk, makeVapidKeys, vapidOk } = require('../lib/webpush.js');
 const { tzParts } = require('../lib/schedule.js');
+const { LIMIT_NAME } = require('../lib/limits.js');
 const { AppLink } = require('./applink.js');
 
-const GROUPS = ['ask', 'mode', 'usage', 'warn'];
-const GROUP_LABEL = { ask: '답 대기', mode: '모델 전환', usage: '사용량', warn: '경고' }; // 화면 · 로그의 이름 (2026-11-28 「모드 전환」 → 「모델 전환」 — 화면의 다른 곳이 모두 모델)
+// 알림 묶음 → 화면 · 로그의 이름 (2026-11-28 「모드 전환」 → 「모델 전환」 — 화면의 다른 곳이 모두 모델) · 차례가 곧 묶음 목록
+const GROUP_LABEL = { ask: '답 대기', mode: '모델 전환', usage: '사용량', warn: '경고' };
+const GROUPS = Object.keys(GROUP_LABEL);
 const MAX_DEVICES = 10;
 const RATE = { windowMs: 60_000, max: 6 };
 const COOLDOWN = { ask: 60_000, mode: 0, usage: 0, 'fable-limit': 30 * 60_000, warn: 30 * 60_000 }; // 한도는 계정 단위라 여러 세션이 몇 분 사이에 잇달아 걸린다
@@ -58,7 +60,7 @@ function groupOf(rec) {
   if (a === '답 대기') return 'ask';
   if (a.startsWith('사용량 · ')) return 'usage';
   if (rec.kind === 'switch') {
-    if (a === 'Fable 한도') return 'mode';
+    if (a === LIMIT_NAME.fable) return 'mode';
     if (a.startsWith('전환') && !/^수동/.test(rec.text || '')) return 'mode';
   }
   return rec.level === 'warn' ? 'warn' : null;
@@ -282,7 +284,7 @@ class Notifier {
     }
     const slot = rec.slot ? this.m.slots.find((s) => s.id === rec.slot) : null;
     const name = slot ? slot.title : rec.slot || '';
-    const tag = g === 'mode' ? (rec.action === 'Fable 한도' ? 'fable-limit' : 'mode') : g === 'usage' ? `usage:${rec.action}` : `warn:${rec.action}:${rec.slot || ''}`;
+    const tag = g === 'mode' ? (rec.action === LIMIT_NAME.fable ? 'fable-limit' : 'mode') : g === 'usage' ? `usage:${rec.action}` : `warn:${rec.action}:${rec.slot || ''}`;
     this.notify({ title: name ? `${rec.action} · ${name}` : rec.action, body: rec.text || '', tag, url: g === 'warn' ? './#log' : './#sessions', slot: rec.slot || '' }, g);
   }
 
@@ -388,4 +390,4 @@ class Notifier {
   }
 }
 
-module.exports = { Notifier, groupOf, deviceId, GROUPS, inQuiet };
+module.exports = { Notifier, groupOf, deviceId, inQuiet, GROUP_LABEL };

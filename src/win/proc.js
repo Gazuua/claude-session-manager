@@ -101,6 +101,9 @@ function parseTable(out) {
   return m;
 }
 
+/** 탭의 셸 프로세스 이름 (PowerShell 7 · Windows PowerShell 5.1 · 확장자 없이) — 셸 탭 확인 · 끌 대상의 부모 확인 · 셸 등록이 같이 쓴다 */
+const SHELL_NAME_RE = /^(pwsh|powershell)$/i;
+
 /** Windows PowerShell 5.1 — 늘 있는 것을 자리로 부른다 (PATH 에 기대지 않는다: PATH 가 빈약하거나 바뀌어도 같은 것이 돈다)
  *  PowerShell 7(pwsh)로 바꾸지 않는다: 설치돼 있지 않을 수 있고, 여기 쓰는 것(CIM 조회 · Add-Type)은 5.1 로 충분하며 시작도 빠르다 */
 const POWERSHELL = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -130,4 +133,4 @@ function runPowerShell(script, timeoutMs, env = process.env) {
   });
 }
 
-module.exports = { pidExists, queryProcesses, parseQuery, processTable, parseTable, startUs, startedBefore, runPowerShell, ps51Env, POWERSHELL };
+module.exports = { pidExists, queryProcesses, parseQuery, processTable, parseTable, startUs, startedBefore, runPowerShell, ps51Env, POWERSHELL, SHELL_NAME_RE };

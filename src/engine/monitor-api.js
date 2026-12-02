@@ -3,7 +3,7 @@
  * Monitor 가 이 클래스를 이어받는다 — 부르는 쪽은 monitor.<이름> 그대로 · 일은 기능 모듈이 한다
  * 모드 · 알림 · 자동 전환 값은 API 가 그 모듈을 바로 부른다 (monitor.mode · monitor.notify · monitor.state)
  * monitor.js 에서 나눔 (파일 하나 500줄 · 2026-12-02) */
-const { RESUME_ON_RESTART, resumeOnRestart } = require('./state.js');
+const { RESUME_ON_RESTART, RESUME_LABEL, resumeOnRestart } = require('./state.js');
 
 class MonitorApi {
   // 래퍼 (SPEC 10)
@@ -129,7 +129,7 @@ class MonitorApi {
     if (!RESUME_ON_RESTART.includes(v)) return { ok: false, status: 400, error: 'resumeOnRestart' };
     if (resumeOnRestart(this.state) === v) return { ok: true, changed: false };
     this.state.resumeOnRestart = v;
-    this.events.append({ kind: 'settings', action: '이어서 진행', text: { all: '모두', cut: '끊긴 세션', none: '없음' }[v] });
+    this.events.append({ kind: 'settings', action: '이어서 진행', text: RESUME_LABEL[v] });
     this.save();
     this.syncSnapFlags();
     return { ok: true, changed: true };

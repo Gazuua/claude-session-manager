@@ -6,21 +6,17 @@
  *   진짜 폴더 = 실제 경로가 글자 그대로의 경로와 같다 — 중간 어디에도 링크 · 정션이 없고 워크스페이스 밖으로 나가지 않는다 */
 const fs = require('node:fs');
 const path = require('node:path');
-const { ID_RE, EFFORTS } = require('./config.js');
+const { ID_RE, MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT } = require('./config.js');
 const { readJson, writeJsonAtomic } = require('./lib/store.js');
 const { MAX_DEPTH, SEG_BAD, dirParts, normRel } = require('./lib/paths.js');
 
-const MODEL_POLICIES = ['auto', 'fable', 'opus', 'sonnet'];
-const EFFORT_POLICIES = ['auto', ...EFFORTS];
 const lower = (p) => p.toLowerCase();
 const slotsFile = (cfg) => path.join(cfg.dataDir, 'slots.json');
 // 묶음 이름: 글자 · 숫자로 시작 · 글자 숫자 띄어쓰기 _ - · 20자까지 · 「전체」는 화면이 쓰는 이름이라 안 됨
 const GROUP_RE = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,19}$/u;
 const validGroupName = (g) => typeof g === 'string' && GROUP_RE.test(g) && g.trim() === g && g !== '전체';
 
-// 쉴 때 압축 (Claude Code 의 idleCompaction · SPEC 6.6 · 사용자 요청 2026-11-28): on = 켬 (Claude Code 기본 · 문맥 20만 토큰부터) · 100k = 10만부터 · off = 끔
-const IDLE_COMPACT = ['on', '100k', 'off'];
-/** 자동 압축 값 다듬기: 켬/끔 · 기준 · 쉴 때 압축 (없으면 on) */
+/** 자동 압축 값 다듬기: 켬/끔 · 기준 · 쉴 때 압축 (없으면 on · config.js IDLE_COMPACT) */
 const normAc = (ac = {}) => ({ enabled: ac.enabled !== false, window: ac.window || 'auto', idle: IDLE_COMPACT.includes(ac.idle) ? ac.idle : 'on' });
 
 function newSlot({ id, title, dir, order, protected: prot = false, model = 'auto', effort = 'auto', autocompact = { enabled: true, window: 'auto' }, ultracode = false, parked = false }, now = Date.now()) {
@@ -214,4 +210,4 @@ function folderCandidates(cfg, slots) {
   return (folderChildren(cfg, slots, '') || []).filter((c) => !c.managed).map((c) => ({ name: c.name, dir: c.dir }));
 }
 
-module.exports = { MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT, normAc, MAX_DEPTH, validGroupName, newSlot, withParked, scopeSlots, initSlots, validateSlot, loadSlots, saveSlots, slotPath, dirParts, normRel, realFolder, folderChildren, folderCandidates, addableDir, validFolderName, createFolder };
+module.exports = { normAc, MAX_DEPTH, validGroupName, newSlot, withParked, scopeSlots, initSlots, validateSlot, loadSlots, saveSlots, slotPath, dirParts, normRel, realFolder, folderChildren, folderCandidates, addableDir, validFolderName, createFolder };

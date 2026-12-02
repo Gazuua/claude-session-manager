@@ -98,7 +98,8 @@ test('defaultSlots 의 폴더: 하위 폴더도 받는다 — 대시보드에서
 });
 
 test('defaultSlots 의 선택 칸 (model · effort · autocompact · ultracode · parked): 슬롯 목록과 같은 규칙 — 틀리면 설정에서 멈춘다 (전에는 첫 기동만 되고 다음 기동이 slots.json 오류로 멈췄다 · 2026-12-02)', () => {
-  const { MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT, initSlots, validateSlot } = require('../src/slots.js');
+  const { MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT } = require('../src/config.js');
+  const { initSlots, validateSlot } = require('../src/slots.js');
   const one = (extra) => buildConfig({ defaultSlots: [{ id: 'a', title: 'a', dir: 'a', ...extra }] });
   const goods = [{}, ...MODEL_POLICIES.map((model) => ({ model })), ...EFFORT_POLICIES.map((effort) => ({ effort })), ...IDLE_COMPACT.map((idle) => ({ autocompact: { enabled: false, window: '200k', idle } })), { autocompact: {} }, { ultracode: true }, { parked: false }];
   for (const g of goods) {

@@ -7,7 +7,7 @@
  * - report: claude 뜸 · claude 끝남 · 래퍼 끝남
  * - 등록: 래퍼 pid · 셸 pid 와 실제 시작 시각 — 나중에 탭이 살아 있는지 · claude 의 부모인지 이것으로 알아본다
  * - 셸 탭에서 손으로 띄운 claude (부모 = 그 탭의 셸)는 그 슬롯의 세션으로 받아들인다 — 데몬이 다시 띄울 수 있다 */
-const { pidExists } = require('../win/proc.js');
+const { pidExists, SHELL_NAME_RE } = require('../win/proc.js');
 const { isSlotShell } = require('../win/console-input.js');
 const { planFor } = require('../claude/launchplan.js');
 const { launchText, computeSpec } = require('../claude/launchspec.js');
@@ -17,7 +17,6 @@ const { slotState } = require('./state.js');
 const COMPACT_WATCH_MS = 5 * 60_000; // 압축은 실제 세션에서 80 ~ 170초 걸렸다 (FINDINGS 10.9) → 5분 안에 흔적이 없으면 경고 (records.js)
 const NAME_SETTLE_MS = 30_000; // 세션 이름을 누가 붙였는지는 뜬 지 이만큼 지난 뒤의 값만 적는다
 const QUICK_EXIT_MS = 10_000; // 이보다 빨리 오류로 끝나면 「바로 끝남」 (지원하지 않는 옵션 조합 등 · SPEC 18)
-const SHELL_NAME_RE = /^(pwsh|powershell)$/i;
 const isPid = (v) => Number.isInteger(v) && v > 0;
 
 class Wrappers {

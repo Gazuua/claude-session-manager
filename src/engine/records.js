@@ -173,7 +173,7 @@ class Records {
     if (r.k === 'limit' && r.fable) {
       const until = blockedUntil(r, m.cfg.fableReset);
       // 어느 규칙으로 잡았는지 남긴다 (형식이 바뀌면 알아채려고 · SPEC 7.4)
-      m.events.append({ kind: 'switch', level: 'warn', action: 'Fable 한도', slot: slot.id, text: `복귀 ${fmtStamp(until, tz)} · ${r.rule}` });
+      m.events.append({ kind: 'switch', level: 'warn', action: LIMIT_NAME.fable, slot: slot.id, text: `복귀 ${fmtStamp(until, tz)} · ${r.rule}` });
       m.mode.onFableLimit(slot.id, r); // 자동 전환이 켜져 있으면 Opus 로 (SPEC 7.2)
     } else if (r.k === 'a' && r.model && /fable/i.test(r.model)) {
       if (!m.state.lastFableOkAt || r.t > m.state.lastFableOkAt) m.state.lastFableOkAt = r.t; // Fable 로 응답을 받았다
@@ -204,11 +204,11 @@ class Records {
         st.compactWatch = null;
         if (pre) st.preCompact.phase = 'failed'; // 재시작기가 다음 점검에서 그대로 전환한다 (SPEC 8.2)
       }
-      m.events.append({ kind: 'restart', level: 'warn', action: pre ? '전환 전 압축 실패' : '압축 실패', slot: slot.id, text: `${r.fable ? 'Fable 한도' : '압축 오류'}${pre ? ' · 그대로 전환' : ''}` });
+      m.events.append({ kind: 'restart', level: 'warn', action: pre ? '전환 전 압축 실패' : '압축 실패', slot: slot.id, text: `${r.fable ? LIMIT_NAME.fable : '압축 오류'}${pre ? ' · 그대로 전환' : ''}` });
       if (r.fable) {
         // Fable 이 막혀 있다 — 한도 오류와 같이 알린다 (자동 전환 · 다음 세션은 Fable 로 먼저 압축하지 않는다 · fableLimited)
         const lim = { k: 'limit', t: r.t, fable: true, rule: 'compact', resetsAt: null, rateLimitType: null };
-        m.events.append({ kind: 'switch', level: 'warn', action: 'Fable 한도', slot: slot.id, text: `복귀 ${fmtStamp(blockedUntil(lim, m.cfg.fableReset), tz)} · compact` });
+        m.events.append({ kind: 'switch', level: 'warn', action: LIMIT_NAME.fable, slot: slot.id, text: `복귀 ${fmtStamp(blockedUntil(lim, m.cfg.fableReset), tz)} · compact` });
         m.mode.onFableLimit(slot.id, lim);
       }
     } else if (r.k === 'model') {
