@@ -6,7 +6,7 @@ import { ui, data, can } from '../state.js';
 import { I, esc, pageHead, cardHead } from '../fmt.js';
 
 /** 화면에 보이는 경로 (.workspace\a\b) */
-export const shownDir = (dir) => `.workspace${dir ? `\\${dir.replace(/\//g, '\\')}` : ''}`;
+const shownDir = (dir) => `.workspace${dir ? `\\${dir.replace(/\//g, '\\')}` : ''}`;
 
 /** 지금 보는 폴더까지의 경로 — 마디를 누르면 그 폴더로 */
 function crumbs(parent) {

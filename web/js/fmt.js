@@ -1,6 +1,6 @@
 /* 글자 · HTML 조각 (화면 공용): 이스케이프 · 아이콘 · 시각 · 걸린 시간 · 토큰 수 · 쪽 머리 · 카드 머리
  * 시각은 서버가 준 시간대(status.tz)로 · 「~전」은 서버 시각(status.now) 기준 */
-import { data, WD, WD_EN, WIN } from './state.js';
+import { data, WD, WD_EN } from './state.js';
 
 export const I = (name, cls = '') => window.hqIcon(name, cls);
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -70,7 +70,6 @@ export function rate(n) {
 }
 /** % 한 낱말: 10 아래는 소수 한 자리 (3.1%) · 못 쟀으면 – */
 export const pct1 = (n) => (n === null || n === undefined || !Number.isFinite(n) ? '–' : `${n < 10 ? Math.round(n * 10) / 10 : Math.round(n)}%`);
-export const acLabel = (ac) => (ac && ac.enabled === false ? '꺼짐' : `켜짐 · ${WIN[(ac && ac.window) || 'auto']}${ac && ac.idle === 'off' ? ' · 쉴 때 압축 끔' : ac && ac.idle === '100k' ? ' · 쉴 때 10만' : ''}`);
 /** 백그라운드 셸이 얼마나 돌았나 (SPEC 18) */
 export const runFor = (since) => (!since ? '' : data.status.now - since < 60_000 ? '방금 시작' : `<span class="num">${ago(data.status.now - since)}</span>째`);
 

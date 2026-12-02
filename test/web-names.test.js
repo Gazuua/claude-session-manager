@@ -80,3 +80,25 @@ test('이어서 진행 · 알림 묶음 · 작업 명령 · 로그 종류 · 자
   for (const [k] of LOG_KINDS) if (k !== 'all' && k !== 'warn') assert.ok(kinds.includes(k), `로그 종류 ${k}: 서버가 거르지 않는다 (api.js KINDS)`);
   assert.deepEqual(RES_EVERY, constIn('src/server/api.js', 'RES_EVERY'));
 });
+
+/** 아직 안 고친 것 (맡은 갈래가 다르다 · 2026-12-02) — export 를 빼면 여기서도 지운다 */
+const LATER = new Set(['frame.js focusKey', 'frame.js refocus', 'screens/menus.js menuUp']);
+
+test('화면 모듈의 export 는 다른 파일이나 시험이 쓴다 (arch#10 — 안 쓰는 이름 · 세 번째 사본이 남아 바꿀 때 헷갈렸다 · fmt.js acLabel)', () => {
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.(js|html)$/.test(e.name) ? [path.join(d, e.name)] : []));
+  // 쓰는 곳: 화면 전부(HTML · sw.js 처럼 web/js 밖도) · 시험 · 도구 — 이 파일은 빼고 (위의 LATER 가 이름을 적는다)
+  const pool = ['web', 'test', 'tools'].flatMap((d) => walk(path.join(ROOT, d))).filter((f) => f !== __filename).map((f) => [f, fs.readFileSync(f, 'utf8')]);
+  const unused = [];
+  let n = 0;
+  for (const f of walk(WEB)) {
+    const src = fs.readFileSync(f, 'utf8');
+    assert.ok(!/^export\s*(\{|default|\*)/m.test(src), `${f}: export 는 선언에 붙여 쓴다 (이 시험이 이름을 읽는 모양)`);
+    for (const [, name] of src.matchAll(/^export\s+(?:async\s+)?(?:const|let|function|class)\s+(\w+)/gm)) {
+      n++;
+      const re = new RegExp(`\\b${name}\\b`);
+      if (!pool.some(([g, s]) => g !== f && re.test(s))) unused.push(`${path.relative(WEB, f).split(path.sep).join('/')} ${name}`);
+    }
+  }
+  assert.ok(n >= 100, `export ${n}개를 읽었다`);
+  assert.deepEqual(unused.filter((u) => !LATER.has(u)), [], '다른 곳에서 안 쓰는 export — 파일 안에서만 쓰면 export 를 빼고 · 아무 데서도 안 쓰면 지운다');
+});

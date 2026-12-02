@@ -101,7 +101,7 @@ export function routeFromHash() {
   const tab = isScreen(h) ? h : 'sessions';
   return [tab, tab === 'settings' && SET_PAGES.includes(p) ? p : null];
 }
-export const tabFromHash = () => routeFromHash()[0];
+const tabFromHash = () => routeFromHash()[0];
 
 // folderDir = 폴더 화면에서 보고 있는 폴더 (워크스페이스 기준 · '' = 워크스페이스)
 // push = 이 브라우저의 알림 (SPEC 14.8 · push.js 가 채운다): 되는지 · 권한 · 이 기기 번호 · 바꾸는 중

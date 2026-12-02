@@ -54,7 +54,7 @@ export const levelOf = (pct, warn, bad) => (pct >= bad ? 'bad' : pct >= warn ? '
 export const USE_LV = [50, 80]; // 사용량 (statusline 과 같은 단계 · SPEC 14.9)
 export const PC_LV = [75, 90]; // CPU · 메모리 · GPU
 export const DISK_LV = [90, 95]; // 디스크 (쓴 비율)
-export const MEM_HOT_MS = 60_000; // 메모리가 높은 채로 이만큼 이어지면 볼 일
+const MEM_HOT_MS = 60_000; // 메모리가 높은 채로 이만큼 이어지면 볼 일
 
 /** 사용량 게이지의 눈금: 그 주기가 지난 만큼 (0 ~ 100) — 채움이 눈금을 앞서면 빨리 쓰는 중 · 모르면 null */
 export const USE_WINDOW = { fiveHour: 5 * 3600_000, sevenDay: 7 * 86400_000 };

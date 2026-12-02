@@ -10,8 +10,8 @@ import { KEEP } from './dialogs.js';
 
 /** 자동 압축 ↔ 한 줄 고르기 값 (auto · 200k · 500k · 1m · off — 설정 창 셋 · PC 표의 고르기 칸이 같이 쓴다)
  *  idle = 쉴 때 압축 (on · 100k · off · SPEC 6.6) — 안 주면 보내지 않는다 (서버가 그 세션 것 그대로) */
-export const acKey = (ac) => (ac && ac.enabled === false ? 'off' : (ac && ac.window) || 'auto');
-export const idleKey = (ac) => (ac && ac.idle) || 'on';
+const acKey = (ac) => (ac && ac.enabled === false ? 'off' : (ac && ac.window) || 'auto');
+const idleKey = (ac) => (ac && ac.idle) || 'on';
 export const acOf = (k, idle) => ({ ...(k === 'off' ? { enabled: false, window: 'auto' } : { enabled: true, window: k }), ...(idle ? { idle } : {}) });
 
 /** 서버 오류 코드 → 화면 글자 (arch#12 2026-12-02 · 영문 코드가 토스트에 그대로 나가지 않게 — 실패 글자는 이 길 하나) */
