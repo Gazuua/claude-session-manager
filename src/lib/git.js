@@ -2,11 +2,13 @@
 /* git 상태 읽기 (SPEC 14.11 · 사용자 승인 2026-11-28): 브랜치 · 올리지 않은 · 받지 않은 커밋 수 · 바뀐 · 새 · 충돌 파일 수
  * 읽기만 한다:
  * - --no-optional-locks (+ GIT_OPTIONAL_LOCKS=0): status 가 인덱스를 고쳐 쓰지 않는다 — 세션이 하는 git 과 잠금(index.lock)이 엇갈리지 않게
- * - -c core.fsmonitor=false: 저장소 설정이 정한 프로그램을 띄우지 않는다
+ * - 저장소 설정이 정한 프로그램을 띄우지 않는다: -c core.fsmonitor=false · 필터(clean · smudge · process — LFS 같은 것)는 이름을 먼저 읽어
+ *   -c filter.<이름>.process= 로 비운다 (status 가 stat 이 바뀐 파일을 견줄 때 clean 필터를 띄웠다 · 인덱스를 안 고쳐 써서 매분 또 · 2026-12-02 리뷰)
+ *   → 필터가 바꾸는 파일은 실제보다 「바뀜」으로 셀 수 있다 (바뀐 파일 수는 대략이면 된다) · log 는 --no-show-signature (서명 확인 프로그램)
  * - 셸을 거치지 않는다 (execFile) · 정한 시간이 넘으면 버린다 · 묻는 창을 띄우지 않는다 (GIT_TERMINAL_PROMPT=0)
  * 파일 이름은 받지 않는다 (줄 첫 글자로 세기만)
  * 오늘 커밋 수 (SPEC 14.13): 그 폴더(작업 트리)의 HEAD reflog 에서 오늘 0시 뒤의 「commit」 줄 — 그 폴더에서 만든 커밋만 (amend 는 빼고)
- *   reflog 제목은 앞 18칸만 받는다 (커밋 메시지를 읽지 않게 · 종류 이름만 본다) */
+ *   reflog 제목은 앞 20칸만 받는다 (커밋 메시지를 읽지 않게 · 종류 이름만 본다 · 18칸이면 「commit (initial): 」가 잘렸다) */
 const { execFile } = require('node:child_process');
 
 /** git status --porcelain=v2 --branch 출력 → 값 */
@@ -31,9 +33,26 @@ function parseStatus(out) {
   return r;
 }
 
-const ARGS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain=v2', '--branch', '--untracked-files=normal'];
-const REFLOG_ARGS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'log', '-g', '--date=unix', '--format=%gd%x09%<(18,trunc)%gs', '-n', '300', 'HEAD'];
+const BASE = ['--no-optional-locks', '-c', 'core.fsmonitor=false'];
+const STATUS = ['status', '--porcelain=v2', '--branch', '--untracked-files=normal'];
+const ARGS = [...BASE, ...STATUS];
+// %<(20,trunc): 넘치면 18자 + .. → 「commit (initial): 」(18자)까지 남는다
+const REFLOG_ARGS = [...BASE, 'log', '-g', '--no-show-signature', '--date=unix', '--format=%gd%x09%<(20,trunc)%gs', '-n', '300', 'HEAD'];
+const FILTER_ARGS = [...BASE, 'config', '--name-only', '--get-regexp', '^filter\\.'];
 const COMMIT_RE = /^commit(?: \((?:initial|merge)\))?:/;
+
+/** git config 출력(filter.<이름>.<키> 줄) → 필터 이름들 · -c 로 넘길 수 없는 이름(= · 빈칸)은 뺀다 */
+function parseFilterNames(out) {
+  const names = new Set();
+  for (const line of String(out).split(/\r?\n/)) {
+    const m = /^filter\.(.+)\.[^.]+$/.exec(line.trim());
+    if (m && m[1].length <= 100 && !/[=\s]/.test(m[1])) names.add(m[1]);
+  }
+  return [...names];
+}
+
+/** 필터를 끄는 -c 들: process · clean · smudge 를 비우고 required 를 끈다 (required 면 필터가 안 돌 때 git 이 멈춘다) */
+const filtersOff = (names) => names.flatMap((n) => ['-c', `filter.${n}.process=`, '-c', `filter.${n}.clean=`, '-c', `filter.${n}.smudge=`, '-c', `filter.${n}.required=false`]);
 
 /** reflog 출력 → since(ms) 뒤에 만든 커밋 수 (새것부터 적혀 있다) */
 function countCommits(out, since) {
@@ -56,9 +75,20 @@ function execFileP(file, args, opts) {
 /** 폴더 하나 → 값 · git 저장소가 아니면 null · 그 밖의 실패는 던진다 */
 const runOpts = (timeoutMs, env) => ({ timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, env: { ...env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } });
 
+/** 그 폴더에서 보이는 필터 이름들 (전역 · 저장소 설정 모두) · 없으면 [] (git config 끝 코드 1) */
+async function filterNames(dir, { run, gitPath, timeoutMs, env }) {
+  try {
+    return parseFilterNames(await run(gitPath, ['-C', dir, ...FILTER_ARGS], runOpts(timeoutMs, env)));
+  } catch (e) {
+    if (e && e.code === 1) return [];
+    throw e;
+  }
+}
+
 async function gitStatus(dir, { run = execFileP, gitPath = 'git', timeoutMs = 8000, env = process.env } = {}) {
   try {
-    const out = await run(gitPath, ['-C', dir, ...ARGS], runOpts(timeoutMs, env));
+    const names = await filterNames(dir, { run, gitPath, timeoutMs, env });
+    const out = await run(gitPath, ['-C', dir, ...BASE, ...filtersOff(names), ...STATUS], runOpts(timeoutMs, env));
     return parseStatus(out);
   } catch (e) {
     if (e && (e.code === 128 || /not a git repository/i.test(String(e.stderr || e.message || '')))) return null;
@@ -76,4 +106,4 @@ async function gitTodayCommits(dir, since, { run = execFileP, gitPath = 'git', t
   }
 }
 
-module.exports = { parseStatus, gitStatus, gitTodayCommits, countCommits, ARGS, REFLOG_ARGS };
+module.exports = { parseStatus, parseFilterNames, gitStatus, gitTodayCommits, countCommits, ARGS, REFLOG_ARGS };

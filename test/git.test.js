@@ -5,7 +5,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { parseStatus, gitStatus, ARGS } = require('../src/lib/git.js');
+const { execFileSync } = require('node:child_process');
+const { parseStatus, parseFilterNames, gitStatus, gitTodayCommits, ARGS } = require('../src/lib/git.js');
 const { GitWatch } = require('../src/engine/git.js');
 
 const OUT = [
@@ -41,14 +42,20 @@ test('부르는 법: 읽기만 (인덱스 잠금 없음 · 저장소 설정의 �
   const notRepo = await gitStatus('C:\\w\\b', { run: async () => Promise.reject(Object.assign(new Error('fatal: not a git repository'), { code: 128 })) });
   assert.equal(notRepo, null);
   await assert.rejects(gitStatus('C:\\w\\c', { run: async () => Promise.reject(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })) }));
+  // 필터: 이름을 먼저 읽어 status 앞에 -c 로 끈다 · 필터 설정이 없으면(끝 코드 1) 그대로
+  const calls = [];
+  await gitStatus('C:\\w\\a', { run: async (file, args) => (calls.push(args), args.includes('config') ? 'filter.lfs.clean\nfilter.lfs.process\nfilter.lfs.required\n' : OUT) });
+  const st = calls[1];
+  assert.ok(st.indexOf('filter.lfs.process=') !== -1 && st.indexOf('filter.lfs.process=') < st.indexOf('status'));
+  assert.deepEqual(st.filter((a) => a.startsWith('filter.')), ['filter.lfs.process=', 'filter.lfs.clean=', 'filter.lfs.smudge=', 'filter.lfs.required=false']);
+  const none = await gitStatus('C:\\w\\a', { run: async (file, args) => (args.includes('config') ? Promise.reject(Object.assign(new Error('x'), { code: 1 })) : OUT) });
+  assert.equal(none.branch, 'feat/tray');
 });
 
 test('실제 git: 이 저장소를 읽어도 index 를 고쳐 쓰지 않는다', async () => {
   const root = path.join(__dirname, '..');
-  // git 워크트리에서는 .git 이 파일이다 (gitdir: …) → 그 폴더의 index
-  const dotGit = path.join(root, '.git');
-  const gitDir = fs.statSync(dotGit).isFile() ? path.resolve(root, fs.readFileSync(dotGit, 'utf8').replace(/^gitdir:\s*/, '').trim()) : dotGit;
-  const idx = path.join(gitDir, 'index');
+  // 작업 트리(worktree)에서는 .git 이 파일이라 git 에게 index 자리를 묻는다
+  const idx = path.resolve(root, execFileSync('git', ['-C', root, 'rev-parse', '--git-path', 'index'], { windowsHide: true }).toString().trim());
   const before = fs.statSync(idx).mtimeMs;
   const r = await gitStatus(root);
   assert.ok(r && typeof r.branch === 'string');
@@ -59,6 +66,56 @@ test('실제 git: 이 저장소를 읽어도 index 를 고쳐 쓰지 않는다',
   } finally {
     fs.rmSync(plain, { recursive: true, force: true });
   }
+});
+
+/** 시험용 저장소: 이 PC 의 git 설정(전역 · 시스템)을 안 읽는 환경 */
+function scratchRepo(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'csm-gitx-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const repo = path.join(dir, 'r');
+  fs.mkdirSync(repo);
+  const globalCfg = path.join(dir, 'gitconfig');
+  fs.writeFileSync(globalCfg, '');
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: globalCfg, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
+  git('init', '-q');
+  return { dir, repo, env, git };
+}
+
+test('실제 git: 오늘 커밋 수에 첫 커밋(initial)도 센다 · amend 는 빼고 (2026-12-02 리뷰)', async (t) => {
+  const { repo, env, git } = scratchRepo(t);
+  fs.writeFileSync(path.join(repo, 'a.txt'), '1');
+  git('add', 'a.txt');
+  git('commit', '-q', '-m', '첫 커밋 메시지는 길다 — 넘쳐서 잘린다');
+  fs.writeFileSync(path.join(repo, 'a.txt'), '2');
+  git('commit', '-q', '-am', '둘째');
+  git('commit', '-q', '--amend', '-m', '둘째 고침');
+  assert.equal(await gitTodayCommits(repo, Date.now() - 3600e3, { env }), 2);
+});
+
+test('실제 git: status 가 저장소 설정의 clean 필터를 띄우지 않는다 (LFS 같은 것 · 2026-12-02 리뷰)', async (t) => {
+  const { dir, repo, env, git } = scratchRepo(t);
+  const mark = path.join(dir, 'filter-ran.txt');
+  const script = path.join(dir, 'clean.js');
+  fs.writeFileSync(script, `require('fs').appendFileSync(${JSON.stringify(mark)}, 'x'); process.stdin.pipe(process.stdout);`);
+  const q = (p) => `"${p.split(path.sep).join('/')}"`;
+  git('config', 'filter.probe.clean', `${q(process.execPath)} ${q(script)}`);
+  git('config', 'filter.probe.required', 'true');
+  fs.writeFileSync(path.join(repo, '.gitattributes'), '*.dat filter=probe\n');
+  fs.writeFileSync(path.join(repo, 'a.dat'), 'same');
+  git('add', '.');
+  git('commit', '-q', '-m', 'x');
+  assert.ok(fs.existsSync(mark), '필터가 실제로 걸려 있다 (add 때 돌았다)');
+  fs.rmSync(mark);
+  const later = Date.now() / 1000 + 60;
+  fs.utimesSync(path.join(repo, 'a.dat'), later, later); // 내용은 같고 stat 만 바뀜 → status 가 내용을 견준다
+  const r = await gitStatus(repo, { env });
+  assert.equal(r.changed, 0);
+  assert.equal(fs.existsSync(mark), false, 'clean 필터가 안 돌았다');
+});
+
+test('필터 이름 읽기: filter.<이름>.<키> · 점 든 이름 · -c 로 못 넘길 이름은 뺀다', () => {
+  assert.deepEqual(parseFilterNames('filter.lfs.clean\nfilter.lfs.process\nfilter.a.b.smudge\r\nfilter.x=y.clean\nfilter.lfs\ncore.fsmonitor\n'), ['lfs', 'a.b']);
 });
 
 test('감시: 1분에 한 바퀴 · 하나씩 · 겹치지 않음 · 못 읽으면 전 값 그대로 + 경고 한 번 · 뺀 슬롯은 지움 · 끄면 안 봄', async () => {
