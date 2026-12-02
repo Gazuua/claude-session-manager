@@ -2,8 +2,8 @@
 /* API (SPEC 14.6)
  * - 읽기: 상태 · 이벤트 · 폴더 후보
  * - 바꾸기: 모두 POST · CSRF 확인 (SPEC 15). 되돌리기 어려운 동작은 본문에 confirm: true 가 있어야 한다 (SPEC 14.4 · A14)
- *     confirm 필요: 모드 전환 · 재시작 · 지금 압축 · 전체 재시작 · 전체 압축 · 끄기 · 전체 끄기 · 새 대화로 켜기 · 빼기 · 「지금」 적용(작업 중일 때) · 기존 탭 교체 · 탭 다시 만들기 · 셸 종료
- *     confirm 없이: 자동 전환 켜기/끄기 · 설정 저장(쉴 때) · 재부팅 후 이어서 진행 · 이어서 진행 · 폴더 추가 · 순서 · 폰 알림 · 켜기 · 전체 켜기 · 빠진 세션 띄우기
+ *     confirm 필요: 모드 전환 · 재시작 · 지금 압축 · 전체 재시작 · 전체 압축 · 끄기 · 전체 켜기 · 전체 끄기 · 새 대화로 켜기 · 빼기 · 「지금」 적용(작업 중일 때) · 기존 탭 교체 · 탭 다시 만들기 · 셸 종료
+ *     confirm 없이: 자동 전환 켜기/끄기 · 설정 저장(쉴 때) · 재부팅 후 이어서 진행 · 이어서 진행 · 폴더 추가 · 순서 · 폰 알림 · 켜기 · 빠진 세션 띄우기
  * - 내부 (127.0.0.1 · 토큰): 실행 계획 묻기 · 상태 알리기 (래퍼) · 빠진 세션 띄우기 (bin/open-tabs.js · claude-all.bat) · 데몬 끄기 (PC 트레이 · bin/tray.ps1)
  * - /healthz?tray=1 요약 (health · PC 트레이) */
 const { folderChildren, normRel, MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT } = require('../slots.js');
@@ -272,8 +272,13 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
         if (!Array.isArray(b.order) || b.order.length > cfg.maxSlots || !b.order.every(isSlotId)) return bad('order');
         return out(monitor.reorderSlots(b.order));
       }),
-      // 전체 켜기 · 끄기 (SPEC 12.4 · 14.4): 켜기는 바로 · 끄기는 confirm 필요 → { ok, done: [슬롯 id], failed: [{ id, error }] }
-      '/api/slots/on': post(async ({ body: b }) => (groupOf(b) === false ? bad('group') : out(monitor.slotsOn({ group: groupOf(b) })))),
+      // 전체 켜기 · 끄기 (SPEC 12.4 · 14.4): 둘 다 confirm 필요 → { ok, done: [슬롯 id], failed: [{ id, error }] }
+      //   (2026-12-02 · 전에는 켜기를 confirm 없이 받아 SPEC 14.4 「API에서도 막는다」와 달랐다 — 한 번 눌림이 꺼 둔 세션을 모두 띄운다)
+      '/api/slots/on': post(async ({ body: b }) => {
+        if (groupOf(b) === false) return bad('group');
+        if (!needConfirm(b)) return bad('confirm', 428);
+        return out(monitor.slotsOn({ group: groupOf(b) }));
+      }),
       '/api/slots/off': post(async ({ body: b }) => {
         if (groupOf(b) === false) return bad('group');
         if (!needConfirm(b)) return bad('confirm', 428);

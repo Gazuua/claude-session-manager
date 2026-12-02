@@ -250,10 +250,15 @@ test('새 폴더 (SPEC 12.5): create 는 true · false 만 · 그대로 감시�
   assert.equal(mon.calls.at(-1)[1].create, false, '안 주면 있는 폴더에서 고른 것');
 });
 
-test('전체 켜기 · 끄기 (SPEC 12.4): 켜기는 바로 · 끄기는 confirm 필요 · 슬롯 하나의 경로와 섞이지 않는다', async (t) => {
+test('전체 켜기 · 끄기 (SPEC 12.4 · 14.4): 둘 다 confirm 필요 · 슬롯 하나의 경로와 섞이지 않는다', async (t) => {
   const mon = await withServer(t);
-  assert.deepEqual((await call('/api/slots/on', {})).body, { ok: true, done: ['a'], failed: [] });
+  // 전체 켜기도 확인 창의 동작이다 (SPEC 14.4 「API에서도 막는다」 · 2026-12-02 전에는 confirm 없이 받았다)
+  assert.equal((await call('/api/slots/on', {})).status, 428);
+  assert.equal((await call('/api/slots/on', { group: 'hyper' })).status, 428);
+  assert.equal(mon.calls.length, 0);
+  assert.deepEqual((await call('/api/slots/on', { confirm: true })).body, { ok: true, done: ['a'], failed: [] });
   assert.deepEqual(mon.calls.at(-1), ['on-all', { group: undefined }]);
+  assert.equal((await call('/api/slots/on', { confirm: true, group: 3 })).status, 400);
   assert.equal((await call('/api/slots/off', {})).status, 428);
   assert.equal(mon.calls.length, 1);
   assert.deepEqual((await call('/api/slots/off', { confirm: true })).body, { ok: true, done: ['a'], failed: [] });
