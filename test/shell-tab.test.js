@@ -10,7 +10,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { verifyTarget } = require('../src/win/kill.js');
 const { slotView } = require('../src/engine/views.js');
-const { GAP_MS, MAX_TRIES } = require('../src/engine/nudge.js');
+const { Nudger, GAP_MS, MAX_TRIES } = require('../src/engine/nudge.js');
 const { buildConfig } = require('../src/config.js');
 const { sessionFile, uuid } = require('./helpers.js');
 const { makeMonitor } = require('./kit.js');
@@ -254,6 +254,54 @@ test('깨우기: 그 탭에서 다른 프로그램이 돌면 넣지 않는다 ·
   d.mon.requestRestart('b');
   await d.mon.tick();
   assert.deepEqual(d.sent, []);
+});
+
+test('깨우기는 여러 탭을 한꺼번에: 셸 확인 한 번 · 프로세스 표 한 번 · 키는 함께 — 슬롯마다의 간격 · 바쁜 탭은 그대로 (전체 켜기 · 2026-12-02 리뷰)', async () => {
+  const ids = ['s1', 's2', 's3', 's4', 's5'];
+  const pid = (i) => 500 + i;
+  const procs = new Map(ids.map((id, i) => [pid(i), { start: start(pid(i)), name: 'pwsh', ppid: 1, cmdline: shellCmd(id) }]));
+  procs.set(600, { start: start(600), name: 'node', ppid: pid(4), cmdline: 'node server.js' }); // s5 탭은 사용자가 쓰는 중
+  const calls = { query: [], table: 0, sent: [] };
+  let inFlight = 0;
+  let most = 0;
+  let now = T0;
+  const m = {
+    cfg: { dryRun: false },
+    state: { slots: Object.fromEntries(ids.map((id, i) => [id, { shellPid: pid(i), shellStart: start(pid(i)), restartIntent: { requestedAt: T0, reason: '켜기' } }])) },
+    events: { append() {} },
+    now: () => now,
+    procQuery: async (pids) => {
+      calls.query.push(pids);
+      return new Map(pids.filter((p) => procs.has(p)).map((p) => [p, procs.get(p)]));
+    },
+    procTable: async () => {
+      calls.table++;
+      return procs;
+    },
+    sendInputFn: async (p, opts) => {
+      inFlight++;
+      most = Math.max(most, inFlight);
+      await new Promise((r) => setImmediate(r));
+      inFlight--;
+      calls.sent.push([p, opts]);
+    },
+  };
+  m.state.slots.s3.wrapperPid = 700; // 띄우는 프로그램이 도는 탭 — 묻지도 않는다
+  const n = new Nudger(m, { exists: (p) => p === 700 });
+  await n.tick();
+  assert.deepEqual(calls.query, [[pid(0), pid(1), pid(3), pid(4)]], '셸 확인은 한 번에');
+  assert.equal(calls.table, 1, '표는 한 번');
+  assert.deepEqual(calls.sent.map((x) => x[0]).sort(), [pid(0), pid(1), pid(3)]);
+  assert.equal(most, 3, '키는 함께 넣는다 (차례로 기다리지 않는다)');
+  // 간격은 슬롯마다: 3초 안에는 다시 묻지 않는다 · 한 슬롯만 부르는 길(poke)은 모양 그대로
+  now += GAP_MS - 1;
+  await n.tick();
+  assert.deepEqual([calls.query.length, calls.table], [1, 1]);
+  assert.equal(await n.poke('s1'), 'wait');
+  now += 1;
+  assert.equal(await n.poke('s5'), 'busy');
+  assert.deepEqual(calls.query.at(-1), [pid(4)]);
+  assert.equal(await n.poke('nope'), 'none');
 });
 
 test('띄우는 프로그램이 돌고 있으면 깨우지 않는다 — claude 가 끝날 때 스스로 묻는다 (재시작은 그대로 끄고 다시)', async (t) => {
