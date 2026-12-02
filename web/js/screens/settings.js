@@ -41,7 +41,7 @@ function modelPage(s) {
         'Fable 한도',
         [
           ['초기화', val(`<span class="num">${WD[fr.weekday]} ${esc(fr.time)}</span>`)],
-          ['풀렸는지 확인', val(`<span class="num">${s.settings.probeRetryMinutes}분</span>마다`)],
+          ['풀렸는지 확인', val(`<span class="num">${s.settings.probeRetryMinutes}분마다</span>`)], // 한 칸에 (값 칸은 조각 사이를 8px 띄운다 · 「15분  마다」가 됐다)
         ],
       ],
     ],

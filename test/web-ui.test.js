@@ -336,6 +336,18 @@ test('설정의 조작에는 이름이 붙는다 (DESIGN 7): 아이콘만 있는
   assert.match(s, /\['모델 전환', group\('mode'\), can\(\)\]/);
 });
 
+test('문구 · 표기 (DESIGN 2.1 · 2026-12-02 리뷰): placeholder 는 칸 이름만 · 값 칸의 숫자와 낱말을 떼어 두지 않는다 (「15분  마다」)', () => {
+  // 칸 이름표 = placeholder (이름 규칙은 저장할 때 토스트로 — 「폴더 이름 · 영문 숫자 _ -」)
+  const d = read('dialogs.js');
+  const fields = [...d.matchAll(/<span>([^<]+)<\/span><input [^>]*placeholder="([^"]*)"/g)];
+  assert.ok(fields.length >= 2);
+  for (const [, label, ph] of fields) assert.ok(ph.endsWith(label), `placeholder 「${ph}」 — 칸 이름만 (「${label}」 · 「묶음 이름」처럼)`);
+  for (const f of files()) for (const m of fs.readFileSync(f, 'utf8').matchAll(/placeholder="([^"]*)"/g)) assert.ok(!/[_-]\s|영문|숫자/.test(m[1]), `${path.relative(WEB, f)}: placeholder 「${m[1]}」`);
+  // 설정의 값 칸(.set-v)은 조각 사이를 띄운다 — 「n분」 뒤에 붙는 낱말은 같은 조각에
+  assert.ok(!/val\(`[^`]*<\/span>[^<`$]+`\)/.test(read('screens/settings.js')), '값 칸에서 </span> 뒤에 글자가 따로 있다');
+  assert.match(read('screens/settings.js'), /<span class="num">\$\{s\.settings\.probeRetryMinutes\}분마다<\/span>/);
+});
+
 test('폴더 화면 (2026-12-02 리뷰): 추가하러 들어온 화면 — 추가 카드가 먼저 · 관리 중(순서)은 아래 · 빼기는 세션의 ⋯ 한 곳', async () => {
   const st = await web('state.js');
   const { foldersScreen } = await web('screens/folders.js');

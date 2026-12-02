@@ -158,7 +158,7 @@ function addDialog(L, dis) {
   const seen = new Set();
   const posOpts = pos.filter(([k]) => (seen.has(k) ? false : seen.add(k)));
   const name = L.create
-    ? `<div class="fr"><span>폴더 이름</span><input class="inp" data-name="dir" value="${esc(f.dir)}" placeholder="영문 숫자 _ -" maxlength="40" autocapitalize="off" autocomplete="off" spellcheck="false" data-autofocus></div>`
+    ? `<div class="fr"><span>폴더 이름</span><input class="inp" data-name="dir" value="${esc(f.dir)}" placeholder="폴더 이름" maxlength="40" autocapitalize="off" autocomplete="off" spellcheck="false" data-autofocus></div>`
     : `<div class="fr"><span>탭 이름</span><input class="inp" data-name="title" value="${esc(f.title)}" placeholder="탭 이름" maxlength="40" data-autofocus></div>`;
   const where = L.create && L.parent ? `<div class="fr"><span>상위 폴더</span><span class="muted">.workspace\\${esc(L.parent.replace(/\//g, '\\'))}</span></div>` : '';
   const body = `${where}${name}
