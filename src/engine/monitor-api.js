@@ -40,8 +40,8 @@ class MonitorApi {
   slotOn(id, o) {
     return this.actions.on(id, o);
   }
-  slotOff(id) {
-    return this.actions.off(id);
+  slotOff(id, o) {
+    return this.actions.off(id, o);
   }
   slotsOn(o) {
     return this.actions.onAll(o);

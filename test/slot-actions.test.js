@@ -77,6 +77,29 @@ test('재시작 · 지금 압축 요청: 래퍼 탭만 · 사용자가 누른 �
   assert.deepEqual(w.mon.requestRestart('zz'), { ok: false, status: 404, error: 'slot' });
 });
 
+test('쉬는 줄 알고 연 확인 창 (idleSeen · webcode#0): 다시 보고 그새 일을 시작했으면 재시작 · 압축 · 끄기를 하지 않는다 (409 busy) · 쉬면 그대로', async (t) => {
+  const w = world(t);
+  await w.mon.tick();
+  const setStatus = (status) => {
+    const f = path.join(w.home, 'sessions', '100.json');
+    fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), status }));
+  };
+  setStatus('busy'); // 마지막 점검은 쉼 — 그사이 일을 시작했다
+  const busy = { ok: false, status: 409, error: 'busy' };
+  assert.deepEqual(await w.mon.requestRestart('a', { now: true, idleSeen: true }), busy);
+  assert.deepEqual(await w.mon.requestRestart('a', { now: true, compact: true, idleSeen: true }), busy);
+  assert.deepEqual(await w.mon.slotOff('a', { idleSeen: true }), busy);
+  assert.deepEqual([w.mon.restarter.pendingOf('a'), w.calls.kills, !!w.mon.slots.find((s) => s.id === 'a').parked], [null, [], false], '아무것도 하지 않았다');
+  assert.equal(w.mon.requestRestart('a', { now: true }).ok, true, 'idleSeen 없이 (작업 중인 줄 알고 연 창) 는 그대로');
+  w.mon.restarter.drop('a');
+  setStatus('idle');
+  const r = await w.mon.requestRestart('a', { now: true, idleSeen: true });
+  assert.deepEqual([r.ok, r.when, w.mon.restarter.pendingOf('a').reason], [true, 'now', '수동 재시작']);
+  w.mon.restarter.drop('a');
+  assert.deepEqual(await w.mon.slotOff('a', { idleSeen: true }), { ok: true, stopped: true });
+  assert.deepEqual(w.calls.kills, [100]);
+});
+
 test('빼기 · 목록에서만: slots.json 에서 빠지고 상태를 비운다 · 폴더는 그대로 · 보호 슬롯은 못 뺀다', async (t) => {
   const w = world(t);
   await w.mon.tick();

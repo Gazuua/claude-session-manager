@@ -128,8 +128,18 @@ class SlotActions {
     return this.updateAllSettings({ model });
   }
 
-  /** 재시작 · 지금 압축 (SPEC 8 · 8.1): 사용자가 누른 것 — 횟수 제한에서 뺀다 */
-  requestRestart(id, { now = false, compact = false } = {}) {
+  /** 쉬는 줄 알고 연 확인 창에서 온 것 (idleSeen · 화면 actions.js idleRun · webcode#0): 한 번 더 점검해 그새 일을 시작했으면 하지 않는다
+   *  → 409 busy (화면이 경고를 붙여 다시 묻는다) · 아니면 run() — 마지막 점검은 최대 tickSec 전이다 (commands.js 와 같다) */
+  async ifStillIdle(id, run) {
+    await this.m.tick();
+    const v = this.m.viewById(id);
+    if (v && v.busy) return { ok: false, status: 409, error: 'busy' };
+    return run();
+  }
+
+  /** 재시작 · 지금 압축 (SPEC 8 · 8.1): 사용자가 누른 것 — 횟수 제한에서 뺀다 · idleSeen 이면 다시 보고 정한다 (Promise · ifStillIdle) */
+  requestRestart(id, { now = false, compact = false, idleSeen = false } = {}) {
+    if (idleSeen) return this.ifStillIdle(id, () => this.requestRestart(id, { now, compact }));
     const m = this.m;
     const v = m.viewById(id);
     if (!v) return { ok: false, status: 404, error: 'slot' };
@@ -216,8 +226,10 @@ class SlotActions {
   /** 끄기 (SPEC 12.4 · 2026-11-26 탭 순서): claude 만 끈다 · 탭은 그 자리에 평소 프롬프트로 남는다 (닫으면 다시 켤 때 창 맨 끝에 붙는다)
    *  목록에는 남는다 (꺼 둠) — 켜기 전까지 재부팅 · 배치 · 빠진 세션 띄우기로도 claude 는 뜨지 않는다 (탭 자리는 연다)
    *  작업 중이어도 끈다 (확인 창이 알린다 · 재시작과 같다) · 기존 탭은 끄지 않는다
-   *  보호 슬롯도 하나씩은 끌 수 있다 (2026-11-25 — 보호는 「뺄 수 없다」뿐이다 · 켜기로 되돌린다) · 전체 끄기는 보호 슬롯을 뺀다 (offAll) */
-  async off(id, { log = true } = {}) {
+   *  보호 슬롯도 하나씩은 끌 수 있다 (2026-11-25 — 보호는 「뺄 수 없다」뿐이다 · 켜기로 되돌린다) · 전체 끄기는 보호 슬롯을 뺀다 (offAll)
+   *  idleSeen: 쉬는 줄 알고 연 확인 창 — 그새 일을 시작했으면 끄지 않는다 (409 busy · ifStillIdle) */
+  async off(id, { log = true, idleSeen = false } = {}) {
+    if (idleSeen) return this.ifStillIdle(id, () => this.off(id, { log }));
     const m = this.m;
     const slot = m.slots.find((s) => s.id === id);
     if (!slot) return { ok: false, status: 404, error: 'slot' };

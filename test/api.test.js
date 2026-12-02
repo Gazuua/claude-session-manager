@@ -206,7 +206,7 @@ test('켜기 · 끄기 (SPEC 12.4): 켜기는 바로 · 새 대화로 켜기와 
   assert.deepEqual(mon.calls.at(-1), ['on', 'a', { newConversation: true }]);
   assert.equal((await call('/api/slots/a/off', {})).status, 428);
   assert.equal((await call('/api/slots/a/off', { confirm: true })).status, 200);
-  assert.deepEqual(mon.calls.at(-1), ['off', 'a']);
+  assert.deepEqual(mon.calls.at(-1), ['off', 'a', {}]);
   assert.equal((await call('/api/slots/a/on', {}, { 'x-csm-request': undefined })).status, 403, 'CSRF');
   assert.equal(mon.calls.length, 3);
   // 감시가 거절하면 그 상태 코드와 이유를 그대로
@@ -267,7 +267,7 @@ test('전체 켜기 · 끄기 (SPEC 12.4 · 14.4): 둘 다 confirm 필요 · 슬
   assert.deepEqual(mon.calls.at(-1), ['off-all', { group: 'hyper' }], '묶음 하나만 (SPEC 12.7)');
   assert.equal((await call('/api/slots/off', { confirm: true }, { 'x-csm-request': undefined })).status, 403, 'CSRF');
   assert.equal((await call('/api/slots/on/off', { confirm: true })).status, 200, '이름이 on 인 슬롯 하나를 끄는 경로');
-  assert.deepEqual(mon.calls.at(-1), ['off', 'on']);
+  assert.deepEqual(mon.calls.at(-1), ['off', 'on', {}]);
   // 전체 재시작 (SPEC 8 · 14.4): 언제나 confirm · when 은 idle(기본) · now · 묶음 하나만
   const n = mon.calls.length;
   assert.equal((await call('/api/slots/restart', {})).status, 428);
@@ -294,6 +294,30 @@ test('전체 압축 (SPEC 8.1 · 14.6): 언제나 confirm · when 은 idle(기�
   assert.equal((await call('/api/slots/compact', { confirm: true }, { 'x-csm-request': undefined })).status, 403, 'CSRF');
   assert.equal((await call('/api/slots/compact/compact', { confirm: true })).status, 200, '이름이 compact 인 슬롯 하나를 압축하는 경로');
   assert.equal(mon.calls.at(-1)[0], 'restart');
+});
+
+test('쉬는 줄 알고 연 확인 창 (idleSeen · webcode#0): 세션 하나의 재시작 · 압축 · 끄기는 idleSeen 을 감시에 넘긴다 · 감시의 409 busy 를 그대로 (화면이 경고를 붙여 다시 묻는다)', async (t) => {
+  const mon = await withServer(t, { compactEnabled: true });
+  await call('/api/slots/a/restart', { confirm: true, now: true, idleSeen: true });
+  assert.deepEqual(mon.calls.at(-1), ['restart', 'a', { now: true, idleSeen: true }]);
+  await call('/api/slots/a/compact', { confirm: true, when: 'now', idleSeen: true });
+  assert.deepEqual(mon.calls.at(-1), ['restart', 'a', { now: true, compact: true, idleSeen: true }]);
+  await call('/api/slots/a/off', { confirm: true, idleSeen: true });
+  assert.deepEqual(mon.calls.at(-1), ['off', 'a', { idleSeen: true }]);
+  await call('/api/slots/a/restart', { confirm: true, now: true, idleSeen: 'yes' });
+  assert.deepEqual(mon.calls.at(-1), ['restart', 'a', { now: true }], 'true 만');
+  // 감시는 다시 본 뒤에 답한다 (Promise) — 409 busy 가 상태 코드로 간다
+  const busy = async () => ({ ok: false, status: 409, error: 'busy' });
+  mon.requestRestart = busy;
+  mon.slotOff = busy;
+  for (const [p, b] of [
+    ['/api/slots/a/restart', { confirm: true, now: true, idleSeen: true }],
+    ['/api/slots/a/compact', { confirm: true, when: 'now', idleSeen: true }],
+    ['/api/slots/a/off', { confirm: true, idleSeen: true }],
+  ]) {
+    const r = await call(p, b);
+    assert.deepEqual([r.status, r.body.error], [409, 'busy'], p);
+  }
 });
 
 /* ───── 읽기: 로그 · 폴더 ───── */

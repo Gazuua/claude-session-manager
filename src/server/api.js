@@ -26,6 +26,8 @@ const bad = (error, status = 400) => ({ status, body: { error } });
 /** 묶음 하나만 (SPEC 12.7): 없으면 전체 · 글자가 아니면 400 (이름 검사 · 있는지는 감시가) */
 const groupOf = (b) => (b.group === undefined || b.group === null ? undefined : typeof b.group === 'string' && b.group.length <= 40 ? b.group : false);
 const out = (r) => (r && r.ok === false ? { status: r.status || 400, body: { error: r.error, ...r } } : r);
+/** 쉬는 줄 알고 연 확인 창 (화면 actions.js idleRun · webcode#0): 감시가 한 번 더 보고 그새 일을 시작했으면 하지 않는다 (409 busy) */
+const seenOf = (b) => (b.idleSeen === true ? { idleSeen: true } : {});
 
 /** resources = 자원 (engine/resources.js) — 요청의 res(http 응답)와 이름이 겹치지 않게 */
 function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null, resources = null }) {
@@ -51,7 +53,7 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
     },
     restart: async ({ id, body: b }) => {
       if (!needConfirm(b)) return bad('confirm', 428);
-      return out(monitor.requestRestart(id, { now: b.now === true }));
+      return out(await monitor.requestRestart(id, { now: b.now === true, ...seenOf(b) }));
     },
     // 켜기 · 끄기 (SPEC 12.4 · 14.4): 켜기는 바로 (새 대화로는 confirm 필요 — 지난 대화를 잇지 않는다) · 끄기는 confirm 필요
     on: async ({ id, body: b }) => {
@@ -61,13 +63,13 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
     },
     off: async ({ id, body: b }) => {
       if (!needConfirm(b)) return bad('confirm', 428);
-      return out(await monitor.slotOff(id));
+      return out(await monitor.slotOff(id, seenOf(b)));
     },
     compact: async ({ id, body: b }) => {
       if (!cfg.compactEnabled) return bad('disabled', 404);
       if (!needConfirm(b)) return bad('confirm', 428);
       if (b.when !== undefined && b.when !== 'idle' && b.when !== 'now') return bad('when');
-      return out(monitor.requestRestart(id, { now: b.when === 'now', compact: true }));
+      return out(await monitor.requestRestart(id, { now: b.when === 'now', compact: true, ...seenOf(b) }));
     },
     // 세션 명령 (SPEC 18.1): 재개 · 마치고 중단은 바로 · 즉시 중단은 confirm 필요
     command: async ({ id, body: b }) => {
