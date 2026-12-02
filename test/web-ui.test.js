@@ -256,6 +256,7 @@ test('자원 갱신 주기 (SPEC 14.15 · 사용자 요청 2026-11-29): 기본 1
   assert.match(api, /getJson\(`api\/pc\?every=\$\{ui\.resEvery\}\$\{have \? `&h=\$\{have\.end\}` : ''\}`\)/);
   assert.match(api, /if \(r\.hist === undefined && have\) r\.hist = have;/);
   // 자주 다시 그려도 누름이 먹힌다: 누르고 있는 동안은 본문을 두고 둔다 (뗀 것을 놓쳐도 1.5초 뒤에는 그린다)
-  assert.match(read('frame.js'), /if \(ui\.pressAt && Date\.now\(\) - ui\.pressAt < 1500\) return true;/);
+  assert.match(read('frame.js'), /const pressing = \(\) => !!ui\.pressAt && Date\.now\(\) - ui\.pressAt < 1500;/);
+  assert.match(read('frame.js'), /if \(ui\.layer \|\| ui\.dragging \|\| pressing\(\)\) return true;/);
   assert.match(read('events.js'), /document\.addEventListener\('pointerup', released\);\s+document\.addEventListener\('pointercancel', released\);/);
 });

@@ -76,8 +76,8 @@ test('화면 소스: 그대로 써도 되는지 답한다 (csmResume) · 읽기�
   assert.match(api, /if \(t0 >= net\.shownAt\) net\.fail = Date\.now\(\);/, '뒤에 가 있던 사이 멎은 옛 요청은 끊김으로 세지 않는다');
   assert.match(api, /export function pollFresh\(\) \{\s*net\.shownAt = Date\.now\(\);\s*if \(net\.inflight\) net\.again = true;\s*else poll\(\);/);
   const fr = read('frame.js');
-  const busy = fr.indexOf("if (net.shownAt > net.ok && net.shownAt >= net.fail && now - net.shownAt < POLL_MS * 3) return ['busy', '연결 중', ''];");
-  const bad = fr.indexOf("if (net.fail > net.ok || now - net.ok > POLL_MS * 3) return ['bad', '끊김', ''];");
+  const busy = fr.indexOf("if (net.shownAt > net.ok && net.shownAt >= net.fail && now - net.shownAt < POLL_MS * 3) return ['busy', '연결 중', '', false];");
+  const bad = fr.indexOf("if (net.fail > net.ok || now - net.ok > POLL_MS * 3) return ['bad', ");
   assert.ok(busy > 0 && bad > busy, '다시 보인 직후는 끊김보다 먼저 본다');
 });
 

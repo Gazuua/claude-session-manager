@@ -1,10 +1,12 @@
 /* 틀 (SPEC 14.1): 폰(폭 700px 이하) = 위 띠 + 본문 + 아래 탭 · PC = 위 줄 + 사이드바 + 본문
- * - 본문은 바뀐 것이 있을 때만 다시 그린다 · 창 · 메뉴가 열려 있거나 고르기 칸을 만지는 중이면 본문을 두고 둔다
- * - 겹치는 것(창 · 시트 · 팝업)은 한 번에 하나 (ui.layer) · 내용은 dialogs.js
+ * - 본문은 바뀐 것이 있을 때만 다시 그린다 · 창이 열려 있거나 고르기 칸을 만지는 중이면 본문을 두고 둔다
+ * - 다시 그려도 그 자리 그대로: 포커스는 같은 data-* 열쇠의 요소로 · 창 몸의 스크롤은 그대로 (리뷰 2026-12-02)
+ * - 겹치는 것(창 · 시트 · 팝업)은 한 번에 하나 (ui.layer) · 내용은 dialogs.js · 입력이 없는 것(시트 · 셸 목록)은 새 값으로 다시 그린다
+ * - 끊기면 본문은 마지막으로 읽은 값 — 흐리게 (#scr.stale) · 위 띠에 언제 값인지
  * - 토스트: 동작 · 이름 한 줄 */
-import { ui, data, net, TABS, POLL_MS, isPhone, navTab } from './state.js';
+import { ui, data, net, TABS, POLL_MS, isPhone, navTab, slotOf } from './state.js';
 import { alertsOf, masterOf } from './watch.js';
-import { I, day } from './fmt.js';
+import { I, day, ago } from './fmt.js';
 import { sessionsScreen } from './screens/sessions.js';
 import { foldersScreen } from './screens/folders.js';
 import { resScreen } from './screens/res.js';
@@ -48,42 +50,98 @@ function buildFrame(phone) {
   renderLayer();
 }
 
-/** 종합 등 (SPEC 14.2 · 어느 탭에서든 보인다): 끊김 · 연결 중 → 그것 / 붙어 있으면 볼 일 수 — 정상(초록) · 확인 n (이상이 섞였으면 빨강 · 아니면 강조색)
- *  PC 는 옆에 「연결 · n초 전」 */
+/** 마지막으로 읽은 지 얼마나 — 1분 아래는 초 (3초 전 · 2분 전 · 1시간 전) */
+const since = (ms) => {
+  const s = Math.max(1, Math.round(ms / 1000));
+  return s < 60 ? `${s}초 전` : `${ago(ms)} 전`;
+};
+
+/** 종합 등 (SPEC 14.2 · 어느 탭에서든 보인다) → [등, 글, PC 옆 글, 끊김]: 끊김 · 연결 중 → 그것 / 붙어 있으면 볼 일 수 — 정상(초록) · 확인 n (이상이 섞였으면 빨강 · 아니면 강조색)
+ *  PC 는 옆에 「연결 · n초 전」 — 끊겨도 그대로 (본문이 언제 값인지 · 폰은 「끊김 · 2분 전」) */
 function syncText() {
   const now = Date.now();
-  if (!net.ok) return net.fail ? ['bad', '끊김', ''] : ['busy', '연결 중', ''];
+  if (!net.ok) return net.fail ? ['bad', '끊김', '', true] : ['busy', '연결 중', '', false];
   // 다시 보인 직후 (앱을 다시 열었다 · 뒤에 있던 탭): 첫 답이 오기 전에는 끊김이 아니다
-  if (net.shownAt > net.ok && net.shownAt >= net.fail && now - net.shownAt < POLL_MS * 3) return ['busy', '연결 중', ''];
-  if (net.fail > net.ok || now - net.ok > POLL_MS * 3) return ['bad', '끊김', ''];
+  if (net.shownAt > net.ok && net.shownAt >= net.fail && now - net.shownAt < POLL_MS * 3) return ['busy', '연결 중', '', false];
+  const at = `연결 · ${since(now - net.ok)}`;
+  if (net.fail > net.ok || now - net.ok > POLL_MS * 3) return ['bad', frame === 'phone' ? `끊김 · ${since(now - net.ok)}` : '끊김', at, true];
   const m = masterOf(alertsOf(data.status));
-  return [m.lv, m.n ? `확인 ${m.n}` : '정상', `연결 · ${Math.max(1, Math.round((now - net.ok) / 1000))}초 전`];
+  return [m.lv, m.n ? `확인 ${m.n}` : '정상', at, false];
 }
 
 export function updateTop() {
-  const [cls, txt, sub] = syncText();
+  const [cls, txt, sub, off] = syncText();
   const el = document.getElementById('sync');
   if (el) {
     el.className = `sync-st ${cls}`;
     el.textContent = txt;
     // 볼 일이 있으면 누를 수 있다 → 세션 화면 (이상 목록이 거기 있다)
-    if (cls === 'warn' || (cls === 'bad' && sub)) el.dataset.tab = 'sessions';
+    if (cls === 'warn' || (cls === 'bad' && !off)) el.dataset.tab = 'sessions';
     else delete el.dataset.tab;
   }
   const s = document.getElementById('sync-sub');
   if (s) s.textContent = sub;
+  // 끊김: 본문은 마지막으로 읽은 값 — 흐리게 (단추는 그대로 · 다시 붙는 순간 깜빡이지 않게)
+  const scr = document.getElementById('scr');
+  if (scr) scr.classList.toggle('stale', off && !!data.status);
   const d = document.getElementById('top-date');
   if (d) d.textContent = day(data.status ? data.status.now : Date.now());
   const t = document.getElementById('top-title');
   if (t) t.textContent = TABS.find((x) => x[0] === navTab(ui.tab))[2]; // 폴더 화면은 세션 탭 밑이다
 }
 
-/** 본문을 다시 그리지 않을 때: 창 · 메뉴가 열려 있거나 · 순서를 끄는 중이거나 · 표의 고르기 칸을 만지는 중 · 무엇을 누르고 있는 중 (1.5초까지 — 뗀 것을 놓쳐도 멈춰 있지 않게) */
+/* ───── 다시 그려도 그 자리 ───── */
+
+/** 요소의 열쇠: 태그 + data-* 전부 + 같은 열쇠 가운데 몇째인지 (같은 동작이 표 · 상세에 둘 있을 때) — data-* 가 없으면 null */
+export function focusKey(el, root) {
+  if (!el || !root || el === root || !el.attributes || !root.contains(el)) return null;
+  const attrs = [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => [a.name, a.value]);
+  if (!attrs.length) return null;
+  const k = { tag: el.tagName, attrs, i: 0 };
+  k.i = Math.max(0, keyed(root, k, false).indexOf(el));
+  return k;
+}
+
+/** 열쇠에 맞는 요소들 — loose = data-v 는 빼고 (스위치의 data-v 는 누르면 될 값이라 누르면 바뀐다) */
+function keyed(root, k, loose) {
+  const want = loose ? k.attrs.filter(([n]) => n !== 'data-v') : k.attrs;
+  return [...root.getElementsByTagName(k.tag)].filter((x) => want.every(([n, v]) => x.getAttribute(n) === v));
+}
+
+/** 열쇠의 요소에 포커스 (화면은 움직이지 않게) → 했으면 true */
+export function refocus(root, k) {
+  if (!k || !root) return false;
+  for (const loose of [false, true]) {
+    const list = keyed(root, k, loose);
+    const el = list[k.i] || list[0];
+    if (el && el.focus) {
+      el.focus({ preventScroll: true });
+      if (document.activeElement === el) return true;
+    }
+  }
+  return false;
+}
+
+/** 고르기 칸을 만진 때 (누름 · 키): 펼친 목록이 다시 그리기에 닫히지 않게 그동안만 본문을 둔다 — 포커스만 남은 칸은 막지 않는다 */
+let selectAt = 0;
+const SELECT_HOLD_MS = 10_000;
+export function bindFrame() {
+  const touch = (e) => {
+    if (e.target && e.target.tagName === 'SELECT') selectAt = Date.now();
+  };
+  document.addEventListener('pointerdown', touch, true);
+  document.addEventListener('keydown', touch, true);
+}
+
+/** 무엇을 누르고 있는 중 (1.5초까지 — 뗀 것을 놓쳐도 멈춰 있지 않게) */
+const pressing = () => !!ui.pressAt && Date.now() - ui.pressAt < 1500;
+
+/** 본문을 다시 그리지 않을 때: 창이 열려 있거나 · 순서를 끄는 중이거나 · 누르고 있는 중 · 고르기 칸을 만지는 중
+ *  열린 ⋯ 메뉴는 막지 않는다 (ui.menu 로 다시 그려도 열린 채다) */
 function frozen() {
-  if (ui.layer || ui.menu || ui.dragging) return true;
-  if (ui.pressAt && Date.now() - ui.pressAt < 1500) return true;
+  if (ui.layer || ui.dragging || pressing()) return true;
   const a = document.activeElement;
-  return !!(a && a.tagName === 'SELECT' && a.closest('#scr'));
+  return !!(a && a.tagName === 'SELECT' && a.closest('#scr') && Date.now() - selectAt < SELECT_HOLD_MS);
 }
 
 export function render(force = false) {
@@ -93,14 +151,18 @@ export function render(force = false) {
   const tabs = document.getElementById('tabs');
   if (tabs) tabs.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === navTab(ui.tab)));
   updateTop();
+  refreshLayer();
   if (!force && frozen()) return;
   const html = data.status ? screen(phone) : '';
   if (html !== lastHtml) {
-    document.getElementById('scr').innerHTML = html;
-    // 순서 편집에서 키로 옮기던 손잡이는 다시 그려도 그 손잡이에 머문다
+    const scr = document.getElementById('scr');
+    const k = focusKey(document.activeElement, scr);
+    scr.innerHTML = html;
+    lastHtml = html;
+    // 순서 편집에서 키로 옮기던 손잡이 · 그 밖에는 포커스가 있던 요소(같은 열쇠)에 머문다
     const g = ui.focusGrip && [...document.querySelectorAll('[data-grip]')].find((x) => x.dataset.grip === ui.focusGrip);
     if (g) g.focus();
-    lastHtml = html;
+    else refocus(scr, k);
   }
 }
 
@@ -120,29 +182,98 @@ function screen(phone) {
 }
 
 /* ───── 겹치는 것 (창 · 시트 · 팝업) — 한 번에 하나 ───── */
+
+/** 새 값으로 다시 그리는 창: 입력이 없는 것 (세션 상세 · 전체 · 모델 상세 시트 · 셸 목록) — 확인 · 편집 창은 연 때 그대로 */
+const LIVE = ['sheet', 'dash', 'shells'];
+const SCROLLS = ['.sheet-bg', '.sheet', '.edm-bg', '.edm-b', '.modal-bg', '.pop-bg'];
+let layerNow = ''; // #layer 에 그려 둔 것
+let layerFocus = null; // 창 안에서 포커스가 있던 곳 (다시 그려도 그 자리로 · 보내는 중에 막혀 놓쳐도 기억한다)
+let shown = null; // 그려 둔 창
+let dropped = null; // 방금 닫은 시트 { layer, focus } — 그 줄의 동작이 연 창은 닫으면 이 시트로 돌아간다 (events.js onLayerClick)
+
+/** 돌아올 수 있는 시트: 세션 상세 · 모델 상세 (전체 메뉴는 아니다) */
+const backable = (L) => (L.kind === 'sheet' ? !!slotOf(L.id) : L.kind === 'dash');
+const layerEl = () => document.getElementById('layer');
+const appEl = () => document.getElementById('app');
+
+/** 시트에서 연 창 (전원 · 설정 · 재시작 · 셸 …): 닫으면 그 시트로 (취소 · 확인 · 저장 뒤 모두 · 리뷰 2026-12-02) — 창을 바꿔 연 것이면 앞 창이 돌아갈 곳을 물려받는다 */
 export function openLayer(layer) {
-  if (!ui.layer) ui.lastFocus = document.activeElement;
+  if (dropped && !layer.back) {
+    layer.back = dropped.layer;
+    layer.backFocus = dropped.focus;
+  } else if (ui.layer && ui.layer.back && !layer.back) {
+    layer.back = ui.layer.back;
+    layer.backFocus = ui.layer.backFocus;
+  }
+  if (!ui.layer && !dropped) ui.lastFocus = focusKey(document.activeElement, appEl());
+  dropped = null;
   ui.layer = layer;
   ui.menu = null;
-  renderLayer();
+  renderLayer(true);
   render(true);
 }
 
 export function closeLayer() {
+  const L = ui.layer;
+  if (L && L.back && layerHtml(L.back)) {
+    ui.layer = L.back;
+    renderLayer(true);
+    refocus(layerEl(), L.backFocus);
+    render(true);
+    return;
+  }
   ui.layer = null;
   renderLayer();
+  dropped = null; // 닫은 것이다 (시트의 줄을 누른 것이 아니다)
   render(true);
-  const f = ui.lastFocus;
+  const k = ui.lastFocus;
   ui.lastFocus = null;
-  if (f && document.contains(f) && f.focus) f.focus();
+  refocus(appEl(), k);
 }
 
-export function renderLayer() {
-  const el = document.getElementById('layer');
+/** 창을 그린다 — first = 처음 열 때 (자동 포커스) · 그 밖에는 몸의 스크롤과 포커스를 그대로 (고르기 · 스위치를 누를 때마다 맨 위로 · 이름 칸으로 가던 것) */
+export function renderLayer(first = false) {
+  const el = layerEl();
   if (!el) return;
   const L = ui.layer;
-  el.innerHTML = L ? layerHtml(L) : '';
+  const a = document.activeElement;
+  if (a && a !== el && el.contains(a)) {
+    const k = focusKey(a, el);
+    if (k || !a.matches('.modal, .edm, .pop')) layerFocus = k;
+  }
+  const tops = SCROLLS.map((s) => {
+    const x = el.querySelector(s);
+    return x ? x.scrollTop : 0;
+  });
+  if (!L && shown && backable(shown)) {
+    dropped = { layer: shown, focus: layerFocus };
+    queueMicrotask(() => {
+      dropped = null;
+    });
+  }
+  shown = L;
+  layerNow = L ? layerHtml(L) : '';
+  el.innerHTML = layerNow;
+  if (!L || first) layerFocus = null;
   if (!L) return;
-  const target = el.querySelector('[data-autofocus]') || el.querySelector('.modal, .edm, .pop');
-  if (target && target.focus) target.focus();
+  const box = el.querySelector('.modal, .edm, .pop');
+  if (first) {
+    const target = el.querySelector('[data-autofocus]') || box;
+    if (target && target.focus) target.focus();
+    return;
+  }
+  SCROLLS.forEach((s, i) => {
+    const x = el.querySelector(s);
+    if (x && tops[i]) x.scrollTop = tops[i];
+  });
+  if (!refocus(el, layerFocus) && box && box.focus) box.focus({ preventScroll: true });
+}
+
+/** 새 값으로 다시 그리는 창 (LIVE): 바뀌었을 때만 · 누르는 중 · 보내는 중이 아닐 때 — 그 세션이 없어졌으면 닫는다 */
+function refreshLayer() {
+  const L = ui.layer;
+  if (!L || !LIVE.includes(L.kind) || L.busy || pressing()) return;
+  const html = layerHtml(L);
+  if (!html) closeLayer();
+  else if (html !== layerNow) renderLayer();
 }

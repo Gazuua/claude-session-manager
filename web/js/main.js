@@ -18,11 +18,12 @@
  *   events.js  누름 · 키           main.js     시작 */
 import { POLL_MS, RES_TICK } from './state.js';
 import { poll, pollRes } from './api.js';
-import { render, updateTop } from './frame.js';
+import { render, updateTop, bindFrame } from './frame.js';
 import { bindEvents } from './events.js';
 import { initPush, noteAppVersion } from './push.js';
 
 bindEvents();
+bindFrame();
 render();
 poll().then(noteAppVersion);
 pollRes(true); // 자원 화면으로 바로 열었을 때

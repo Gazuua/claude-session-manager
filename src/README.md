@@ -133,6 +133,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | 새 작업 명령 | `engine/commands.js` `CMDS` → `server/api.js` 검사 → `web/js/screens/sessions.js` (메뉴 줄) · `web/js/actions.js` |
 | 새 대시보드 동작 | 기능 모듈 (끝에 `m.kick()` — 다음 점검을 기다리지 않게) → `engine/monitor-api.js` (넘기는 메서드 하나) → `server/api.js` (되돌리기 어려우면 `confirm`) → `web/js/actions.js` (확인 창) · `web/js/events.js` (누름) |
 | 새 창 · 시트 | `web/js/dialogs.js` (내용) · `web/js/actions.js` (여는 곳) |
+| 화면이 읽고 다시 그리는 흐름 (겹친 읽기 · 보낸 뒤 · 끊김 · 창 다시 그리기 · 포커스) | `web/js/api.js` `poll` · `web/js/frame.js` `render` · `renderLayer` → `test/web-flow.test.js` (가짜 DOM 위에서 실제 화면 모듈) |
 | 새 화면 파일 | `web/js/` 에 모듈 → `server/http.js` `STATIC` 에 한 줄 (빠지면 `test/http.test.js` 가 잡는다) |
 | 기록에서 새 줄 종류 | `claude/transcript-lines.js` (분류 · 요약) → `engine/records.js` `onRecord` (반응) |
 | 세션 목록 새 필드 | `claude/registry.js` `FIELDS` · `pick` |
