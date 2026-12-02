@@ -103,7 +103,9 @@ class SlotActions {
       return base;
     };
     const touchAc = autocompact !== undefined || idle !== undefined;
-    const differs = (s) => (model !== undefined && s.model !== model) || (effort !== undefined && s.effort !== effort) || (touchAc && (acText(s.autocompact) !== acText(acFor(s)) || idleOf(s.autocompact || {}) !== acFor(s).idle)) || (ultracode !== undefined && !!s.ultracode !== ultracode);
+    // 쉴 때 압축은 자동 압축이 켜진 세션만 견준다 — 꺼져 있으면 띄울 때 쓰지 않는다 (launchspec idleOf · 화면의 셈과 같다)
+    const acDiffers = (s, a = acFor(s)) => acText(s.autocompact) !== acText(a) || (a.enabled && idleOf(s.autocompact || {}) !== a.idle);
+    const differs = (s) => (model !== undefined && s.model !== model) || (effort !== undefined && s.effort !== effort) || (touchAc && acDiffers(s)) || (ultracode !== undefined && !!s.ultracode !== ultracode);
     const ids = pool.filter(differs).map((s) => s.id);
     for (const id of ids) {
       const s = pool.find((x) => x.id === id);

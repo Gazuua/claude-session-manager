@@ -88,3 +88,14 @@ test('설정: 하나 · 전체 — 안 보낸 쉴 때 압축은 그대로 · 바
   assert.match(events.read({ limit: 1 })[0].text, /쉴 때 압축 끔/);
   assert.equal((await mon.updateAllSettings({ idle: '1m' })).status, 400);
 });
+
+test('전체 설정의 쉴 때 압축: 자동 압축이 꺼진 세션은 견주지 않는다 — 바뀐 세션 · 적용 대기에 안 든다 (화면의 셈 · launchspec 과 같다 · 리뷰 2026-12-02)', async (t) => {
+  const { mon } = makeMonitor(t, { slots: [{ id: 'a', title: 'a', dir: 'a' }, { id: 'b', title: 'b', dir: 'b', autocompact: { enabled: false, window: 'auto' } }] });
+  assert.equal(mon.slots.find((s) => s.id === 'b').autocompact.enabled, false);
+  const r = await mon.updateAllSettings({ idle: '100k', apply: 'idle' });
+  assert.deepEqual(r.changed, ['a']);
+  assert.equal((mon.state.slots.b || {}).pendingReason, undefined, '꺼진 세션에 적용 대기 이유를 적지 않는다');
+  // 자동 압축을 켜면서 쉴 때 압축을 고르면 그 세션도 바뀐다
+  const r2 = await mon.updateAllSettings({ autocompact: { enabled: true, window: 'auto', idle: '100k' } });
+  assert.deepEqual(r2.changed, ['b']);
+});
