@@ -512,6 +512,26 @@ test('탭 다시 만들기: 셸 탭도 닫고 다시 띄운다 — claude 가 �
   assert.ok(y.evs().some((e) => e[0] === '다시 만들기 · 탭 남음' && e[1] === 'b' && e[2] === '셸 301'));
 });
 
+test('탭 다시 만들기: 셸 탭 깨우기는 바퀴마다 한 번에 — 탭마다 프로세스를 따로 묻지 않는다 (nudge.js pokeAll · 코드 리뷰 2026-12-02)', async (t) => {
+  const x = world(t);
+  await x.mon.tick();
+  const calls = [];
+  const pokeAll = x.mon.nudger.pokeAll.bind(x.mon.nudger);
+  x.mon.nudger.pokeAll = (ids, ...rest) => {
+    calls.push([...ids]);
+    return pokeAll(ids, ...rest);
+  };
+  let first = null;
+  x.mon.recreate.wait = async () => {
+    if (!first) first = calls.map((c) => [...c]);
+    for (const pid of [200, 300, 301]) x.alive.delete(pid); // 탭들이 닫혔다
+  };
+  x.mon.scheduleRecreate();
+  await x.mon.tick();
+  assert.deepEqual(first, [['a', 'b']], '첫 바퀴: 셸 탭 둘을 한 번에');
+  assert.deepEqual(x.calls.launches, [['a', 'b']]);
+});
+
 test('작업 명령: 셸 탭이면 그 탭의 셸 콘솔로 (같은 콘솔을 쓴다)', async (t) => {
   const x = world(t);
   await x.mon.tick();

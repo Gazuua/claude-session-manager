@@ -166,7 +166,8 @@ class Recreate {
     //    기한은 시계로 잰다 — 깨우기(프로세스 조회)에 드는 시간까지 (전에는 바퀴마다 0.5초만 더해 1분 넘게 늘었다 · 코드 리뷰 2026-12-02) · 바퀴 수도 그만큼까지 (시험의 가짜 기다림은 시계를 밀지 않는다)
     const until = m.now() + WRAPPER_EXIT_MS;
     for (let i = 0; i < WRAPPER_EXIT_MS / STEP_MS && m.now() < until && targets.some((x) => this.exists(x.tabPid)); i++) {
-      await Promise.all(targets.filter((x) => x.shell && this.exists(x.tabPid)).map((x) => m.nudger.poke(x.slot.id).catch(() => {})));
+      // 셸 탭들은 한 번에 (프로세스 확인 · 표 읽기를 탭마다 따로 하지 않는다 · nudge.js pokeAll)
+      await m.nudger.pokeAll(targets.filter((x) => x.shell && this.exists(x.tabPid)).map((x) => x.slot.id)).catch(() => {});
       await this.wait(STEP_MS);
     }
     // 4. 탭이 닫힌 슬롯과 원래 탭이 없던 슬롯을 슬롯 순서대로 띄운다 (한 창 · 순서 = 탭 순서) · 닫힌 슬롯의 의도는 지운다 (새 래퍼가 받아 닫히지 않게)
