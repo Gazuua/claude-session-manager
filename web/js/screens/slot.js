@@ -40,10 +40,11 @@ export function ctxGauge(v, w, h = 4) {
   return c ? gauge(c.pct, { w, h, lv: c.lv }) : `<span class="gg-none"></span>`;
 }
 
-/** 폰 세션 줄의 문맥: 막대 + 지금 크기 (434k) — 막대만으로는 무엇인지 모른다 · 꺼졌거나 값이 없으면 빈 자리 */
-export function ctxMeter(v) {
+/** 폰 세션 줄의 둘째 줄: 문맥 막대 + 지금 크기 (434k) — 막대만으로는 무엇인지 모른다 · 꺼졌거나 값이 없으면 빈 자리
+ *  tail = 줄 끝에 붙일 것 (속성 태그 — sessions.js) */
+export function ctxMeter(v, tail = '') {
   const ctx = v.running && v.actual && v.actual.ctx;
-  return `<span class="srow-c">${ctx ? `${ctxGauge(v, 112)}<span class="num">${tokens(ctx)}</span>` : ''}</span>`;
+  return `<span class="srow-c">${ctx ? `${ctxGauge(v, 112)}<span class="num">${tokens(ctx)}</span>` : ''}${tail}</span>`;
 }
 
 /** 전원 스위치: 켜짐 = 떠 있음 · 켜는 중 (누를 수 없음) / 꺼짐 = 안 떠 있음 — 기존 탭은 숨김 (끄고 켤 수 없다) */

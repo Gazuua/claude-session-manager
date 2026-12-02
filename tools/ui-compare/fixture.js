@@ -7,6 +7,8 @@ const MIN = 60e3;
 const AC = { enabled: true, window: 'auto' };
 const OPUS = { model: 'opus', effort: 'max', autocompact: AC };
 const FABLE = { model: 'fable', effort: null, autocompact: AC };
+const OPUS_UC = { ...OPUS, ultracode: true };
+const SONNET_UC = { model: 'sonnet', effort: 'xhigh', autocompact: AC, ultracode: true };
 
 /** 슬롯 화면 상태 하나 (src/engine/views.js slotView 와 같은 필드) */
 function slot(order, id, title, over = {}) {
@@ -64,6 +66,9 @@ function status() {
     slot(6, 'off', 'proj-off', { status: 'off', running: false, wrapper: false, tab: false, since: null, actual: null, rc: null, version: null, effort: 'high', autocompact: { enabled: false, window: 'auto' } }),
     slot(7, 'leg', 'proj-legacy', { wrapper: false, legacy: true, manual: true, model: 'sonnet', target: { model: 'sonnet', effort: null, autocompact: AC }, launched: null, idleCompactAt: NOW + 7 * MIN, today: { work: 48 * MIN, commits: 0, compacts: 0 } }),
     slot(8, 'ask2', 'sample_virtual_drums', { group: '앱', model: 'opus', status: 'ask', busy: true, since: NOW - 40e3, ask: { reason: '입력 요청' }, rc: null }),
+    // 끝만 다른 20자 이름 + 태그 둘(고정 · Ultracode) + 긴 상태 — 폰 줄에서 이름이 잘리지 않는지 (shot.js clipped · 2026-12-02 리뷰)
+    slot(9, 'uc1', 'sample_app_server-w1', { model: 'opus', target: OPUS_UC, launched: OPUS_UC, since: NOW - 41 * MIN }),
+    slot(10, 'uc2', 'sample_app_server-w2', { model: 'sonnet', target: SONNET_UC, launched: SONNET_UC, status: 'busy', busy: true, since: NOW - 200 * MIN, stall: { at: NOW - 180 * MIN, kind: 'tool' }, actual: { model: 'Sonnet 5.5', family: 'sonnet', effort: 'xhigh', ctx: 812000, lastAt: NOW - 180 * MIN } }),
   ];
   const cmdsOf = (x) => (!x.running || !x.wrapper || ['limit', 'glimit', 'check', 'off'].includes(x.status) ? [] : x.status === 'ask' ? ['stop'] : x.busy && x.status !== 'shell' ? ['finish', 'stop'] : ['resume']);
   for (const x of slots) x.cmds = cmdsOf(x);

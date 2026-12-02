@@ -1,16 +1,38 @@
 'use strict';
-/* 화면 규칙 (2026-11-26 사용성 정리 · DESIGN 6.4.1): 코드만 읽는다 (브라우저 없음)
+/* 화면 규칙 (2026-11-26 사용성 정리 · DESIGN 6.4.1): 코드를 읽거나 · 그리는 모듈을 Node 에서 불러 HTML 을 본다 (브라우저 없음)
  * - 켜고 끄는 것은 스위치(.tgl · role="switch") — 체크 칸(.cb)은 쓰지 않는다 (hyper_hq switch.test.ts 와 같은 생각 · 이 화면에는 「끝냄」 · 「고름」이 없다)
  * - 화면에 놓인 동작(data-act)마다 누름 처리(events.js)가 있다 — 단추를 옮기거나 합치다 이름이 어긋나지 않게
  * - 세션 하나 · 전체 메뉴는 같은 이름을 쓴다 (전체는 all- 를 붙인 이름) */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const fx = require('../tools/ui-compare/fixture.js');
 
 const WEB = path.join(__dirname, '..', 'web', 'js');
 const read = (p) => fs.readFileSync(path.join(WEB, p), 'utf8');
 const files = (dir = WEB) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? files(path.join(dir, d.name)) : d.name.endsWith('.js') ? [path.join(dir, d.name)] : []));
+const css = (f) => fs.readFileSync(path.join(WEB, '..', f), 'utf8');
+
+/** 그리는 모듈(screens · dialogs · fmt · state — 서버 · 이벤트를 모른다)을 Node 에서 불러온다: 임시 폴더에 복사(type: module) · 브라우저 것은 쓰는 만큼만 흉내
+ *  상태는 꾸민 데이터(tools/ui-compare/fixture.js · shot.js 가 찍는 것과 같은 것) */
+let webDir = null;
+async function web(rel) {
+  if (!webDir) {
+    webDir = fs.mkdtempSync(path.join(os.tmpdir(), 'csm-webui-'));
+    fs.cpSync(WEB, webDir, { recursive: true });
+    fs.writeFileSync(path.join(webDir, 'package.json'), '{"type":"module"}');
+    globalThis.location = { hash: '' };
+    globalThis.window = { hqIcon: (n) => `<i data-i="${n}"></i>`, matchMedia: () => ({ matches: true }) };
+    Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => null, setItem() {} }, configurable: true });
+    const st = await import(pathToFileURL(path.join(webDir, 'state.js')).href);
+    st.data.status = fx.status();
+  }
+  return import(pathToFileURL(path.join(webDir, rel)).href);
+}
+test.after(() => webDir && fs.rmSync(webDir, { recursive: true, force: true }));
 
 test('켜고 끄는 칸은 스위치: 체크 칸이 없다 · 스위치는 fmt.js 의 sw 하나로 그린다', () => {
   for (const f of files()) {
@@ -90,15 +112,36 @@ test('보기만 해도 무엇인지 안다 (DESIGN 7 · 사용자 지적 2026-11
   assert.match(read('frame.js'), /el\.dataset\.tab = 'sessions'/);
 });
 
-test('폰 세션 줄은 한 줄 (DESIGN 7): 등 · 이름 · 문맥 막대 · 상태 — 스위치 · ⋯ · 태그 · git 은 상세에 (태그는 「고정」 하나만 줄에 · 사용자 요청 2026-11-30)', () => {
+test('폰 세션 줄은 한 줄 (DESIGN 7): 등 · 이름 · 상태 / 문맥 막대 · 태그 — 스위치 · ⋯ · 다른 태그 · git 은 상세에 (줄의 태그는 「고정」 · 「Ultracode」 · 사용자 요청 2026-11-30 · 12-02)', () => {
   const s = read('screens/sessions.js');
   const row = /function sessionRow\(v\) \{[\s\S]*?\n\}/.exec(s)[0];
-  assert.match(row, /slotLamp\(v\)[\s\S]*srow-n[\s\S]*ctxMeter\(v\)[\s\S]*stateWord\(v\)/);
-  assert.match(row, /<span class="srow-t">\$\{esc\(v\.title\)\}<\/span>\$\{fixedTag\(v\)\}/, '이름 옆에 「고정」 — 이름은 줄여도 태그는 남는다');
+  assert.match(row, /slotLamp\(v\)[\s\S]*srow-t[\s\S]*stateWord\(v\)[\s\S]*ctxMeter\(v, rowTags\(v\)\)/);
+  assert.match(s, /function rowTags\(v\) \{\s*const tags = `\$\{fixedTag\(v\)\}\$\{ucOn\(v\) \? '<span class="tg">Ultracode<\/span>' : ''\}`;/);
   assert.ok(!/powerSwitch|tagsOf|gitLine|todayParts|rowMenu|I\('more'\)/.test(row), '줄에 무엇을 더했다 — 상세(screens/detail.js)에 넣는다');
   const d = read('screens/detail.js');
   for (const k of ['powerSwitch(v)', 'tagsOf(v)', 'gitLine(v)', 'todayParts(v)', 'menuBody(v, true)']) assert.ok(d.includes(k), `상세에 ${k}`);
   assert.match(read('screens/menus.js'), /const power = powerSwitch\(v\);/, '폰 상세의 전원은 동작 줄에');
+});
+
+test('폰 세션 줄: 태그가 이름을 자르지 않는다 (2026-12-02 리뷰 — 고정 · Ultracode 가 이름 옆이면 폭 360 에서 「app_alph…」 · 끝만 다른 세션을 못 갈랐다)', async () => {
+  const { sessionsScreen } = await web('screens/sessions.js');
+  const rows = sessionsScreen(true).match(/<button type="button" class="srow[^>]*>[\s\S]*?<\/button>/g);
+  assert.equal(rows.length, fx.status().slots.length);
+  for (const r of rows) {
+    // 이름 단: 등 · 이름 · 상태뿐 — 태그는 둘째 단(문맥 막대 줄)의 끝
+    assert.match(r, /^<button[^>]*><span class="lamp[^"]*"><\/span><span class="srow-t">[^<]*<\/span><span class="srow-st">/, r.slice(0, 200));
+    const tags = r.match(/<span class="tg">/g) || [];
+    if (tags.length) assert.match(r, /<span class="srow-c">[\s\S]*<span class="srow-g">(<span class="tg">[^<]+<\/span>)+<\/span><\/span><\/button>$/);
+  }
+  // 꾸민 데이터에 「끝만 다른 20자 이름 + 태그 둘 + 긴 상태」 줄이 있다 — tools/shot.js 의 clipped 가 폭 360 에서 이름이 잘리는지 본다
+  const long = fx.status().slots.filter((v) => v.title.length === 20 && v.model !== 'auto' && v.launched && v.launched.ultracode);
+  assert.ok(long.length >= 2 && long.some((v) => v.stall) && new Set(long.map((v) => v.title.slice(0, -1))).size < long.length, '끝만 다른 이름 둘 · 하나는 긴 상태(도구 실행)');
+  // 둘째 단은 상태 칸 밑까지 쓴다 · 등은 두 단에 걸친다 · 줄 높이는 그대로 (이름 단 1.3 · 둘째 단 12px · 사이 3px)
+  const app = css('app.css');
+  assert.match(app, /\.srow \{[^}]*grid-template-columns: 9px minmax\(0, 1fr\) auto;[^}]*gap: 3px 11px;[^}]*min-height: 46px;/);
+  assert.match(app, /\.srow > \.lamp \{\s*grid-row: span 2;/);
+  assert.match(app, /\.srow-c \{\s*grid-column: 2 \/ 4;[^}]*height: 12px;/);
+  assert.match(app, /\.srow-st \{[^}]*line-height: 1\.3;/);
 });
 
 test('화면은 style= 을 쓰지 않는다 (CSP) — 게이지의 폭 · 눈금은 SVG 속성으로', () => {
@@ -131,7 +174,7 @@ test('모든 세션의 모델은 하나다 (SPEC 7.2 · 사용자 요청 2026-11
   assert.match(dash, /if \(m\.limited\) \{\s*out\.push\('<span class="dash-s w-bad">Fable 한도<\/span>'\);/);
 });
 
-test('자동 · 고정이 보인다 (사용자 지적 2026-11-30 「뭐가 자동이고 뭐가 수동인지 구분이 안 간다」): 모델을 따로 정한 세션은 태그 「고정」 — 폰 줄의 이름 옆 · PC 표의 모델 칸 · 상세의 모델 줄 (자동은 상세에만 글자로)', () => {
+test('자동 · 고정이 보인다 (사용자 지적 2026-11-30 「뭐가 자동이고 뭐가 수동인지 구분이 안 간다」): 모델을 따로 정한 세션은 태그 「고정」 — 폰 줄의 둘째 단 끝 · PC 표의 모델 칸 · 상세의 모델 줄 (자동은 상세에만 글자로)', () => {
   const slot = read('screens/slot.js');
   assert.match(slot, /export const fixedModel = \(v\) => v\.model !== 'auto';/);
   assert.match(slot, /export const fixedTag = \(v\) => \(fixedModel\(v\) \? '<span class="tg">고정<\/span>' : ''\);/, '자동은 줄에 표시가 없다 (평소 것은 조용히)');
@@ -144,7 +187,7 @@ test('자동 · 고정이 보인다 (사용자 지적 2026-11-30 「뭐가 자�
   const css = fs.readFileSync(path.join(WEB, '..', 'app.css'), 'utf8');
   assert.match(css, /\.con-t \.c-md \{\s*width: 252px;/); // 「Sonnet 5.5 · xhigh · Ultracode」 + 「고정」 (SPEC 6.7)
   assert.match(css, /@container ses \(max-width: 781px\) \{\s*\.con-t \.c-md \{\s*display: none;/);
-  assert.match(css, /\.srow-n \.tg \{\s*flex: none;/);
+  assert.match(css, /\.srow-g \{[^}]*flex: none;/, '폰 줄의 태그는 줄지 않는다');
 });
 
 test('모델 이름은 버전까지 한 가지로 (SPEC 6.1 · 사용자 요청 2026-11-28): 화면은 state.js 의 modelName · policyName 만 쓴다 — 「Fable」과 「Fable 5.2」가 섞이지 않게', () => {

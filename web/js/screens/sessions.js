@@ -1,6 +1,6 @@
 /* 세션 화면 (SPEC 14.2 · DESIGN 7 · 2026-11-28 관제 화면) — 구역은 셋으로 고정: 계기판 · 이상(있을 때만) · 세션
  *   새 기능은 카드를 새로 만들지 않는다 — 이상의 한 줄(watch.js) · 세션 줄의 한 표시 · 상세의 한 줄 가운데 하나로
- *   폰: 세션 줄은 높이가 같은 한 줄 (등 · 이름 · 문맥 막대와 크기 · 상태 시간) — 누르면 상세 (아래 시트 · 전원 · 동작 · 설정)
+ *   폰: 세션 줄은 높이가 같은 한 줄 (등 · 이름 · 상태 시간 / 문맥 막대와 크기 · 태그) — 누르면 상세 (아래 시트 · 전원 · 동작 · 설정)
  *   PC: 왼쪽에 계기판 · 이상 · 세션 표 (세션마다 한 줄) · 오른쪽 열에 고른 세션의 상세 (안 골랐으면 최근 로그)
  *        표의 모델 · 문맥 칸은 평소 글자 — 누르면 고르는 메뉴 (모델 · effort · 자동 압축)
  * 묶음 (SPEC 12.7): 걸러 보기(전체 · 묶음 이름들) — 고른 묶음의 세션만 보이고 「전체」 메뉴도 그 묶음만 (단추 이름 = 묶음 이름) */
@@ -56,8 +56,16 @@ function phoneHead() {
   return `<div class="shead">${left}${res}<span class="shead-r">${addButton(true)}${bulkButton(true)}</span></div>`;
 }
 
+/** 줄의 속성 태그 「고정」 · 「Ultracode」: 둘째 줄 끝 (상태 칸 밑까지 쓴다)
+ *  이름 옆에 두면 폭 360 에서 이름이 6~8자로 잘려 끝만 다른 세션(`*-wt1` · `*-wt2`)을 못 가른다 (2026-12-02 리뷰 · DESIGN 7 「이름 20자에서 잘리지 않게」) */
+function rowTags(v) {
+  const tags = `${fixedTag(v)}${ucOn(v) ? '<span class="tg">Ultracode</span>' : ''}`;
+  return tags ? `<span class="srow-g">${tags}</span>` : '';
+}
+
+/** 한 줄 (높이 46 · 두 단): 등 · 이름 · 상태 낱말과 시간 / 문맥 막대와 크기 · 속성 태그 */
 function sessionRow(v) {
-  return `<button type="button" class="srow${v.status === 'off' ? ' srow-off' : ''}" data-act="sheet" data-id="${esc(v.id)}">${slotLamp(v)}<span class="srow-a"><span class="srow-n"><span class="srow-t">${esc(v.title)}</span>${fixedTag(v)}${ucOn(v) ? '<span class="tg">Ultracode</span>' : ''}</span>${ctxMeter(v)}</span><span class="srow-st">${stateWord(v)}</span></button>`;
+  return `<button type="button" class="srow${v.status === 'off' ? ' srow-off' : ''}" data-act="sheet" data-id="${esc(v.id)}">${slotLamp(v)}<span class="srow-t">${esc(v.title)}</span><span class="srow-st">${stateWord(v)}</span>${ctxMeter(v, rowTags(v))}</button>`;
 }
 
 /* ───── PC: 세션 표 ───── */

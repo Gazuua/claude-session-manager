@@ -2,7 +2,8 @@
 /* 화면 비교 시나리오: [이름, 기기, 주소, 단계]
  * 단계: 'c:<선택자>' 누르기 · 'e:<js>' 실행 · 'k:<키>' 키 · 'w:<ms>' 기다리기
  * 슬롯 id 는 fixture.js: sm(보호 · 작업 중) · ask1(답 대기 · 링크) · lim(Fable 한도) · pend(적용 대기 · 작업 중)
- *                       sh(셸 둘) · off(꺼짐) · leg(기존 탭 · 수동 · Sonnet) · ask2(입력 요청 · 링크 없음) */
+ *                       sh(셸 둘) · off(꺼짐) · leg(기존 탭 · 수동 · Sonnet) · ask2(입력 요청 · 링크 없음)
+ *                       uc1 · uc2 (끝만 다른 20자 이름 · 고정 · Ultracode · uc2 는 도구 실행 3시간) */
 const PHONE = { w: 390, h: 844, scale: 2 };
 const PC = { w: 1440, h: 900, scale: 1 };
 
