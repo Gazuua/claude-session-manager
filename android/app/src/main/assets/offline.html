@@ -46,12 +46,18 @@ button {
 (function () {
   var TEXT = { ts: 'Tailscale 꺼짐', pc: 'PC에 못 닿음' };
   var app = window.csmApp;
-  var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-  try {
-    var saved = localStorage.getItem('csm.theme');
-    if (saved === 'light' || saved === 'dark') dark = saved === 'dark';
-  } catch (e) {}
-  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  var mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+  function paint() {
+    var dark = !!(mq && mq.matches);
+    try {
+      var saved = localStorage.getItem('csm.theme');
+      if (saved === 'light' || saved === 'dark') dark = saved === 'dark';
+    } catch (e) {}
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  }
+  paint();
+  // 다크 모드가 바뀌면 따라간다 (앱은 다시 만들지 않는다 · 바탕 · 막대는 앱이 맞춘다)
+  if (mq && mq.addEventListener) mq.addEventListener('change', paint);
   function net() {
     try {
       return app.net();
@@ -60,22 +66,45 @@ button {
     }
   }
   var last = net();
+  var since = Date.now();
   var why = document.getElementById('why');
   function show(s) {
     why.textContent = TEXT[s === 'ts' ? 'ts' : 'pc'];
   }
   show(last);
-  document.getElementById('again').addEventListener('click', function () {
+  // 스스로 다시 연 횟수: 못 열면 이 화면이 다시 뜨니 sessionStorage 에 둔다 (2분 넘게 안 열었으면 처음부터 · 「다시」를 누르면 0)
+  var KEY = 'csm.offline';
+  var tries = 0;
+  try {
+    var r = JSON.parse(sessionStorage.getItem(KEY) || 'null');
+    if (r && Date.now() - r.at < 120000) tries = Number(r.n) || 0;
+  } catch (e) {}
+  function retry(auto) {
+    try {
+      sessionStorage.setItem(KEY, JSON.stringify({ n: auto ? tries + 1 : 0, at: Date.now() }));
+    } catch (e) {}
     if (app) app.retry();
+  }
+  document.getElementById('again').addEventListener('click', function () {
+    retry(false);
   });
-  // Tailscale 을 켰거나 상시 연결이 다시 닿으면 스스로 다시 연다
+  // 스스로 다시 연다 (리뷰 2026-12-02 — 전에는 상태가 바뀔 때만 열어서, 상시 연결이 내내 닿아 있거나(첫 읽기만 실패) 알림을 꺼 둔 기기(늘 pc)는 「다시」를 눌러야 했다)
+  //   Tailscale 을 켰거나 상시 연결이 다시 닿으면 바로 · 닿아 있는데 못 연 것이면 4 · 8 · 16 … 60초 뒤 · PC에 못 닿음이면 30초마다 · Tailscale 꺼짐이면 기다린다
   setInterval(function () {
     var s = net();
-    if (s === last) return;
-    var back = s === 'ok' || last === 'ts';
-    last = s;
-    show(s);
-    if (back && app) app.retry();
+    if (s !== last) {
+      var back = s === 'ok' || last === 'ts';
+      last = s;
+      since = Date.now();
+      show(s);
+      if (back) return retry(true);
+    }
+    if (s === 'ts') return;
+    var wait = s === 'ok' ? Math.min(4000 * Math.pow(2, tries), 60000) : 30000;
+    if (Date.now() - since >= wait) {
+      since = Date.now();
+      retry(true);
+    }
   }, 2000);
 })();
 </script>

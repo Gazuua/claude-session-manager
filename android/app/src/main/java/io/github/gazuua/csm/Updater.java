@@ -5,6 +5,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -17,6 +19,7 @@ import java.net.URL;
  * - 같은 서명 열쇠로 만든 것만 깔린다 (안드로이드가 확인한다) · 받는 길은 대시보드와 같은 tailnet · 같은 신원
  * - 처음 한 번은 안드로이드가 확인 창을 띄운다 (출처 허용 · 설치). 이 앱이 깐 버전부터는 확인 없이 덮어 깔릴 수 있다
  * - 설치가 되면 안드로이드가 앱을 끄고 새 버전으로 바꾼다 (상시 연결은 BootReceiver 가 다시 건다)
+ * - 설치기에 넘긴 뒤 2분 안에 결과가 없으면 실패로 푼다 (앱이 뒤에 있으면 안드로이드가 확인 창을 조용히 막는다 — 그러면 다시 받을 수 없었다 · 리뷰 2026-12-02)
  */
 final class Updater {
     private Updater() {}
@@ -27,7 +30,9 @@ final class Updater {
     }
 
     private static final long MAX_BYTES = 64L * 1024 * 1024;
+    private static final long RESULT_WAIT_MS = 2 * 60_000; // 설치기에 넘긴 뒤 결과를 기다리는 시간
     private static volatile boolean busy;
+    private static volatile int waiting = -1; // 결과를 기다리는 설치 세션
     private static volatile Listener listener;
 
     static boolean busy() {
@@ -36,7 +41,10 @@ final class Updater {
 
     /** 설치기가 알려 온 결과를 화면으로 (UpdateReceiver) */
     static void report(String state, String why) {
-        if ("fail".equals(state)) busy = false;
+        if ("fail".equals(state)) {
+            busy = false;
+            waiting = -1;
+        }
         Listener l = listener;
         if (l != null) l.on(state, 0, why);
     }
@@ -92,6 +100,11 @@ final class Updater {
                 PendingIntent cb = PendingIntent.getBroadcast(app, id, done, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
                 s.commit(cb.getIntentSender());
             }
+            final int sid = id;
+            waiting = sid;
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if (busy && waiting == sid) report("fail", "확인 창");
+            }, RESULT_WAIT_MS);
             Listener l = listener;
             if (l != null) l.on("install", 100, null);
         } catch (Exception e) {

@@ -7,6 +7,7 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const { AppLink, ACK_MS, LIVE_MS, KEEP_MS } = require('../src/engine/applink.js');
 const { createServer } = require('../src/server/http.js');
 const { makeApi } = require('../src/server/api.js');
@@ -151,6 +152,108 @@ test('앱 소스: 닿으면 경고를 늘 지운다 · 화면을 켜면 바로 �
   has(link, /setState\(!ts \? "ts" : Net\.online\(this\) \? "pc" : "wait"\)/, '폰이 인터넷에 없으면 연결 중');
   has(src('Net.java'), /NET_CAPABILITY_NOT_VPN\)[^\n]*NET_CAPABILITY_VALIDATED\)/, 'VPN 이 아닌 네트워크의 확인된 인터넷');
   has(src('Notices.java'), /"PC에 못 닿음"\)\.setContentText\("세션 매니저"\)\.setAutoCancel\(true\)\.setOnlyAlertOnce\(true\)/, '떠 있는 경고는 다시 울리지 않는다');
+});
+
+/** 못 닿을 때 화면(android assets/offline.html)의 스크립트를 가짜 앱 · 시계로 돌린다 — store = sessionStorage (화면이 다시 떠도 남는다) */
+function offline(store, net, now = 0) {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'assets', 'offline.html'), 'utf8');
+  const code = html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>'));
+  const o = { now, net, retries: 0, attr: {}, tick: null, mq: { matches: false, on: null } };
+  const els = { why: { textContent: '' }, again: { addEventListener: (k, fn) => (o.click = fn) } };
+  const storage = (m) => ({ getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) });
+  const window = {
+    csmApp: { net: () => o.net, retry: () => o.retries++ },
+    matchMedia: () => ({
+      get matches() {
+        return o.mq.matches;
+      },
+      addEventListener: (k, fn) => (o.mq.on = fn),
+    }),
+  };
+  vm.runInNewContext(code, {
+    window,
+    document: { documentElement: { setAttribute: (k, v) => (o.attr[k] = v) }, getElementById: (id) => els[id] },
+    localStorage: storage(new Map()),
+    sessionStorage: storage(store),
+    Date: { now: () => o.now },
+    setInterval: (fn) => (o.tick = fn),
+  });
+  o.why = () => els.why.textContent;
+  /** ms 동안 2초 틱을 돌린다 */
+  o.run = (ms) => {
+    for (const end = o.now + ms; o.now + 2000 <= end; ) {
+      o.now += 2000;
+      o.tick();
+    }
+  };
+  return o;
+}
+
+test('못 닿을 때 화면: 상태가 그대로여도 스스로 다시 연다 — 상시 연결이 닿아 있으면 4 · 8 … 60초 · 알림을 꺼 둔 기기(늘 pc)는 30초 · Tailscale 꺼짐은 기다림 (리뷰 2026-12-02)', () => {
+  // 상시 연결은 내내 닿아 있는데 이 화면이 떴다 (첫 읽기만 실패 · 데몬을 다시 띄우는 1초 사이의 502)
+  const store = new Map();
+  let o = offline(store, 'ok');
+  assert.equal(o.why(), 'PC에 못 닿음');
+  o.run(2000);
+  assert.equal(o.retries, 0);
+  o.run(2000);
+  assert.equal(o.retries, 1, '4초 뒤 다시 연다');
+  // 또 못 열어 이 화면이 다시 떴다 → 간격이 늘어난다 (8 · 16 · 32 · 60초)
+  for (const gap of [8000, 16000, 32000, 60000]) {
+    o = offline(store, 'ok');
+    o.run(gap - 2000);
+    assert.equal(o.retries, 0, `${gap} 전`);
+    o.run(2000);
+    assert.equal(o.retries, 1, `${gap} 뒤`);
+  }
+  o = offline(store, 'ok');
+  o.run(60000);
+  assert.equal(o.retries, 1, '60초를 넘지 않는다');
+  // 「다시」를 누르면 처음부터
+  o.click();
+  o = offline(store, 'ok');
+  o.run(4000);
+  assert.equal(o.retries, 1);
+  // 2분 넘게 스스로 열지 않았으면 처음부터 (그 사이 다시 붙은 적이 있다)
+  o = offline(store, 'ok', o.now + 121000);
+  o.run(4000);
+  assert.equal(o.retries, 1);
+  // 알림을 꺼 둔 기기: 상시 연결이 없어 늘 pc → 30초마다
+  o = offline(new Map(), 'pc');
+  o.run(28000);
+  assert.equal(o.retries, 0);
+  o.run(2000);
+  assert.equal(o.retries, 1, '30초마다');
+  o.run(30000);
+  assert.equal(o.retries, 2);
+  // Tailscale 꺼짐: 기다린다 · 켜면 바로
+  o = offline(new Map(), 'ts');
+  assert.equal(o.why(), 'Tailscale 꺼짐');
+  o.run(120000);
+  assert.equal(o.retries, 0);
+  o.net = 'pc';
+  o.run(2000);
+  assert.equal(o.retries, 1, 'Tailscale 을 켜면 바로');
+  // 상시 연결이 다시 닿으면 바로
+  o = offline(new Map(), 'pc');
+  o.net = 'ok';
+  o.run(2000);
+  assert.equal(o.retries, 1);
+});
+
+test('못 닿을 때 화면: 다크 모드가 바뀌면 따라간다 (앱이 액티비티를 다시 만들지 않는다)', () => {
+  const o = offline(new Map(), 'pc');
+  assert.equal(o.attr['data-theme'], 'light');
+  o.mq.matches = true;
+  o.mq.on();
+  assert.equal(o.attr['data-theme'], 'dark');
+});
+
+test('앱 소스: 앱 안 업데이트가 설치기에 넘긴 뒤 2분 안에 결과가 없으면 실패로 푼다 (확인 창이 조용히 막혀도 다시 받을 수 있게 · 리뷰 2026-12-02)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'java', 'io', 'github', 'gazuua', 'csm', 'Updater.java'), 'utf8');
+  assert.match(src, /RESULT_WAIT_MS = 2 \* 60_000;/);
+  assert.match(src, /s\.commit\(cb\.getIntentSender\(\)\);\s*\}\s*final int sid = id;\s*waiting = sid;\s*new Handler\(Looper\.getMainLooper\(\)\)\.postDelayed\(\(\) -> \{\s*if \(busy && waiting == sid\) report\("fail", "확인 창"\);\s*\}, RESULT_WAIT_MS\);/);
+  assert.match(src, /if \("fail"\.equals\(state\)\) \{\s*busy = false;\s*waiting = -1;/, '실패는 기다리던 것도 푼다');
 });
 
 function world(t, config = {}) {
