@@ -14,10 +14,14 @@ const NL = 0x0a;
 const DAY_MARKERS = ['"type":"assistant"', '"subtype":"compact_boundary"'].map((s) => Buffer.from(s));
 const DAY_GAP_MS = 5 * 60_000; // 응답 줄 사이가 이보다 짧으면 일하던 시간으로 본다
 const FMT_KEEP = 4; // 형식 점검: 최근 버전 몇 개만
-// 표지가 맞는 줄(응답 · 압축 · 명령 · 차례 끝 …)이 이만큼 이어서 안 나오면 표지 글자가 바뀐 것으로 본다 (noteMiss)
-//   일하는 세션은 응답마다 표지 줄이 붙는다 — 몇 분 걸리는 명령 하나의 진행 줄로는 닿지 않게 넉넉히
+// 표지가 맞는 줄(응답 · 압축 · 명령 · 차례 끝 …) 없이 표지 없는 대화 줄이 이만큼 이어지면 표지 글자가 바뀐 것으로 본다 (noteMiss)
+//   일하는 세션은 응답마다 표지 줄이 붙는다 (이 PC 기록에서 이어진 대화 줄은 많아야 수십) — 넉넉히
 const MISS_WARN_LINES = 2000;
 const VER_FIELD_RE = /"version"\s*:\s*"(\d{1,4}\.\d{1,4}\.\d{1,6})"/;
+// 표지 없는 줄 가운데 대화 줄일 수 있는 것만 센다: type 이 assistant · user 이거나 version 필드가 있는 줄
+//   version 없는 메타 줄(data-flow-records · last-prompt · session-owner …)은 워크플로를 기다리는 동안 30분에 1,500줄쯤 붙는다 (2026-12-02)
+const TALK_TYPE_RE = /"type"\s*:\s*"(?:assistant|user)"/;
+const MISS_HEAD = 4096; // 줄 앞부분만 본다 (user 줄의 version 은 message 뒤라 더 멀 수 있다 — type 으로 잡힌다)
 
 /** 끝(endOffset)에서부터 거꾸로 줄을 넘긴다. onLine(buf) 가 false 를 돌려주면 멈춘다 */
 function scanBackward(fd, endOffset, onLine, { chunk = 4 * 1024 * 1024, maxBytes = Infinity } = {}) {
@@ -88,14 +92,16 @@ class TranscriptTracker {
   }
 
   /** 표지 없는 줄 하나 (파싱하지 않은 줄) — 표지가 통째로 안 맞으면 형식 점검이 아무것도 못 세서 경고 없이 0줄을 읽는다
-   *  (JSON 에 빈칸이 들어가거나 type 값이 바뀌면 · 2026-12-02 리뷰) → 표지 없는 줄이 missWarnLines 넘게 이어지면
+   *  (JSON 에 빈칸이 들어가거나 type 값이 바뀌면 · 2026-12-02 리뷰) → 표지 없는 대화 줄이 missWarnLines 넘게 이어지면
    *  그 줄들을 그 버전의 「못 읽은 응답 줄」로 센다 → records.js checkFormat 이 「응답 줄 못 읽음」으로 알린다
+   *  대화 줄 = type 이 assistant · user 이거나 version 필드가 있는 줄 — version 없는 메타 줄은 세지도 끊지도 않는다
    *  버전은 그 줄 앞부분의 "version" 필드만 본다 (파싱하지 않는다 · 버전이 든 줄을 만날 때까지 미룬다) */
   noteMiss(line) {
+    const head = line.subarray(0, MISS_HEAD).toString('latin1');
+    const m = VER_FIELD_RE.exec(head);
+    if (!m && !TALK_TYPE_RE.test(head)) return;
     this.missRun++;
-    if (this.missRun < this.missWarnLines) return;
-    const m = VER_FIELD_RE.exec(line.subarray(0, 4096).toString('latin1'));
-    if (!m) return;
+    if (!m || this.missRun < this.missWarnLines) return;
     this.fmtOf(m[1]).a += this.missRun;
     this.missRun = 0;
   }

@@ -85,6 +85,45 @@ test('기록의 새 줄로: 표지 글자가 안 맞게 바뀌어(빈칸) 줄을
   assert.equal(ok.fmt.size, 0);
 });
 
+test('기록의 새 줄로: 워크플로를 기다리는 동안 붙는 메타 줄(version 없음)은 2000줄 넘어도 안 센다 — 거짓 「응답 줄 못 읽음」 없음 (2026-12-02 리뷰)', async (t) => {
+  const path = require('node:path');
+  const { L, writeJsonl, appendJsonl } = require('./helpers.js');
+  const { TranscriptTracker } = require('../src/claude/transcripts.js');
+  const w = makeMonitor(t, {});
+  const V = '2.1.334';
+  let ts = Date.UTC(2026, 11, 2, 6, 0, 0);
+  const user = () => ({ ...L.user((ts += 1000), 'C:\\x', 's'), version: V });
+  const asst = () => ({ ...L.assistant((ts += 1000), 'claude-fable-5-2'), version: V });
+  // 이 PC 기록에서 본 모양 (type 만 · 30분에 1,500줄쯤)
+  const meta = () => [{ type: 'data-flow-records', v: 1, sessionId: 's', records: [] }, L.owner(), L.lastPrompt(), { type: 'atis-latch', sessionId: 's' }];
+  const file = path.join(w.cfg.dataDir, 'wait.jsonl');
+  writeJsonl(file, [user(), asst()]);
+  const tr = new TranscriptTracker(file);
+  tr.update();
+  appendJsonl(file, Array.from({ length: 30 }, () => [user(), asst()]).flat());
+  tr.update();
+  appendJsonl(file, Array.from({ length: 600 }, meta).flat()); // 2,400줄
+  tr.update();
+  const first = new TranscriptTracker(file); // 데몬을 다시 띄워 처음 읽을 때 (끝쪽이 메타 줄)
+  first.update();
+  appendJsonl(file, [user(), asst()]); // 워크플로가 끝나 결과 → 응답
+  tr.update();
+  first.update();
+  for (const x of [tr, first]) w.mon.records.checkFormat({ id: 'a' }, x);
+  assert.deepEqual(actions(w.events), []);
+  assert.equal(tr.fmt.get(V).a, tr.fmt.get(V).aOk, '응답 줄은 모두 읽음');
+
+  // 표지가 통째로 안 맞는 대화 줄은 메타 줄이 사이에 끼어도 이어서 센다 (메타 줄은 세지도 끊지도 않는다)
+  const spaced = () => JSON.stringify({ ...asst(), version: '2.1.341' }).replace(/":/g, '": ');
+  const odd = new TranscriptTracker(path.join(w.cfg.dataDir, 'odd.jsonl'));
+  writeJsonl(odd.file, [L.assistant(0, 'claude-fable-5-2')]);
+  odd.update();
+  appendJsonl(odd.file, [...Array.from({ length: 1000 }, spaced), ...Array.from({ length: 750 }, meta).flat(), ...Array.from({ length: 1000 }, spaced)]);
+  odd.update();
+  w.mon.records.checkFormat({ id: 'b' }, odd);
+  assert.deepEqual(actions(w.events).at(-1), ['기록 형식', 'b', 'Claude Code 2.1.341 · 응답 줄 못 읽음']);
+});
+
 function outage() {
   const evs = [];
   let now = 1_000_000;
