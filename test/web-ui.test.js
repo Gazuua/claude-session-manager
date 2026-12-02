@@ -318,6 +318,27 @@ test('설정의 조작에는 이름이 붙는다 (DESIGN 7): 아이콘만 있는
   assert.match(s, /\['모델 전환', group\('mode'\), can\(\)\]/);
 });
 
+test('폴더 화면 (2026-12-02 리뷰): 추가하러 들어온 화면 — 추가 카드가 먼저 · 관리 중(순서)은 아래 · 빼기는 세션의 ⋯ 한 곳', async () => {
+  const st = await web('state.js');
+  const { foldersScreen } = await web('screens/folders.js');
+  st.data.folders = fx.folders();
+  for (const phone of [true, false]) {
+    const h = foldersScreen(phone);
+    const add = h.indexOf('<h3>추가</h3>');
+    const managed = h.indexOf('<h3>관리 중</h3>');
+    assert.ok(add > 0 && managed > add, '추가 카드 → 관리 중 카드');
+    assert.match(h, /data-act="add" data-dir="new-proj"/);
+    assert.ok(!/data-act="remove"/.test(h), '빼기는 세션의 ⋯ (같은 일을 하는 단추를 두 곳에 두지 않는다)');
+    assert.match(h, /<span class="tg">보호<\/span>/, '보호 슬롯 표시는 그대로');
+  }
+  // 빼기는 세션 상세 · ⋯ 에 (보호 슬롯 말고)
+  assert.match(read('screens/menus.js'), /const danger = v\.protected \? \[\] : \[\['x', '빼기', 'remove', true\]\];/);
+  // 순서 편집: 줄 끝에 손잡이
+  st.ui.ordering = true;
+  assert.match(foldersScreen(true), /<button type="button" class="nv-hd" data-grip="sm" aria-label="session_manager 옮기기">/);
+  st.ui.ordering = false;
+});
+
 test('탭은 넷 (SPEC 14.2 · 2026-11-29): 세션 · 자원 · 로그 · 설정 — 폴더는 세션 화면의 「추가」로 들어가고 「‹ 세션」으로 나온다', () => {
   const st = read('state.js');
   assert.deepEqual([...st.match(/export const TABS = \[([\s\S]*?)\n\];/)[1].matchAll(/\['([a-z]+)', '[a-z]+', '([^']+)'\]/g)].map((m) => m[1] + ' ' + m[2]), ['sessions 세션', 'res 자원', 'log 로그', 'settings 설정']);

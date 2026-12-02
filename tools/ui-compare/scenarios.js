@@ -57,8 +57,7 @@ module.exports = [
   ['p-remove-seg', PHONE, '#sessions', ['c:[data-act=sheet][data-id=lim]', 'c:#layer [data-act=remove]', 'c:#layer [data-act=seg][data-v=stop]']],
   ['p-esc', PHONE, '#sessions', ['c:[data-act=sheet]', 'k:Escape']],
   ['p-bg', PHONE, '#sessions', ['c:[data-act=sheet]', 'c:#layer .sheet-bg']],
-  // 폴더
-  ['p-folder-remove', PHONE, '#folders', ['c:[data-act=remove][data-id=lim]']],
+  // 폴더 (빼기는 세션의 ⋯ 한 곳 — p-remove · 2026-12-02)
   ['p-add', PHONE, '#folders', ['c:[data-act=add]']],
   ['p-add-bad', PHONE, '#folders', ['c:[data-act=add]', typeIn('[data-name=title]', 'bad name'), 'c:#layer [data-act=save]', 'w:300']],
   ['p-add-ok', PHONE, '#folders', ['c:[data-act=add]', typeIn('[data-name=title]', 'new_one'), change('#layer [data-name=position]', '1'), 'c:#layer [data-act=save]', 'w:600']],
