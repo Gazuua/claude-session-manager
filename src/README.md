@@ -37,21 +37,21 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 ### 묶는 곳
 | 파일 | 하는 일 |
 |---|---|
-| `daemon.js` | 진입점: 설정 · 잠금 · HTTP · 점검 루프 (주기 + 세션 목록 폴더가 바뀌면 바로) · 기동 때 띄우기 · 부모(작업 스케줄러) 감시 |
+| `daemon.js` | 진입점: 설정 · 잠금 · 부모(작업 스케줄러) 감시 · HTTP · 첫 점검 · 기동 때 띄우기 · 점검 루프 (주기 + 세션 목록 폴더가 바뀌면 바로) — 이 차례대로 (SPEC 17 · 잠금 뒤에 실패하면 띄운 것을 거두고 잠금을 놓고 끝냄 · 다 뜨기 전에 받은 데몬 끄기는 다 뜬 뒤에) |
 | `config.js` | 설정 읽기 · 검사 (틀리면 뜨지 않음 · SPEC 16) |
 | `slots.js` | 관리 슬롯 목록 `data/slots.json` · 폴더 후보 · `slotPath` |
 
 ### lib/ — 일반 도구
 | 파일 | 하는 일 |
 |---|---|
-| `lib/store.js` | 파일 저장(임시 파일 → 이름 바꾸기) · 이벤트 로그 · 토큰 |
+| `lib/store.js` | 파일 저장(임시 파일 → 이름 바꾸기) · 이벤트 로그 (못 써도 던지지 않고 세어 두었다가 「로그 쓰기 실패」 한 줄) · 토큰 |
 | `lib/schedule.js` | 시간대 계산 · 주간 초기화 시각 · 복귀 시각 · 현지 날짜 · 그날 0시 |
 | `lib/env.js` | claude 에 넘길 환경 변수 정리 (세션 변수 빼기) |
 | `lib/format.js` | 로그 글자: 걸린 시간 · 토큰 수 |
 | `lib/limits.js` | 계정 한도 (세션 · 주간 · Fable): 한도 오류가 어느 한도인지 · 풀렸는지 (초기화 시각 · 그 뒤의 응답) · 지금 걸려 있는 한도들 (값만 받아 값만 돌려줌 · SPEC 7.5) |
 | `lib/paths.js` | 경로 비교 `normDir` (같은 폴더인지) · 슬롯 폴더 값의 모양 검사 `dirParts` · `normRel` (워크스페이스 기준 상대 경로 · 6단계까지 — 설정 · 슬롯 목록 · 대시보드가 같이 쓴다) |
 | `lib/webpush.js` | Web Push 보내기: 내용 암호화(RFC 8291) · VAPID 서명(RFC 8292) · 정해 둔 푸시 서버 주소만 |
-| `lib/git.js` | git 상태 읽기 (브랜치 · 앞뒤 커밋 · 바뀐 파일 수) · 오늘 만든 커밋 수 (reflog · 제목 앞 18칸만) — 인덱스 잠금을 안 잡고 저장소 설정의 프로그램을 안 띄움 · 파일 이름은 안 받음 |
+| `lib/git.js` | git 상태 읽기 (브랜치 · 앞뒤 커밋 · 바뀐 파일 수) · 오늘 만든 커밋 수 (reflog · 제목 앞 20칸만 — 18칸이면 첫 커밋이 빠졌다) — 인덱스 잠금을 안 잡고 저장소 설정의 프로그램(fsmonitor · clean · smudge 필터 · 서명 확인)을 안 띄움 · 파일 이름은 안 받음 |
 | `lib/pcstat.js` | 이 PC 의 CPU · 메모리 · 디스크 (node 값만 · 1초마다 표본) · 지난 1시간 (30초 칸) · 메모리가 높은 채로 이어진 시각 — 계기판 · 자원 화면 |
 | `lib/proctree.js` | 프로세스 표 셈: 뿌리 아래 프로세스 모으기 · 두 표 사이의 CPU · 이름으로 묶기 (값만) |
 | `lib/woff2.js` | WOFF2 → TrueType (Brotli · glyf/loca 되돌리기) — PC 트레이 알림 창이 화면 글꼴을 쓰게 (`bin/tray-font.js`) |
@@ -60,9 +60,9 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | 파일 | 하는 일 |
 |---|---|
 | `claude/registry.js` | 세션 목록 `~/.claude/sessions/<pid>.json` 읽기 · 생존 확인 · 슬롯 짝짓기 · 그 폴더 지켜보기 (바뀌면 알림) · 못 읽은 파일은 이어질 때만 |
-| `claude/projects.js` | 기록 파일 찾기 `~/.claude/projects` (sessionId · 폴더의 최근 대화) |
+| `claude/projects.js` | 기록 파일 찾기 `~/.claude/projects` (sessionId · 폴더의 최근 대화 — 기록 폴더 하나를 여러 폴더가 같이 쓸 수 있어 파일마다 앞부분의 cwd 를 견준다) |
 | `claude/transcript-lines.js` | 기록 한 줄 → 작은 기록 → 요약 · 한도 판정 (값만 · **기록 형식이 바뀌면 고칠 곳**) |
-| `claude/transcripts.js` | 기록(jsonl) 따라 읽기: 처음엔 끝에서 거꾸로 · 그다음엔 새 줄만 (대화 내용은 안 읽음) · 버전마다 형식 점검 수 · 오늘 한 일 처음 세기 |
+| `claude/transcripts.js` | 기록(jsonl) 따라 읽기: 처음엔 끝에서 거꾸로 · 그다음엔 새 줄만 (대화 내용은 안 읽음) · 버전마다 형식 점검 수 (표지가 맞는 줄 없이 표지 없는 대화 줄이 2000줄 넘게 이어지면 못 읽은 응답 줄로 센다) · 오늘 한 일 처음 세기 |
 | `claude/models.js` | 모델 이름표 (`FAMILY_LABEL` · 화면 이름 · 계열) |
 | `claude/launchspec.js` | 실행 사양(모델 · effort · 자동 압축 · Ultracode) → claude 인자 (`--settings` 하나로) · 로그 글자 |
 | `claude/launchplan.js` | 래퍼가 무엇을 실행할지 (이어서 · 새 대화 · 첫 입력) |
@@ -70,7 +70,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `claude/releases.js` | 최신 버전 확인 · `claude update` |
 | `claude/usage.js` | 사용량 파일 읽기 (statusline 이 남긴 rate_limits · 5시간 · 주간 사용률 · 초기화 시각 · 그 값을 가진 세션의 기록 시각만) |
 | `claude/auth.js` | 로그인 상태 `claude auth status` (로그인했는지 · 끝나는 시각만) |
-| `claude/exec.js` | 데몬이 claude 를 부르는 한 곳 (Fable 확인 · 로그인 · 버전 · 업데이트) · `.exe` 만 (`.cmd` 는 셸 없이 못 띄운다) |
+| `claude/exec.js` | 데몬이 claude 를 부르는 한 곳 (Fable 확인 · 로그인 · 버전 · 업데이트) · `claudePath` 가 스크립트(`.cmd` · `.bat` · `.ps1`)면 부르지 않고 `NOT_EXE` (셸 없이 못 띄운다 · 확장자 없는 값은 부른다) — 규칙은 설정 검사 · 탭(`bin/tab.js`)과 하나 (`config.js` `isScriptPath`) |
 | `claude/shell-cmd.js` | 백그라운드 셸 명령줄 읽기 · 비밀 가리기 |
 
 ### win/ — Windows 를 아는 곳
@@ -89,15 +89,15 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 
 | 파일 | 하는 일 |
 |---|---|
-| `engine/monitor.js` | 점검 루프 (단계마다 던지면 경고 한 번 · 점검은 이어 간다) · 기능 모듈 묶기 · 경고 한 번(`warnOnce` · 풀린 것이 보이는 겹침 · 세션 목록 · 기록 읽기 · 상태 저장은 풀리면 지워 다시 생기면 다시 남긴다) |
-| `engine/monitor-api.js` | 밖(API · 데몬)에서 부르는 메서드 — 대부분 기능 모듈로 넘기기만 (`Monitor` 가 이어받는다 · 모드 · 알림은 API 가 `monitor.mode` · `monitor.notify` 를 바로 부른다) |
-| `engine/snapshot.js` | 화면용 묶음(snap · `/api/status`): 슬롯마다 `views.js` 값에 감시만 아는 것(셸 · 재시작 대기열 · 작업 명령 · git · 오늘 한 일)을 더하고 · 묶음 전체를 만든다 |
+| `engine/monitor.js` | 점검 한 번을 차례대로 (단계마다 `guard` — 던지면 경고 한 번 · 점검은 이어 간다) · 기능 모듈 묶기 · 경고 한 번(`warnOnce`) — 풀린 것이 보이는 것(세션 겹침 · 세션 목록 · 기록 읽기 · 상태 저장 · 셸 확인 · git 상태 · 알림 읽기 · 저장)은 풀리면 지워(`clearWarns`) 다시 생기면 다시 남긴다 · 형식 경고 · 오류 글자는 데몬이 뜬 동안 한 번 |
+| `engine/monitor-api.js` | 밖(API · 데몬)에서 부르는 메서드 — 대부분 기능 모듈로 넘기기만 (`Monitor` 가 이어받아 이름 그대로 · 모드 · 알림 · 자동 전환 값은 API 가 `monitor.mode` · `monitor.notify` · `monitor.state` 를 바로 쓴다) |
+| `engine/snapshot.js` | 화면용 묶음(snap · `/api/status`): 슬롯마다 `views.js` 값에 감시만 아는 것(셸 · 답 대기 · 재시작 대기열 · 작업 명령 · git · 쉴 때 압축 · 오늘 한 일)을 더하고 · 묶음 전체를 만든다 |
 | `engine/pace.js` | 점검 당기기: 지금 한 번 더 (사용자 동작 · 래퍼의 알림 · 세션 목록이 바뀜 — 몰려 와도 한 번 · 돌고 있는 점검이 끝난 뒤에) · 조금 뒤에 (재시작기가 기다리는 때) |
 | `engine/records.js` | 슬롯 세션 기록 따라가기 · Fable 한도 감지 · 처음 뜰 때 모드 판단 · API 오류 → 장애 묶기 · 형식 점검 경고 · 오늘 한 일(작업 중 시간 · 압축 수) |
 | `engine/mode.js` | 자동 전환(한도 → Opus · 초기화 → Fable) · 수동 전환 · probe |
 | `engine/restarter.js` | 재시작 대기열 (쉴 때 · 지금 · 실행할 수 있는 것은 한꺼번에 · 횟수 제한은 자동 전환만) · 켜기(꺼진 세션 띄우기 — 새 탭 · 그 탭에서) |
 | `engine/wrappers.js` | `bin/tab.js` 와 주고받기 (plan · report · 래퍼 · 셸 등록 · 손으로 띄운 claude 받아들이기) |
-| `engine/nudge.js` | 셸 탭 깨우기: 평소 프롬프트에 있는 탭에 재시작 · 종료 의도를 키(F24)로 전한다 |
+| `engine/nudge.js` | 셸 탭 깨우기: 평소 프롬프트에 있는 탭에 재시작 · 종료 의도를 키(F24)로 전한다 · 여러 탭은 한꺼번에 (셸 확인 한 번 · 프로세스 표 한 번 · 키 함께 — 「명령 뒤 5초 안에」) |
 | `engine/slot-actions.js` | 슬롯 설정 · 재시작 · 압축 · 켜기 · 끄기(꺼 둠) · 전체 켜기 · 끄기 · 빼기 · 추가 · 새 폴더 · 빠진 세션 띄우기 |
 | `engine/cutover.js` | 기존 탭 교체 |
 | `engine/recreate.js` | 탭 다시 만들기 (모두 쉴 때 탭을 닫고 같은 대화로 새로 띄움 — 새 환경 · 고친 래퍼가 쓰이게) |
@@ -120,21 +120,21 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 ### server/ — HTTP
 | 파일 | 하는 일 |
 |---|---|
-| `server/http.js` | 서버 · 정적 파일 · 안드로이드 앱 파일(`/apk`) · 응답 형식 |
-| `server/api.js` | API 경로 · 값 검사 · 확인 창(`confirm`)을 거쳤는지 |
-| `server/security.js` | 접근 검사 (tailnet 신원 · Host · CSRF · 내부 토큰) |
+| `server/http.js` | 서버 · 정적 파일(정해 둔 목록 `STATIC` · 고친 시각 · 크기로 기억 · ETag → 304) · 안드로이드 앱 파일(`/apk`) · 응답 형식 · 압축(br · gzip — 1KB 넘는 글자만 · 앱 알림 대기 · 304 는 그대로) · 본문 16KB 까지(넘으면 413) |
+| `server/api.js` | API 경로 · 값 검사 · 확인 창(`confirm`)을 거쳤는지 · 쉬는 줄 알고 연 창(`idleSeen` — 감시가 다시 보고 그새 일을 시작했으면 409 `busy`) |
+| `server/security.js` | 접근 검사 (tailnet 신원 · Host · CSRF · 다른 사이트의 `/api` 읽기 거절 · 내부 토큰) |
 
 ## 어디를 고치나
 
 | 하려는 일 | 고칠 곳 |
 |---|---|
-| 슬롯 카드에 값 하나 더 | `engine/views.js` → `web/js/screens/sessions.js` |
+| 슬롯 카드에 값 하나 더 | `engine/views.js` (감시만 아는 값은 `engine/snapshot.js`) → `web/js/screens/slot.js` (줄의 조각) · `detail.js` (상세의 한 줄) |
 | 새 상태 이름 | `engine/views.js` `statusOf` → `web/js/state.js` `ST` → `test/views.test.js` |
-| 새 작업 명령 | `engine/commands.js` `CMDS` → `server/api.js` 검사 → `web/js/screens/sessions.js` (메뉴 줄) · `web/js/actions.js` |
-| 새 대시보드 동작 | 기능 모듈 (끝에 `m.kick()` — 다음 점검을 기다리지 않게) → `engine/monitor-api.js` (넘기는 메서드 하나) → `server/api.js` (되돌리기 어려우면 `confirm`) → `web/js/actions.js` (확인 창) · `web/js/events.js` (누름) |
+| 새 작업 명령 | `engine/commands.js` `CMDS` → `server/api.js` 검사 → `web/js/screens/menus.js` (메뉴 줄 · 전체 메뉴) · `web/js/actions.js` |
+| 새 대시보드 동작 | 기능 모듈 (끝에 `m.kick()` — 다음 점검을 기다리지 않게) → `engine/monitor-api.js` (넘기는 메서드 하나) → `server/api.js` (되돌리기 어려우면 `confirm`) → `web/js/actions.js` (확인 창 · 실패 글자는 `failText`) · `web/js/events.js` (누름) → `test/web-actions.test.js` (브라우저 없이 눌러 본다) |
 | 새 창 · 시트 | `web/js/dialogs.js` (내용) · `web/js/actions.js` (여는 곳) |
 | 화면이 읽고 다시 그리는 흐름 (겹친 읽기 · 보낸 뒤 · 끊김 · 창 다시 그리기 · 포커스) | `web/js/api.js` `poll` · `web/js/frame.js` `render` · `renderLayer` → `test/web-flow.test.js` (가짜 DOM 위에서 실제 화면 모듈) |
-| 새 화면 파일 | `web/js/` 에 모듈 → `server/http.js` `STATIC` 에 한 줄 (빠지면 `test/http.test.js` 가 잡는다) |
+| 새 화면 파일 | `web/js/` 에 모듈 → `server/http.js` `STATIC` 에 한 줄 (빠지면 `test/http.test.js` 가 잡는다) · `web/index.html` 의 `modulepreload` 에 한 줄 (`test/web-ui.test.js`) |
 | 기록에서 새 줄 종류 | `claude/transcript-lines.js` (분류 · 요약) → `engine/records.js` `onRecord` (반응) |
 | 세션 목록 새 필드 | `claude/registry.js` `FIELDS` · `pick` |
 | 설정 값 하나 더 | `config.js` 기본값 · 검사 → `docs/SPEC.md` 16 |

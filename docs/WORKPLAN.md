@@ -1,7 +1,7 @@
 # claude_session_manager 작업방향
 
-- 버전: v0.3 (초안), 2026-11-12. v0.2에서 폴더 추가·삭제, 세션별 설정, 자동 전환 켜기/끄기를 반영했다. v0.3에서 지금 압축, 확인 창, Fable 고정, hyper_hq 디자인을 반영했다
-- 사양: `SPEC.md` / 근거: `FINDINGS.md` / 디자인: `DESIGN.md`
+- 처음 계획 v0.3 (2026-11-12): 3절 단계 · 4 ~ 6절은 그때 쓴 것이다. 그 뒤 한 일 · 남은 일은 7절 진행 기록이 기준이다 (마지막 2026-12-02 코드 리뷰)
+- 사양: `SPEC.md` / 근거: `FINDINGS.md` / 디자인: `DESIGN.md` / 리뷰 기록: `REVIEW.md`
 - 커밋 번호: 2026-11-26 공개 전 것은 공개 저장소에 없다 (공개할 때 첫 커밋 하나로 시작했다)
 - 화면 시안: `docs/mockup/hq/index.html` (hyper_hq 디자인). 예전 와이어프레임(Artifact, `docs/mockup/project/`)은 배치만 참고
 
@@ -14,43 +14,21 @@
 5. **일의 단위마다 커밋한다.**
 
 ## 2. 디렉터리 구조
-2026-11-12 리뷰(docs/REVIEW.md)에서 src 를 층별 폴더로 나눴다. 파일마다 하는 일 · 의존 방향 · 「어디를 고치나」는 **`src/README.md`** 가 기준이다 (test/structure.test.js 가 지킨다).
+파일마다 하는 일 · 의존 방향 · 「어디를 고치나」는 **`src/README.md`** 가 기준이다 (`test/structure.test.js` 가 지킨다). 화면 모듈 지도는 `web/js/main.js` 머리, 실행 · 반영 명령은 `README.md`. 여기에는 맨 위 폴더만 둔다 (2026-12-02 · 전의 그림은 11-12 것이라 android · tools · bin 의 대부분이 없었다).
 ```
 claude_session_manager/
-  CLAUDE.md
-  config.json
-  src/
-    README.md        코드 지도 (층 · 의존 방향 · 파일마다 하는 일)
-    daemon.js        진입점: 기동 순서, 점검 루프
-    config.js        설정 읽기 · 검사
-    slots.js         슬롯 목록, 폴더 후보, 추가·빼기 검증
-    lib/             일반 도구: 파일 저장 · 이벤트 로그 · 시간 계산 · 환경 변수 · 로그 글자
-    claude/          Claude Code 를 아는 곳: 세션 목록 · 기록 · 모델 · 실행 사양 · probe · 업데이트 · 셸 명령줄
-    win/             Windows 를 아는 곳: 프로세스 조회 · 끄기(여기만) · 콘솔 입력(여기만) · wt.exe
-    engine/          감시 · 판단 · 동작: monitor(점검 루프) · 기록 · 모드 · 재시작 · 래퍼 · 슬롯 동작 · 교체 · 셸 · 답 대기 · 작업 명령 · 업데이트 · 화면 상태
-    server/          HTTP · API · 접근 검사
-  bin/
-    tab.js           탭 래퍼
-    install-task.ps1 작업 스케줄러 등록·해제 (DryRun 지원)
-  web/
-    index.html
-    js/              화면 ES 모듈 (빌드 없음 · 지도는 js/main.js 머리): state · fmt · api · frame · dialogs · actions · events · screens/(세션 · 폴더 · 로그 · 설정)
-    base.css         hyper_hq 부품 CSS에서 옮긴 것
-    tokens.css       hyper_hq 토큰 복사본 (머리에 기준 커밋)
-    icons.js         hyper_hq 아이콘 중 쓰는 것 + 새로 그린 것 (folder · compact)
-    fonts/           Pretendard 가변 글꼴 + 라이선스
-  test/
-    *.test.js
-    fixtures/        실제 형식으로 만든 샘플 (민감 정보 제거)
-  data/              (git 제외) state.json, events.jsonl, internal-token, probe/
-  data-dev/          (git 제외) 개발 설정(config.dev.json)의 data
-  (샌드박스 슬롯 폴더는 프로젝트 밖 C:\Users\user\.workspace\.csm-sandbox\ · FINDINGS 10.6)
-  docs/
-    SPEC.md, WORKPLAN.md, FINDINGS.md
-    DESIGN.md        디자인 지침
-    mockup/hq/       hyper_hq 디자인 시안 (로컬 HTML · 토큰 · 글꼴 복사본 포함)
-    mockup/project/  예전 와이어프레임 (Design 캔버스 원본 · 배치 참고만)
+  src/          데몬: daemon.js · config.js · slots.js + 층별 폴더 lib · claude · win · engine · server
+  web/          대시보드 (빌드 없는 ES 모듈 web/js · hyper_hq 에서 옮긴 tokens.css · base.css · 이 프로젝트 것은 app.css)
+  bin/          탭 (tab.ps1 셸 탭 · tab.js) · 트레이 (tray.ps1 · tray.wsf · tray/) · 띄워 두는 PowerShell (focus-tab · res-probe)
+                반영 (restart-daemon.ps1) · 작업 등록 (install-task.ps1) · 탭 띄우기 (open-tabs.js) · 데몬 멈춤 알림 (push-send.js · 트레이가 부름)
+  android/      안드로이드 앱 (대시보드 WebView · 상시 연결 알림) — 만들기 node tools/apk.js
+  tools/        화면 찍기 · 비교 (shot.js · edge.js · ui-compare/) · 앱 굽기 (apk.js · apkver.js) · 아이콘 · 시험용 콘솔
+  test/         node:test (kit.js 가 바깥 동작을 가짜로 · fixtures/ 는 실제 형식의 샘플)
+  docs/         SPEC · WORKPLAN · FINDINGS · DESIGN · REVIEW · screenshots/ (mockup/ 은 저장소 밖)
+  config.example.json    설정 예시 · config.dev.json (샌드박스) · config.monitor.json (dry-run 확인)
+  data/ · data-dev/      (저장소 밖) 상태 · 로그 · 토큰 · 앱 서명 열쇠와 APK
 ```
+샌드박스 슬롯 폴더는 프로젝트 밖 `.workspace\.csm-sandbox` (FINDINGS 10.6).
 
 ## 3. 단계
 
@@ -166,7 +144,7 @@ claude_session_manager/
 | 웹 화면 침입 | 127.0.0.1 바인딩, serve로만 노출, 신원·CSRF·Host·내부 토큰 확인, 정해진 동작만 |
 | 큰 세션 기록 파일 | 끝부분만 읽기, 읽은 위치 기록 |
 | 이 세션 자신도 관리 대상 | 개발 중에는 데몬을 운영 config + 실제 모드로 돌리지 않는다. 재시작은 idle일 때만 한다. 보호 슬롯이라 대시보드에서 빠지지 않는다 |
-| 폴더 추가로 아무 폴더에서나 claude가 돎 | 워크스페이스 바로 아래 후보만, 경로 입력 없음, 서버에서 realpath 재검증 |
+| 폴더 추가로 아무 폴더에서나 claude가 돎 | 워크스페이스 안 폴더만 (6단계까지 · 11-26), 경로 입력 없음, 서버에서 realpath 재검증 |
 | 지원하지 않는 옵션 조합으로 claude가 바로 끝남 | 그 슬롯의 적용을 멈추고 경고, 직전 실행 사양으로 되돌리기 |
 
 ## 6. 단계 완료 보고 형식
@@ -257,6 +235,7 @@ claude_session_manager/
 | 알림 창이 흐리다: 트레이를 주 화면의 지금 배율로 | 끝 (2026-11-30 · 그 PC 확인 대기) | `c1ecd70` | 사용자 지적 「알림 창 화질이 너무 안 좋다」 (모니터 사진 · FINDINGS 10.62). 트레이가 뜰 때의 배율로만 그려서, 그 뒤 화면 배율이 다르면 Windows 가 그림째 늘렸다. 프로세스를 화면마다 그리는 방식으로 바꾸고 배율을 주 화면의 지금 값으로 읽는다 — 알림 창은 떠 있는 카드도 다시 그리고 · 메뉴 · 알림 영역 아이콘은 5초 안에 다시 맞춘다. 이 PC(100%)의 그림은 전과 같고 · 125% · 150% 그림 · 배율 바뀜 흉내를 확인. 배율이 실제로 다른 화면은 그 PC 에서 확인. 시험 497 (SPEC v0.64) |
 | 알림 창 글자를 브라우저처럼 그린다 | 끝 (2026-11-30 · 사용자 확인 대기) | `1b44f9f` | 사용자 지적 「방금 띄운 것도 흐리다」 (100% 화면 · FINDINGS 10.63) — 늘어남(위)과 별개로 글자 자체가 흐렸다. GDI 회색조로 그 크기에 바로 그리던 것을, 6배 크게 그려 줄이고 가로는 화면의 부화소까지 쓰게 바꿨다 (Windows 의 ClearType 설정을 따름). Edge headless 가 그린 같은 글자와 획 · 글자 폭이 거의 같다 · 연습 데몬의 `시험` 으로 실제 화면에서 확인. 시험 498 (SPEC v0.65) |
 | 세션 탭으로 가기를 빠르게: 도우미를 띄워 둔다 | 끝 (2026-12-01 · 사용자 확인 대기) | `6b0aaa8` | 사용자 지적 「알림 창을 눌렀을 때 세션으로 이어지는 반응이 살짝 느리다」 (FINDINGS 10.64). 누를 때마다 PowerShell 을 새로 띄워 0.3초 넘게 들었다 (뜨기 135ms · C# 컴파일 65ms · UI Automation 깨우기 50ms — 정작 탭 찾기는 8ms). 데몬이 도우미 하나를 띄워 두고 물어본다 (`focus-tab.ps1 -Serve`) → 9ms. 못 물으면 전처럼 한 번 띄운다. 도우미는 탭이 있는 동안 늘 띄워 둔다 (같은 날 사용자 요청 「집 PC 도 상시로」 · 메모리 70MB 쯤). 시험 500 (SPEC v0.67) |
-| Ultracode 켜기 | 끝 (2026-12-02) | — | 사용자 요청 — 처음에는 「병렬 모드」(병렬로 할 수 있는 일을 최대한 병렬로 하라는 지시를 세션에 붙이기) 기획안을 냈으나, Claude Code 의 Ultracode 로 충분하다고 해서 취소하고 그것을 켜는 칸만 (FINDINGS 10.67). 세션마다 `--settings {"ultracode":true,"enableWorkflows":true}` · 세션 설정 · 전체 설정 · 폴더 추가 · PC 상세 · 표의 모델 칸 메뉴 · 모델 줄 · 폰 세션 줄 태그 · 바꾸면 적용 대기. `-p` 로 켜지는 것을 확인 · 꾸민 상태로 화면을 찍어 봄. 시험 510 (SPEC v0.70) |
-| 초기화권 뒤 주간 한도 | 끝 (2026-12-02 · 다른 PC 확인 대기) | — | 사용자 지적 「회사 pc 초기화권 써서 초기화했는데 주간 한도가 초기화 안된 것처럼 보여」 (FINDINGS 10.66). 초기화권은 초기화 시각을 그대로 둔 채 사용률을 내리는데, 옛 값 거르기가 같은 주기면 큰 쪽을 믿어 초기화 전 값이 남았다 · 주간 한도로 멈춘 세션도 토요일까지 걸려 있다고 봤다. statusline 이 그 세션의 기록 시각을 같이 남겨 더 늦은 값을 믿고 (없으면 100% 만 뒤의 응답으로 다시 읽음) · 한도 오류 뒤 5분 넘어 다른 세션이 응답을 받으면 풀린 것으로. 시험 508 (SPEC v0.69) |
+| Ultracode 켜기 | 끝 (2026-12-02) | `19709f4` | 사용자 요청 — 처음에는 「병렬 모드」(병렬로 할 수 있는 일을 최대한 병렬로 하라는 지시를 세션에 붙이기) 기획안을 냈으나, Claude Code 의 Ultracode 로 충분하다고 해서 취소하고 그것을 켜는 칸만 (FINDINGS 10.67). 세션마다 `--settings {"ultracode":true,"enableWorkflows":true}` · 세션 설정 · 전체 설정 · 폴더 추가 · PC 상세 · 표의 모델 칸 메뉴 · 모델 줄 · 폰 세션 줄 태그 · 바꾸면 적용 대기. `-p` 로 켜지는 것을 확인 · 꾸민 상태로 화면을 찍어 봄. 시험 510 (SPEC v0.70) |
+| 초기화권 뒤 주간 한도 | 끝 (2026-12-02 · 다른 PC 확인 대기) | `3cea443` | 사용자 지적 「회사 pc 초기화권 써서 초기화했는데 주간 한도가 초기화 안된 것처럼 보여」 (FINDINGS 10.66). 초기화권은 초기화 시각을 그대로 둔 채 사용률을 내리는데, 옛 값 거르기가 같은 주기면 큰 쪽을 믿어 초기화 전 값이 남았다 · 주간 한도로 멈춘 세션도 토요일까지 걸려 있다고 봤다. statusline 이 그 세션의 기록 시각을 같이 남겨 더 늦은 값을 믿고 (없으면 100% 만 뒤의 응답으로 다시 읽음) · 한도 오류 뒤 5분 넘어 다른 세션이 응답을 받으면 풀린 것으로. 시험 508 (SPEC v0.69) |
 | 한도는 계정의 일로 보인다 | 끝 (2026-12-01 · 사용자 확인 대기) | `26a89d5` | 사용자 지적 「5시간 한도 걸리면 그건 그냥 다 걸린 거지 1개 세션에만 뜨면 이상하다」 (FINDINGS 10.65). 화면의 `한도`는 「그 세션의 마지막 기록이 한도 오류」였다 — 일하던 세션만 표시됐다. 걸려 있는 한도(세션 · 주간 · Fable)를 계정 단위로 계산해 이상 구역에 한 줄로 (`세션 한도 · 17분 남음 · 멈춘 세션 1`) · 그 한도로 멈춘 세션은 `멈춤`(강조색) · 풀린 뒤에도 멈춰 있으면 `재개` · 경고 로그는 그 주기에 한 번. 꾸민 상태로 세 장면을 찍어 확인. 시험 504 (SPEC v0.68) |
+| 코드 리뷰 (2026-12-02) | 끝 (2026-12-02) · 운영 데몬 17:19 · 트레이 17:20 다시 띄움 · 앱 v1.2.4 구움 (폰 확인 대기) · 다른 PC 확인 대기 · 합친 뒤 찾은 것 하나 (전체 켜기 428 → `8babb6c` · REVIEW 6절) | `af9ce02`..`8babb6c` (72커밋) | 사용자 요청 「전체 리뷰 한 번 들어가자. 코드, 모듈화, 성능, 최적화, UI&UX, 디자인 등 폭넓게 봐줘.」 9갈래로 찾고 갈래마다 반박 검증 (115개 · 확인 87 · 그럴 법함 22 · 틀림 6) → 워크트리 고침 두 차례 (9갈래 · 4갈래 · 갈래마다 diff 검토) → 합치기. 큰 것: 꺼 둔 래퍼 탭이 전환 때 다시 뜸 · 쉬는 줄 알고 연 확인 창이 그새 일을 시작한 세션을 끊음 · 포트가 막히면 잠금을 쥔 채 남음 · 셸 종료가 열에 아홉 막힘 (시작 시각 정밀도) · 셸 탭 깨우기 8개 6초 넘게 · 숨은 화면 · 뒤로 간 앱도 계속 읽음 · 트레이가 5초마다 0.4초 멈춤. 시험 510 → 622 (80초 → 36초). 기록 · 남은 제안은 docs/REVIEW.md · 잰 것은 FINDINGS 10.68 |
