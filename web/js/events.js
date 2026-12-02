@@ -54,14 +54,14 @@ function moveSel(d) {
 
 /** 편집 창(세션 하나 · 전체 · 폴더 추가 · 묶음)의 저장 */
 function saveLayer(L) {
-  if (L.kind === 'slot') saveSlot(L.id, L.form);
+  if (L.kind === 'slot') saveSlot(L.id, L.form, L);
   else if (L.kind === 'all') saveAll(L);
   else if (L.kind === 'add') saveAdd(L);
   else if (L.kind === 'group') saveGroup(L);
 }
 
-/** 창 닫기 (취소 · 바깥 · Esc · 앱의 뒤로) — 편집 창 · 팝업에서 연 확인 창(back)이면 그 창으로 돌아간다 (고른 값 그대로 · webcode#14 2026-12-02) */
-const dismiss = (L) => (L.back ? openLayer(L.back) : closeLayer());
+/** 창 닫기 (취소 · 바깥 · Esc · 앱의 뒤로) — 편집 창 · 팝업에서 연 확인 창(cancelTo)이면 그 창으로 돌아간다 (고른 값 그대로 · webcode#14 2026-12-02) */
+const dismiss = (L) => (L.cancelTo ? openLayer(L.cancelTo) : closeLayer()); // 시트로 돌아가기(back)는 closeLayer 가 (frame.js)
 
 /** 창(시트 · 확인 · 설정 · 셸 · 추가 · 팝업) 안의 누름 */
 function onLayerClick(L, el, a, id) {

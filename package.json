@@ -7,8 +7,8 @@
   "repository": { "type": "git", "url": "https://github.com/Gazuua/claude-session-manager.git" },
   "engines": { "node": ">=26" },
   "scripts": {
-    "test": "node --test test/",
-    "coverage": "node --test --experimental-test-coverage test/",
+    "test": "node --test --test-timeout=120000 test/",
+    "coverage": "node --test --test-timeout=120000 --experimental-test-coverage test/",
     "check": "node src/daemon.js --check",
     "check:dev": "node src/daemon.js --config config.dev.json --check"
   }

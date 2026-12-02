@@ -389,8 +389,8 @@ export function saveAll(L) {
   // 세션 수는 서버가 바꾼 것으로 — 로그와 같은 수 (arch#1 · 화면의 셈 ch 는 미리 보기)
   const send = () => act(postJson('api/slots/settings', body), null, failText(`${head} 설정 안 함`)).then((r) => r.ok && toast(`${head} 설정 · 세션 ${(Array.isArray(r.body.changed) ? r.body.changed : ch).length}개`));
   const busy = f.apply === 'now' ? ch.filter((v) => v.busy && relaunches(v, afterOf(v, f))).length : 0;
-  // 확인 창에서 취소하면 이 창으로 돌아온다 (고른 값 그대로 · back — events.js · webcode#14)
-  if (busy) return openLayer({ kind: 'confirm', title: `${head} 지금 적용`, detail: `<span class="st-bad">작업 중 <span class="num">${busy}</span>개 · 지금 끊김</span>`, ok: '적용', danger: true, run: send, back: L });
+  // 확인 창에서 취소하면 이 창으로 돌아온다 (고른 값 그대로 · cancelTo — events.js · webcode#14) · 적용하면 닫는다
+  if (busy) return openLayer({ kind: 'confirm', title: `${head} 지금 적용`, detail: `<span class="st-bad">작업 중 <span class="num">${busy}</span>개 · 지금 끊김</span>`, ok: '적용', danger: true, run: send, cancelTo: L });
   send();
 }
 
@@ -402,13 +402,13 @@ export function openSlotDialog(id) {
   if (v) openLayer({ kind: 'slot', id, form: slotForm(v) });
 }
 
-/** 저장 (지금 + 작업 중이면 확인 창 · SPEC 14.4) — back = 확인 창에서 취소하면 돌아갈 창 (설정 창 · 팝업) */
-export function saveSlot(id, form, back = null) {
+/** 저장 (지금 + 작업 중이면 확인 창 · SPEC 14.4) — cancelTo = 확인 창에서 취소하면 돌아갈 창 (설정 창 · 팝업 · 적용하면 닫는다) */
+export function saveSlot(id, form, cancelTo = null) {
   const v = slotOf(id);
   if (!v) return;
   const body = { model: form.model, effort: form.effort, autocompact: acOf(form.ac, form.ac === 'off' ? undefined : form.idle), ultracode: form.uc === 'on', apply: form.apply };
   const send = (confirm) => act(postJson(`api/slots/${encodeURIComponent(id)}/settings`, confirm ? { ...body, confirm: true } : body), `설정 · ${v.title}`, failText('설정 안 함'));
-  if (form.apply === 'now' && v.busy) return openLayer({ kind: 'confirm', title: `${v.title} 지금 적용`, detail: CUT, ok: '적용', danger: true, run: () => send(true), back });
+  if (form.apply === 'now' && v.busy) return openLayer({ kind: 'confirm', title: `${v.title} 지금 적용`, detail: CUT, ok: '적용', danger: true, run: () => send(true), cancelTo });
   send(false);
 }
 

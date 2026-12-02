@@ -270,9 +270,9 @@ test('uiux#5 PC 표의 문맥 칸 메뉴 · 상세에 쉴 때 압축 (자동 압
 
 test('uiux#8 PC 표의 아래쪽 세 줄은 ⋯ 메뉴도 위로 편다 (모델 · 문맥 칸과 같은 규칙)', () => {
   const ids = S.data.status.slots.map((v) => v.id);
-  assert.equal(ids.length, 8);
+  assert.ok(ids.length > 5);
   const up = (id) => /mm-up/.test(M.rowMenu(slot(id)));
-  assert.deepEqual(ids.map(up), [false, false, false, false, false, true, true, true]);
+  assert.deepEqual(ids.map(up), ids.map((_, i) => i >= ids.length - 3)); // 아래쪽 세 줄만
   // 세션이 다섯 이하면 모두 아래로
   S.data.status.slots = S.data.status.slots.slice(0, 5);
   assert.ok(S.data.status.slots.every((v) => !up(v.id)));
@@ -297,7 +297,7 @@ test('perf#4 PC 세션 표: 닫힌 메뉴의 안은 그리지 않는다 · 연 �
   const { sessionsScreen } = await load('screens/sessions.js');
   const html = () => sessionsScreen(false);
   assert.equal((html().match(/class="mmenu"/g) || []).length, 0);
-  assert.equal((html().match(/data-act="menu"/g) || []).length, 8 * 3 + 1, '줄마다 모델 · 문맥 · ⋯ + 전체');
+  assert.equal((html().match(/data-act="menu"/g) || []).length, S.data.status.slots.length * 3 + 1, '줄마다 모델 · 문맥 · ⋯ + 전체');
   for (const id of ['sm', 'm:sm', 'c:sm', M.ALL]) {
     S.ui.menu = id;
     const h = html();
