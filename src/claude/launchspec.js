@@ -1,6 +1,6 @@
 'use strict';
 /* 실행 사양 (SPEC 6): 슬롯 설정 + 모드 → claude 를 띄울 옵션
- * 비교(적용 대기 판단)는 모델 · effort · 자동 압축(쉴 때 압축 포함)만 — 세션 지정 · 첫 입력은 띄울 때마다 다르다 */
+ * 비교(적용 대기 판단)는 모델 · effort · 자동 압축(쉴 때 압축 포함) · Ultracode 만 — 세션 지정 · 첫 입력은 띄울 때마다 다르다 */
 const crypto = require('node:crypto');
 const { FAMILY_LABEL, MODE_KEYS } = require('./models.js');
 const { normAc } = require('../slots.js');
@@ -14,7 +14,7 @@ function computeSpec(slot, mode, cfg) {
   const ac = normAc(slot.autocompact || {});
   const enabled = ac.enabled;
   // 쉴 때 압축은 자동 압축이 켜져 있어야 돈다 (Claude Code) — 꺼져 있으면 null
-  return { modelKey, model: cfg.models[modelKey], effort, autocompact: { enabled, window: enabled ? ac.window : null, idle: enabled ? ac.idle : null } };
+  return { modelKey, model: cfg.models[modelKey], effort, autocompact: { enabled, window: enabled ? ac.window : null, idle: enabled ? ac.idle : null }, ultracode: !!slot.ultracode };
 }
 
 function sameSpec(a, b) {
@@ -24,20 +24,26 @@ function sameSpec(a, b) {
     (a.effort ?? null) === (b.effort ?? null) &&
     !!a.autocompact?.enabled === !!b.autocompact?.enabled &&
     (a.autocompact?.window ?? null) === (b.autocompact?.window ?? null) &&
-    idleOf(a.autocompact) === idleOf(b.autocompact)
+    idleOf(a.autocompact) === idleOf(b.autocompact) &&
+    !!a.ultracode === !!b.ultracode // 이 칸 전에 띄운 세션의 사양에는 없다 = 꺼짐 (데몬을 새로 띄워도 다시 뜨지 않는다)
   );
 }
 /** 쉴 때 압축 값 (이 기능 전에 띄운 세션의 사양에는 없다 = Claude Code 기본 on) */
 const idleOf = (ac) => (ac && ac.enabled !== false ? ac.idle || 'on' : null);
 
-/** 자동 압축 옵션 (FINDINGS 8절 11 · 12번) · 쉴 때 압축 끔 = 그 세션에만 idleCompaction false (settings.json 은 그대로 · FINDINGS 10.44) */
-function autocompactArgs(ac) {
-  if (!ac || ac.enabled === false) return ['--settings', JSON.stringify({ autoCompactEnabled: false })];
-  const a = [];
-  if (ac.idle === 'off') a.push('--settings', JSON.stringify({ idleCompaction: false }));
-  if (ac.window && ac.window !== 'auto') a.push('--autocompact', ac.window);
-  return a;
+/** 그 세션에만 줄 Claude Code 설정 (--settings 하나로 · settings.json 은 그대로)
+ *  자동 압축 끔 · 쉴 때 압축 끔 (FINDINGS 8절 11번 · 10.44) · Ultracode (FINDINGS 10.67 — 동적 워크플로가 켜져 있어야 돈다 → 같이 켠다) */
+function settingsOf(spec) {
+  const s = {};
+  const ac = spec.autocompact;
+  if (!ac || ac.enabled === false) s.autoCompactEnabled = false;
+  else if (ac.idle === 'off') s.idleCompaction = false;
+  if (spec.ultracode) Object.assign(s, { ultracode: true, enableWorkflows: true });
+  return Object.keys(s).length ? ['--settings', JSON.stringify(s)] : [];
 }
+
+/** 자동 압축 기준 (FINDINGS 8절 12번) */
+const autocompactArgs = (ac) => (ac && ac.enabled !== false && ac.window && ac.window !== 'auto' ? ['--autocompact', ac.window] : []);
 
 /** 그 claude 에게만 넘길 환경 변수 (래퍼가 정해 둔 이름 · 값만 받는다 · bin/tab.js)
  *  - CLAUDE_CODE_EFFORT_LEVEL: 이 변수가 --effort 옵션보다 앞선다 (FINDINGS 10.12) → effort 를 정했으면 같은 값으로
@@ -61,7 +67,7 @@ function buildArgs(spec, session, firstInput, cfg) {
   if (session && session.name) a.push('--name', session.name); // 이름 없는 대화의 이름 = 슬롯 이름 (탭 제목에 쓰인다 · launchplan.js)
   a.push('--model', spec.model);
   if (spec.effort) a.push('--effort', spec.effort);
-  a.push(...autocompactArgs(spec.autocompact));
+  a.push(...settingsOf(spec), ...autocompactArgs(spec.autocompact));
   a.push(...cfg.extraClaudeArgs);
   if (firstInput) a.push(firstInput);
   return a;
@@ -70,8 +76,8 @@ function buildArgs(spec, session, firstInput, cfg) {
 const resumePrompt = (cfg, reason) => cfg.resumePrompt.replaceAll('{reason}', reason);
 const newSessionId = () => crypto.randomUUID();
 
-/** 로그 · 탭 글자: Opus · max · 이어서 진행 */
+/** 로그 · 탭 글자: Opus · max · Ultracode · 이어서 진행 */
 const launchText = (spec, firstInput) =>
-  [FAMILY_LABEL[spec.modelKey] || spec.model, spec.effort, firstInput === 'resume' ? '이어서 진행' : firstInput === 'compact' ? '압축' : null].filter(Boolean).join(' · ');
+  [FAMILY_LABEL[spec.modelKey] || spec.model, spec.effort, spec.ultracode ? 'Ultracode' : null, firstInput === 'resume' ? '이어서 진행' : firstInput === 'compact' ? '압축' : null].filter(Boolean).join(' · ');
 
 module.exports = { targetModelKey, computeSpec, sameSpec, launchEnv, buildArgs, resumePrompt, newSessionId, launchText };

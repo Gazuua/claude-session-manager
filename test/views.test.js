@@ -68,8 +68,8 @@ test('적용 대기: 띄울 때 사양과 지금 목표가 다를 때 · 데몬�
   assert.equal(wrapped({ st }).pending, false);
   const opus = wrapped({ st, mode: 'opus' });
   assert.deepEqual([opus.pending, opus.status], [true, 'pending'], '모드가 바뀌면 「자동」 슬롯');
-  assert.deepEqual(opus.target, { model: 'opus', effort: 'max', autocompact: { enabled: true, window: 'auto', idle: 'on' } });
-  assert.deepEqual(opus.launched, { model: 'fable', effort: null, autocompact: { enabled: true, window: 'auto' } });
+  assert.deepEqual(opus.target, { model: 'opus', effort: 'max', autocompact: { enabled: true, window: 'auto', idle: 'on' }, ultracode: false });
+  assert.deepEqual(opus.launched, { model: 'fable', effort: null, autocompact: { enabled: true, window: 'auto' }, ultracode: false }, '옛 사양(Ultracode 칸 없음)은 꺼짐');
   assert.equal(wrapped({ st: { ...st, forceRelaunch: true } }).pending, true);
   assert.equal(wrapped({ st, mode: 'opus', live: { alive: true, ppid: 1 } }).pending, false, '기존 탭은 적용 대기가 아니다 (교체 대상)');
 });

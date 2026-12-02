@@ -35,18 +35,19 @@ class SlotActions {
   }
 
   /** 슬롯 설정 (SPEC 6.5 · 14.2): 바꾸면 적용 대기 → 쉴 때(기본) 또는 지금 다시 띄운다 */
-  updateSettings(id, { model, effort, autocompact, apply = 'idle', log = true }) {
+  updateSettings(id, { model, effort, autocompact, ultracode, apply = 'idle', log = true }) {
     const m = this.m;
     const i = m.slots.findIndex((s) => s.id === id);
     if (i < 0) return { ok: false, status: 404, error: 'slot' };
     const old = m.slots[i];
     // 쉴 때 압축을 안 보냈으면(PC 표의 고르기 칸 · 옛 화면) 그 세션의 것 그대로
-    const next = { ...old, model: model ?? old.model, effort: effort ?? old.effort, autocompact: autocompact ? normAc({ ...autocompact, idle: autocompact.idle ?? idleOf(old.autocompact || {}) }) : old.autocompact };
+    const next = { ...old, model: model ?? old.model, effort: effort ?? old.effort, autocompact: autocompact ? normAc({ ...autocompact, idle: autocompact.idle ?? idleOf(old.autocompact || {}) }) : old.autocompact, ultracode: ultracode ?? !!old.ultracode };
     const parts = [];
     if (next.model !== old.model) parts.push(`모델 ${POLICY_LABEL[next.model]}`);
     if (next.effort !== old.effort) parts.push(`effort ${next.effort === 'auto' ? '자동' : next.effort}`);
     if (acText(next.autocompact) !== acText(old.autocompact)) parts.push(`자동 압축 ${acText(next.autocompact)}`);
     if (idleOf(next.autocompact) !== idleOf(old.autocompact || {})) parts.push(`쉴 때 압축 ${IDLE_TEXT[idleOf(next.autocompact)]}`);
+    if (next.ultracode !== !!old.ultracode) parts.push(`Ultracode ${next.ultracode ? '켬' : '끔'}`);
     if (!parts.length) return { ok: true, changed: false };
     const list = [...m.slots];
     list[i] = next;
@@ -76,7 +77,7 @@ class SlotActions {
    *  모델 (SPEC 7.2 · 사용자 요청 2026-11-30): 모든 세션에 모델을 고르면 계기판의 모델 고르기와 같은 일이다 — 슬롯은 모두 「자동」으로 두고 모드를 그 모델로 바꾼다
    *  (세션마다 고정하면 계기판의 모델과 따로 놀고 · 고정 Fable 은 한도 때 자동 전환이 안 된다 · FINDINGS 10.35) · 묶음이 일부일 때만 세션마다 정한다
    *  Fable 로 갈 때는 계기판과 같이 먼저 확인한다 (probe) — 막혀 있으면 아무것도 바꾸지 않는다 (409 fable · 「그래도 복귀」는 계기판에서) */
-  async updateAllSettings({ model, effort, autocompact, idle, apply = 'idle', group } = {}) {
+  async updateAllSettings({ model, effort, autocompact, idle, ultracode, apply = 'idle', group } = {}) {
     const m = this.m;
     const pool = this.scoped(group);
     if (!pool) return { ok: false, status: 404, error: 'group' };
@@ -84,7 +85,8 @@ class SlotActions {
     if (effort !== undefined && !EFFORT_POLICIES.includes(effort)) return { ok: false, status: 400, error: 'effort' };
     if (autocompact !== undefined && !(autocompact && typeof autocompact.enabled === 'boolean' && m.cfg.autocompactWindows.includes(autocompact.window || 'auto'))) return { ok: false, status: 400, error: 'autocompact' };
     if (idle !== undefined && !IDLE_COMPACT.includes(idle)) return { ok: false, status: 400, error: 'idle' };
-    if (model === undefined && effort === undefined && autocompact === undefined && idle === undefined) return { ok: false, status: 400, error: 'empty' };
+    if (ultracode !== undefined && typeof ultracode !== 'boolean') return { ok: false, status: 400, error: 'ultracode' };
+    if (model === undefined && effort === undefined && autocompact === undefined && idle === undefined && ultracode === undefined) return { ok: false, status: 400, error: 'empty' };
     const toMode = model !== undefined && model !== 'auto' && pool.length === m.slots.length ? model : null;
     const switching = !!toMode && m.state.mode !== toMode;
     if (switching && toMode === 'fable') {
@@ -101,16 +103,16 @@ class SlotActions {
       return base;
     };
     const touchAc = autocompact !== undefined || idle !== undefined;
-    const differs = (s) => (model !== undefined && s.model !== model) || (effort !== undefined && s.effort !== effort) || (touchAc && (acText(s.autocompact) !== acText(acFor(s)) || idleOf(s.autocompact || {}) !== acFor(s).idle));
+    const differs = (s) => (model !== undefined && s.model !== model) || (effort !== undefined && s.effort !== effort) || (touchAc && (acText(s.autocompact) !== acText(acFor(s)) || idleOf(s.autocompact || {}) !== acFor(s).idle)) || (ultracode !== undefined && !!s.ultracode !== ultracode);
     const ids = pool.filter(differs).map((s) => s.id);
     for (const id of ids) {
       const s = pool.find((x) => x.id === id);
-      this.updateSettings(id, { model, effort, autocompact: touchAc ? acFor(s) : undefined, apply, log: false });
+      this.updateSettings(id, { model, effort, autocompact: touchAc ? acFor(s) : undefined, ultracode, apply, log: false });
     }
     if (ids.length) {
       const ac = autocompact ? normAc(autocompact) : null;
       const idleNew = idle ?? (autocompact && autocompact.idle);
-      const what = [model !== undefined && `모델 ${POLICY_LABEL[toMode || model]}`, effort !== undefined && `effort ${effort === 'auto' ? '자동' : effort}`, ac && `자동 압축 ${acText(ac)}`, idleNew && `쉴 때 압축 ${IDLE_TEXT[idleNew]}`].filter(Boolean).join(' · ');
+      const what = [model !== undefined && `모델 ${POLICY_LABEL[toMode || model]}`, effort !== undefined && `effort ${effort === 'auto' ? '자동' : effort}`, ac && `자동 압축 ${acText(ac)}`, idleNew && `쉴 때 압축 ${IDLE_TEXT[idleNew]}`, ultracode !== undefined && `Ultracode ${ultracode ? '켬' : '끔'}`].filter(Boolean).join(' · ');
       m.events.append({ kind: 'settings', action: `${group || '전체'} 설정`, text: `${what} · 세션 ${ids.length}개 · ${apply === 'now' ? '지금' : '쉴 때'}` });
       m.save();
     }
@@ -336,7 +338,7 @@ class SlotActions {
   /** newConversation: 그 폴더의 지난 대화를 잇지 않고 새 대화로 (다시 만든 작업 폴더 · SPEC 6.4) — 이미 떠 있는 claude 가 있으면 그것을 그대로 본다
    *  create: 새 폴더 (SPEC 12.5 · 사용자 승인 2026-11-25) — dir 은 이름만 · 워크스페이스 바로 아래에 빈 폴더를 만들고 넣는다 · 언제나 새 대화
    *    (같은 이름의 옛 폴더에서 한 대화가 남아 있어도 잇지 않는다) · 다른 값이 틀리면 폴더를 만들기 전에 거절한다 */
-  async add({ dir, title, position, model = 'auto', effort = 'auto', autocompact = { enabled: true, window: 'auto' }, launchNow = true, newConversation = false, create = false }) {
+  async add({ dir, title, position, model = 'auto', effort = 'auto', autocompact = { enabled: true, window: 'auto' }, ultracode = false, launchNow = true, newConversation = false, create = false }) {
     const m = this.m;
     const cfg = m.cfg;
     if (m.slots.length >= cfg.maxSlots) return { ok: false, status: 409, error: 'max' };
@@ -372,7 +374,7 @@ class SlotActions {
     const pos = Number.isInteger(position) ? Math.min(Math.max(position, 1), m.slots.length + 1) : m.slots.length + 1;
     const list = [...m.slots];
     // 바로 띄우지 않고 넣으면 꺼 둔 세션이다 — 켜기를 누를 때까지 재부팅 · 배치로도 뜨지 않는다 (SPEC 12.2 · 12.4)
-    list.splice(pos - 1, 0, newSlot({ id, title: t, dir, order: pos, model, effort, autocompact, parked: !launchNow }, m.now()));
+    list.splice(pos - 1, 0, newSlot({ id, title: t, dir, order: pos, model, effort, autocompact, ultracode: !!ultracode, parked: !launchNow }, m.now()));
     m.slots = saveSlots(cfg, list.map((s, i) => ({ ...s, order: i + 1 })));
     const dirAbs = normDir(path.join(cfg.workspace, dir));
     const already = readSessionFiles(cfg.claudeHome).entries.some((e) => e.entrypoint === 'cli' && normDir(e.cwd) === dirAbs && pidExists(e.pid));

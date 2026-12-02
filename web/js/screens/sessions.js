@@ -9,7 +9,7 @@ import { I, esc, tokens, cardHead } from '../fmt.js';
 import { evRow } from './log.js';
 import { phoneDash, pcDash, alertsCard } from './dash.js';
 import { detailCard } from './detail.js';
-import { slotLamp, stateWord, ctxGauge, ctxMeter, powerSwitch, modelLine, pendingModel, fixedTag, todayWork, gitLine } from './slot.js';
+import { slotLamp, stateWord, ctxGauge, ctxMeter, powerSwitch, modelLine, pendingModel, fixedTag, ucOn, todayWork, gitLine } from './slot.js';
 import { pcMenu, rowMenu, bulkButton, modelMenuBody, acMenuBody } from './menus.js';
 
 /** 상태별 수 (묶음을 보면 그 묶음만 · 서버 counts 와 같은 셈) */
@@ -57,7 +57,7 @@ function phoneHead() {
 }
 
 function sessionRow(v) {
-  return `<button type="button" class="srow${v.status === 'off' ? ' srow-off' : ''}" data-act="sheet" data-id="${esc(v.id)}">${slotLamp(v)}<span class="srow-a"><span class="srow-n"><span class="srow-t">${esc(v.title)}</span>${fixedTag(v)}</span>${ctxMeter(v)}</span><span class="srow-st">${stateWord(v)}</span></button>`;
+  return `<button type="button" class="srow${v.status === 'off' ? ' srow-off' : ''}" data-act="sheet" data-id="${esc(v.id)}">${slotLamp(v)}<span class="srow-a"><span class="srow-n"><span class="srow-t">${esc(v.title)}</span>${fixedTag(v)}${ucOn(v) ? '<span class="tg">Ultracode</span>' : ''}</span>${ctxMeter(v)}</span><span class="srow-st">${stateWord(v)}</span></button>`;
 }
 
 /* ───── PC: 세션 표 ───── */

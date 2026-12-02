@@ -1174,7 +1174,7 @@ label.set-row {
 .tbl.con-t tbody tr:last-child td {
   border-bottom: 0;
 }
-/* 열 너비: 값 칸은 내용에 맞춘 고정 폭 (이름 20자 · 「Fable 한도 12분」 · 「Sonnet 5.5 · xhigh」 + 태그 「고정」 · 막대 + 크기 · 「12시간 34분」) · git 이 남는 폭을 쓴다 */
+/* 열 너비: 값 칸은 내용에 맞춘 고정 폭 (이름 20자 · 「Fable 한도 12분」 · 「Sonnet 5.5 · xhigh · Ultracode」 + 태그 「고정」 · 막대 + 크기 · 「12시간 34분」) · git 이 남는 폭을 쓴다 */
 .con-t .c-n {
   width: 200px;
 }
@@ -1182,7 +1182,7 @@ label.set-row {
   width: 120px;
 }
 .con-t .c-md {
-  width: 196px;
+  width: 252px;
 }
 .con-t .c-cx {
   width: 122px;
@@ -1226,17 +1226,17 @@ label.set-row {
   vertical-align: middle;
 }
 /* 좁아지면 덜 급한 칸부터 숨긴다: 오늘 → git → 모델 → 문맥 (상세에는 늘 있다 · 값이 잘리기 전에 칸을 뺀다) */
-@container ses (max-width: 945px) {
+@container ses (max-width: 1001px) {
   .con-t .c-td {
     display: none;
   }
 }
-@container ses (max-width: 865px) {
+@container ses (max-width: 921px) {
   .con-t .c-git {
     display: none;
   }
 }
-@container ses (max-width: 725px) {
+@container ses (max-width: 781px) {
   .con-t .c-md {
     display: none;
   }

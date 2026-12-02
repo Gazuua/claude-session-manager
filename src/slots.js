@@ -23,8 +23,8 @@ const IDLE_COMPACT = ['on', '100k', 'off'];
 /** 자동 압축 값 다듬기: 켬/끔 · 기준 · 쉴 때 압축 (없으면 on) */
 const normAc = (ac = {}) => ({ enabled: ac.enabled !== false, window: ac.window || 'auto', idle: IDLE_COMPACT.includes(ac.idle) ? ac.idle : 'on' });
 
-function newSlot({ id, title, dir, order, protected: prot = false, model = 'auto', effort = 'auto', autocompact = { enabled: true, window: 'auto' }, parked = false }, now = Date.now()) {
-  return { id, title, dir, order, protected: !!prot, model, effort, autocompact: normAc(autocompact), ...(parked ? { parked: true } : {}), addedAt: new Date(now).toISOString() };
+function newSlot({ id, title, dir, order, protected: prot = false, model = 'auto', effort = 'auto', autocompact = { enabled: true, window: 'auto' }, ultracode = false, parked = false }, now = Date.now()) {
+  return { id, title, dir, order, protected: !!prot, model, effort, autocompact: normAc(autocompact), ...(ultracode ? { ultracode: true } : {}), ...(parked ? { parked: true } : {}), addedAt: new Date(now).toISOString() };
 }
 
 /** 꺼 둠을 켜거나 푼다 (새 레코드 · 풀면 키를 뺀다) */
@@ -51,6 +51,7 @@ function validateSlot(s, cfg) {
   if (!EFFORT_POLICIES.includes(s.effort)) p.push('effort');
   const ac = s.autocompact;
   if (!ac || typeof ac.enabled !== 'boolean' || !cfg.autocompactWindows.includes(ac.window) || (ac.idle !== undefined && !IDLE_COMPACT.includes(ac.idle))) p.push('autocompact');
+  if (s.ultracode !== undefined && typeof s.ultracode !== 'boolean') p.push('ultracode'); // Claude Code 의 Ultracode (없으면 꺼짐 · SPEC 6.7)
   return p;
 }
 

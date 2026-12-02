@@ -138,13 +138,14 @@ export function bulkButton(phone) {
 
 const opt = (id, field, value, name, on) => `<button type="button" class="mm-i${on ? ' on' : ''}" data-act="set" data-id="${esc(id)}" data-field="${field}" data-v="${value}"><span>${name}</span>${on ? I('check', 'chk') : ''}</button>`;
 
-/** 모델 · effort (표의 모델 칸) */
+/** 모델 · effort · Ultracode (표의 모델 칸) */
 export function modelMenuBody(v) {
   const auto = `자동 · ${esc((v.actual && v.model === 'auto' && v.actual.model) || modelName(v.target.model))}`;
   const eff = (v.actual && v.actual.effort) || v.target.effort;
   const models = MODELS.map((m) => opt(v.id, 'model', m, m === 'auto' ? auto : esc(policyName(m)), v.model === m)).join('');
   const efforts = EFFORTS.map((e) => opt(v.id, 'effort', e, e === 'auto' ? (eff ? `자동 · ${esc(eff)}` : '자동') : e, v.effort === e)).join('');
-  return `<div class="mm-h">모델</div>${models}<hr><div class="mm-h">effort</div>${efforts}`;
+  const uc = [['on', '켬'], ['off', '끔']].map(([k, n]) => opt(v.id, 'uc', k, n, (k === 'on') === !!v.ultracode)).join('');
+  return `<div class="mm-h">모델</div>${models}<hr><div class="mm-h">effort</div>${efforts}<hr><div class="mm-h">Ultracode</div>${uc}`;
 }
 
 /** 자동 압축 (표의 문맥 칸) */

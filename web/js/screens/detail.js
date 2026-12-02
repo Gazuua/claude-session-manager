@@ -1,8 +1,8 @@
 /* 세션 상세 (SPEC 14.2 · DESIGN 7): 줄에서 뺀 것이 여기 있다 — 폰은 줄을 누르면 아래 시트 · PC 는 고른 세션이 오른쪽 열
  *   머리 (등 · 이름 · 태그) · 상태 줄 · 값 (모델 · 문맥 · 자원 · 오늘 · git · 폴더) · 동작 (「전원」 스위치 + ⋯ 메뉴와 같은 줄)
- *   PC 는 설정(모델 · effort · 자동 압축)을 그 자리에서 고르고 · 그 세션의 로그를 아래에 */
+ *   PC 는 설정(모델 · effort · 자동 압축 · Ultracode)을 그 자리에서 고르고 · 그 세션의 로그를 아래에 */
 import { data, MODELS, EFFORTS, WINDOWS, WIN, modelName, policyName, can } from '../state.js';
-import { I, esc, tokens, size, pct1 } from '../fmt.js';
+import { I, esc, tokens, size, pct1, sw } from '../fmt.js';
 import { slotLamp, stateLine, tagsOf, powerSwitch, modelLine, pendingModel, fixedTag, ctxGauge, idleCompactText, todayParts, gitLine } from './slot.js';
 import { slotMenuGroups, menuBody } from './menus.js';
 import { evRow } from './log.js';
@@ -52,6 +52,9 @@ function acSelect(v) {
   return `<select class="sel${on}" data-field="ac" data-id="${esc(v.id)}" aria-label="${esc(v.title)} 자동 압축">${opts.map(([k, n]) => `<option value="${k}"${cur === k ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
 }
 
+/** Ultracode 스위치 (SPEC 6.7): 누르면 「쉴 때 · 지금」 팝업 (다른 칸과 같다) */
+const ucSwitch = (v) => sw(!!v.ultracode, `data-act="set" data-id="${esc(v.id)}" data-field="uc" data-v="${v.ultracode ? 'off' : 'on'}" aria-label="${esc(v.title)} Ultracode"`);
+
 /** 동작 단추 (⋯ 메뉴와 같은 것 · 같은 이름): 열기는 주 단추 · 위험한 것은 빨강 */
 function actionButtons(v) {
   const rows = slotMenuGroups(v).flatMap(([, list]) => list);
@@ -65,7 +68,7 @@ function actionButtons(v) {
 /** PC: 오른쪽 열의 상세 카드 */
 export function detailCard(v) {
   const edit = can();
-  const set = edit ? `<div class="dc-h">설정</div><div class="dc-set"><span>모델</span>${modelSelect(v)}<span>effort</span>${effortSelect(v)}<span>자동 압축</span>${acSelect(v)}</div>` : '';
+  const set = edit ? `<div class="dc-h">설정</div><div class="dc-set"><span>모델</span>${modelSelect(v)}<span>effort</span>${effortSelect(v)}<span>자동 압축</span>${acSelect(v)}<span>Ultracode</span>${ucSwitch(v)}</div>` : '';
   const power = powerSwitch(v);
   const acts = edit ? `${power ? `<label class="sw-l">${power}전원</label>` : ''}${actionButtons(v)}` : '';
   const log = data.slotLog && data.slotLog.id === v.id ? data.slotLog.events : [];

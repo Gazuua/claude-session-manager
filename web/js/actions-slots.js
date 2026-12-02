@@ -232,7 +232,7 @@ function titleFor(dir) {
 /** conv: 그 폴더에 지난 대화가 있음 → 「새 대화」 줄 (꺼 두면 지난 대화를 잇는다 · SPEC 6.4) */
 export function openAddDialog(dir, conv = false) {
   const n = data.status ? data.status.slots.length : 0;
-  openLayer({ kind: 'add', dir, conv, form: { title: titleFor(dir), position: n + 1, model: 'auto', effort: 'auto', ac: 'auto', idle: 'on', launchNow: true, newConv: false } }); // ac = 한 줄 고르기 값 (acOf) · idle = 쉴 때 압축
+  openLayer({ kind: 'add', dir, conv, form: { title: titleFor(dir), position: n + 1, model: 'auto', effort: 'auto', ac: 'auto', idle: 'on', uc: 'off', launchNow: true, newConv: false } }); // ac = 한 줄 고르기 값 (acOf) · idle = 쉴 때 압축 · uc = Ultracode
 }
 
 /** 새 폴더 (SPEC 12.5): 이름만 받아 폴더 화면에서 보고 있는 폴더 안에 만들고 세션으로 넣는다 — 언제나 새 대화 */
@@ -252,7 +252,7 @@ function saveNewFolder(L) {
     return;
   }
   const dir = L.parent ? `${L.parent}/${name}` : name;
-  act(postJson('api/slots', { create: true, dir, title: titleFor(dir), position: Number(f.position), model: f.model, effort: f.effort, autocompact: ac, launchNow: !!f.launchNow }), `새 폴더 · ${name}`, (r) => `새 폴더 안 함 · ${NEW_FOLDER_FAIL[r.body && r.body.error] || (r.body && r.body.error) || '실패'}`).then((r) => {
+  act(postJson('api/slots', { create: true, dir, title: titleFor(dir), position: Number(f.position), model: f.model, effort: f.effort, autocompact: ac, ultracode: f.uc === 'on', launchNow: !!f.launchNow }), `새 폴더 · ${name}`, (r) => `새 폴더 안 함 · ${NEW_FOLDER_FAIL[r.body && r.body.error] || (r.body && r.body.error) || '실패'}`).then((r) => {
     if (r.ok) data.folders = null;
   });
 }
@@ -265,7 +265,7 @@ export function saveAdd(L) {
     toast('탭 이름 · 영문 숫자 _ -');
     return;
   }
-  act(postJson('api/slots', { dir: L.dir, title: f.title, position: Number(f.position), model: f.model, effort: f.effort, autocompact: ac, launchNow: !!f.launchNow, newConversation: !!(L.conv && f.newConv) }), `추가 · ${f.title}`, `추가 실패 · ${f.title}`).then((r) => {
+  act(postJson('api/slots', { dir: L.dir, title: f.title, position: Number(f.position), model: f.model, effort: f.effort, autocompact: ac, ultracode: f.uc === 'on', launchNow: !!f.launchNow, newConversation: !!(L.conv && f.newConv) }), `추가 · ${f.title}`, `추가 실패 · ${f.title}`).then((r) => {
     if (r.ok) data.folders = null;
   });
 }

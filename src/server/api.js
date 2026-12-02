@@ -42,10 +42,11 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
       if (b.model !== undefined && !MODEL_POLICIES.includes(b.model)) return bad('model');
       if (b.effort !== undefined && !EFFORT_POLICIES.includes(b.effort)) return bad('effort');
       if (b.autocompact !== undefined && !validAc(b.autocompact)) return bad('autocompact');
+      if (b.ultracode !== undefined && typeof b.ultracode !== 'boolean') return bad('ultracode');
       if (b.apply !== undefined && b.apply !== 'idle' && b.apply !== 'now') return bad('apply');
       const v = monitor.viewById(id);
       if (b.apply === 'now' && v && v.busy && !needConfirm(b)) return bad('confirm', 428); // 작업 중 · 지금 끊김
-      return out(monitor.updateSlotSettings(id, { model: b.model, effort: b.effort, autocompact: b.autocompact, apply: b.apply || 'idle' }));
+      return out(monitor.updateSlotSettings(id, { model: b.model, effort: b.effort, autocompact: b.autocompact, ultracode: b.ultracode, apply: b.apply || 'idle' }));
     },
     restart: async ({ id, body: b }) => {
       if (!needConfirm(b)) return bad('confirm', 428);
@@ -235,10 +236,11 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
         if (b.model !== undefined && !MODEL_POLICIES.includes(b.model)) return bad('model');
         if (b.effort !== undefined && !EFFORT_POLICIES.includes(b.effort)) return bad('effort');
         if (b.autocompact !== undefined && !validAc(b.autocompact)) return bad('autocompact');
+        if (b.ultracode !== undefined && typeof b.ultracode !== 'boolean') return bad('ultracode');
         if (b.newConversation !== undefined && typeof b.newConversation !== 'boolean') return bad('newConversation');
         if (b.create !== undefined && typeof b.create !== 'boolean') return bad('create');
         // create: 새 폴더 (SPEC 12.5) — dir 은 상대 경로 (마지막 마디만 새로 · 그 위는 이미 있는 진짜 폴더 · 감시가 검사한다 · slots.js createFolder)
-        return out(await monitor.addSlot({ dir: b.dir, title: b.title, position: b.position, model: b.model, effort: b.effort, autocompact: b.autocompact, launchNow: b.launchNow !== false, newConversation: b.newConversation === true, create: b.create === true }));
+        return out(await monitor.addSlot({ dir: b.dir, title: b.title, position: b.position, model: b.model, effort: b.effort, autocompact: b.autocompact, ultracode: b.ultracode === true, launchNow: b.launchNow !== false, newConversation: b.newConversation === true, create: b.create === true }));
       }),
       // 폰 알림 (SPEC 14.8): 이 기기 켜기 · 끄기 · 시험 · 묶음 켜기/끄기 · 조용한 시간 — 모두 바로 (되돌리기 쉽다) · 값의 자세한 검사는 감시(engine/notify.js)가
       '/api/push': post(async ({ body: b }) => {
@@ -286,17 +288,18 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
         if (!Array.isArray(b.slots) || b.slots.length > cfg.maxSlots || !b.slots.every(isSlotId)) return bad('slots');
         return out(monitor.setGroup({ name: b.name, slots: b.slots, old: b.old ?? null }));
       }),
-      // 전체 설정 (SPEC 14.4 · 14.6): 준 칸만 바꾼다 (모델 · effort · 자동 압축 · 쉴 때 압축 idle) · 언제나 confirm 필요 (모든 세션이 다시 뜰 수 있다)
+      // 전체 설정 (SPEC 14.4 · 14.6): 준 칸만 바꾼다 (모델 · effort · 자동 압축 · 쉴 때 압축 idle · Ultracode) · 언제나 confirm 필요 (모든 세션이 다시 뜰 수 있다)
       '/api/slots/settings': post(async ({ body: b }) => {
         if (b.model !== undefined && !MODEL_POLICIES.includes(b.model)) return bad('model');
         if (b.effort !== undefined && !EFFORT_POLICIES.includes(b.effort)) return bad('effort');
         if (b.autocompact !== undefined && !validAc(b.autocompact)) return bad('autocompact');
         if (b.apply !== undefined && b.apply !== 'idle' && b.apply !== 'now') return bad('apply');
         if (b.idle !== undefined && !IDLE_COMPACT.includes(b.idle)) return bad('idle');
-        if (b.model === undefined && b.effort === undefined && b.autocompact === undefined && b.idle === undefined) return bad('empty');
+        if (b.ultracode !== undefined && typeof b.ultracode !== 'boolean') return bad('ultracode');
+        if (b.model === undefined && b.effort === undefined && b.autocompact === undefined && b.idle === undefined && b.ultracode === undefined) return bad('empty');
         if (groupOf(b) === false) return bad('group');
         if (!needConfirm(b)) return bad('confirm', 428);
-        return out(await monitor.updateAllSettings({ model: b.model, effort: b.effort, autocompact: b.autocompact, idle: b.idle, apply: b.apply || 'idle', group: groupOf(b) }));
+        return out(await monitor.updateAllSettings({ model: b.model, effort: b.effort, autocompact: b.autocompact, idle: b.idle, ultracode: b.ultracode, apply: b.apply || 'idle', group: groupOf(b) }));
       }),
       // 예전 「전체 모델」 (옛 화면이 남아 있을 때) — 모델만 · 쉴 때
       '/api/slots/model': post(async ({ body: b }) => {

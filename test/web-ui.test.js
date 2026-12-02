@@ -142,8 +142,8 @@ test('자동 · 고정이 보인다 (사용자 지적 2026-11-30 「뭐가 자�
   for (const f of files()) assert.ok(!/'수동'|>수동</.test(fs.readFileSync(f, 'utf8')), `${path.relative(WEB, f)}: 태그 「수동」`);
   // 모델 칸이 태그만큼 넓어졌다 — 좁아지면 값이 잘리기 전에 칸을 뺀다 (기준도 같이 옮겼다)
   const css = fs.readFileSync(path.join(WEB, '..', 'app.css'), 'utf8');
-  assert.match(css, /\.con-t \.c-md \{\s*width: 196px;/);
-  assert.match(css, /@container ses \(max-width: 725px\) \{\s*\.con-t \.c-md \{\s*display: none;/);
+  assert.match(css, /\.con-t \.c-md \{\s*width: 252px;/); // 「Sonnet 5.5 · xhigh · Ultracode」 + 「고정」 (SPEC 6.7)
+  assert.match(css, /@container ses \(max-width: 781px\) \{\s*\.con-t \.c-md \{\s*display: none;/);
   assert.match(css, /\.srow-n \.tg \{\s*flex: none;/);
 });
 

@@ -64,7 +64,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `claude/transcript-lines.js` | 기록 한 줄 → 작은 기록 → 요약 · 한도 판정 (값만 · **기록 형식이 바뀌면 고칠 곳**) |
 | `claude/transcripts.js` | 기록(jsonl) 따라 읽기: 처음엔 끝에서 거꾸로 · 그다음엔 새 줄만 (대화 내용은 안 읽음) · 버전마다 형식 점검 수 · 오늘 한 일 처음 세기 |
 | `claude/models.js` | 모델 이름표 (`FAMILY_LABEL` · 화면 이름 · 계열) |
-| `claude/launchspec.js` | 실행 사양(모델 · effort · 자동 압축) → claude 인자 · 로그 글자 |
+| `claude/launchspec.js` | 실행 사양(모델 · effort · 자동 압축 · Ultracode) → claude 인자 (`--settings` 하나로) · 로그 글자 |
 | `claude/launchplan.js` | 래퍼가 무엇을 실행할지 (이어서 · 새 대화 · 첫 입력) |
 | `claude/probe.js` | Fable 이 풀렸는지 확인 (`claude -p` · `data/probe/`) |
 | `claude/releases.js` | 최신 버전 확인 · `claude update` |

@@ -1,9 +1,10 @@
 # claude_session_manager 상세 기획사양
 
-- 버전: v0.69 (초안)
+- 버전: v0.70 (초안)
 - 작성: 2026-11-12, workspace 총괄 세션 · v0.4부터 구현 세션
 - 상태: 구현 세션이 검증하면서 고쳐 나가는 문서다. 근거 데이터는 `FINDINGS.md`에 있다.
 - 변경 이력
+  - v0.70 (2026-12-02 · 사용자 요청 「Ultracode 를 대시보드에서 켤 수 있게」): 세션 설정에 `Ultracode` (Claude Code 의 Ultracode — 실질적인 일마다 워크플로로 에이전트 여럿을 돌린다) · 그 세션에만 `--settings {"ultracode":true,"enableWorkflows":true}` · 바꾸면 적용 대기 (6.7 · 6.5)
   - v0.69 (2026-12-02 · 사용자 지적 「초기화권 써서 초기화했는데 주간 한도가 초기화 안된 것처럼 보여」): 초기화권은 초기화 시각을 그대로 둔 채 사용률을 내린다 — 사용량은 그 값을 가진 세션의 기록 시각으로 옛 값을 가른다 (statusline 이 `transcript_at` 을 같이 남김 · 없으면 100% 인 값만 뒤의 응답으로 다시 읽음) · 한도로 멈춘 세션은 그 뒤 5분 넘어 어느 세션이든 응답을 받았으면 풀린 것 (7.7 · 14.9)
   - v0.68 (2026-12-01 · 사용자 지적 「5시간 한도 걸리면 그건 그냥 다 걸린 거지 1개 세션에만 뜨면 이상하다 · 주간 한도나 Fable 한도도 마찬가지」): 한도는 계정의 일로 보인다 — 걸려 있는 한도마다 이상 구역에 한 줄 (`세션 한도 · 17분 남음 · 멈춘 세션 1`) · 그 한도로 멈춘 세션은 `멈춤` (빨강 아님) · 한도가 풀린 뒤 멈춰 있는 세션은 `재개` · 로그의 경고도 그 주기에 한 번 (7.7 · 14.2 · 18.1)
   - v0.67 (2026-12-01 · 사용자 요청 「집 PC 도 상시로」): 세션 탭으로 가기의 도우미는 늘 띄워 둔다 — 탭이 있는 동안 · 어느 모드나 (14.7 · 그전 v0.66 은 트레이가 알림 · 세션 목록을 가져갈 때만 띄우고 10분 쉬면 끝냈다)
@@ -170,6 +171,7 @@
   "model": "auto",
   "effort": "auto",
   "autocompact": { "enabled": true, "window": "auto" },
+  "ultracode": true,
   "addedAt": "2026-11-12T00:00:00Z"
 }
 ```
@@ -177,6 +179,7 @@
 - `effort`: `auto` | `low` | `medium` | `high` | `xhigh` | `max`
 - `autocompact.enabled`: `true` | `false`
 - `autocompact.window`: `auto` | `200k` | `500k` | `1m` (값 형식은 확인 필요, 6.3절)
+- `ultracode` (없거나 `true` · `false`): Claude Code 의 Ultracode (6.7) · 없으면 꺼짐
 - `dir`: 워크스페이스 기준 상대 경로 — `hyper_hq-wt2` · `company/svc/api` (마디는 `/` · 6단계까지 · 2026-11-26 전에는 바로 아래 폴더 이름만)
 - `group` (없거나 이름): 묶음 (12.7) — 글자 · 숫자로 시작 · 글자 숫자 띄어쓰기 `_` `-` · 20자까지 · `전체`는 안 됨. 풀면 키를 뺀다
 - `parked` (없거나 `true`): 꺼 둠 — 대시보드에서 끈 세션 · 바로 띄우지 않고 넣은 폴더. 켜기 전까지 데몬이 스스로 띄우지 않는다 (12.4). 풀면 키를 뺀다
@@ -281,6 +284,20 @@ Claude Code(2.1.332)에 이미 있는 기능을 세션마다 고른다 — 데�
 - **예정** (사용자 승인 2026-11-28): 곧 스스로 압축할 세션은 모델 줄 끝에 `압축 42분 뒤` (10분 안이면 강조색 · PC 표는 상태 칸 아래) — 압축 전에 돌아가 이어 갈지 고를 수 있게
   - 조건: `대기` · 마지막 응답이 1시간 캐시(기록 usage 의 `cache_creation.ephemeral_1h_input_tokens` — 캐시를 새로 쓴 응답에서 안 값을 이어 씀) · 그 세션이 뜰 때 받은 사양으로 자동 압축 · 쉴 때 압축 켜짐 · 문맥 ≥ 기준(20만 · 10만 · 손으로 띄운 탭은 20만) · 그 뒤 압축 없음
   - 시각 = 마지막 응답 + 54분 (1시간의 0.9 · 실제 두 번 53분 39초 · 53분 57초 · FINDINGS 10.46) · 2분 넘게 지나도 안 했으면(Claude Code 가 다른 이유로 안 함) 지운다
+
+### 6.7 Ultracode (사용자 요청 2026-12-02)
+Claude Code(2.1.334)에 이미 있는 모드를 세션마다 켠다 — 데몬이 따로 지시하지 않는다 (FINDINGS 10.67).
+- Claude Code 의 Ultracode: 켜진 세션의 모델은 실질적인 일마다 워크플로(에이전트 여럿 · 병렬 · 서로 검증)를 짜서 돌린다. 「토큰 비용은 제약이 아니다」가 그 지시라 사용량이 훨씬 빨리 찬다. 대화 · 아주 작은 일은 혼자 한다
+  - Claude Code 에서 켜는 길: 설정 키 `ultracode` (`--settings` 로도) · `/effort ultracode` · `claude --effort ultracode`. effort 와는 따로다 (「Effort stays …」) — 슬롯의 effort 는 그대로 둔다
+  - 동적 워크플로(`/config` 의 Dynamic workflows · 설정 키 `enableWorkflows`)가 켜져 있어야 돈다. 조직 정책이 막으면(`disableWorkflows`) 켜지지 않는다
+- 슬롯 설정 `ultracode` (true · false · 없으면 꺼짐): 켜면 그 세션에만 `--settings {"ultracode":true,"enableWorkflows":true}` — 동적 워크플로가 꺼진 PC 에서도 그 세션만 켠다. `~/.claude/settings.json` 은 건드리지 않는다
+  - `--settings` 는 하나로 합친다 (자동 압축 끔 · 쉴 때 압축 끔과 같이: `{"idleCompaction":false,"ultracode":true,"enableWorkflows":true}`)
+- 바꾸면 적용 대기 (6.5 · 쉴 때 · 지금) · 이 기능 전에 띄운 세션의 사양(값 없음)은 꺼짐과 같다고 본다 (배포만으로 다시 뜨지 않는다) · 탭에서 `/effort` 로 바꾼 것은 보지 않는다
+- 화면
+  - 세션 설정 · 폴더 추가 창: `Ultracode` 스위치 · 전체 설정 창: `그대로 · 켬 · 끔`
+  - PC: 상세의 설정에 스위치 · 표의 모델 칸 메뉴에 `Ultracode` (켬 · 끔) — 고르면 「쉴 때 · 지금」 팝업 (다른 칸과 같다)
+  - 보이는 곳: 모델 줄 끝 `Opus 5.5 · max · Ultracode` (떠 있으면 띄울 때의 것) · 폰 세션 줄에 태그 `Ultracode` · 바꿔 두었으면 다시 뜬 뒤의 모습을 강조색으로 (`→ Opus 5.5 · max · Ultracode`)
+- 로그: `설정 · Ultracode 켬 · 쉴 때` · 다시 띄울 때 `Opus · max · Ultracode · 이어서 진행`
 
 ## 7. 모드 상태 머신
 
@@ -819,10 +836,10 @@ wt1 ~ wt4 처럼 같이 움직이는 세션을 묶어 한꺼번에 다룬다. �
   - 계기판: 한 줄 — 모드 · 상태 · `복귀 2026-11-14 (토) 13:00` · `자동 전환` 스위치 · 모델 고르기(세그먼트 `Fable` · `Opus` · `Sonnet`) / 게이지 넷 (아래 줄에 남은 시간 · 메모리 쓰는 양 `11 / 16GB` · 사용량 칸에 올리면 초기화 시각)
   - 이상: 폰과 같은 줄 — 넓으니 무엇을 더 적는다 (`응답 없음` · 답 대기의 이유 · 로그인이 끝나는 시각 · 장애의 이유) · `멈춘 듯`에 `재시작` · `복귀 시각 지남`에 `Fable 복귀`
   - 세션 표: 세션마다 한 줄 — 세션(등 + 이름) · 상태 · 모델(모델을 따로 정한 세션은 끝에 태그 `고정`) · 문맥(막대 + 지금 크기) · git · 오늘(일한 시간만 — 커밋 · 압축 수는 상세) · 전원(스위치) · `⋯`. 표가 좁아지면 오늘 → git → 모델 → 문맥 순으로 칸을 숨긴다 (값이 잘리기 전에 칸을 뺀다 · 상세에는 늘 있다)
-    - 모델 · 문맥 칸은 평소 글자다 — 누르면 펼침 메뉴에서 고른다 (모델 칸 = 모델 · effort / 문맥 칸 = 자동 압축 · 고른 것에 ✓). 고르면 작은 팝업으로 `쉴 때` / `지금`을 묻는다. 바꿔 둔 모델은 강조색 글자로 보이고 상태가 `적용 대기`가 된다 (그전에는 줄마다 고르기 칸 셋이 늘 떠 있었다). 줄에 올리거나 고른 줄에서는 이 두 칸에 테두리가 보인다 (누를 수 있다는 표시)
+    - 모델 · 문맥 칸은 평소 글자다 — 누르면 펼침 메뉴에서 고른다 (모델 칸 = 모델 · effort · Ultracode / 문맥 칸 = 자동 압축 · 고른 것에 ✓). 고르면 작은 팝업으로 `쉴 때` / `지금`을 묻는다. 바꿔 둔 모델은 강조색 글자로 보이고 상태가 `적용 대기`가 된다 (그전에는 줄마다 고르기 칸 셋이 늘 떠 있었다). 줄에 올리거나 고른 줄에서는 이 두 칸에 테두리가 보인다 (누를 수 있다는 표시)
     - 줄을 누르면 그 세션을 고른다 (다시 누르면 풀림) · `↑` `↓` 고르기 · `Enter` 열기(Remote Control) · `Esc` 풀기
     - `⋯`: 폰 상세의 동작 줄과 같은 묶음 (작업 · 세션 · 빼기) — `설정` 줄은 없다 (표 · 상세에서 바로 고른다)
-  - 오른쪽 열의 상세: 머리(등 · 이름 · 태그 · 닫기) · 상태 줄 · 값(폰과 같은 것 + 폴더) · 설정(고르기 칸 셋 — 바꿔서 적용 대기인 칸은 강조색) · 동작(`전원` 스위치 + 단추 — `⋯`와 같은 것 · `열기`가 주 단추) · 그 세션의 로그 4개 (`GET /api/events?slot=`)
+  - 오른쪽 열의 상세: 머리(등 · 이름 · 태그 · 닫기) · 상태 줄 · 값(폰과 같은 것 + 폴더) · 설정(고르기 칸 셋 — 바꿔서 적용 대기인 칸은 강조색 · `Ultracode` 스위치 · 6.7) · 동작(`전원` 스위치 + 단추 — `⋯`와 같은 것 · `열기`가 주 단추) · 그 세션의 로그 4개 (`GET /api/events?slot=`)
   - 본문이 1,280px 보다 좁으면 오른쪽 열이 없다: 상세는 겹쳐 뜨는 패널 · 로그는 표 아래
   - 세션 카드 머리 `전체` = 펼침 메뉴 (폰의 아래 시트와 같은 줄 · 14.2) · `추가` = 폴더 화면으로
 - 설정 화면: 왼쪽에 항목 목록(300px · 폰 첫 화면과 같은 줄 · 고른 항목에 표시) · 오른쪽에 그 항목의 내용 카드 (묶음 머리 · 줄) — 폰에서 한 단계 아래에 둔 것이 PC 에서는 옆에 있다 (14.2 설정)
@@ -883,10 +900,10 @@ wt1 ~ wt4 처럼 같이 움직이는 세션을 묶어 한꺼번에 다룬다. �
 | POST | `/api/slots/off` | 전체 끄기 `{confirm: true, group?}` → 같은 모양 — 보호 슬롯 · 기존 탭 · 이미 꺼 둔 것은 빼고 (12.4) |
 | POST | `/api/slots/restart` | 전체 재시작 `{confirm: true, when?: "idle"\|"now", group?}` → `{ok, queued: [슬롯 id], waiting: [쉴 때를 기다리는 슬롯 id]}` — 떠 있는 관리 세션 모두 · `when`은 작업 중인 세션에만 쓰인다 (기본 `idle`) · 대상이 없으면 409 `none` (8) |
 | POST | `/api/slots/compact` | 전체 압축 `{confirm: true, when?: "idle"\|"now", group?}` → `{ok, queued: [슬롯 id], waiting: [쉴 때를 기다리는 슬롯 id]}` — 떠 있는 관리 세션 모두에 지금 압축 (압축 중 · 한도로 멈춘 세션은 빼고) · `compactEnabled`가 꺼져 있으면 404 · 대상이 없으면 409 `none` (8.1) |
-| POST | `/api/slots/settings` | 전체 설정 `{model?, effort?, autocompact?, apply?: "idle"\|"now", group?, confirm: true}` → `{ok, changed: [슬롯 id], mode?}` — 준 칸만 바꾼다 (하나도 없으면 400 `empty`) · 바뀐 슬롯만 (14.4). 모든 세션이 대상이고 `model`이 `fable` · `opus` · `sonnet`이면 슬롯은 `자동`으로 두고 모드를 바꾼다 (`mode` = 바뀐 뒤의 모드 · 7.2) — Fable 이 막혀 있으면 409 `fable` (`probe`: `blocked` · `unknown`) |
+| POST | `/api/slots/settings` | 전체 설정 `{model?, effort?, autocompact?, idle?, ultracode?, apply?: "idle"\|"now", group?, confirm: true}` → `{ok, changed: [슬롯 id], mode?}` — 준 칸만 바꾼다 (하나도 없으면 400 `empty`) · 바뀐 슬롯만 (14.4). 모든 세션이 대상이고 `model`이 `fable` · `opus` · `sonnet`이면 슬롯은 `자동`으로 두고 모드를 바꾼다 (`mode` = 바뀐 뒤의 모드 · 7.2) — Fable 이 막혀 있으면 409 `fable` (`probe`: `blocked` · `unknown`) |
 | POST | `/api/slots/model` | 예전 전체 모델 `{model, confirm: true}` — 옛 화면이 남아 있을 때만 (모델만 · 쉴 때 · `/api/slots/settings`와 같다) |
-| POST | `/api/slots` | 슬롯 추가 `{dir, title, position, model, effort, autocompact, launchNow, newConversation?, create?}` (`newConversation: true` = 지난 대화를 잇지 않음 · 12.2 · `create: true` = 새 폴더 — `dir`은 이름만 · 이름이 틀리면 400 `name` · 이미 있으면 409 `exists` · 12.5) |
-| POST | `/api/slots/:id/settings` | 슬롯 설정 변경 `{model, effort, autocompact, apply: "idle"\|"now", confirm?}`. `now`이고 작업 중이면 `confirm: true` 필수 |
+| POST | `/api/slots` | 슬롯 추가 `{dir, title, position, model, effort, autocompact, ultracode?, launchNow, newConversation?, create?}` (`newConversation: true` = 지난 대화를 잇지 않음 · 12.2 · `create: true` = 새 폴더 — `dir`은 이름만 · 이름이 틀리면 400 `name` · 이미 있으면 409 `exists` · 12.5) |
+| POST | `/api/slots/:id/settings` | 슬롯 설정 변경 `{model, effort, autocompact, ultracode?, apply: "idle"\|"now", confirm?}` (`ultracode` 는 true · false · 6.7). `now`이고 작업 중이면 `confirm: true` 필수 |
 | POST | `/api/slots/:id/restart` | `{now?: bool, confirm: true}` |
 | POST | `/api/slots/:id/on` | 켜기 `{newConversation?: bool, confirm?}` — 새 대화로는 `confirm: true` 필수 · 이미 떠 있음 · 탭 닫는 중이면 409 · 켜는 중이면 `{ok, already}` (12.4) |
 | POST | `/api/slots/:id/off` | 끄기 · 꺼 두기 `{confirm: true}` → `{ok, stopped}` — 보호 슬롯 403 · 기존 탭 · 대상 확인 실패 409 (12.4) |

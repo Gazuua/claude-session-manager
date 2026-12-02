@@ -66,18 +66,22 @@ export function tagsOf(v) {
     .join('');
 }
 
-/** 실제 모델 · effort (기록이 없으면 띄울 모델 — 버전까지 · state.js modelName) */
+/** Ultracode 가 지금 도는가 (SPEC 6.7): 떠 있으면 데몬이 띄울 때 넘긴 것 (데몬이 안 띄운 claude — 기존 탭 · 손으로 띄움 — 는 모른다 → 아니다) · 안 떠 있으면 띄울 것 */
+export const ucOn = (v) => (v.running ? !!(v.launched && v.launched.ultracode) : !!v.target.ultracode);
+
+/** 실제 모델 · effort (기록이 없으면 띄울 모델 — 버전까지 · state.js modelName) · Ultracode */
 export function modelLine(v) {
   const a = v.actual;
   const eff = (a && a.effort) || v.target.effort;
-  return `${esc(a && a.model ? a.model : modelName(v.target.model))}${eff ? ` · ${esc(eff)}` : ''}`;
+  return `${esc(a && a.model ? a.model : modelName(v.target.model))}${eff ? ` · ${esc(eff)}` : ''}${ucOn(v) ? ' · Ultracode' : ''}`;
 }
 
-/** 바꿔 둔 모델 · effort (다시 뜰 때 적용 — 적용 대기) → 「Sonnet · high」 · 같으면 '' */
+/** 바꿔 둔 모델 · effort · Ultracode (다시 뜰 때 적용 — 적용 대기) → 다시 뜬 뒤의 모습 그대로 「Sonnet · high」 · 「Opus 5.5 · max · Ultracode」 · 같으면 '' */
 export function pendingModel(v) {
   const l = v.launched;
-  if (!l || !v.running || (l.model === v.target.model && (l.effort || null) === (v.target.effort || null))) return '';
-  return `${esc(modelName(v.target.model))}${v.target.effort ? ` · ${esc(v.target.effort)}` : ''}`;
+  const t = v.target;
+  if (!l || !v.running || (l.model === t.model && (l.effort || null) === (t.effort || null) && !!l.ultracode === !!t.ultracode)) return '';
+  return `${esc(modelName(t.model))}${t.effort ? ` · ${esc(t.effort)}` : ''}${t.ultracode ? ' · Ultracode' : ''}`;
 }
 
 /** 실제 모델 · effort · 문맥 · 쉴 때 압축 예정 (설정 창의 지금 상태 줄) */

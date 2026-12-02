@@ -818,6 +818,19 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
   - 전환 전 압축이 쉴 때를 기다리는 사이에 탭에서 손으로 `/compact`: 압축 한 번(51k → 10k) · 전환 전 압축 로그 없이 쉰 지 45초에 전환
   - 방금 압축한 세션의 모델을 바꿈(지금): 먼저 압축하지 않고 1.3초에 새 모델로 뜸
 
+### 10.67 Ultracode 는 설정 키 하나로 켜진다 — `--settings` 로 세션마다 (2026-12-02 · Claude Code 2.1.334 · 사용자 요청)
+- 요청: 병렬로 할 수 있는 일을 최대한 병렬로 하게 하는 모드 → 따로 만들지 않고 Claude Code 의 Ultracode 를 대시보드에서 켜기로 (사용자: 「ultracode 를 켜는 것만으로도 …」 → 「상관없어 · Ultracode 를 대시보드에서 켤 수 있게만」)
+- Ultracode (실행 파일의 문구로 확인): 켜지면 모델에게 「실질적인 일마다 워크플로를 짜서 돌려라 · 가장 철저하고 맞는 답 · 토큰 비용은 제약이 아니다 · 대화나 아주 작은 일만 혼자」. 워크플로 = 에이전트 여럿을 병렬로 · 서로 검증
+  - 켜는 길: 설정 키 `ultracode` · `/effort ultracode` · `--effort ultracode` — 요청됐는지는 「설정 키 또는 effort 가 ultracode」 · 실제로 켜지는지는 「동적 워크플로가 켜져 있고 그 모델이 된다」
+  - effort 와 따로다: `/effort` 의 문구가 「Ultracode on (this session only) … Effort stays …」 → 슬롯의 effort(max)를 그대로 두고 설정 키로 켠다
+  - 동적 워크플로: `/config` 의 Dynamic workflows = 설정 키 `enableWorkflows` (기본값은 요금제 · 계정마다) · 관리 설정 `disableWorkflows` 면 못 켠다
+- 실제로 해 봄 (`data/probe` 에서 `claude -p --no-session-persistence` · Opus · effort low · 질문에 「ultracode」 글자를 넣지 않음 — 그 글자가 프롬프트에 있으면 키워드로 켜진다):
+  - `--settings {"ultracode":true}` → 모델이 보는 켜진 모드 「bypass permissions, ultracode」 · 없으면 「bypass permissions」
+  - `--settings {"ultracode":true,"enableWorkflows":false}` → Ultracode 도 워크플로 도구도 없다 → `--settings` 의 `enableWorkflows` 가 먹는다 = 켤 때 같이 넘기면 동적 워크플로가 꺼진 PC 에서도 그 세션만 켜진다
+  - 데몬은 이미 `--settings` 를 쓴다 (자동 압축 끔 · 쉴 때 압축 끔) → 여럿이면 하나로 합친다 (같은 옵션을 두 번 주면 하나만 먹을 수 있다 — 따로 재 보지는 않았다)
+- 고침 (SPEC 6.7): 슬롯 설정 `ultracode` · 세션 설정 · 전체 설정 · 폴더 추가 · PC 상세 · 표의 모델 칸 메뉴 · 모델 줄과 폰 세션 줄의 표시 · 바꾸면 적용 대기
+- 못 본 것: Fable · Sonnet 에서 켜지는지 (Claude Code 는 모델마다 「isn't available on …」을 낸다 — 이날 Fable 은 한도 · Opus 만 봤다) · 다른 PC 의 동적 워크플로 기본값 · 실제 세션(탭)에서 켠 모습 (확인은 `-p` 한 번씩)
+
 ### 10.66 초기화권을 써도 주간 한도가 그대로 — 초기화권은 초기화 시각을 그대로 둔 채 내린다 (2026-12-02 · 사용자 지적 · 다른 PC)
 - 지적: 「회사 pc 초기화권 써서 초기화했는데 주간 한도가 초기화 안된 것처럼 보여」 (그 PC 의 화면은 못 봤다 — 아래는 코드와 Claude Code 로 확인한 것)
 - 초기화권이 하는 일 (Claude Code 2.1.334 실행 파일의 문구 · 서버 쪽 동작은 못 봤다): 종류 넷 — 5시간 · 주간 · Fable · 전부. 「Refills your {limits} now · … · your weekly reset day stays {week}」 · Fable 것은 「what Fable used is back in your weekly limit」 → **주간 초기화 시각(`resets_at`)은 그대로이고 사용률만 내려간다**

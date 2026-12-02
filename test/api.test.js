@@ -111,6 +111,7 @@ test('값 검사: 정해진 목록 밖은 거부 · 압축은 꺼져 있으면 �
   assert.equal((await call('/api/slots/a/settings', { effort: 'ultra' })).status, 400);
   assert.equal((await call('/api/slots/a/settings', { autocompact: { enabled: true, window: '300k' } })).status, 400);
   assert.equal((await call('/api/slots/a/settings', { apply: 'later' })).status, 400);
+  assert.equal((await call('/api/slots/a/settings', { ultracode: 1 })).status, 400);
   for (const target of ['auto', 'haiku', 'gpt', '', 7, null]) assert.equal((await call('/api/mode', { target, confirm: true })).status, 400, `모드 ${target}`);
   assert.equal((await call('/api/settings', { fallbackModel: 5 })).status, 400);
   assert.equal((await call('/api/slots', { dir: 'x', title: 'bad title!' })).status, 400);
@@ -225,9 +226,13 @@ test('전체 설정 (SPEC 14.4 · 14.6): 준 칸만 넘긴다 · 칸이 하나�
   assert.equal((await call('/api/slots/settings', { effort: 'max', apply: 'later', confirm: true })).status, 400);
   assert.deepEqual(got, [], '거절된 것은 감시까지 가지 않는다');
   assert.deepEqual((await call('/api/slots/settings', { effort: 'max', confirm: true })).body, { ok: true, changed: ['a'] });
-  assert.deepEqual(got.at(-1), { model: undefined, effort: 'max', autocompact: undefined, idle: undefined, apply: 'idle', group: undefined });
+  assert.deepEqual(got.at(-1), { model: undefined, effort: 'max', autocompact: undefined, idle: undefined, ultracode: undefined, apply: 'idle', group: undefined });
   await call('/api/slots/settings', { model: 'opus', effort: 'auto', autocompact: { enabled: false, window: 'auto' }, apply: 'now', confirm: true });
-  assert.deepEqual(got.at(-1), { model: 'opus', effort: 'auto', autocompact: { enabled: false, window: 'auto' }, idle: undefined, apply: 'now', group: undefined });
+  assert.deepEqual(got.at(-1), { model: 'opus', effort: 'auto', autocompact: { enabled: false, window: 'auto' }, idle: undefined, ultracode: undefined, apply: 'now', group: undefined });
+  // Ultracode (SPEC 6.7): 켬 · 끔만 · 그 칸 하나만 줘도 된다
+  assert.equal((await call('/api/slots/settings', { ultracode: 'on', confirm: true })).status, 400);
+  await call('/api/slots/settings', { ultracode: true, confirm: true });
+  assert.equal(got.at(-1).ultracode, true);
   await call('/api/slots/settings', { effort: 'max', group: 'hyper', confirm: true });
   assert.equal(got.at(-1).group, 'hyper', '묶음 하나만 (SPEC 12.7)');
   assert.equal((await call('/api/slots/settings', { effort: 'max', group: 3, confirm: true })).status, 400);

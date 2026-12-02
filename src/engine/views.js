@@ -96,6 +96,7 @@ function slotView({ slot, ent = null, live = null, cur = null, summary = null, w
     model: slot.model,
     effort: slot.effort,
     autocompact: slot.autocompact,
+    ultracode: !!slot.ultracode, // Claude Code 의 Ultracode (SPEC 6.7)
     group: slot.group || null, // 묶음 (SPEC 12.7)
     running,
     wrapper,
@@ -116,8 +117,8 @@ function slotView({ slot, ent = null, live = null, cur = null, summary = null, w
     actual: actualOf(cur, st, wrapper, manual, names),
     ctxMax: ctxMaxOf(wrapper && st.launchedSpec ? st.launchedSpec.autocompact : running ? null : spec.autocompact), // 문맥 막대의 100%
     stopped: stopped ? { fable: stopped.fable, t: stopped.t, kind: limitKind(stopped), resetsAt: stopped.resetsAt || null } : null, // 한도로 멈춤 — 어느 한도 · 언제 풀리나 (lib/limits.js)
-    target: { model: spec.modelKey, effort: spec.effort, autocompact: spec.autocompact },
-    launched: st.launchedSpec ? { model: st.launchedSpec.modelKey, effort: st.launchedSpec.effort, autocompact: st.launchedSpec.autocompact } : null,
+    target: { model: spec.modelKey, effort: spec.effort, autocompact: spec.autocompact, ultracode: spec.ultracode },
+    launched: st.launchedSpec ? { model: st.launchedSpec.modelKey, effort: st.launchedSpec.effort, autocompact: st.launchedSpec.autocompact, ultracode: !!st.launchedSpec.ultracode } : null,
     pending,
     queued,
     manual,
