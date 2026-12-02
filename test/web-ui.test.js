@@ -77,14 +77,21 @@ test('위험한 확인 창은 첫 포커스가 취소 (2026-12-02 리뷰 — Ent
   assert.equal((layerHtml(L).match(/data-autofocus/g) || []).length, 1, '첫 포커스는 하나');
 });
 
-test('토스트는 모든 막(창 · 시트 · 팝업 · 편집 창) 위 (2026-12-02 리뷰 — 실패 토스트가 열린 창의 막 밑에 깔렸다)', () => {
+/** CSS 에서 그 선택자(쉼표로 묶인 것도)의 z-index 값들 — 차례대로 (뒤의 것이 이긴다) */
+const zOf = (text, sel) => [...text.matchAll(new RegExp(`(?:^|\\n)[^{}\\n]*${sel.replace('.', '\\.')}\\s*\\{[^}]*?z-index:\\s*(\\d+)`, 'g'))].map((m) => Number(m[1]));
+
+test('토스트는 모든 막(창 · 시트 · 팝업 · 편집 창) 위 (2026-12-02 리뷰 — 실패 토스트가 열린 창의 막 밑에 깔렸다) · 덮어쓰기는 app.css 에 (base.css 는 원본 그대로 · 2차 리뷰)', () => {
   const all = css('base.css') + css('app.css');
-  const z = (sel) => [...all.matchAll(new RegExp(`(?:^|\\n)[^{}\\n]*${sel.replace('.', '\\.')}\\s*\\{[^}]*?z-index:\\s*(\\d+)`, 'g'))].map((m) => Number(m[1]));
-  const toast = z('.toast');
-  assert.equal(toast.length, 1);
-  const layers = ['.modal-bg', '.sheet-bg', '.pop-bg', '.edm-bg'].flatMap(z);
+  const toast = zOf(all, '.toast');
+  const layers = ['.modal-bg', '.sheet-bg', '.pop-bg', '.edm-bg'].flatMap((s) => zOf(all, s));
   assert.ok(layers.length >= 4, `막의 z-index ${layers}`);
-  assert.ok(toast[0] > Math.max(...layers), `토스트 ${toast[0]} ≤ 막 ${Math.max(...layers)}`);
+  assert.ok(toast.at(-1) > Math.max(...layers), `토스트 ${toast.at(-1)} ≤ 막 ${Math.max(...layers)}`);
+  // base.css 는 hyper_hq 원본을 그대로 옮긴 것 (머리 주석 · DESIGN 1) — 이 프로젝트만의 값은 app.css 가 덮는다 (같은 무게 · 뒤에 읽힌다)
+  assert.deepEqual(zOf(css('base.css'), '.toast'), [60], 'base.css 의 토스트는 원본 값 그대로');
+  assert.deepEqual(zOf(css('app.css'), '.toast'), [toast.at(-1)]);
+  assert.match(css('app.css'), /\n\.sheet:focus \{\s*outline: none;/, '시트의 포커스 테두리는 app.css 에서');
+  assert.ok(!/\.sheet:focus/.test(css('base.css')), 'base.css 에 원본에 없는 규칙');
+  assert.ok(!/2026-12|리뷰/.test(css('base.css')), 'base.css 를 이 프로젝트에서 고쳤다 — app.css 에 덮어쓰기로');
 });
 
 test('창에는 이름 · 시트도 열면 포커스 · 고른 값은 aria-pressed (2026-12-02 리뷰 — 낭독기가 「대화 상자」라고만 읽고 · 시트에서 Tab 이 뒤 화면을 돌았다)', async () => {
