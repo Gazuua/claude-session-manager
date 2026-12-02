@@ -749,6 +749,26 @@ label.set-row {
 .pg.old .pg-p {
   color: var(--ink3);
 }
+/* 끊김 (frame.js #scr.stale · 상태를 못 읽음): 본문은 마지막으로 읽은 값 — 위와 같은 정도로 흐리게 (등 · 게이지 · 상태 글자의 색을 뺀다)
+ * 단추는 그대로 둔다 (다시 붙는 순간 깜빡이지 않게 · 누르면 실패 글자 · 「열기」는 데몬 없이도 된다 — frame.js updateTop) */
+#scr.stale .gg,
+#scr.stale .lamp,
+#scr.stale .st-run::before,
+#scr.stale .st-ask::before {
+  opacity: 0.45;
+}
+#scr.stale .st-run,
+#scr.stale .st-pend,
+#scr.stale .st-bad,
+#scr.stale .st-ask,
+#scr.stale .w-run,
+#scr.stale .w-ask,
+#scr.stale .w-pend,
+#scr.stale .w-bad,
+#scr.stale .p-warn,
+#scr.stale .p-bad {
+  color: var(--ink3);
+}
 
 /* ───── 이상 (있을 때만): 한 줄에 하나 · 점 · 이름 · 무엇 · 할 일 하나 ───── */
 .alist {

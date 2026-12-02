@@ -94,6 +94,23 @@ test('토스트는 모든 막(창 · 시트 · 팝업 · 편집 창) 위 (2026-1
   assert.ok(!/2026-12|리뷰/.test(css('base.css')), 'base.css 를 이 프로젝트에서 고쳤다 — app.css 에 덮어쓰기로');
 });
 
+test('끊기면 본문을 흐리게 (frame.js #scr.stale · 2차 리뷰 — 클래스만 붙고 화면에 안 보였다): 오래된 값과 같은 정도 · 단추는 그대로', () => {
+  const app = css('app.css');
+  const rules = [...app.matchAll(/(?:^|\n)([^{}]*#scr\.stale[^{}]*)\{([^}]*)\}/g)];
+  assert.ok(rules.length, '#scr.stale 규칙이 없다');
+  const old = /\.gc\.old \.gg,\s*\.pg\.old \.gg \{\s*opacity: ([\d.]+);/.exec(app)[1];
+  const shapes = rules.find(([, sel]) => /\.gg\b/.test(sel) && /\.lamp\b/.test(sel));
+  assert.ok(shapes, '등 · 게이지');
+  assert.ok(shapes[2].includes(`opacity: ${old};`), '오래된 값과 같은 흐림');
+  const words = rules.find(([, sel]) => /\.st-bad\b/.test(sel) && /\.w-ask\b/.test(sel));
+  assert.ok(words && /color: var\(--ink\d\);/.test(words[2]), '상태 글자는 토큰 색으로');
+  for (const [, sel, body] of rules) {
+    assert.ok(!/display:\s*none|visibility|pointer-events/.test(body), `${sel.trim()}: 끊겨도 단추는 그대로 (frame.js — 다시 붙는 순간 깜빡이지 않게)`);
+    assert.ok(!/(^|[\s,])(\.btn|button|\.ic|\.tgl)\b/.test(sel), `${sel.trim()}: 단추를 흐리게 — 단추는 그대로`);
+  }
+  assert.match(read('frame.js'), /scr\.classList\.toggle\('stale', off && !!data\.status\)/);
+});
+
 test('창에는 이름 · 시트도 열면 포커스 · 고른 값은 aria-pressed (2026-12-02 리뷰 — 낭독기가 「대화 상자」라고만 읽고 · 시트에서 Tab 이 뒤 화면을 돌았다)', async () => {
   const { layerHtml } = await web('dialogs.js');
   const { ALL } = await web('screens/menus.js');
