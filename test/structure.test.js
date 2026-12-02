@@ -7,7 +7,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
-const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : e.name.endsWith('.js') ? [path.join(d, e.name)] : []));
+const walkExt = (d, ext) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walkExt(path.join(d, e.name), ext) : ext.some((x) => e.name.endsWith(x)) ? [path.join(d, e.name)] : []));
+const walk = (d) => walkExt(d, ['.js']);
 const files = [...walk(path.join(ROOT, 'src')), ...walk(path.join(ROOT, 'bin'))];
 const rel = (f) => path.relative(ROOT, f).split(path.sep).join('/');
 const code = (f) =>
@@ -35,6 +36,12 @@ const ALLOW = {
   bin: null,
 };
 const MAX_LINES = 500; // 넘으면 나눌 때다 (monitor.js 가 960줄까지 커졌던 것)
+// 글자 수도 본다 — 줄을 합쳐 500줄 아래로 넣지 않게 (리뷰 2026-12-02 · tests-docs#5 · monitor.js 가 499줄에 180자 넘는 줄 11개로 머물렀다)
+//   500줄 × 64자: src · bin · web/js 의 한 줄 평균 45자 · 가장 빽빽한 큰 파일(slot-actions.js 486줄)이 60자 → 보통 줄로 500줄을 채운 크기
+//   그때 가장 큰 것 slot-actions.js 29,101자 (다른 갈래가 src · web 을 고치는 중이라 여유를 둔다)
+const MAX_CHARS = 32_000;
+// 크기는 PowerShell · C# 도 (bin 의 .ps1 · .cs — 트레이가 1,473줄까지 커졌던 것 · 시험 밖이었다) · 의존 검사는 .js 만
+const sized = [...files, ...walkExt(path.join(ROOT, 'bin'), ['.ps1', '.cs']), ...walk(path.join(ROOT, 'web', 'js'))];
 
 const deps = (f) =>
   [...code(f).matchAll(/require\('(\.{1,2}\/[^']+)'\)/g)]
@@ -70,10 +77,13 @@ test('require 고리가 없다', () => {
   for (const f of files) visit(f, []);
 });
 
-test(`파일 하나는 ${MAX_LINES}줄까지`, () => {
-  for (const f of files) {
-    const n = fs.readFileSync(f, 'utf8').split('\n').length;
+test(`파일 하나는 ${MAX_LINES}줄 · ${MAX_CHARS.toLocaleString('en')}자까지 (src · bin · web/js — .ps1 · .cs 도)`, () => {
+  assert.ok(sized.some((f) => f.endsWith('.ps1')) && sized.some((f) => f.endsWith('.cs')) && sized.some((f) => rel(f).startsWith('web/js/')), '세 곳 모두 본다');
+  for (const f of sized) {
+    const s = fs.readFileSync(f, 'utf8');
+    const n = s.split('\n').length;
     assert.ok(n <= MAX_LINES, `${rel(f)}: ${n}줄 — 나눌 때다`);
+    assert.ok(s.length <= MAX_CHARS, `${rel(f)}: ${s.length}자 — 줄을 합치지 말고 나눌 때다`);
   }
 });
 
@@ -98,7 +108,7 @@ const WEBJS = path.join(ROOT, 'web', 'js');
 const webFiles = walk(WEBJS);
 const webDeps = (f) => [...fs.readFileSync(f, 'utf8').matchAll(/^\s*(?:import|export)\s[^'"]*?from\s+['"](\.{1,2}\/[^'"]+)['"]/gm)].map((m) => path.resolve(path.dirname(f), m[1]));
 
-test('화면 모듈: import 고리가 없다 · 파일 하나 500줄까지', () => {
+test('화면 모듈: import 고리가 없다 (크기는 위 시험)', () => {
   assert.ok(webFiles.length >= 10);
   const graph = new Map(webFiles.map((f) => [f, webDeps(f)]));
   const state = new Map();
@@ -110,10 +120,6 @@ test('화면 모듈: import 고리가 없다 · 파일 하나 500줄까지', () 
     state.set(f, 2);
   };
   for (const f of webFiles) visit(f, []);
-  for (const f of webFiles) {
-    const n = fs.readFileSync(f, 'utf8').split('\n').length;
-    assert.ok(n <= MAX_LINES, `${rel(f)}: ${n}줄 — 나눌 때다`);
-  }
 });
 
 test('화면 모듈: 그리는 쪽(screens · dialogs · fmt · state)은 서버 · 동작 · 이벤트를 모른다', () => {
