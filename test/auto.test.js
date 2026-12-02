@@ -185,6 +185,34 @@ test('이미 풀린 뒤에 보이는 옛 한도 오류는 무시한다 (lastFabl
   assert.equal(s.state.mode, 'fable');
 });
 
+test('한도 직후 늦게 끝난 Fable 응답 하나로는 풀렸다고 보지 않는다 · 5분 넘어 받은 응답 뒤의 새 한도는 다시 감지 (막힌 Fable 로 전환 전 압축을 헛돌지 않게 · SPEC 8.2)', async (t) => {
+  const s = setup(t);
+  await s.mon.tick();
+  s.setNow(T0 + 15e3);
+  s.add('a1', [L.fableLimit(T0 + 10e3, RESET)]);
+  let snap = await s.mon.tick();
+  assert.deepEqual([s.state.mode, snap.mode.limited], ['opus', true]);
+  // 한도 전에 보낸 요청이 30초 뒤에 끝났다
+  s.setNow(T0 + 60e3);
+  s.add('a2', [L.assistant(T0 + 40e3, 'claude-fable-5-2')]);
+  snap = await s.mon.tick();
+  assert.deepEqual([s.state.lastFableOkAt, snap.mode.limited], [T0 + 40e3, true], '늦게 끝난 응답 하나로 풀린 것이 아니다');
+  // Fable 로 먼저 압축하다 Fable 한도로 실패 (몰린 한도 — 감지는 처음 것 그대로)
+  s.setNow(T0 + 4 * 60e3);
+  s.add('a2', [L.compactFail(T0 + 3 * 60e3)]);
+  snap = await s.mon.tick();
+  assert.deepEqual([s.state.lastLimitEvent.slot, s.state.lastLimitEvent.t, snap.mode.limited], ['a1', T0 + 10e3, true]);
+  // 5분 넘어 Fable 로 응답을 받았다 → 풀렸다 · 그 뒤 10분 안에 또 걸리면 새로 감지한 것 (몰린 한도로 묻지 않는다)
+  s.setNow(T0 + 7 * 60e3);
+  s.add('a2', [L.assistant(T0 + 6.5 * 60e3, 'claude-fable-5-2')]);
+  snap = await s.mon.tick();
+  assert.equal(snap.mode.limited, false);
+  s.setNow(T0 + 9 * 60e3);
+  s.add('a1', [L.fableLimit(T0 + 8 * 60e3, RESET)]);
+  snap = await s.mon.tick();
+  assert.deepEqual([s.state.lastLimitEvent.slot, s.state.lastLimitEvent.t, snap.mode.limited], ['a1', T0 + 8 * 60e3, true]);
+});
+
 test('Fable 로 응답을 받으면 lastFableOkAt 을 남긴다 · 일반 한도는 모드를 바꾸지 않는다', async (t) => {
   const s = setup(t);
   await s.mon.tick();

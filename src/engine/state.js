@@ -3,6 +3,7 @@
 const path = require('node:path');
 const { readJsonOrQuarantine, writeJsonAtomic } = require('../lib/store.js');
 const { MODE_KEYS, FALLBACK_KEYS } = require('../claude/models.js');
+const { OK_AFTER_MS } = require('../lib/limits.js');
 
 const stateFile = (cfg) => path.join(cfg.dataDir, 'state.json');
 
@@ -111,8 +112,10 @@ class StateSaver {
 
 /** 지금 Fable 이 막혀 있는가 (알고 있는 한도 · 복귀 시각 전) */
 const fableBlocked = (st, t) => !!st.fableBlockedUntil && t < st.fableBlockedUntil;
-/** 한도 오류를 봤고 그 뒤에 Fable 응답이 없다 (시각과 상관없이) — 손으로 다른 모델을 고른 것만으로는 아니다 */
-const limitSeen = (st) => !!st.lastLimitEvent && !(st.lastFableOkAt && st.lastLimitEvent.t <= st.lastFableOkAt);
+/** 한도 오류를 봤고 그 뒤에 Fable 응답이 없다 (시각과 상관없이) — 손으로 다른 모델을 고른 것만으로는 아니다
+ *  한도 뒤 5분 안의 응답은 치지 않는다: 한도 전에 보낸 요청이 늦게 끝난 것일 수 있다 (lib/limits.js 와 같은 기준 · 2026-12-02 리뷰 —
+ *  그 응답 하나로 풀린 것으로 보고 막힌 Fable 로 전환 전 압축을 세션마다 헛돌았다 · 5분 안의 진짜 풀림은 probe 가 본다) */
+const limitSeen = (st) => !!st.lastLimitEvent && !(st.lastFableOkAt && st.lastFableOkAt > st.lastLimitEvent.t + OK_AFTER_MS);
 /** 지금 한도 오류를 보고 막혀 있는가 — 손으로 다른 모델로 바꾼 것만으로는 아니다 (그때 Fable 은 아직 쓸 수 있다) */
 const fableLimited = (st, t) => fableBlocked(st, t) && limitSeen(st);
 

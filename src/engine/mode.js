@@ -30,7 +30,8 @@ class ModeEngine {
     const until = this.untilOf(rec);
     if (!st.fableBlockedUntil || until > st.fableBlockedUntil) st.fableBlockedUntil = until;
     const prev = st.lastLimitEvent;
-    const burst = prev && rec.t - prev.t < 10 * 60_000 && st.mode !== 'fable'; // 계정 단위라 몇십 초 사이에 몰린다 — 처음 것을 감지로 남김
+    // 계정 단위라 몇십 초 사이에 몰린다 — 처음 것을 감지로 남김 · 그 뒤에 풀렸다고 볼 Fable 응답(limitSeen)이 있었으면 새로 감지한 것
+    const burst = prev && rec.t - prev.t < 10 * 60_000 && st.mode !== 'fable' && limitSeen(st);
     if (!burst) st.lastLimitEvent = { slot: slotId, t: rec.t, resetsAt: rec.resetsAt, rateLimitType: rec.rateLimitType, rule: rec.rule };
     st.nextProbeAt = null;
     if (st.mode === 'fable' && st.autoSwitch) this.setMode(fallbackModel(st), 'auto-limit', { blockedUntilMs: until, note: `${slotId} 한도` });

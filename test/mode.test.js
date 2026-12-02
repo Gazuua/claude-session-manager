@@ -6,6 +6,7 @@ const { buildConfig } = require('../src/config.js');
 const { ModeEngine } = require('../src/engine/mode.js');
 const { initialState } = require('../src/engine/state.js');
 const { judge, probeArgs, probeFable } = require('../src/claude/probe.js');
+const { OK_AFTER_MS } = require('../src/lib/limits.js');
 
 const slot = (id, model) => ({ id, title: id, dir: id, order: 1, protected: false, model, effort: 'auto', autocompact: { enabled: true, window: 'auto' } });
 
@@ -162,7 +163,10 @@ test('화면에 줄 모드: 고를 수 있는 모델 · 한도 때 모델 · 한
   v = me.view(t + 2);
   assert.deepEqual([v.blocked, v.limited, v.returnDue], [true, true, false]);
   assert.equal(me.view(later).returnDue, true);
-  // 그 뒤에 Fable 로 응답을 받았으면 한도는 지난 일
+  // 한도 뒤 5분 안의 Fable 응답은 한도 전에 보낸 요청이 늦게 끝난 것일 수 있다 — 아직 막힘
   m.state.lastFableOkAt = t + 5;
+  assert.deepEqual([me.view(t + 6).limited, me.view(later).returnDue], [true, true]);
+  // 5분 넘어 Fable 로 응답을 받았으면 한도는 지난 일
+  m.state.lastFableOkAt = t + 1 + OK_AFTER_MS + 1;
   assert.deepEqual([me.view(t + 6).limited, me.view(later).returnDue], [false, false]);
 });
