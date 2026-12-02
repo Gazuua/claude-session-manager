@@ -233,7 +233,7 @@ test('알림: 시험은 앱이 붙어 있을 때만 · 모르는 기기의 요�
 
 test('API: 앱 기기 넣기 (POST /api/push app) · 걸어 두는 요청 (GET /api/app/poll) · 끊은 요청에는 답하지 않는다', async (t) => {
   const port = 18795;
-  const w = world(t, { allowedHosts: [`127.0.0.1:${port}`], allowLocalUi: true });
+  const w = world(t, { port, allowedHosts: [`127.0.0.1:${port}`], allowLocalUi: true });
   w.mon.snap = { slots: [] };
   const server = createServer({ cfg: w.cfg, api: makeApi({ cfg: w.cfg, monitor: w.mon, events: w.events, getSlots: () => [], token: 'x' }) });
   await new Promise((r) => server.listen(port, '127.0.0.1', r));
