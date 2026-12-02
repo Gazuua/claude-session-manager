@@ -16,7 +16,7 @@
  * 데몬이 멈추면 데몬은 보낼 수 없다 — 「데몬 멈춤」은 트레이가 직접 (bin/push-send.js · bin/tray.ps1) */
 const crypto = require('node:crypto');
 const path = require('node:path');
-const { readJson, writeJsonAtomic } = require('../lib/store.js');
+const { readJsonOrQuarantine, writeJsonAtomic } = require('../lib/store.js');
 const { endpointOk, keysOk, makeVapidKeys, vapidOk } = require('../lib/webpush.js');
 const { tzParts } = require('../lib/schedule.js');
 const { AppLink } = require('./applink.js');
@@ -33,6 +33,7 @@ const QUIET_KEEP = ['ask', 'none']; // 조용한 시간에 보낼 것: 답 대�
 const QUIET_DEFAULT = { enabled: false, from: 23, to: 8, keep: 'ask' };
 const APP_ID = /^[0-9a-f]{12}$/; // 앱 기기 번호 (앱이 만든다 · 브라우저 기기 번호와 같은 모양)
 const isApp = (d) => d.kind === 'app';
+const UNREAD = () => ({ ok: false, status: 503, error: 'file' }); // push.json 을 못 읽은 동안 (고치지 않는다 · 앱에 404 를 주지 않는다 — 앱이 스스로 끈다)
 /** 앱이 있을 때 예비 길이 되는 구독: 그 폰의 브라우저 (기기 이름은 화면이 「운영체제 · 브라우저」로 정한다) */
 const isAndroidWeb = (d) => !isApp(d) && /^Android\b/.test(d.name);
 const hourOk = (h) => Number.isInteger(h) && h >= 0 && h <= 23;
@@ -85,14 +86,18 @@ class Notifier {
     return !!this.channel;
   }
 
-  /** data/push.json (없거나 깨졌으면 새로 · 열쇠를 새로 만들면 옛 구독은 쓸 수 없어 비운다) */
+  /** data/push.json (없으면 새로 · 깨졌으면 옆에 남기고 새로 · 열쇠를 새로 만들면 옛 구독은 쓸 수 없어 비운다)
+   *  그 밖의 읽기 오류(백신 · 백업이 잠깐 잡음 — EBUSY · EPERM …)면 새로 만들지 않는다: 빈 값(unread)을 주되 들고 있지도 저장하지도 않고 다음에 다시 읽는다
+   *  (전에는 그것도 없는 것으로 보고 기기 · 열쇠를 새로 만들어 덮어썼다 — 모든 기기의 알림이 말없이 끊긴다 · 2026-12-02 리뷰) */
   load() {
     if (this.data) return this.data;
     let raw = null;
+    let bad = null;
     try {
-      raw = readJson(this.file, null);
-    } catch {
-      raw = null;
+      raw = readJsonOrQuarantine(this.file, null, (text) => (bad = text));
+    } catch (e) {
+      this.m.warnOnce(`push-read:${e.code}`, { kind: 'system', action: '알림 읽기 실패', text: e.code || '' });
+      return { version: 1, vapid: null, devices: [], groups: Object.fromEntries(GROUPS.map((g) => [g, true])), quiet: quietOf(null), unread: true };
     }
     raw = raw && typeof raw === 'object' ? raw : {};
     const push = this.channel === 'push';
@@ -109,10 +114,12 @@ class Notifier {
       quiet: quietOf(raw.quiet),
     };
     if (push && !keep) this.save();
+    if (bad) this.m.events.append({ kind: 'system', level: 'warn', action: '알림 설정 깨짐', text: bad }); // 다 읽은 뒤에 (로그가 알림을 다시 부른다)
     return this.data;
   }
 
   save() {
+    if (!this.data) return; // 못 읽은 동안은 쓰지 않는다 (load)
     try {
       writeJsonAtomic(this.file, this.data);
     } catch (e) {
@@ -130,7 +137,7 @@ class Notifier {
     const hasApp = d.devices.some(isApp);
     // 앱 기기: kind · 지금 붙어 있나(live) · 앱이 있을 때 그 폰의 브라우저 구독은 예비(backup)
     const devices = d.devices.map((x) => ({ id: x.id, name: x.name, at: x.at, ...(isApp(x) ? { kind: 'app', live: this.app.live(x.id) } : hasApp && isAndroidWeb(x) ? { backup: true } : {}) }));
-    return { ...common, publicKey: d.vapid.publicKey, devices };
+    return { ...common, publicKey: d.vapid ? d.vapid.publicKey : null, devices };
   }
 
   /* ───── 기기 · 묶음 (화면에서 · 모두 바로 — 되돌리기 쉽다) ───── */
@@ -140,6 +147,7 @@ class Notifier {
     if (!endpointOk(endpoint)) return { ok: false, status: 400, error: 'endpoint' };
     if (!keysOk(keys)) return { ok: false, status: 400, error: 'keys' };
     const d = this.load();
+    if (d.unread) return UNREAD();
     const id = deviceId(endpoint);
     const known = d.devices.some((x) => x.id === id);
     const rest = d.devices.filter((x) => x.id !== id);
@@ -156,6 +164,7 @@ class Notifier {
     if (this.channel !== 'push') return { ok: false, status: 503, error: 'push' };
     if (typeof id !== 'string' || !APP_ID.test(id)) return { ok: false, status: 400, error: 'id' };
     const d = this.load();
+    if (d.unread) return UNREAD();
     const known = d.devices.find((x) => x.id === id);
     if (known && !isApp(known)) return { ok: false, status: 409, error: 'id' };
     const rest = d.devices.filter((x) => x.id !== id);
@@ -170,6 +179,7 @@ class Notifier {
   /** 앱이 걸어 두는 요청 (GET /api/app/poll) → { seq, notices, asking } · 모르는 기기는 404 (앱이 스스로 끈다) · 끊겼으면 null */
   async appPoll({ id, ack, wait, onClose }) {
     if (this.channel !== 'push') return { ok: false, status: 503, error: 'push' };
+    if (this.load().unread) return UNREAD(); // 한 번 읽으면 들고 있으니 기다리는 사이에는 생기지 않는다
     const known = () => typeof id === 'string' && this.load().devices.some((x) => isApp(x) && x.id === id);
     if (!known()) return { ok: false, status: 404, error: 'device' };
     const r = await this.app.poll(id, ack, wait, onClose);
@@ -187,6 +197,7 @@ class Notifier {
   unsubscribe(id) {
     if (this.channel !== 'push') return { ok: false, status: 503, error: 'push' };
     const d = this.load();
+    if (d.unread) return UNREAD();
     const dev = d.devices.find((x) => x.id === id);
     if (!dev) return { ok: true, changed: false };
     d.devices = d.devices.filter((x) => x.id !== id);
@@ -200,6 +211,7 @@ class Notifier {
     if (!this.on) return { ok: false, status: 503, error: 'push' };
     if (!GROUPS.includes(group) || typeof enabled !== 'boolean') return { ok: false, status: 400, error: 'group' };
     const d = this.load();
+    if (d.unread) return UNREAD();
     if (d.groups[group] === enabled) return { ok: true, changed: false };
     d.groups[group] = enabled;
     if (group === 'ask' && !enabled) this.asks.clear();
@@ -216,6 +228,7 @@ class Notifier {
     if ((o.from !== undefined && !hourOk(o.from)) || (o.to !== undefined && !hourOk(o.to))) return { ok: false, status: 400, error: 'hour' };
     if (o.keep !== undefined && !QUIET_KEEP.includes(o.keep)) return { ok: false, status: 400, error: 'keep' };
     const d = this.load();
+    if (d.unread) return UNREAD();
     const next = quietOf({ ...d.quiet, ...Object.fromEntries(Object.entries(o).filter(([k, v]) => ['enabled', 'from', 'to', 'keep'].includes(k) && v !== undefined)) });
     if (JSON.stringify(next) === JSON.stringify(d.quiet)) return { ok: true, changed: false };
     d.quiet = next;

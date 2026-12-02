@@ -76,6 +76,41 @@ test('기기: 처음 열면 VAPID 열쇠를 만들어 data/push.json · 구독 �
   assert.equal(w.n.view().devices.length, 0);
 });
 
+test('push.json 을 잠깐 못 읽으면 (EBUSY 등) 기기 · 열쇠를 새로 만들지 않는다 — 고치지 않고 다음에 다시 읽는다 · 깨진 파일은 옆에 남기고 새로 (2026-12-02 리뷰)', async (t) => {
+  const { Notifier } = require('../src/engine/notify.js');
+  const w = world(t);
+  const file = path.join(w.cfg.dataDir, 'push.json');
+  const key = w.n.view().publicKey;
+  w.n.subscribe(sub());
+  assert.equal(w.n.appRegister({ id: 'abcdefabcdef', name: 'Android · 앱' }).ok, true);
+  const before = fs.readFileSync(file, 'utf8');
+  // 데몬이 뜰 때 백신이 파일을 잡고 있다
+  const orig = fs.readFileSync;
+  const busy = (p, ...a) => {
+    if (path.resolve(String(p)) === path.resolve(file)) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    return orig(p, ...a);
+  };
+  const again = new Notifier(w.mon, async () => ({ status: 201 }));
+  fs.readFileSync = busy;
+  try {
+    assert.deepEqual([again.view().devices, again.view().publicKey], [[], null]);
+    assert.deepEqual(again.subscribe(sub(2)), { ok: false, status: 503, error: 'file' });
+    assert.deepEqual(await again.appPoll({ id: 'abcdefabcdef', ack: 0, wait: 1 }), { ok: false, status: 503, error: 'file' }, '앱에 404 를 주지 않는다 (앱이 스스로 끈다)');
+    assert.deepEqual(again.setGroup('warn', false), { ok: false, status: 503, error: 'file' });
+  } finally {
+    fs.readFileSync = orig;
+  }
+  assert.equal(fs.readFileSync(file, 'utf8'), before, '파일은 그대로');
+  assert.deepEqual([again.view().publicKey, again.view().devices.length], [key, 2], '다시 읽으면 그대로');
+  assert.ok(w.events.read({ level: 'warn' }).some((e) => e.action === '알림 읽기 실패' && e.text === 'EBUSY'));
+  // 깨진 파일: 옆에 남기고 새로
+  fs.writeFileSync(file, '{"vapid": ');
+  const fresh = new Notifier(w.mon, async () => ({ status: 201 }));
+  assert.notEqual(fresh.view().publicKey, key);
+  assert.ok(fs.readdirSync(w.cfg.dataDir).some((f) => f.startsWith('push.json.corrupt-')));
+  assert.ok(w.events.read({ level: 'warn' }).some((e) => e.action === '알림 설정 깨짐'));
+});
+
 test('경고 · 모드는 바로 · 같은 경고는 30분 쉬고 · Fable 한도는 여러 세션이 걸려도 한 번 · 전환은 매번 · 내용 · 열 주소', async (t) => {
   const w = world(t);
   const id = w.n.subscribe(sub()).id;
