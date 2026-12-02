@@ -85,8 +85,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `win/env-path.js` | 최신 PATH: claude 를 띄울 때마다 레지스트리의 시스템 · 사용자 PATH 를 다시 읽는다 |
 
 ### engine/ — 감시 · 판단 · 동작
-`engine/monitor.js`가 점검 한 번을 차례대로 돌리고 기능 모듈을 묶는다. 기능 모듈은 monitor 객체(`m`)의 `cfg · slots · state · events`를 같이 쓴다 (점검은 한 번에 하나 — 겹쳐 돌지 않는다).
-
+`engine/monitor.js`가 점검 한 번을 차례대로 돌리고 기능 모듈을 묶는다. 기능 모듈은 monitor 객체(`m`)의 `cfg · slots · state · events`를 같이 쓴다 (점검은 한 번에 하나 — 겹쳐 돌지 않는다). 끄기 · 프로세스 조회 · 세션 파일 읽기는 감시가 받은 바깥 함수(`killFn · endZeroFn · procQuery · procTable · readSession` — 시험은 `test/kit.js` 의 가짜)를 바로 쓴다.
 | 파일 | 하는 일 |
 |---|---|
 | `engine/monitor.js` | 점검 한 번을 차례대로 (단계마다 `guard` — 던지면 경고 한 번 · 점검은 이어 간다) · 기능 모듈 묶기 · 경고 한 번(`warnOnce`) — 풀린 것이 보이는 것(세션 겹침 · 세션 목록 · 기록 읽기 · 상태 저장 · 셸 확인 · git 상태 · 알림 읽기 · 저장)은 풀리면 지워(`clearWarns`) 다시 생기면 다시 남긴다 · 형식 경고 · 오류 글자는 데몬이 뜬 동안 한 번 |
@@ -98,8 +97,9 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/restarter.js` | 재시작 대기열 (쉴 때 · 지금 · 실행할 수 있는 것은 한꺼번에 · 횟수 제한은 자동 전환만) · 켜기(꺼진 세션 띄우기 — 새 탭 · 그 탭에서) |
 | `engine/wrappers.js` | `bin/tab.js` 와 주고받기 (plan · report · 래퍼 · 셸 등록 · 손으로 띄운 claude 받아들이기) |
 | `engine/nudge.js` | 셸 탭 깨우기: 평소 프롬프트에 있는 탭에 재시작 · 종료 의도를 키(F24)로 전한다 · 여러 탭은 한꺼번에 (셸 확인 한 번 · 프로세스 표 한 번 · 키 함께 — 「명령 뒤 5초 안에」) |
-| `engine/slot-actions.js` | 슬롯 설정 · 재시작 · 압축 · 켜기 · 끄기(꺼 둠) · 전체 켜기 · 끄기 · 빼기 · 추가 · 새 폴더 · 빠진 세션 띄우기 |
-| `engine/cutover.js` | 기존 탭 교체 |
+| `engine/slot-actions.js` | 슬롯 설정 · 재시작 · 압축 · 빼기 · 추가 · 새 폴더 · 묶음 · 순서 · 빠진 세션 띄우기 |
+| `engine/slot-power.js` | 켜기 · 끄기(꺼 둠) · 전체 켜기 · 끄기 · 쉬는 줄 알고 연 창 다시 보기(`ifStillIdle`) · 빼기의 세션 끄기(`stopAndClose`) |
+| `engine/cutover.js` | 기존 탭 교체 · 기존 탭 끝내기 (`endLegacy` — cmd 탭은 종료 코드 0) |
 | `engine/recreate.js` | 탭 다시 만들기 (모두 쉴 때 탭을 닫고 같은 대화로 새로 띄움 — 새 환경 · 고친 래퍼가 쓰이게) |
 | `engine/shells.js` | 백그라운드 셸 로그 · 셸 종료 |
 | `engine/asks.js` | 답 대기 (질문 · 선택 창) |

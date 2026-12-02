@@ -33,6 +33,13 @@ function withParked(slot, on) {
   return on ? { ...rest, parked: true } : rest;
 }
 
+/** 묶음 하나(group) 또는 전체(없으면)의 슬롯 — 없는 묶음이면 null (SPEC 12.7 · 대시보드 「전체」 메뉴) */
+function scopeSlots(slots, group) {
+  if (group === undefined || group === null) return slots;
+  const list = slots.filter((s) => s.group === group);
+  return list.length ? list : null;
+}
+
 function initSlots(cfg, now = Date.now()) {
   return cfg.defaultSlots.map((s, i) => newSlot({ ...s, dir: normRel(s.dir) || s.dir, order: i + 1 }, now)); // 하위 폴더는 / 로 적어 둔다 (a\b → a/b)
 }
@@ -207,4 +214,4 @@ function folderCandidates(cfg, slots) {
   return (folderChildren(cfg, slots, '') || []).filter((c) => !c.managed).map((c) => ({ name: c.name, dir: c.dir }));
 }
 
-module.exports = { MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT, normAc, MAX_DEPTH, validGroupName, newSlot, withParked, initSlots, validateSlot, loadSlots, saveSlots, slotPath, dirParts, normRel, realFolder, folderChildren, folderCandidates, addableDir, validFolderName, createFolder };
+module.exports = { MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT, normAc, MAX_DEPTH, validGroupName, newSlot, withParked, scopeSlots, initSlots, validateSlot, loadSlots, saveSlots, slotPath, dirParts, normRel, realFolder, folderChildren, folderCandidates, addableDir, validFolderName, createFolder };

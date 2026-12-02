@@ -36,18 +36,18 @@ class MonitorApi {
   removeSlot(id, o) {
     return this.actions.remove(id, o);
   }
-  // 켜기 · 끄기 (SPEC 12.4)
+  // 켜기 · 끄기 (SPEC 12.4 · slot-power.js)
   slotOn(id, o) {
-    return this.actions.on(id, o);
+    return this.power.on(id, o);
   }
   slotOff(id, o) {
-    return this.actions.off(id, o);
+    return this.power.off(id, o);
   }
   slotsOn(o) {
-    return this.actions.onAll(o);
+    return this.power.onAll(o);
   }
   slotsOff(o) {
-    return this.actions.offAll(o);
+    return this.power.offAll(o);
   }
   setGroup(o) {
     return this.actions.setGroup(o);

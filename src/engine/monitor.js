@@ -5,8 +5,9 @@
  * 기능 모듈은 이 객체(m)의 cfg · slots · state · events 를 같이 쓴다 (데몬 하나 · 점검은 한 번에 하나 — 겹쳐 돌지 않는다)
  *   records.js       기록 따라가기 · 한도 감지       mode.js       자동 · 수동 전환
  *   wrappers.js      래퍼(bin/tab.js)와 주고받기     restarter.js  재시작 대기열
- *   slot-actions.js  설정 · 재시작 · 빼기 · 추가     cutover.js    기존 탭 교체
- *   recreate.js      탭 다시 만들기                  nudge.js      셸 탭 깨우기
+ *   slot-actions.js  설정 · 재시작 · 빼기 · 추가     slot-power.js 켜기 · 끄기
+ *   cutover.js       기존 탭 교체                    recreate.js   탭 다시 만들기
+ *   nudge.js         셸 탭 깨우기
  *   shells.js        백그라운드 셸                   asks.js       답 대기
  *   commands.js      작업 명령                       updates.js    Claude Code 업데이트
  *   snapshot.js      화면용 묶음 (views.js 를 씀)    login.js      로그인 만료
@@ -28,6 +29,7 @@ const { ModeEngine } = require('./mode.js');
 const { Records } = require('./records.js');
 const { Wrappers } = require('./wrappers.js');
 const { SlotActions } = require('./slot-actions.js');
+const { SlotPower } = require('./slot-power.js');
 const { Cutover } = require('./cutover.js');
 const { Recreate } = require('./recreate.js');
 const { ShellWatch } = require('./shells.js');
@@ -107,6 +109,7 @@ class Monitor extends MonitorApi {
     this.records = new Records(this);
     this.wrappers = new Wrappers(this);
     this.actions = new SlotActions(this);
+    this.power = new SlotPower(this);
     this.cutover = new Cutover(this);
     this.recreate = new Recreate(this);
     this.nudger = new Nudger(this);

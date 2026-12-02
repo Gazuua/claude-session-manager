@@ -174,6 +174,6 @@ test('반영 스크립트(bin/restart-daemon.ps1)가 읽는 상태 필드는 실
   assert.match(rd, /if \(-not \$state\) \{ Stop-Here /, '상태 파일을 못 읽으면 멈춘다 (추측해서 넘어가지 않는다)');
   const src = (f) => fs.readFileSync(path.join(__dirname, '..', 'src', 'engine', f), 'utf8');
   assert.match(src('restarter.js'), /st\.restartIntent = \{[^}]*requestedAt: t,/);
-  assert.match(src('slot-actions.js'), /st\.stopIntent = \{ requestedAt: m\.now\(\) \}/);
+  assert.match(src('slot-power.js'), /st\.stopIntent = \{ requestedAt: m\.now\(\) \}/);
   assert.match(src('recreate.js'), /sst\.stopIntent = \{ requestedAt: t \}/);
 });
