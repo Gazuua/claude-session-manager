@@ -294,6 +294,33 @@ test('재시작한 세션을 사용자가 곧바로 끝내면 다시 뜬 것으�
   assert.ok(!x.evs().some((e) => e[0] === '다시 시도' || e[0] === '확인 필요'), JSON.stringify(x.evs()));
 });
 
+test('「확인 필요」(다시 뜨지 않음) 뒤 사용자가 그 탭에서 claude 를 다시 띄우면 풀린다 — 작업 명령 · 쉴 때 적용이 다시 돈다 (코드 리뷰 2026-12-02)', async (t) => {
+  const x = world(t);
+  await x.mon.tick();
+  x.mon.requestRestart('a', { now: true });
+  await x.mon.tick();
+  // 띄우는 프로그램이 끝났다고만 알리고 사라짐 — 두 번(2분씩) 다시 뜨지 않는다
+  x.mon.report({ slot: 'a', event: 'claude-exit', wrapperPid: 200, code: 1, ms: 60_000 });
+  x.mon.report({ slot: 'a', event: 'wrapper-exit', wrapperPid: 200 });
+  x.alive.delete(200);
+  for (let i = 0; i < 6; i++) {
+    x.advance(60e3);
+    await x.mon.tick();
+  }
+  assert.deepEqual([x.state.slots.a.needsCheck, x.view('a').status], [true, 'check'], '시험 준비');
+  // 사용자가 그 탭에서 claude 를 친다
+  const p = await x.press('a', 300);
+  assert.equal(p.action, 'run');
+  assert.equal(x.state.slots.a.needsCheck, false);
+  x.advance(15e3);
+  await x.mon.tick();
+  assert.deepEqual([x.view('a').status, x.view('a').cmds], ['idle', ['resume']]);
+  // 모드가 바뀌면 쉴 때 적용이 돈다 (전에는 「확인 필요」가 쉼을 가려 대기열에 영영 남았다)
+  await x.mon.mode.manual('opus');
+  await x.mon.tick();
+  assert.deepEqual(x.calls.kills, [100, p.cp]);
+});
+
 test('손으로 띄운 claude (부모 = 그 탭의 셸): 그 슬롯의 세션으로 받아들인다 · 바로 다시 띄우지 않는다 · 설정이 바뀌면 끄고 깨워서 다시 띄운다', async (t) => {
   const x = world(t);
   await x.mon.tick();

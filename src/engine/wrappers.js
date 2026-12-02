@@ -162,6 +162,7 @@ class Wrappers {
         st.claudePid = ent.pid;
         st.claudeStartedAt = ent.startedAt || m.now();
         st.byHand = true;
+        st.needsCheck = false; // 떴다 — 「확인 필요」는 풀린 것 (claude-start 와 같다)
         st.launchedSpec = computeSpec(slot, m.state.mode, m.cfg);
         delete st.pendingLaunch;
         m.events.append({ kind: 'restart', action: '손으로 띄움', slot: slot.id });
@@ -188,6 +189,7 @@ class Wrappers {
       st.claudePid = claudePid;
       st.claudeStartedAt = t;
       st.byHand = false;
+      st.needsCheck = false; // 그 탭에 claude 가 떴다 — 「확인 필요」(다시 뜨지 않음)는 풀린 것 (탭에서 손으로 되살린 것도 · 코드 리뷰 2026-12-02)
       delete st.offIntent;
       if (p) {
         st.launchedSpec = p.spec;
