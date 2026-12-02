@@ -45,7 +45,10 @@ test('부르는 법: 읽기만 (인덱스 잠금 없음 · 저장소 설정의 �
 
 test('실제 git: 이 저장소를 읽어도 index 를 고쳐 쓰지 않는다', async () => {
   const root = path.join(__dirname, '..');
-  const idx = path.join(root, '.git', 'index');
+  // git 워크트리에서는 .git 이 파일이다 (gitdir: …) → 그 폴더의 index
+  const dotGit = path.join(root, '.git');
+  const gitDir = fs.statSync(dotGit).isFile() ? path.resolve(root, fs.readFileSync(dotGit, 'utf8').replace(/^gitdir:\s*/, '').trim()) : dotGit;
+  const idx = path.join(gitDir, 'index');
   const before = fs.statSync(idx).mtimeMs;
   const r = await gitStatus(root);
   assert.ok(r && typeof r.branch === 'string');
