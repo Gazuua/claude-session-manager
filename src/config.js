@@ -73,6 +73,26 @@ const DEFAULTS = {
 const MODEL_KEYS = ['fable', 'opus', 'sonnet'];
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
+// defaultSlots 의 선택 칸 — slots.js 의 MODEL_POLICIES · EFFORT_POLICIES · IDLE_COMPACT 와 같은 값 (config 는 slots 를 모른다 · 같은지는 test/config.test.js 가 본다)
+const SLOT_MODELS = ['auto', ...MODEL_KEYS];
+const SLOT_EFFORTS = ['auto', ...EFFORTS];
+const SLOT_IDLE = ['on', '100k', 'off'];
+const slotAcOk = (ac, wins) =>
+  isObj(ac) && (ac.enabled === undefined || typeof ac.enabled === 'boolean') && (ac.window === undefined || (Array.isArray(wins) && wins.includes(ac.window))) && (ac.idle === undefined || SLOT_IDLE.includes(ac.idle));
+
+/** extraClaudeArgs 가 plan 모드로만 띄우는가 — 마지막 --permission-mode 가 plan · 권한 건너뛰기 없음 · 한 칸에 띄어쓰기 없음
+ *  (2026-12-02 · 전에는 이어 붙인 글자에 「--permission-mode plan」이 있는지만 봐서 planx · 뒤에 다른 모드 · 건너뛰기를 놓쳤다) */
+function planOnly(args) {
+  if (!Array.isArray(args)) return false;
+  let mode = null;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (typeof a !== 'string' || /\s/.test(a) || /^--(allow-)?dangerously/i.test(a)) return false;
+    if (a === '--permission-mode') mode = args[++i];
+    else if (a.startsWith('--permission-mode=')) mode = a.slice('--permission-mode='.length);
+  }
+  return mode === 'plan';
+}
 
 class ConfigError extends Error {
   constructor(file, problems) {
@@ -131,6 +151,11 @@ function validate(c) {
       // 폴더: 워크스페이스 기준 상대 경로 — 대시보드에서 넣는 것과 같은 규칙 (하위 폴더 a/b/c · lib/paths.js · 2026-11-30 전에는 바로 아래만 받아 하위 폴더를 적을 수 없었다)
       need(!!dirParts(s.dir), `${at}.dir: 워크스페이스 기준 폴더 (a · a/b/c · ${MAX_DEPTH}단계까지 · 드라이브 · . · .. 없이)`);
       need(s.protected === undefined || typeof s.protected === 'boolean', `${at}.protected: true/false`);
+      // 선택 칸은 처음 만드는 슬롯 목록에 그대로 들어간다 — 틀리면 첫 기동은 되고 다음 기동이 data/slots.json 오류로 멈췄다 (2026-12-02)
+      need(s.model === undefined || SLOT_MODELS.includes(s.model), `${at}.model: ${SLOT_MODELS.join(' · ')}`);
+      need(s.effort === undefined || SLOT_EFFORTS.includes(s.effort), `${at}.effort: ${SLOT_EFFORTS.join(' · ')}`);
+      need(s.autocompact === undefined || slotAcOk(s.autocompact, c.autocompactWindows), `${at}.autocompact: { enabled: true/false, window: autocompactWindows 가운데 하나, idle: ${SLOT_IDLE.join(' · ')} }`);
+      for (const k of ['ultracode', 'parked']) need(s[k] === undefined || typeof s[k] === 'boolean', `${at}.${k}: true/false`);
       for (const k of ['id', 'title', 'dir']) {
         const v = typeof s[k] === 'string' ? ((k === 'dir' && normRel(s[k])) || s[k]).toLowerCase() : s[k]; // a\b 와 a/b 는 같은 폴더
         if (seen[k].has(v)) p.push(`${at}.${k}: 겹침 (${s[k]})`);
@@ -178,6 +203,12 @@ function validate(c) {
     Array.isArray(c.allowedHosts) && c.allowedHosts.every((x) => typeof x === 'string' && /^[A-Za-z0-9.-]+(:\d{1,5})?$/.test(x)),
     'allowedHosts: 호스트[:포트] 배열',
   );
+  // 래퍼 · 탭 띄우기 · 트레이는 Host 127.0.0.1:<port> 로 온다 (bin/tab.js · open-tabs.js · tray.ps1) — 빠지면 내부 API 만 조용히 421 이었다 (2026-12-02)
+  //   빈 목록(아무 주소도 안 받음 · 시험의 기본값)은 그대로
+  need(
+    !Array.isArray(c.allowedHosts) || !c.allowedHosts.length || c.allowedHosts.some((x) => typeof x === 'string' && x.toLowerCase() === `127.0.0.1:${c.port}`),
+    `allowedHosts: 127.0.0.1:${c.port} 를 넣는다 (래퍼 · 트레이가 이 주소로 온다)`,
+  );
   need(Array.isArray(c.extraClaudeArgs) && c.extraClaudeArgs.length <= 20 && c.extraClaudeArgs.every((x) => typeof x === 'string'), 'extraClaudeArgs: 문자열 배열 (20개까지)');
   need(Array.isArray(c.claudePrefixArgs) && c.claudePrefixArgs.length <= 4 && c.claudePrefixArgs.every((x) => typeof x === 'string'), 'claudePrefixArgs: 문자열 배열 (4개까지)');
   need(typeof c.dryRun === 'boolean', 'dryRun: true/false');
@@ -188,10 +219,7 @@ function validate(c) {
   const pu = c.push;
   need(isObj(pu) && intIn(pu.askDelaySec, 0, 600) && typeof pu.subject === 'string' && /^(mailto:|https:\/\/)\S{3,200}$/.test(pu.subject), 'push: askDelaySec 0 ~ 600 · subject mailto: 또는 https: 주소');
   // 로컬 요청을 받으면서 실제로 세션을 다루는 것은 plan 모드 샌드박스뿐 (SPEC 15: 운영은 tailnet 신원만)
-  need(
-    !c.allowLocalUi || c.dryRun === true || (Array.isArray(c.extraClaudeArgs) && c.extraClaudeArgs.join(' ').includes('--permission-mode plan')),
-    'allowLocalUi: dryRun 이거나 extraClaudeArgs 에 --permission-mode plan 이 있을 때만',
-  );
+  need(!c.allowLocalUi || c.dryRun === true || planOnly(c.extraClaudeArgs), 'allowLocalUi: dryRun 이거나 extraClaudeArgs 가 plan 모드로만 띄울 때만 (마지막 --permission-mode 가 plan · 권한 건너뛰기 없음)');
   need(typeof c.resumePrompt === 'string' && c.resumePrompt.length > 0 && c.resumePrompt.length <= 2000, 'resumePrompt: 1 ~ 2000자');
   const cp = c.commandPrompts || {};
   for (const k of ['resume', 'finish']) need(typeof cp[k] === 'string' && cp[k].length > 0 && cp[k].length <= 400 && !/[\r\n]/.test(cp[k]), `commandPrompts.${k}: 한 줄 · 1 ~ 400자`);

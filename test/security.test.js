@@ -7,7 +7,7 @@ const { hostOk, identify, csrfOk, internalOk } = require('../src/server/security
 const { createServer } = require('../src/server/http.js');
 
 const prod = buildConfig({ allowedHosts: ['desktop-x.tail.ts.net', '127.0.0.1:8765'], allowedLogins: ['me@github'] });
-const dev = buildConfig({ allowedHosts: ['127.0.0.1:8766'], allowLocalUi: true, dryRun: true });
+const dev = buildConfig({ port: 8766, allowedHosts: ['127.0.0.1:8766'], allowLocalUi: true, dryRun: true });
 const req = (headers = {}, { method = 'GET', addr = '127.0.0.1' } = {}) => ({ method, headers, socket: { remoteAddress: addr } });
 
 test('Host: allowedHosts 에 있을 때만 (DNS 리바인딩)', () => {
@@ -15,6 +15,15 @@ test('Host: allowedHosts 에 있을 때만 (DNS 리바인딩)', () => {
   assert.equal(hostOk(req({ host: 'DESKTOP-X.tail.ts.net' }), prod), true);
   assert.equal(hostOk(req({ host: 'evil.example' }), prod), false);
   assert.equal(hostOk(req({}), prod), false);
+});
+
+test('설정: allowedHosts 에는 127.0.0.1:<port> 가 있어야 한다 — 래퍼 · 트레이가 이 주소로 온다 (빠지면 내부 API 만 조용히 421 이었다 · 2026-12-02)', () => {
+  assert.throws(() => buildConfig({ allowedHosts: ['my-pc.example.ts.net'] }), /allowedHosts: 127\.0\.0\.1:8765 를 넣는다/, 'tailnet 이름만');
+  assert.throws(() => buildConfig({ access: 'local', allowedHosts: ['localhost:8765'] }), /127\.0\.0\.1:8765/, '로컬 모드에 localhost 만');
+  assert.throws(() => buildConfig({ port: 8767, allowedHosts: ['127.0.0.1:8765'] }), /127\.0\.0\.1:8767/, 'port 만 바꾸고 목록은 그대로');
+  assert.ok(buildConfig({ allowedHosts: ['my-pc.example.ts.net', '127.0.0.1:8765'] }));
+  assert.ok(buildConfig({ port: 8767, allowedHosts: ['127.0.0.1:8767'] }));
+  assert.ok(buildConfig({ allowedHosts: [] }), '빈 목록(아무 주소도 안 받음)은 그대로');
 });
 
 test('신원: 허용된 Tailscale 로그인만 · 헤더 없는 로컬은 개발 설정만 · 바깥 주소는 거부 (A6)', () => {
@@ -29,6 +38,18 @@ test('신원: 허용된 Tailscale 로그인만 · 헤더 없는 로컬은 개발
 test('allowLocalUi 는 dry-run 이거나 plan 모드 샌드박스일 때만 켤 수 있다', () => {
   assert.throws(() => buildConfig({ allowLocalUi: true, dryRun: false }));
   assert.ok(buildConfig({ allowLocalUi: true, dryRun: false, extraClaudeArgs: ['--permission-mode', 'plan'] }));
+  assert.ok(buildConfig({ allowLocalUi: true, dryRun: false, extraClaudeArgs: ['--permission-mode=plan', '--verbose'] }));
+  // 글자 포함만 보던 때 통과하던 것 (2026-12-02): 다른 모드 · 뒤에서 덮어씀 · 권한 건너뛰기 · 한 칸에 띄어쓰기
+  for (const args of [
+    ['--permission-mode', 'planx'],
+    ['--permission-mode', 'plan', '--permission-mode', 'bypassPermissions'],
+    ['--permission-mode', 'plan', '--permission-mode=acceptEdits'],
+    ['--permission-mode plan', '--dangerously-skip-permissions'],
+    ['--permission-mode', 'plan', '--dangerously-skip-permissions'],
+    ['--permission-mode', 'plan', '--allow-dangerously-skip-permissions'],
+    ['--permission-mode'],
+  ])
+    assert.throws(() => buildConfig({ allowLocalUi: true, dryRun: false, extraClaudeArgs: args }), /allowLocalUi/, JSON.stringify(args));
 });
 
 test('CSRF: POST · JSON · X-CSM-Request · 같은 Origin (A6)', () => {
