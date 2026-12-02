@@ -10,6 +10,70 @@ $ErrorActionPreference = 'SilentlyContinue'
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $pg = $null; $pn = $null; $pt = [DateTime]::MinValue
 
+# 프로세스 표 = NtQuerySystemInformation(SystemProcessInformation) 한 번 — Win32_Process 가 안에서 읽는 것과 같은 값 · 프로세스 핸들을 열지 않는다
+#   WMI 로 읽으면 1초마다 이 PowerShell 과 WmiPrvSE 가 함께 코어 하나의 6 ~ 13% 를 썼다 (리뷰 2026-12-02 · bin#3)
+#   뜰 때 한 번 컴파일 (Add-Type · 임시 폴더에서 하고 지운다) · 못 하면 (또는 못 읽으면) 전처럼 WMI 로 · 뜬 시각은 WMI 처럼 µs 에서 버린다 (FINDINGS 10.68)
+#   잰 것 (따로 띄운 5.1 · 프로세스 약 350개): 한 번 80ms → 6ms · CPU 약 100ms (PowerShell 25 + WmiPrvSE 70) → 7ms · 첫 답(뜨기 + 컴파일) 0.25초
+$fast = $false
+try {
+  Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class CsmProcTable {
+  [DllImport("ntdll.dll")] static extern int NtQuerySystemInformation(int cls, IntPtr buf, int len, out int need);
+  // SYSTEM_PROCESS_INFORMATION 앞부분 (64 · 32비트 모두 — 자리는 마샬러가 맞춘다)
+  [StructLayout(LayoutKind.Sequential)]
+  struct Spi {
+    public uint Next, Threads;
+    public long WsPrivate;
+    public uint HardFaults, ThreadsHigh;
+    public ulong Cycles;
+    public long Create, User, Kernel;
+    public ushort NameLen, NameMax;
+    public IntPtr Name;
+    public int Priority;
+    public IntPtr Pid, Parent;
+    public uint Handles, Session;
+    public UIntPtr Key, PeakVirtual, Virtual;
+    public uint Faults;
+    public UIntPtr PeakWs, Ws;
+  }
+  static IntPtr buf = IntPtr.Zero;
+  static int size = 1 << 20;
+  // 프로세스마다 한 줄: pid · 부모 · 이름 · 메모리 · CPU 시간(100ns) · 뜬 시각(FILETIME) — 탭으로 나눔 · 못 읽으면 null
+  public static string Read() {
+    for (int i = 0; ; i++) {
+      if (buf == IntPtr.Zero) buf = Marshal.AllocHGlobal(size);
+      int need;
+      int st = NtQuerySystemInformation(5, buf, size, out need);
+      if (st == 0) break;
+      Marshal.FreeHGlobal(buf);
+      buf = IntPtr.Zero;
+      if (st != unchecked((int)0xC0000004) || i >= 3) return null; // 자리가 모자랄 때만 넓혀서 다시
+      size = Math.Max(size * 2, need + (1 << 16));
+    }
+    CultureInfo inv = CultureInfo.InvariantCulture;
+    StringBuilder sb = new StringBuilder(64 * 1024);
+    long at = 0;
+    for (;;) {
+      Spi s = (Spi)Marshal.PtrToStructure(new IntPtr(buf.ToInt64() + at), typeof(Spi));
+      long pid = s.Pid.ToInt64();
+      string name = s.NameLen > 0 ? Marshal.PtrToStringUni(s.Name, s.NameLen / 2) : pid == 0 ? "System Idle Process" : pid == 4 ? "System" : "";
+      sb.Append(pid.ToString(inv)).Append('\t').Append(s.Parent.ToInt64().ToString(inv)).Append('\t').Append(name).Append('\t')
+        .Append(s.Ws.ToUInt64().ToString(inv)).Append('\t').Append(((ulong)s.Kernel + (ulong)s.User).ToString(inv)).Append('\t')
+        .Append((s.Create - s.Create % 10).ToString(inv)).Append('\n');
+      if (s.Next == 0) break;
+      at += s.Next;
+    }
+    return sb.ToString();
+  }
+}
+'@
+  $fast = $true
+} catch { }
+
 # 성능 카운터 묶음 하나를 통째로 읽는다 (없으면 $null · 이름은 영어 그대로 — .NET 은 표시 언어를 타지 않는다)
 function Read-Cat($name) {
   try { return (New-Object Diagnostics.PerformanceCounterCategory $name).ReadCategory() } catch { return $null }
@@ -33,9 +97,13 @@ while ($true) {
   if ($line -eq 'p') {
     $sb = New-Object Text.StringBuilder
     [void]$sb.Append('#p ').Append([DateTime]::UtcNow.Ticks).Append("`n")
-    foreach ($p in (Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, WorkingSetSize, KernelModeTime, UserModeTime, CreationDate)) {
-      $t = if ($p.CreationDate) { $p.CreationDate.ToFileTimeUtc() } else { 0 }
-      [void]$sb.Append($p.ProcessId).Append("`t").Append($p.ParentProcessId).Append("`t").Append($p.Name).Append("`t").Append($p.WorkingSetSize).Append("`t").Append([uint64]$p.KernelModeTime + [uint64]$p.UserModeTime).Append("`t").Append($t).Append("`n")
+    $rows = if ($fast) { [CsmProcTable]::Read() } else { $null }
+    if ($null -ne $rows) { [void]$sb.Append($rows) }
+    else {
+      foreach ($p in (Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, WorkingSetSize, KernelModeTime, UserModeTime, CreationDate)) {
+        $t = if ($p.CreationDate) { $p.CreationDate.ToFileTimeUtc() } else { 0 }
+        [void]$sb.Append($p.ProcessId).Append("`t").Append($p.ParentProcessId).Append("`t").Append($p.Name).Append("`t").Append($p.WorkingSetSize).Append("`t").Append([uint64]$p.KernelModeTime + [uint64]$p.UserModeTime).Append("`t").Append($t).Append("`n")
+      }
     }
     [void]$sb.Append('#end')
     [Console]::Out.WriteLine($sb.ToString())

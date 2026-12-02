@@ -253,8 +253,18 @@ test('묻는 것이 없어도(PowerShell 없음) PC 값은 준다 · timer 는 �
 test('읽는 스크립트(bin/res-probe.ps1)는 읽기만: 끄지 않고 · 명령줄을 안 읽고 · 쓰지 않고 · 바깥과 주고받지 않는다', () => {
   const ps1 = fs.readFileSync(path.join(__dirname, '..', 'bin', 'res-probe.ps1'), 'utf8').replace(/^\s*#.*$/gm, '');
   assert.ok(ps1.length > 500, '스크립트를 실제로 읽었다');
-  for (const bad of [/Stop-Process|taskkill|\.Kill\(|TerminateProcess/i, /CommandLine|ExecutablePath/i, /WriteConsoleInput|AttachConsole|SendKeys|Add-Type/i, /Invoke-WebRequest|Invoke-RestMethod|Net\.WebClient|Start-Job|Start-Process/i, /Remove-Item|Set-Content|Out-File|Set-ExecutionPolicy/i]) {
+  for (const bad of [/Stop-Process|taskkill|\.Kill\(|TerminateProcess/i, /CommandLine|ExecutablePath/i, /WriteConsoleInput|AttachConsole|SendKeys/i, /Invoke-WebRequest|Invoke-RestMethod|Net\.WebClient|Start-Job|Start-Process/i, /Remove-Item|Set-Content|Out-File|Set-ExecutionPolicy/i]) {
     assert.ok(!bad.test(ps1), `bin/res-probe.ps1 에 ${bad}`);
   }
   assert.match(ps1, /\[Console\]::In\.ReadLine\(\)/, '입력이 닫히면 끝난다');
+  // 프로세스 표의 C# (리뷰 2026-12-02 · bin#3 — 1초마다 WMI 를 읽지 않게): 부르는 것은 프로세스 표 하나 · 프로세스 핸들을 열지 않는다
+  assert.deepEqual([...ps1.matchAll(/DllImport\("([^"]+)"\)\]\s*static extern \w+ (\w+)\(/g)].map((m) => `${m[1]} ${m[2]}`), ['ntdll.dll NtQuerySystemInformation']);
+  assert.equal(ps1.match(/\bextern\b/g).length, 1);
+  assert.match(ps1, /NtQuerySystemInformation\(5, /, 'SystemProcessInformation 만');
+  assert.doesNotMatch(ps1, /OpenProcess|ReadProcessMemory|NtQueryInformationProcess|\bPEB\b/);
+  // 한 줄의 모양은 WMI 로 읽던 것과 같다: pid · 부모 · 이름 · 메모리 · CPU(커널 + 사용자) · 뜬 시각(µs 에서 버림)
+  const line = ps1.slice(ps1.indexOf('sb.Append(pid'), ps1.indexOf("Append('\\n');")).replace(/\s+/g, '');
+  const T = ".Append('\\t')";
+  assert.equal(line, ['sb.Append(pid.ToString(inv))', '.Append(s.Parent.ToInt64().ToString(inv))', '.Append(name)', '.Append(s.Ws.ToUInt64().ToString(inv))', '.Append(((ulong)s.Kernel+(ulong)s.User).ToString(inv))', '.Append((s.Create-s.Create%10).ToString(inv)).'].join(T));
+  assert.match(ps1, /if \(\$null -ne \$rows\) \{ \[void\]\$sb\.Append\(\$rows\) \}\s*else \{\s*foreach \(\$p in \(Get-CimInstance Win32_Process /, '컴파일 · 읽기에 실패하면 WMI 로');
 });
