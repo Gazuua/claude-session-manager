@@ -172,7 +172,7 @@ test('다시 만들기: 대상 확인이 안 되면 아무것도 끄지 않고 �
   assert.deepEqual(y.evs().at(-1), ['다시 만들기 보류', null, '기존 탭 있음']);
 });
 
-test('다시 만들기: 안 끝나는 래퍼의 슬롯은 다시 띄우지 않는다 (탭이 둘이 되지 않게) · dry-run 은 할 일만 남긴다', async (t) => {
+test('다시 만들기: 안 끝나는 래퍼의 슬롯은 다시 띄우지 않는다 (탭이 둘이 되지 않게) · 종료 의도는 거둔다 · dry-run 은 할 일만 남긴다', async (t) => {
   const x = world(t);
   x.stuck.add(201); // b 의 래퍼가 종료 의도를 받고도 안 끝남
   await x.mon.tick();
@@ -180,8 +180,11 @@ test('다시 만들기: 안 끝나는 래퍼의 슬롯은 다시 띄우지 않�
   await x.mon.tick();
   assert.deepEqual(x.kills, [100]);
   assert.deepEqual(x.calls.launches, [['a', 'c']]);
-  assert.ok(x.state.slots.b.stopIntent, '남은 래퍼가 나중에 물으면 닫히게 종료 의도는 둔다');
-  assert.ok(x.evs().some((e) => e[0] === '다시 만들기 · 탭 남음' && e[1] === 'b'));
+  // 종료 의도를 남겨 두면 나중에 그 탭이 닫히고 다시 띄우는 쪽이 없다 (코드 리뷰 2026-12-02) — claude 가 꺼져 있던 탭이라 그대로 기다린다
+  assert.deepEqual([x.state.slots.b.stopIntent, x.state.slots.b.restartIntent], [undefined, undefined]);
+  assert.ok(x.evs().some((e) => e[0] === '다시 만들기 · 탭 남음' && e[1] === 'b' && e[2] === '래퍼 201'));
+  x.stuck.delete(201);
+  assert.equal((await x.mon.plan({ slot: 'b', phase: 'poll', wrapperPid: 201 })).action, 'prompt', '나중에 물어도 닫히지 않는다');
 
   const dry = world(t, { dryRun: true });
   await dry.mon.tick();
@@ -189,6 +192,69 @@ test('다시 만들기: 안 끝나는 래퍼의 슬롯은 다시 띄우지 않�
   await dry.mon.tick();
   assert.deepEqual([dry.kills, dry.calls.launches, dry.state.recreatePending, dry.state.slots.a.stopIntent], [[], [], null, undefined]);
   assert.deepEqual(dry.evs().at(-1), ['다시 만들기 (dry-run)', null, 'a b']);
+});
+
+test('다시 만들기: claude 를 끈 탭이 안 닫히면 그 탭에서 같은 대화로 다시 띄운다 (메시지 없이) — 다시 만들기 확인에 넣는다 (코드 리뷰 2026-12-02)', async (t) => {
+  const x = world(t);
+  x.stuck.add(200); // a 의 래퍼가 claude 가 꺼진 뒤 한동안 묻지 않음
+  await x.mon.tick();
+  x.mon.scheduleRecreate();
+  await x.mon.tick();
+  assert.deepEqual([x.kills, x.calls.launches], [[100], [['b', 'c']]]);
+  const it = x.state.slots.a.restartIntent;
+  assert.deepEqual([x.state.slots.a.stopIntent, it.sessionId, it.firstInput, it.reason], [undefined, x.sid.a, null, null]);
+  assert.ok(x.evs().some((e) => e[0] === '다시 만들기 · 탭 남음' && e[1] === 'a' && e[2] === '래퍼 200 · 그 탭에서 띄움'));
+  // 래퍼가 늦게 물으면 닫히지 않고 그 탭에서 다시 띄운다
+  x.stuck.delete(200);
+  x.mon.report({ slot: 'a', event: 'claude-exit', wrapperPid: 200, code: 1, ms: 60_000 });
+  const p = await x.mon.plan({ slot: 'a', phase: 'exit', wrapperPid: 200 });
+  assert.deepEqual([p.action, p.sessionId, p.firstInput], ['run', x.sid.a, null]);
+  x.procs.set(120, { start: start(120), name: 'claude', ppid: 200 });
+  x.alive.add(120);
+  x.session(120, 'a');
+  x.mon.report({ slot: 'a', event: 'claude-start', wrapperPid: 200, claudePid: 120, launchId: p.launchId });
+  await x.newTab('b', 211, 111);
+  x.advance(15e3);
+  await x.mon.tick();
+  assert.ok(x.evs().some((e) => e[0] === '다시 만들기 끝' && e[2] === '세션 2개'), JSON.stringify(x.evs().slice(-4)));
+});
+
+test('다시 만들기: 탭이 닫히기를 기다리는 30초는 시계로 잰다 — 깨우기에 드는 시간까지 · 대상 확인 · 끄기는 한꺼번에 (코드 리뷰 2026-12-02)', async (t) => {
+  const x = world(t);
+  // b 에도 claude 가 떠 있다 (대상 확인 · 끄기가 둘)
+  x.procs.set(101, { start: start(101), name: 'claude', ppid: 201 });
+  x.alive.add(101);
+  x.session(101, 'b');
+  x.state.slots.b.claudePid = 101;
+  x.stuck.add(200);
+  x.stuck.add(201); // 둘 다 안 닫힘 — 30초를 다 기다린다
+  await x.mon.tick();
+  // 프로세스 조회 · 끄기가 겹치는지 본다
+  let open = 0;
+  let most = 0;
+  const overlap = (fn) => async (...a) => {
+    most = Math.max(most, ++open);
+    await new Promise((r) => setImmediate(r));
+    open--;
+    return fn(...a);
+  };
+  x.mon.procQuery = overlap(x.mon.procQuery);
+  const kill = x.mon.restarter.kill;
+  x.mon.restarter.kill = overlap(kill);
+  // 바퀴마다 0.5초 기다림 + 깨우기 0.7초 (셸 탭의 프로세스 조회) — 실제로 1.2초씩 간다
+  let turns = 0;
+  const wait = x.mon.recreate.wait;
+  x.mon.recreate.wait = async (ms) => {
+    turns++;
+    x.advance(ms + 700);
+    return wait(ms);
+  };
+  x.mon.scheduleRecreate();
+  const t0 = x.getNow();
+  await x.mon.tick();
+  assert.deepEqual(x.kills.sort(), [100, 101]);
+  assert.ok(most >= 2, `대상 확인 · 끄기가 겹쳐야 한다 (${most})`);
+  assert.ok(turns <= 26 && x.getNow() - t0 <= 31_200, `30초 안에서 끝 (${turns}바퀴 · ${x.getNow() - t0}ms) — 전에는 60바퀴 · 72초`);
 });
 
 test('다시 만들기: 꺼 둔 세션(parked · SPEC 12.4)도 탭 자리는 연다 (탭 순서) — 그 탭은 claude 없이 기다린다', async (t) => {

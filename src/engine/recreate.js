@@ -13,6 +13,7 @@ const { slotPath } = require('../slots.js');
 
 const VERIFY_MS = 3 * 60_000; // 다시 띄운 뒤 모두 같은 대화로 떴는지 기다리는 시간
 const WRAPPER_EXIT_MS = 30_000; // 탭의 첫 프로세스(래퍼 · 셸)가 종료 의도를 받고 끝나기를 기다리는 시간 (기다리던 래퍼 탭은 3초마다 묻는다 · 셸 탭은 3초마다 깨운다)
+const STEP_MS = 500; // 그동안 살펴보는 간격
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 class Recreate {
@@ -110,15 +111,18 @@ class Recreate {
       m.save();
     };
     // 0. 대상 확인 — 떠 있는 claude 는 끄기 전 확인을 모두 통과해야 한다 (하나라도 아니면 아무것도 하지 않는다)
+    //    한꺼번에 묻는다 — 세션마다 프로세스 조회라 하나씩 하면 그동안 점검이 오래 멈춘다 (코드 리뷰 2026-12-02)
+    const checked = await Promise.all(
+      tabs.map(async (v) => {
+        const slot = m.slots.find((x) => x.id === v.id);
+        const sst = st.slots[v.id] || (st.slots[v.id] = {});
+        const claude = v.running ? await verifyTarget({ cfg: m.cfg, slot, st: sst, query: m.procQuery, readSession: m.restarter.readSession }) : null;
+        return { v, slot, sst, claude };
+      }),
+    );
     const targets = [];
-    for (const v of tabs) {
-      const slot = m.slots.find((x) => x.id === v.id);
-      const sst = st.slots[v.id] || (st.slots[v.id] = {});
-      let claude = null;
-      if (v.running) {
-        claude = await verifyTarget({ cfg: m.cfg, slot, st: sst, query: m.procQuery, readSession: m.restarter.readSession });
-        if (!claude.ok) return hold(v.id, claude.why);
-      }
+    for (const { v, slot, sst, claude } of checked) {
+      if (claude && !claude.ok) return hold(v.id, claude.why);
       // 탭의 첫 프로세스: 셸 탭이면 셸 · 래퍼 탭이면 래퍼 — 이것이 끝나야 탭이 닫힌 것이다
       const shell = Number.isInteger(sst.shellPid) && !!sst.shellStart;
       const tabPid = shell ? sst.shellPid : sst.wrapperPid;
@@ -145,27 +149,41 @@ class Recreate {
     st.recreatePending = null;
     m.save();
     m.events.append({ kind: 'restart', action: '다시 만들기 시작', text: names });
-    // 2. claude 를 끈다 (꺼져 있던 탭은 래퍼가 기다리며 묻다가 종료 의도를 받는다)
-    for (const x of targets) {
-      if (!x.claudePid) continue;
-      try {
-        await m.restarter.kill(x.claudePid);
-      } catch (e) {
-        m.events.append({ kind: 'restart', level: 'warn', action: '다시 만들기 · 끄기 실패', slot: x.slot.id, text: e.code ? String(e.code) : '' });
-      }
-    }
+    // 2. claude 를 끈다 — 한꺼번에 (꺼져 있던 탭은 래퍼가 기다리며 묻다가 종료 의도를 받는다)
+    await Promise.all(
+      targets
+        .filter((x) => x.claudePid)
+        .map(async (x) => {
+          try {
+            await m.restarter.kill(x.claudePid);
+            x.killed = true;
+          } catch (e) {
+            m.events.append({ kind: 'restart', level: 'warn', action: '다시 만들기 · 끄기 실패', slot: x.slot.id, text: e.code ? String(e.code) : '' });
+          }
+        }),
+    );
     // 3. 탭의 첫 프로세스가 끝나기를 기다린다 (탭이 닫힌다) · 평소 프롬프트에 있는 셸 탭은 스스로 묻지 않으니 깨운다 (간격 · 횟수는 nudge.js 가 지킨다)
-    for (let waited = 0; waited < WRAPPER_EXIT_MS && targets.some((x) => this.exists(x.tabPid)); waited += 500) {
-      for (const x of targets) if (x.shell && this.exists(x.tabPid)) await m.nudger.poke(x.slot.id).catch(() => {});
-      await this.wait(500);
+    //    기한은 시계로 잰다 — 깨우기(프로세스 조회)에 드는 시간까지 (전에는 바퀴마다 0.5초만 더해 1분 넘게 늘었다 · 코드 리뷰 2026-12-02) · 바퀴 수도 그만큼까지 (시험의 가짜 기다림은 시계를 밀지 않는다)
+    const until = m.now() + WRAPPER_EXIT_MS;
+    for (let i = 0; i < WRAPPER_EXIT_MS / STEP_MS && m.now() < until && targets.some((x) => this.exists(x.tabPid)); i++) {
+      await Promise.all(targets.filter((x) => x.shell && this.exists(x.tabPid)).map((x) => m.nudger.poke(x.slot.id).catch(() => {})));
+      await this.wait(STEP_MS);
     }
-    // 4. 탭이 닫힌 슬롯과 원래 탭이 없던 슬롯을 슬롯 순서대로 띄운다 (한 창 · 순서 = 탭 순서)
-    //    래퍼가 아직 살아 있는 슬롯은 띄우지 않는다 (탭이 둘이 된다) — 종료 의도는 남겨 둔다 · 닫힌 슬롯의 의도는 지운다 (새 래퍼가 받아 닫히지 않게)
+    // 4. 탭이 닫힌 슬롯과 원래 탭이 없던 슬롯을 슬롯 순서대로 띄운다 (한 창 · 순서 = 탭 순서) · 닫힌 슬롯의 의도는 지운다 (새 래퍼가 받아 닫히지 않게)
+    //    안 닫힌 탭은 띄우지 않는다 (탭이 둘이 된다) — 종료 의도도 거둔다: 남겨 두면 그 탭에서 하던 일이 끝나는 대로 닫히고 다시 띄우는 쪽이 없다 (코드 리뷰 2026-12-02)
+    //    claude 를 끈 탭이면 그 탭에서 같은 대화로 다시 띄운다 (메시지 없이 · 다시 만들기 확인에 넣는다) · 꺼져 있던 탭은 그대로 둔다
     const closed = new Set();
+    const inPlace = new Set();
     for (const x of targets) {
       const sst = st.slots[x.slot.id];
       if (this.exists(x.tabPid)) {
-        m.events.append({ kind: 'restart', level: 'warn', action: '다시 만들기 · 탭 남음', slot: x.slot.id, text: `${x.shell ? '셸' : '래퍼'} ${x.tabPid}` });
+        delete sst.stopIntent;
+        delete sst.launchReason;
+        if (x.killed && !x.slot.parked) {
+          sst.restartIntent = { reason: null, firstInput: null, sessionId: x.sessionId, requestedAt: m.now() };
+          inPlace.add(x.slot.id);
+        }
+        m.events.append({ kind: 'restart', level: 'warn', action: '다시 만들기 · 탭 남음', slot: x.slot.id, text: `${x.shell ? '셸' : '래퍼'} ${x.tabPid}${inPlace.has(x.slot.id) ? ' · 그 탭에서 띄움' : ''}` });
         continue;
       }
       delete sst.stopIntent;
@@ -186,7 +204,7 @@ class Recreate {
       return false;
     });
     await m.launch(m.cfg, toLaunch);
-    this.check = { deadline: m.now() + VERIFY_MS, expect: new Map(targets.filter((x) => closed.has(x.slot.id) && !x.slot.parked).map((x) => [x.slot.id, x.sessionId])) };
+    this.check = { deadline: m.now() + VERIFY_MS, expect: new Map(targets.filter((x) => (closed.has(x.slot.id) || inPlace.has(x.slot.id)) && !x.slot.parked).map((x) => [x.slot.id, x.sessionId])) };
   }
 }
 
