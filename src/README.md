@@ -88,7 +88,9 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 
 | 파일 | 하는 일 |
 |---|---|
-| `engine/monitor.js` | 점검 루프 · 화면용 묶음(snapshot) · 밖에서 부르는 것(API 가 쓰는 메서드)을 한곳에 |
+| `engine/monitor.js` | 점검 루프 (단계마다 던지면 경고 한 번 · 점검은 이어 간다) · 기능 모듈 묶기 · 경고 한 번(`warnOnce`) |
+| `engine/monitor-api.js` | 밖(API · 데몬)에서 부르는 메서드 — 대부분 기능 모듈로 넘기기만 (`Monitor` 가 이어받는다 · 모드 · 알림은 API 가 `monitor.mode` · `monitor.notify` 를 바로 부른다) |
+| `engine/snapshot.js` | 화면용 묶음(snap · `/api/status`): 슬롯마다 `views.js` 값에 감시만 아는 것(셸 · 재시작 대기열 · 작업 명령 · git · 오늘 한 일)을 더하고 · 묶음 전체를 만든다 |
 | `engine/pace.js` | 점검 당기기: 지금 한 번 더 (사용자 동작 · 래퍼의 알림 · 세션 목록이 바뀜 — 몰려 와도 한 번 · 돌고 있는 점검이 끝난 뒤에) · 조금 뒤에 (재시작기가 기다리는 때) |
 | `engine/records.js` | 슬롯 세션 기록 따라가기 · Fable 한도 감지 · 처음 뜰 때 모드 판단 · API 오류 → 장애 묶기 · 형식 점검 경고 · 오늘 한 일(작업 중 시간 · 압축 수) |
 | `engine/mode.js` | 자동 전환(한도 → Opus · 초기화 → Fable) · 수동 전환 · probe |
@@ -128,7 +130,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | 슬롯 카드에 값 하나 더 | `engine/views.js` → `web/js/screens/sessions.js` |
 | 새 상태 이름 | `engine/views.js` `statusOf` → `web/js/state.js` `ST` → `test/views.test.js` |
 | 새 작업 명령 | `engine/commands.js` `CMDS` → `server/api.js` 검사 → `web/js/screens/sessions.js` (메뉴 줄) · `web/js/actions.js` |
-| 새 대시보드 동작 | 기능 모듈 (끝에 `m.kick()` — 다음 점검을 기다리지 않게) → `engine/monitor.js` 「밖에서 부르는 것」 → `server/api.js` (되돌리기 어려우면 `confirm`) → `web/js/actions.js` (확인 창) · `web/js/events.js` (누름) |
+| 새 대시보드 동작 | 기능 모듈 (끝에 `m.kick()` — 다음 점검을 기다리지 않게) → `engine/monitor-api.js` (넘기는 메서드 하나) → `server/api.js` (되돌리기 어려우면 `confirm`) → `web/js/actions.js` (확인 창) · `web/js/events.js` (누름) |
 | 새 창 · 시트 | `web/js/dialogs.js` (내용) · `web/js/actions.js` (여는 곳) |
 | 새 화면 파일 | `web/js/` 에 모듈 → `server/http.js` `STATIC` 에 한 줄 (빠지면 `test/http.test.js` 가 잡는다) |
 | 기록에서 새 줄 종류 | `claude/transcript-lines.js` (분류 · 요약) → `engine/records.js` `onRecord` (반응) |

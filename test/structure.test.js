@@ -77,6 +77,14 @@ test(`파일 하나는 ${MAX_LINES}줄까지`, () => {
   }
 });
 
+test('API · 데몬이 부르는 감시(monitor)의 메서드가 모두 있다 (monitor.js · monitor-api.js 로 나눠도 이름 그대로)', () => {
+  const { Monitor } = require('../src/engine/monitor.js');
+  const called = new Set();
+  for (const f of ['src/server/api.js', 'src/daemon.js']) for (const m of code(path.join(ROOT, f)).matchAll(/\bmonitor\.(\w+)\(/g)) called.add(m[1]);
+  assert.ok(called.size >= 10, `부르는 메서드를 실제로 찾았다 (${called.size})`);
+  for (const name of called) assert.equal(typeof Monitor.prototype[name], 'function', `monitor.${name} 이 없다`);
+});
+
 test('src/README.md 에 src 의 모든 파일이 적혀 있다', () => {
   const readme = fs.readFileSync(path.join(ROOT, 'src', 'README.md'), 'utf8');
   for (const f of files.filter((x) => rel(x).startsWith('src/'))) {

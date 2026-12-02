@@ -141,6 +141,25 @@ test('같은 폴더 세션이 둘이면 경고를 한 번만 남긴다', async (
   fs.rmSync(path.join(home, 'sessions', '16.json'));
 });
 
+test('점검의 한 단계가 던져도(기다리는 단계가 거절돼도) 경고 한 번 · 점검은 끝까지 간다', async (t) => {
+  const { mon, events } = makeMonitor(t);
+  let nudged = 0;
+  mon.usage.tick = () => {
+    throw Object.assign(new Error('boom'), { code: 'EX' });
+  };
+  mon.cutover.tick = async () => {
+    throw new Error('cut boom');
+  };
+  mon.nudger.tick = async () => nudged++;
+  const snap = await mon.tick();
+  assert.equal(snap.slots.length, 2, '화면용 묶음은 만든다');
+  await mon.tick();
+  assert.equal(nudged, 2, '뒤의 단계도 돈다');
+  const warns = events.read({ level: 'warn' });
+  assert.deepEqual(warns.filter((e) => e.action === '사용량 오류').map((e) => [e.kind, e.text]), [['system', 'EX']], '같은 오류는 한 번');
+  assert.deepEqual(warns.filter((e) => e.action === '교체 오류').map((e) => [e.kind, e.text]), [['restart', 'cut boom']]);
+});
+
 test('수동 압축 흔적 → 「압축 · 슬롯 / 48k → 9k」 · 자동 압축은 남기지 않는다', async (t) => {
   const { mon, events, home, cwd, sids, setNow } = setup(t);
   await mon.tick();
