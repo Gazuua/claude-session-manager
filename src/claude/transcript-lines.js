@@ -14,7 +14,7 @@ const { modelFamily, modelLabel } = require('./models.js');
 const FABLE_TEXT_RE = /\bFable limit\b/;
 // Fable 주간 한도의 rateLimitType (11-11 · 11-26 둘 다 이 값) — 문구가 또 바뀌어도 잡게 · 그때 모델이 Fable 일 때만 (reduce)
 const FABLE_RATE_TYPE = 'seven_day_overage_included';
-// 이 글자가 든 줄만 파싱한다 (JSON 안의 같은 글자는 \" 로 escape 돼 있어 걸리지 않는다)
+// 이 글자가 든 줄만 파싱한다 (JSON 안의 같은 글자는 \" 로 escape 돼 있어 걸리지 않는다) · 표지가 통째로 안 맞게 바뀌면 transcripts.js noteMiss 가 알린다
 const MARKERS = ['"type":"assistant"', '"subtype":"local_command"', '"subtype":"compact_boundary"', '"subtype":"turn_duration"', '"subtype":"informational"'].map((s) => Buffer.from(s));
 // 쉴 때 압축 뒤에 Claude Code 가 붙이는 알림 (2.1.332 · 쉬는 동안 · 자리 비운 사이 써 둔 요약) — 압축 줄 자체는 trigger auto 다 (FINDINGS 10.46)
 const IDLE_NOTES = ['Compacted while idle, before the prompt cache expired', 'Compacted using a summary written while you were away'];

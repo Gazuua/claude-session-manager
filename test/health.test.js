@@ -55,6 +55,36 @@ test('기록의 새 줄로: 응답 줄 형식이 바뀌면 경고 (실제 기록
   assert.deepEqual(actions(w.events).at(-1), ['기록 형식', 'a', 'Claude Code 2.1.340 · 응답 줄 못 읽음']);
 });
 
+test('기록의 새 줄로: 표지 글자가 안 맞게 바뀌어(빈칸) 줄을 하나도 못 알아보면 경고 — 2000줄 넘게 표지 없음 (2026-12-02 리뷰)', async (t) => {
+  const { L, writeJsonl, appendJsonl } = require('./helpers.js');
+  const w = makeMonitor(t, {});
+  const tr = new (require('../src/claude/transcripts.js').TranscriptTracker)(require('node:path').join(w.cfg.dataDir, 'x.jsonl'));
+  writeJsonl(tr.file, [L.assistant(0, 'claude-fable-5-2')]);
+  tr.update();
+  const spaced = (i) => JSON.stringify({ type: 'assistant', version: '2.1.341', timestamp: new Date(Date.UTC(2026, 10, 28, 3, 0, i)).toISOString(), message: { model: 'claude-fable-5-2', usage: { input_tokens: 1 } } }).replace(/":/g, '": ');
+  appendJsonl(tr.file, Array.from({ length: 1999 }, (_, i) => spaced(i)));
+  tr.update();
+  w.mon.records.checkFormat({ id: 'a' }, tr);
+  assert.equal(tr.parseFails, 0, '파싱조차 안 한 줄이라 깨진 줄로도 안 셌다');
+  assert.deepEqual(actions(w.events), [], '1999줄은 아직');
+  appendJsonl(tr.file, [spaced(1999)]);
+  tr.update();
+  w.mon.records.checkFormat({ id: 'a' }, tr);
+  assert.deepEqual(actions(w.events).at(-1), ['기록 형식', 'a', 'Claude Code 2.1.341 · 응답 줄 못 읽음']);
+  // 데몬이 처음 읽을 때(끝에서 거꾸로)도 끝쪽의 표지 없는 줄을 센다
+  const first = new (require('../src/claude/transcripts.js').TranscriptTracker)(tr.file);
+  first.update();
+  assert.equal(first.fmt.get('2.1.341').aOk, 0);
+  assert.ok(first.fmt.get('2.1.341').a >= 2000);
+  // 표지 줄이 사이에 있으면 다시 센다 (보통 기록)
+  const ok = new (require('../src/claude/transcripts.js').TranscriptTracker)(require('node:path').join(w.cfg.dataDir, 'y.jsonl'));
+  writeJsonl(ok.file, [L.assistant(0, 'claude-fable-5-2')]);
+  ok.update();
+  appendJsonl(ok.file, [...Array.from({ length: 1500 }, () => L.owner()), L.turn(1000), ...Array.from({ length: 1500 }, () => ({ type: 'user', version: '2.1.341' }))]);
+  ok.update();
+  assert.equal(ok.fmt.size, 0);
+});
+
 function outage() {
   const evs = [];
   let now = 1_000_000;

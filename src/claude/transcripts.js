@@ -14,6 +14,10 @@ const NL = 0x0a;
 const DAY_MARKERS = ['"type":"assistant"', '"subtype":"compact_boundary"'].map((s) => Buffer.from(s));
 const DAY_GAP_MS = 5 * 60_000; // 응답 줄 사이가 이보다 짧으면 일하던 시간으로 본다
 const FMT_KEEP = 4; // 형식 점검: 최근 버전 몇 개만
+// 표지가 맞는 줄(응답 · 압축 · 명령 · 차례 끝 …)이 이만큼 이어서 안 나오면 표지 글자가 바뀐 것으로 본다 (noteMiss)
+//   일하는 세션은 응답마다 표지 줄이 붙는다 — 몇 분 걸리는 명령 하나의 진행 줄로는 닿지 않게 넉넉히
+const MISS_WARN_LINES = 2000;
+const VER_FIELD_RE = /"version"\s*:\s*"(\d{1,4}\.\d{1,4}\.\d{1,6})"/;
 
 /** 끝(endOffset)에서부터 거꾸로 줄을 넘긴다. onLine(buf) 가 false 를 돌려주면 멈춘다 */
 function scanBackward(fd, endOffset, onLine, { chunk = 4 * 1024 * 1024, maxBytes = Infinity } = {}) {
@@ -58,7 +62,7 @@ function lastLineEnd(fd, size) {
 
 /** 세션 기록 하나를 따라간다. 저장해 둔 { offset, summary } 가 있으면 거기서 잇는다 */
 class TranscriptTracker {
-  constructor(file, { offset = null, summary = null, backScanMaxBytes = 512 * 1024 * 1024, rescanIfBehindBytes = 64 * 1024 * 1024 } = {}) {
+  constructor(file, { offset = null, summary = null, backScanMaxBytes = 512 * 1024 * 1024, rescanIfBehindBytes = 64 * 1024 * 1024, missWarnLines = MISS_WARN_LINES } = {}) {
     this.file = file;
     this.offset = Number.isInteger(offset) ? offset : null;
     this.summary = summary || emptySummary();
@@ -69,18 +73,38 @@ class TranscriptTracker {
     this.lastScan = null; // { kind, bytes, ms }
     this.fileAt = null; // 기록 파일이 마지막으로 바뀐 때 (멈춘 세션 · SPEC 14.10)
     this.fmt = new Map(); // 형식 점검 (SPEC 14.12): 버전 → { a, aOk, odd: Map('what:값' → 수) } · 새로 붙은 줄만
+    this.missWarnLines = missWarnLines;
+    this.missRun = 0; // 마지막 표지 줄 뒤로 이어진 표지 없는 줄 수 (아직 센 적 없는 것)
+  }
+
+  fmtOf(ver) {
+    let f = this.fmt.get(ver);
+    if (!f) {
+      f = { a: 0, aOk: 0, odd: new Map() };
+      this.fmt.set(ver, f);
+      if (this.fmt.size > FMT_KEEP) this.fmt.delete(this.fmt.keys().next().value);
+    }
+    return f;
+  }
+
+  /** 표지 없는 줄 하나 (파싱하지 않은 줄) — 표지가 통째로 안 맞으면 형식 점검이 아무것도 못 세서 경고 없이 0줄을 읽는다
+   *  (JSON 에 빈칸이 들어가거나 type 값이 바뀌면 · 2026-12-02 리뷰) → 표지 없는 줄이 missWarnLines 넘게 이어지면
+   *  그 줄들을 그 버전의 「못 읽은 응답 줄」로 센다 → records.js checkFormat 이 「응답 줄 못 읽음」으로 알린다
+   *  버전은 그 줄 앞부분의 "version" 필드만 본다 (파싱하지 않는다 · 버전이 든 줄을 만날 때까지 미룬다) */
+  noteMiss(line) {
+    this.missRun++;
+    if (this.missRun < this.missWarnLines) return;
+    const m = VER_FIELD_RE.exec(line.subarray(0, 4096).toString('latin1'));
+    if (!m) return;
+    this.fmtOf(m[1]).a += this.missRun;
+    this.missRun = 0;
   }
 
   /** 새 줄 하나의 형식 점검을 센다 */
   countFormat(j) {
     const c = formatCheck(j);
     if (!c) return;
-    let f = this.fmt.get(c.ver);
-    if (!f) {
-      f = { a: 0, aOk: 0, odd: new Map() };
-      this.fmt.set(c.ver, f);
-      if (this.fmt.size > FMT_KEEP) this.fmt.delete(this.fmt.keys().next().value);
-    }
+    const f = this.fmtOf(c.ver);
     if (c.what === 'a') {
       f.a++;
       if (c.ok) f.aOk++;
@@ -149,11 +173,18 @@ class TranscriptTracker {
       const recs = [];
       let haveAssistant = false;
       let haveFable = false;
+      let trailing = true; // 끝에서 첫 표지 줄을 만나기 전 (그 줄들만 표지 없는 줄로 센다)
+      this.missRun = 0;
       const res = scanBackward(
         fd,
         end,
         (buf) => {
           const j = parseLine(buf);
+          if (j === null) {
+            if (trailing) this.noteMiss(buf);
+            return true;
+          }
+          trailing = false;
           if (j === undefined) {
             this.parseFails++;
             return true;
@@ -200,7 +231,10 @@ class TranscriptTracker {
     while (s <= lastNl) {
       const e = buf.indexOf(NL, s);
       if (e > s) {
-        const j = parseLine(buf.subarray(s, e));
+        const line = buf.subarray(s, e);
+        const j = parseLine(line);
+        if (j === null) this.noteMiss(line);
+        else this.missRun = 0;
         if (j === undefined) this.parseFails++;
         else if (j) {
           this.seen++;
