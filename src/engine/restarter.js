@@ -13,7 +13,7 @@
 const crypto = require('node:crypto');
 const { verifyTarget } = require('../win/kill.js');
 const { kTok } = require('../lib/format.js');
-const { resumeOnRestart, fableLimited } = require('./state.js');
+const { resumeOnRestart, fableLimited, slotState } = require('./state.js');
 const { limitOver, acctOf } = require('../lib/limits.js');
 
 const RELAUNCH_WAIT_MS = 120_000; // 다시 뜨기를 기다리는 시간 (SPEC 8 절차 5)
@@ -40,10 +40,6 @@ class Restarter {
 
   get cfg() {
     return this.m.cfg;
-  }
-
-  stOf(id) {
-    return this.m.state.slots[id] || (this.m.state.slots[id] = {});
   }
 
   /** 큐에 넣는다 (같은 슬롯의 대기 중인 것은 새 것으로 바꾼다 · 사용자 요청이 자동 요청을 이긴다) */
@@ -110,7 +106,7 @@ class Restarter {
       const known = this.m.state.slots[v.id]; // 여기서는 만들지 않는다 (상태가 괜히 바뀌어 저장되지 않게)
       if (known && known.preCompact && v.launched && v.launched.model === v.target.model) delete known.preCompact;
       if (!v.pending || this.inflight.has(v.id) || this.queue.some((q) => q.slot === v.id)) continue;
-      const st = this.stOf(v.id);
+      const st = slotState(this.m.state, v.id);
       const pc = st.preCompact;
       if (pc && pc.phase === 'running') {
         // 압축하다 한도에 걸렸다 = 압축을 시작한 뒤의 한도 오류 · 지금도 걸린 한도 — 풀린 한도의 「멈춤」(새 응답 전까지 남는다 · SPEC 7.7)은 압축을 막지 않는다
@@ -304,7 +300,7 @@ class Restarter {
     const slot = this.m.slots.find((s) => s.id === job.slot);
     const v = snap.slots.find((x) => x.id === job.slot);
     if (!slot || !v) return;
-    const st = this.stOf(slot.id);
+    const st = slotState(this.m.state, slot.id);
     const t = this.now();
     // 켜기(start)는 pumpStarts 가 탭이 있는 꺼진 슬롯만 넘긴다 (셸 탭의 평소 프롬프트 · 「세션 종료됨」) → 아래에서 의도를 남기면 그 탭이 띄운다
     if (!v.tab || (v.running && !v.wrapper)) {
@@ -395,7 +391,7 @@ class Restarter {
     if (!this.cfg.dryRun) {
       // dry-run 은 의도를 쓰지도 지우지도 않는다 (이 파일 머리)
       for (const s of list) {
-        const st = this.stOf(s.id);
+        const st = slotState(this.m.state, s.id);
         delete st.stopIntent;
         delete st.restartIntent;
         st.launchReason = 'start';
@@ -420,7 +416,7 @@ class Restarter {
   checkInflight(snap) {
     const t = this.now();
     for (const [id, f] of this.inflight) {
-      const st = this.stOf(id);
+      const st = slotState(this.m.state, id);
       const v = snap.slots.find((x) => x.id === id);
       const up = v && v.running && v.wrapper && st.claudePid && st.claudePid !== f.prevPid && !st.restartIntent;
       const cameAndWent = !st.restartIntent && !st.claudePid && !(v && v.running) && !!st.lastLaunch && st.lastLaunch.at >= f.at;

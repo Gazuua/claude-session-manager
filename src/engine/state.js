@@ -16,6 +16,9 @@ const resumeOnRestart = (st) => (st && RESUME_ON_RESTART.includes(st.resumeOnRes
 /** Fable 한도 때 갈 모델 (SPEC 7.3 · 자동 전환 · 사용자 요청 2026-11-28): opus(기본) · sonnet */
 const fallbackModel = (st) => (st && FALLBACK_KEYS.includes(st.fallbackModel) ? st.fallbackModel : 'opus');
 
+/** 슬롯 하나의 상태 (state.slots[id]) — 없으면 만든다 (적을 때 · 읽기만 하면 state.slots[id] || {}) */
+const slotState = (state, id) => state.slots[id] || (state.slots[id] = {});
+
 function initialState(now = Date.now()) {
   return {
     version: 1,
@@ -119,4 +122,4 @@ const limitSeen = (st) => !!st.lastLimitEvent && !(st.lastFableOkAt && st.lastFa
 /** 지금 한도 오류를 보고 막혀 있는가 — 손으로 다른 모델로 바꾼 것만으로는 아니다 (그때 Fable 은 아직 쓸 수 있다) */
 const fableLimited = (st, t) => fableBlocked(st, t) && limitSeen(st);
 
-module.exports = { initialState, loadState, saveState, StateSaver, PERSIST_MS, RESUME_ON_RESTART, resumeOnRestart, fallbackModel, fableBlocked, fableLimited, limitSeen };
+module.exports = { initialState, loadState, saveState, StateSaver, PERSIST_MS, RESUME_ON_RESTART, resumeOnRestart, fallbackModel, slotState, fableBlocked, fableLimited, limitSeen };

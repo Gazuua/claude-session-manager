@@ -8,7 +8,7 @@ const { computeSpec, sameSpec } = require('../claude/launchspec.js');
 const { blockedUntil, nextWeekly, fmtStamp } = require('../lib/schedule.js');
 const { probeFable } = require('../claude/probe.js');
 const { FAMILY_LABEL, MODE_KEYS, FALLBACK_KEYS } = require('../claude/models.js');
-const { resumeOnRestart, fallbackModel, fableBlocked, fableLimited, limitSeen } = require('./state.js');
+const { resumeOnRestart, fallbackModel, fableBlocked, fableLimited, limitSeen, slotState } = require('./state.js');
 
 class ModeEngine {
   constructor({ monitor, probe = (cfg) => probeFable(cfg) }) {
@@ -73,7 +73,7 @@ class ModeEngine {
       if (s.model !== 'fable') continue;
       const v = snap && snap.slots.find((x) => x.id === s.id);
       if (!v || v.status !== 'limit') continue;
-      const sst = st.slots[s.id] || (st.slots[s.id] = {});
+      const sst = slotState(st, s.id);
       sst.forceRelaunch = true;
       sst.pendingReason = 'Fable 한도 풀림';
       sst.pendingResume = true; // 한도에 걸려 멈춘 세션 — 끊긴 일을 잇게 이어서 진행 메시지를 보낸다
@@ -101,7 +101,7 @@ class ModeEngine {
     const snap = this.m.snap;
     for (const s of this.m.slots) {
       if (sameSpec(before.get(s.id), computeSpec(s, to, this.m.cfg))) continue;
-      const sst = st.slots[s.id] || (st.slots[s.id] = {});
+      const sst = slotState(st, s.id);
       sst.pendingReason = why;
       // 이어서 진행 메시지 (SPEC 9)
       // · Fable 이 아닌 모델로 갈 때: 설정(이어서 진행 · 모두 · 끊긴 세션 · 없음)을 따른다 — 여기서는 비워 두고, 재시작기가 끄는 순간의 설정과 세션 상태로 정한다

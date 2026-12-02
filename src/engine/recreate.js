@@ -10,6 +10,7 @@ const { normDir } = require('../lib/paths.js');
 const { pidExists } = require('../win/proc.js');
 const { verifyTarget } = require('../win/kill.js');
 const { slotPath } = require('../slots.js');
+const { slotState } = require('./state.js');
 
 const VERIFY_MS = 3 * 60_000; // 다시 띄운 뒤 모두 같은 대화로 떴는지 기다리는 시간
 const WRAPPER_EXIT_MS = 30_000; // 탭의 첫 프로세스(래퍼 · 셸)가 종료 의도를 받고 끝나기를 기다리는 시간 (기다리던 래퍼 탭은 3초마다 묻는다 · 셸 탭은 3초마다 깨운다)
@@ -115,7 +116,7 @@ class Recreate {
     const checked = await Promise.all(
       tabs.map(async (v) => {
         const slot = m.slots.find((x) => x.id === v.id);
-        const sst = st.slots[v.id] || (st.slots[v.id] = {});
+        const sst = slotState(st, v.id);
         const claude = v.running ? await verifyTarget({ cfg: m.cfg, slot, st: sst, query: m.procQuery, readSession: m.readSession }) : null;
         return { v, slot, sst, claude };
       }),

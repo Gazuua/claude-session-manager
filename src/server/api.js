@@ -24,7 +24,7 @@ const SLOT_ROUTE = new RegExp(`^/api/slots/(${ID})/(settings|restart|compact|on|
 const CMD_NAMES = ['resume', 'finish', 'stop'];
 const bad = (error, status = 400) => ({ status, body: { error } });
 /** 묶음 하나만 (SPEC 12.7): 없으면 전체 · 글자가 아니면 400 (이름 검사 · 있는지는 감시가) */
-const groupOf = (b) => (b.group === undefined || b.group === null ? undefined : typeof b.group === 'string' && b.group.length <= 40 ? b.group : false);
+const scopeOf = (b) => (b.group === undefined || b.group === null ? undefined : typeof b.group === 'string' && b.group.length <= 40 ? b.group : false);
 const out = (r) => (r && r.ok === false ? { status: r.status || 400, body: { error: r.error, ...r } } : r);
 /** 쉬는 줄 알고 연 확인 창 (화면 actions.js idleRun · webcode#0): 감시가 한 번 더 보고 그새 일을 시작했으면 하지 않는다 (409 busy) */
 const seenOf = (b) => (b.idleSeen === true ? { idleSeen: true } : {});
@@ -91,10 +91,10 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
   };
 
   const bulkRestart = async (b, compact) => {
-    if (groupOf(b) === false) return bad('group');
+    if (scopeOf(b) === false) return bad('group');
     if (b.when !== undefined && b.when !== 'idle' && b.when !== 'now') return bad('when');
     if (!needConfirm(b)) return bad('confirm', 428);
-    return out(await monitor.restartAll({ when: b.when || 'idle', group: groupOf(b), ...(compact ? { compact: true } : {}) }));
+    return out(await monitor.restartAll({ when: b.when || 'idle', group: scopeOf(b), ...(compact ? { compact: true } : {}) }));
   };
 
   return {
@@ -185,9 +185,9 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
       // 전체 세션 명령 (SPEC 18.1): 언제나 confirm 필요
       '/api/command': post(async ({ body: b }) => {
         if (!CMD_NAMES.includes(b.cmd)) return bad('cmd');
-        if (groupOf(b) === false) return bad('group');
+        if (scopeOf(b) === false) return bad('group');
         if (!needConfirm(b)) return bad('confirm', 428);
-        return out(await monitor.sendCommandAll(b.cmd, { group: groupOf(b) }));
+        return out(await monitor.sendCommandAll(b.cmd, { group: scopeOf(b) }));
       }),
       // Claude Code 업데이트 (SPEC 14.3): 확인은 바로 · 설치 · 옛 버전 세션 재시작은 confirm 필요
       '/api/updates': post(async ({ body: b }) => {
@@ -277,14 +277,14 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
       // 전체 켜기 · 끄기 (SPEC 12.4 · 14.4): 둘 다 confirm 필요 → { ok, done: [슬롯 id], failed: [{ id, error }] }
       //   (2026-12-02 · 전에는 켜기를 confirm 없이 받아 SPEC 14.4 「API에서도 막는다」와 달랐다 — 한 번 눌림이 꺼 둔 세션을 모두 띄운다)
       '/api/slots/on': post(async ({ body: b }) => {
-        if (groupOf(b) === false) return bad('group');
+        if (scopeOf(b) === false) return bad('group');
         if (!needConfirm(b)) return bad('confirm', 428);
-        return out(monitor.slotsOn({ group: groupOf(b) }));
+        return out(monitor.slotsOn({ group: scopeOf(b) }));
       }),
       '/api/slots/off': post(async ({ body: b }) => {
-        if (groupOf(b) === false) return bad('group');
+        if (scopeOf(b) === false) return bad('group');
         if (!needConfirm(b)) return bad('confirm', 428);
-        return out(await monitor.slotsOff({ group: groupOf(b), ...seenOf(b) }));
+        return out(await monitor.slotsOff({ group: scopeOf(b), ...seenOf(b) }));
       }),
       // 전체 재시작 · 전체 압축 (SPEC 8 · 8.1 · 14.4 · 14.6): 언제나 confirm 필요 · when = 작업 중인 세션을 쉴 때(기본) · 지금 → { ok, queued: [슬롯 id], waiting: [쉴 때를 기다리는 슬롯 id] }
       '/api/slots/restart': post(async ({ body: b }) => bulkRestart(b, false)),
@@ -305,9 +305,9 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
         if (b.idle !== undefined && !IDLE_COMPACT.includes(b.idle)) return bad('idle');
         if (b.ultracode !== undefined && typeof b.ultracode !== 'boolean') return bad('ultracode');
         if (b.model === undefined && b.effort === undefined && b.autocompact === undefined && b.idle === undefined && b.ultracode === undefined) return bad('empty');
-        if (groupOf(b) === false) return bad('group');
+        if (scopeOf(b) === false) return bad('group');
         if (!needConfirm(b)) return bad('confirm', 428);
-        return out(await monitor.updateAllSettings({ model: b.model, effort: b.effort, autocompact: b.autocompact, idle: b.idle, ultracode: b.ultracode, apply: b.apply || 'idle', group: groupOf(b) }));
+        return out(await monitor.updateAllSettings({ model: b.model, effort: b.effort, autocompact: b.autocompact, idle: b.idle, ultracode: b.ultracode, apply: b.apply || 'idle', group: scopeOf(b) }));
       }),
     },
     /** /api/slots/:id/(settings|restart|compact|on|off|remove|shell-kill|command) */

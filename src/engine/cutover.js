@@ -7,6 +7,7 @@ const { normDir } = require('../lib/paths.js');
 const { pidExists } = require('../win/proc.js');
 const { verifyLegacyTarget } = require('../win/kill.js');
 const { slotPath } = require('../slots.js');
+const { slotState } = require('./state.js');
 
 const CUTOVER_VERIFY_MS = 3 * 60_000; // 교체 뒤 모두 같은 sessionId 로 떴는지 기다리는 시간
 
@@ -130,7 +131,7 @@ class Cutover {
     }
     // 1. 슬롯마다 sessionId 를 적어 둔다 → 래퍼가 --resume 으로 같은 대화를 잇는다
     for (const x of targets) {
-      const s2 = st.slots[x.slot.id] || (st.slots[x.slot.id] = {});
+      const s2 = slotState(st, x.slot.id);
       Object.assign(s2, { sessionId: x.sessionId, launchReason: 'cutover', wrapperPid: null, wrapperStart: null, claudePid: null });
     }
     st.cutoverPending = null;

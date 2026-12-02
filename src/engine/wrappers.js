@@ -12,6 +12,7 @@ const { isSlotShell } = require('../win/console-input.js');
 const { planFor } = require('../claude/launchplan.js');
 const { launchText, computeSpec } = require('../claude/launchspec.js');
 const { saveSlots, withParked } = require('../slots.js');
+const { slotState } = require('./state.js');
 
 const COMPACT_WATCH_MS = 5 * 60_000; // 압축은 실제 세션에서 80 ~ 170초 걸렸다 (FINDINGS 10.9) → 5분 안에 흔적이 없으면 경고 (records.js)
 const NAME_SETTLE_MS = 30_000; // 세션 이름을 누가 붙였는지는 뜬 지 이만큼 지난 뒤의 값만 적는다
@@ -55,7 +56,7 @@ class Wrappers {
   /** 래퍼 pid 를 받아 두고 실제 시작 시각을 묻는다 */
   async adopt(slotId, pid) {
     const m = this.m;
-    const st = m.state.slots[slotId] || (m.state.slots[slotId] = {});
+    const st = slotState(m.state, slotId);
     if (st.wrapperPid === pid && st.wrapperStart) return;
     let start = null;
     try {
@@ -71,7 +72,7 @@ class Wrappers {
   /** 셸 탭: 그 탭의 셸(띄우는 프로그램의 부모) pid 를 받아 두고 실제 시작 시각을 묻는다 — PowerShell 이 아니면 받지 않는다 */
   async adoptShell(slotId, pid) {
     const m = this.m;
-    const st = m.state.slots[slotId] || (m.state.slots[slotId] = {});
+    const st = slotState(m.state, slotId);
     if (st.shellPid === pid && st.shellStart) return;
     let r = null;
     try {
@@ -181,7 +182,7 @@ class Wrappers {
     const m = this.m;
     const slot = m.slots.find((s) => s.id === slotId);
     if (!slot) return { ok: false };
-    const st = m.state.slots[slotId] || (m.state.slots[slotId] = {});
+    const st = slotState(m.state, slotId);
     if (Number.isInteger(wrapperPid) && st.wrapperPid && st.wrapperPid !== wrapperPid) return { ok: false }; // 다른 탭의 래퍼
     const t = m.now();
     if (event === 'claude-start' && Number.isInteger(claudePid)) {
