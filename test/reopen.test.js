@@ -71,10 +71,11 @@ test('화면 소스: 그대로 써도 되는지 답한다 (csmResume) · 읽기�
   assert.match(api, /fetch\(url, \{ headers: \{ 'X-CSM-Request': '1' \}, cache: 'no-store', credentials: 'same-origin', \.\.\.timeLimit\(\) \}\)/, '읽기(GET)에만 — 보내기(POST)는 끝까지 기다린다');
   assert.ok(!/method: 'POST'[^\n]*timeLimit/.test(api));
   assert.match(api, /if \(net\.web === null\) net\.web = data\.status\.web \|\| '';/, '이 화면이 받은 버전 = 첫 상태의 버전');
-  // 스스로 새로 받는 것은 앱 안 · 다시 보인 직후 · 열린 창이 없을 때만
-  assert.match(api, /if \(webStale\(\) && appBridge\(\) && Date\.now\(\) - net\.shownAt < RESUME_RELOAD_MS && !ui\.layer && !ui\.menu\) \{\s*location\.reload\(\);/);
-  assert.match(api, /if \(t0 >= net\.shownAt\) net\.fail = Date\.now\(\);/, '뒤에 가 있던 사이 멎은 옛 요청은 끊김으로 세지 않는다');
-  assert.match(api, /export function pollFresh\(\) \{\s*net\.shownAt = Date\.now\(\);\s*if \(net\.inflight\) net\.again = true;\s*else poll\(\);/);
+  // 스스로 새로 받는 것은 다시 보인 뒤 첫 읽기에서 · 열린 창 · 메뉴 · 순서 편집이 없을 때만 (앱 · 브라우저 탭 — 리뷰 2026-12-02 · 동작은 test/web-flow.test.js)
+  assert.match(api, /if \(fresh && resumeCheck && t0 >= net\.shownAt\) \{\s*resumeCheck = false;\s*if \(webStale\(\) && Date\.now\(\) - net\.shownAt < RESUME_RELOAD_MS && !ui\.layer && !ui\.menu && !ui\.ordering\) \{\s*location\.reload\(\);/);
+  assert.match(api, /const RESUME_RELOAD_MS = GET_TIMEOUT_MS \+ POLL_MS;/, '멎은 읽기(10초)를 기다린 다음 읽기도 들어온다');
+  assert.match(api, /if \(t0 >= net\.shownAt\) \{\s*net\.fail = Date\.now\(\);/, '뒤에 가 있던 사이 멎은 옛 요청은 끊김으로 세지 않는다');
+  assert.match(api, /export function pollFresh\(\) \{\s*net\.shownAt = Date\.now\(\);\s*resumeCheck = true;\s*if \(net\.inflight\) net\.again = true;\s*else poll\(\);/);
   const fr = read('frame.js');
   const busy = fr.indexOf("if (net.shownAt > net.ok && net.shownAt >= net.fail && now - net.shownAt < POLL_MS * 3) return ['busy', '연결 중', '', false];");
   const bad = fr.indexOf("if (net.fail > net.ok || now - net.ok > POLL_MS * 3) return ['bad', ");

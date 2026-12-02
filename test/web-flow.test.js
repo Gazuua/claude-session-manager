@@ -1,5 +1,6 @@
 'use strict';
 /* 화면이 읽고 다시 그리는 흐름 (web/js/api.js · frame.js · 리뷰 2026-12-02): 브라우저 없이 — 작은 가짜 DOM 위에서 실제 화면 모듈을 돌린다
+ * - 읽기: 읽는 중에 또 부르면 한 번 더 · 보내기 전에 출발한 읽기는 버림 · 숨은 화면은 안 읽음 · 끊기면 보내는 중인 것도 그만 기다림 · 늦게 온 옛 폴더 · 로그 줄이 빠지지 않음 · 다시 보이면 새 화면 파일
  * - 그리기: 열린 ⋯ 메뉴 · 포커스만 남은 고르기 칸은 본문을 막지 않음 · 다시 그려도 포커스 · 스크롤이 그 자리 · 시트는 새 값으로 · 시트에서 연 창을 닫으면 시트로 · 끊기면 본문을 흐리게
  * 화면 모듈은 ES 모듈이라 임시 폴더에 복사해 type: module 로 읽는다 (경고 없이) */
 const test = require('node:test');
@@ -219,6 +220,178 @@ function fresh({ phone = true, tab = 'sessions' } = {}) {
   F.closeLayer();
 }
 const gets = (p) => calls.filter((c) => c.method === 'GET' && c.url.startsWith(p));
+
+/* ───── 읽기 (api.js) ───── */
+
+test('읽는 중에 또 부르면 끝나는 대로 한 번 더 (탭 · 세션 · 로그 종류를 바꾼 뒤 · 보낸 뒤의 읽기가 묻히지 않게)', async () => {
+  fresh();
+  A.poll();
+  A.poll(); // 화면을 바꾼 쪽의 읽기
+  assert.equal(gets('api/status').length, 1, '겹쳐 보내지는 않는다');
+  gets('api/status')[0].ok(status());
+  await tick();
+  assert.equal(gets('api/status').length, 2, '끝나는 대로 한 번 더');
+  gets('api/status')[1].ok(status());
+  await tick();
+  // 5초 타이머는 읽는 중이면 그것으로 (한 번 더를 쌓지 않는다)
+  A.poll();
+  A.pollTick();
+  gets('api/status')[2].ok(status());
+  await tick();
+  assert.equal(gets('api/status').length, 3);
+});
+
+test('보내기 전에 출발한 읽기는 버리고 다시 읽는다 — 누르는 즉시 그린 모양(스위치)을 옛 값이 덮지 않게', async () => {
+  fresh();
+  A.poll(); // 5초 읽기가 날아가는 중
+  await sleep(3);
+  S.data.status.mode.autoSwitch = !S.data.status.mode.autoSwitch; // 누르는 즉시 그린 모양
+  const want = S.data.status.mode.autoSwitch;
+  const sent = A.postJson('api/auto-switch', { enabled: want });
+  gets('api/status')[0].ok(status()); // 옛 값 (보내기 전 상태)
+  await tick();
+  assert.equal(S.data.status.mode.autoSwitch, want, '옛 읽기가 덮지 않는다');
+  assert.equal(gets('api/status').length, 2, '다시 읽는다');
+  calls.find((c) => c.method === 'POST').ok({ ok: true });
+  assert.equal((await sent).ok, true);
+  const after = status();
+  after.mode.autoSwitch = want;
+  gets('api/status')[1].ok(after);
+  await tick();
+  assert.equal(S.data.status.mode.autoSwitch, want);
+});
+
+test('숨은 화면은 읽지 않는다 (다시 보이면 바로 읽는다) — 첫 읽기는 한다', async () => {
+  fresh();
+  globalThis.document.hidden = true;
+  A.poll();
+  A.pollTick();
+  assert.equal(calls.length, 0);
+  S.data.status = null;
+  A.poll();
+  assert.equal(gets('api/status').length, 1, '아직 그린 적이 없으면 읽는다');
+  gets('api/status')[0].ok(status());
+  await tick();
+});
+
+test('보내는 중에 상태 읽기가 끊기면 그만 기다린다 — 「응답 없음」 (창이 「보내는 중」으로 굳지 않게) · 응답 코드가 온 실패는 끊김이 아니다', async () => {
+  fresh();
+  const sent = A.postJson('api/slots/sm/restart', { confirm: true, now: true });
+  A.poll();
+  gets('api/status')[0].fail(new Error('500'));
+  await tick();
+  assert.equal(calls.find((c) => c.method === 'POST').signal.aborted, false, '서버가 답했다 — 연결은 살아 있다');
+  A.poll();
+  gets('api/status')[1].fail(new TypeError('Failed to fetch'));
+  const r = await sent;
+  assert.deepEqual(r, { ok: false, status: 0, body: { error: '응답 없음' } });
+  assert.ok(S.net.fail > 0);
+  // 보낸 것은 끝까지 기다린다 (끊기지 않으면): Fable 복귀는 확인 질의를 기다린다
+  const slow = A.postJson('api/mode', { target: 'fable', confirm: true });
+  await sleep(20);
+  calls.filter((c) => c.method === 'POST')[1].ok({ ok: true });
+  assert.equal((await slow).ok, true);
+});
+
+test('보조 읽기(로그 · 폴더)의 실패는 끊김이 아니다 · 늦게 온 옛 폴더 · 옛 로그 종류 · 옛 세션의 로그는 버린다', async () => {
+  fresh({ tab: 'log' });
+  A.poll();
+  gets('api/status')[0].ok(status());
+  await tick();
+  gets('api/events')[0].fail(new TypeError('Failed to fetch'));
+  await tick();
+  assert.equal(S.net.fail, 0);
+  assert.ok(S.net.ok > 0);
+  // 폴더: 읽는 사이 다른 폴더로 옮겼다
+  S.ui.folderDir = 'a';
+  S.data.folders = 'B 폴더';
+  const p = A.loadFolders();
+  S.ui.folderDir = 'b';
+  gets('api/folders?parent=a')[0].ok({ managed: [], candidates: [] });
+  await p;
+  assert.equal(S.data.folders, 'B 폴더', '옛 폴더가 새 폴더를 덮지 않는다');
+  // 끊겨서 실패한 것은 워크스페이스로 돌아가지 않는다 (폴더가 없어진 것이 아니다)
+  S.ui.folderDir = 'c';
+  const q = A.loadFolders();
+  gets('api/folders?parent=c')[0].fail(new TypeError('Failed to fetch'));
+  await assert.rejects(q);
+  assert.equal(S.ui.folderDir, 'c');
+  // 로그 종류를 바꿨다
+  S.ui.logKind = 'switch';
+  const e = A.loadEvents(false);
+  S.ui.logKind = 'restart';
+  calls[calls.length - 1].ok({ events: [{ t: 1, id: 'aaaaaaaaaa' }] });
+  await e;
+  assert.equal(S.data.events, null);
+  // PC: 고른 세션을 바꿨다
+  fresh({ phone: false });
+  S.ui.sel = 'sm';
+  A.poll();
+  gets('api/status')[0].ok(status());
+  await tick();
+  S.ui.sel = 'sh';
+  gets('api/events?limit=4&slot=sm')[0].ok({ events: [{ t: 1 }] });
+  await tick();
+  assert.equal(S.data.slotLog, null, '옛 세션의 로그가 새 세션 자리에 들어가지 않는다');
+});
+
+test('로그 더 보기 뒤 새 줄이 와도 경계의 줄이 빠지지 않는다 · 더 보기를 두 번 눌러도 한 번 · 겹친 줄은 거른다', async () => {
+  fresh({ tab: 'log' });
+  const ev = (i) => ({ t: 1_000_000 - i, id: (0xb00000000 + i).toString(16), action: `줄 ${i}` });
+  const page = (a, b) => Array.from({ length: b - a }, (_, k) => ev(a + k));
+  S.data.events = page(0, 30);
+  S.data.eventsMore = page(30, 60);
+  // 새 줄 둘 (번호 -1 · -2)
+  const p = A.loadEvents(false);
+  gets('api/events')[0].ok({ events: [ev(-2), ev(-1), ...page(0, 28)] });
+  await p;
+  const all = S.data.events.concat(S.data.eventsMore).map((e) => e.action);
+  assert.deepEqual(all, [ev(-2), ev(-1), ...page(0, 60)].map((e) => e.action), '빠진 줄 · 겹친 줄 없음');
+  // 더 보기 두 번
+  const m1 = A.loadEvents(true);
+  const m2 = A.loadEvents(true);
+  const more = gets('api/events').filter((c) => c.url.includes('before='));
+  assert.equal(more.length, 1, '진행 중이면 또 보내지 않는다');
+  more[0].ok({ events: page(58, 88) }); // 경계가 겹쳐 온 것
+  await Promise.all([m1, m2]);
+  const ids = S.data.events.concat(S.data.eventsMore).map((e) => e.id);
+  assert.equal(new Set(ids).size, ids.length, '같은 줄이 두 번 붙지 않는다');
+  assert.equal(ids.length, 2 + 88);
+  // 30줄이 모두 새것이면 사이가 비었을 수 있다 → 처음 쪽부터
+  const r = A.loadEvents(false);
+  gets('api/events').at(-1).ok({ events: page(-40, -10) });
+  await r;
+  assert.equal(S.data.eventsMore.length, 0);
+  assert.equal(S.data.events.length, 30);
+});
+
+test('다시 보인 뒤 첫 읽기에서 화면 파일이 바뀌었으면 새로 받는다 — 브라우저 탭도 · 열린 창이 있으면 다음에', async () => {
+  fresh();
+  S.net.web = 'v1';
+  const v2 = () => Object.assign(status(), { web: 'v2' });
+  A.poll(); // 보고 있는 중에는 바꾸지 않는다
+  gets('api/status')[0].ok(v2());
+  await tick();
+  assert.equal(env.reloads, 0);
+  // 뒤에 가 있던 사이 멎은 읽기가 있어도 그 다음 읽기에서 (5초를 넘겨도)
+  S.data.status = status();
+  A.poll();
+  A.pollFresh();
+  gets('api/status')[1].fail(new TypeError('Failed to fetch'));
+  await tick();
+  assert.equal(env.reloads, 0);
+  gets('api/status')[2].ok(v2());
+  await tick();
+  assert.equal(env.reloads, 1, '앱(csmApp)이 아니어도');
+  // 열린 창이 있으면 그대로 (다음에 열 때)
+  S.data.status = status();
+  S.ui.layer = { kind: 'confirm', title: 'x', ok: 'y' };
+  A.pollFresh();
+  gets('api/status')[3].ok(v2());
+  await tick();
+  assert.equal(env.reloads, 1);
+  S.ui.layer = null;
+});
 
 /* ───── 그리기 (frame.js) ───── */
 
