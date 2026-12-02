@@ -9,8 +9,8 @@ const timeLimit = () => (typeof AbortSignal !== 'undefined' && AbortSignal.timeo
  *  읽기 제한 시간보다 길다: 뒤에 가 있던 사이 멎은 읽기가 끝나기를 기다린 다음 읽기도 들어온다 (리뷰 2026-12-02) */
 const RESUME_RELOAD_MS = GET_TIMEOUT_MS + POLL_MS;
 
-/** 보내는 중인 것 (끊기면 그만 기다린다) · 마지막으로 보내기 시작하거나 끝난 때 (그 앞에 출발한 상태 읽기는 버린다) */
-const posts = new Set();
+/** 보내는 중인 것 → 보내기 시작한 때 (그 뒤에 출발한 읽기까지 끊기면 그만 기다린다) · 마지막으로 보내기 시작하거나 끝난 때 (그 앞에 출발한 상태 읽기는 버린다) */
+const posts = new Map();
 let postAt = 0;
 /** 다시 보인 뒤 아직 화면 파일 버전을 안 봤다 */
 let resumeCheck = false;
@@ -22,12 +22,13 @@ export async function getJson(url) {
   return r.json();
 }
 
-/** 보내기는 끝까지 기다린다 (Fable 복귀는 확인 질의를 기다린다 · 1분 넘게) — 다만 그사이 상태 읽기가 끊기면 그만 기다리고 「응답 없음」
- *  (창이 「보내는 중」으로 굳어 닫히지 않던 것 · 리뷰 2026-12-02) — 서버는 했을 수 있어 보낸 쪽이 바로 다시 읽는다 (pollSoon) */
+/** 보내기는 끝까지 기다린다 (Fable 복귀는 확인 질의를 기다린다 · 1분 넘게) — 다만 보낸 뒤에 출발한 상태 읽기가 끊기면 그만 기다리고 「응답 없음」
+ *  (창이 「보내는 중」으로 굳어 닫히지 않던 것 · 리뷰 2026-12-02) — 서버는 했을 수 있어 보낸 쪽이 바로 다시 읽는다 (pollSoon)
+ *  보내기 전에 출발해 멎어 있던 읽기의 실패로는 끊지 않는다 (그 뒤의 연결은 모른다 · 2차 리뷰 — 재시작이 「실패」로 보이고 다시 누르면 두 번 돌았다) */
 export async function postJson(url, body) {
   const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  if (ac) posts.add(ac);
   postAt = Date.now();
+  if (ac) posts.set(ac, postAt);
   try {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSM-Request': '1' }, body: JSON.stringify(body || {}), cache: 'no-store', credentials: 'same-origin', ...(ac ? { signal: ac.signal } : {}) });
     let j = null;
@@ -49,19 +50,18 @@ export async function postJson(url, body) {
 /** 연결이 끊긴 실패인가 (응답 코드가 온 실패는 아니다 — getJson 은 코드를 글자로 던진다) */
 const netError = (e) => !/^\d+$/.test(String(e && e.message));
 
-/** 폴더 화면: 보고 있는 폴더의 하위 폴더 — 그 폴더가 없어졌으면 워크스페이스로 돌아간다
+/** 폴더 화면: 보고 있는 폴더의 하위 폴더 — 그 폴더가 없어졌으면 워크스페이스로 돌아가 그 목록을 넣는다
  *  읽는 사이 다른 폴더로 옮겼으면 버린다 (늦게 온 옛 폴더가 새 폴더를 덮지 않게) */
 export async function loadFolders() {
-  const dir = ui.folderDir;
+  let dir = ui.folderDir;
   let r;
   try {
     r = await getJson(`api/folders${dir ? `?parent=${encodeURIComponent(dir)}` : ''}`);
   } catch (e) {
     if (!dir || netError(e)) throw e;
     if (ui.folderDir !== dir) return;
-    ui.folderDir = '';
+    ui.folderDir = dir = '';
     r = await getJson('api/folders');
-    if (ui.folderDir !== '') return;
   }
   if (ui.folderDir === dir) data.folders = r;
 }
@@ -110,7 +110,7 @@ export async function poll() {
   } catch (e) {
     if (t0 >= net.shownAt) {
       net.fail = Date.now(); // 뒤에 가 있던 사이 멎은 옛 요청의 실패는 끊김으로 세지 않는다
-      if (netError(e)) for (const ac of posts) ac.abort(); // 끊겼다 — 보내는 중인 것도 그만 기다린다
+      if (netError(e)) for (const [ac, at] of posts) if (at <= t0) ac.abort(); // 끊겼다 — 이 읽기보다 먼저 보낸 것도 그만 기다린다
     }
   } finally {
     net.inflight = false;
@@ -183,7 +183,8 @@ export async function loadEvents(more) {
   if (!more) {
     const r = await getJson(`api/events?limit=30${q}`);
     if (ui.logKind !== k) return;
-    if (!data.eventsMore.length || !data.events) {
+    // 첫 더 보기가 오는 중이면 갈아 끼우지 않고 합친다 (그 결과는 지금 첫 쪽의 끝 다음부터다 · 2차 리뷰)
+    if ((!data.eventsMore.length && !moreBusy) || !data.events) {
       data.events = r.events;
       if (!data.eventsMore.length) data.eventsEnd = r.events.length < 30;
       return;

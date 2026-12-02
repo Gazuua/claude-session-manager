@@ -293,6 +293,23 @@ test('보내는 중에 상태 읽기가 끊기면 그만 기다린다 — 「응
   assert.equal((await slow).ok, true);
 });
 
+test('보내기 전에 출발해 멎어 있던 읽기가 실패해도 그 뒤에 보낸 것은 끊지 않는다 — 그 뒤에 출발한 읽기까지 실패해야 (2차 리뷰 — 재시작이 「실패」로 보이고 다시 누르면 두 번 돌았다)', async () => {
+  fresh();
+  A.poll(); // 연결이 멎은 동안 출발한 읽기
+  await sleep(3);
+  const sent = A.postJson('api/slots/sm/restart', { confirm: true, now: true }); // 연결이 돌아온 뒤 누름
+  const post = calls.find((c) => c.method === 'POST');
+  gets('api/status')[0].fail(Object.assign(new Error('signal timed out'), { name: 'TimeoutError' })); // 옛 읽기가 10초 제한으로
+  await tick();
+  assert.equal(post.signal.aborted, false, '보낸 뒤의 연결은 모른다');
+  assert.ok(S.net.fail > 0, '끊김으로는 센다');
+  // 보낸 뒤에 출발한 읽기도 실패 → 정말 끊겼다
+  await sleep(3);
+  A.poll();
+  gets('api/status').at(-1).fail(new TypeError('Failed to fetch'));
+  assert.deepEqual(await sent, { ok: false, status: 0, body: { error: '응답 없음' } });
+});
+
 test('보조 읽기(로그 · 폴더)의 실패는 끊김이 아니다 · 늦게 온 옛 폴더 · 옛 로그 종류 · 옛 세션의 로그는 버린다', async () => {
   fresh({ tab: 'log' });
   A.poll();
@@ -316,6 +333,17 @@ test('보조 읽기(로그 · 폴더)의 실패는 끊김이 아니다 · 늦게
   gets('api/folders?parent=c')[0].fail(new TypeError('Failed to fetch'));
   await assert.rejects(q);
   assert.equal(S.ui.folderDir, 'c');
+  // 폴더가 없어졌다 (404) → 워크스페이스로 돌아가 그 목록을 넣는다 (2차 리뷰 — 받은 목록을 버려 없어진 폴더의 옛 목록이 남았다)
+  S.ui.folderDir = 'gone';
+  S.data.folders = '없어진 폴더의 옛 목록';
+  const g = A.loadFolders();
+  gets('api/folders?parent=gone')[0].ok({ error: 'dir' }, 404);
+  await tick();
+  const top = { managed: [], candidates: [{ dir: 'proj-top' }] };
+  calls.filter((c) => c.url === 'api/folders').at(-1).ok(top);
+  await g;
+  assert.equal(S.ui.folderDir, '');
+  assert.equal(S.data.folders, top, '워크스페이스 목록');
   // 로그 종류를 바꿨다
   S.ui.logKind = 'switch';
   const e = A.loadEvents(false);
@@ -363,6 +391,23 @@ test('로그 더 보기 뒤 새 줄이 와도 경계의 줄이 빠지지 않는�
   await r;
   assert.equal(S.data.eventsMore.length, 0);
   assert.equal(S.data.events.length, 30);
+});
+
+test('첫 「더 보기」가 오는 사이 5초 읽기가 와도 경계의 줄이 빠지지 않는다 (2차 리뷰 — 첫 쪽을 갈아 끼워 줄 28 · 29 가 빠졌다)', async () => {
+  fresh({ tab: 'log' });
+  const ev = (i) => ({ t: 1_000_000 - i, id: (0xc00000000 + i).toString(16), action: `줄 ${i}` });
+  const page = (a, b) => Array.from({ length: b - a }, (_, k) => ev(a + k));
+  S.data.events = page(0, 30);
+  S.data.eventsMore = [];
+  const m = A.loadEvents(true); // 첫 더 보기 (아직 eventsMore 가 비었다)
+  const p = A.loadEvents(false); // 그사이 5초 읽기 — 새 줄 둘
+  const [more, first] = [gets('api/events').find((c) => c.url.includes('before=')), gets('api/events').find((c) => !c.url.includes('before='))];
+  first.ok({ events: [ev(-2), ev(-1), ...page(0, 28)] });
+  await p;
+  more.ok({ events: page(30, 60) });
+  await m;
+  const all = S.data.events.concat(S.data.eventsMore).map((e) => e.action);
+  assert.deepEqual(all, [ev(-2), ev(-1), ...page(0, 60)].map((e) => e.action), '빠진 줄 · 겹친 줄 없음');
 });
 
 test('다시 보인 뒤 첫 읽기에서 화면 파일이 바뀌었으면 새로 받는다 — 브라우저 탭도 · 열린 창이 있으면 다음에', async () => {
