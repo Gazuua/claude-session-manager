@@ -14,6 +14,10 @@ const { plan } = require('../bin/push-send.js');
 
 const PORT = 18796;
 const ROOT = path.join(__dirname, '..');
+// 트레이는 나눠 있다: bin/tray.ps1 (흐름) · bin/tray/*.ps1 (점 소싱) · bin/tray/*.cs (C#) — 글자 검사는 모두 합친 것에서
+const TRAY_DIR = path.join(ROOT, 'bin', 'tray');
+const trayParts = () => [path.join(ROOT, 'bin', 'tray.ps1'), ...fs.readdirSync(TRAY_DIR).filter((f) => /\.(ps1|cs)$/.test(f)).map((f) => path.join(TRAY_DIR, f))];
+const traySrc = () => trayParts().map((f) => fs.readFileSync(f, 'utf8')).join('\n');
 
 function request(p, { method = 'GET', headers = {}, body = null } = {}) {
   return new Promise((resolve, reject) => {
@@ -84,8 +88,8 @@ test('데몬 멈춤 폰 알림 판단 (bin/push-send.js): 기기 · 열쇠가 �
 });
 
 test('bin/tray.ps1: 프로세스를 끄지 않는다 (데몬 끄기는 /internal/quit) · 메뉴 줄 아이콘 · 알림 영역 아이콘이 있다 · BOM', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'bin', 'tray.ps1'), 'utf8');
-  assert.equal(src.charCodeAt(0), 0xfeff, 'UTF-8 BOM (Windows PowerShell 5.1)');
+  const src = traySrc();
+  for (const f of trayParts()) assert.equal(fs.readFileSync(f, 'utf8').charCodeAt(0), 0xfeff, `${path.basename(f)}: UTF-8 BOM (Windows PowerShell 5.1)`);
   assert.ok(!/Stop-Process|taskkill|Stop-ScheduledTask/i.test(src), '프로세스 · 작업을 끄지 않는다');
   assert.match(src, /\/internal\/quit/);
   assert.ok(!/funnel/i.test(src));
@@ -98,6 +102,30 @@ test('bin/tray.ps1: 프로세스를 끄지 않는다 (데몬 끄기는 /internal
   const wsf = fs.readFileSync(path.join(ROOT, 'bin', 'tray.wsf'), 'utf8');
   assert.ok(/^[\x00-\x7f]*$/.test(wsf), 'tray.wsf 는 ASCII 만 (wscript)');
   assert.match(wsf, /bin\\\\tray\.ps1/);
+});
+
+test('bin/tray.ps1: 나눠 둔 것을 모두 읽는다 — bin/tray/*.ps1 은 점 소싱 (함수 · 변수만) · C# 은 bin/tray/*.cs 를 한 번에 컴파일 (리뷰 2026-12-02)', () => {
+  const main = fs.readFileSync(path.join(ROOT, 'bin', 'tray.ps1'), 'utf8');
+  assert.match(main, /\$trayDir = Join-Path \$PSScriptRoot 'tray'/);
+  const ps = fs.readdirSync(TRAY_DIR).filter((f) => f.endsWith('.ps1'));
+  assert.ok(ps.length >= 3);
+  for (const f of ps) {
+    assert.ok(main.includes(`. (Join-Path $trayDir '${f}')`), `${f} 를 점 소싱한다`);
+    // 점 소싱한 파일의 $PSScriptRoot 는 bin/tray 다 · exit 는 tray.ps1 을 끝낸다 — 흐름은 tray.ps1 에만
+    const code = fs.readFileSync(path.join(TRAY_DIR, f), 'utf8').replace(/^\s*#.*$/gm, '');
+    assert.doesNotMatch(code, /\$PSScriptRoot|\bexit\b/, `${f}: $PSScriptRoot · exit 없음`);
+  }
+  // 나눠 둔 것을 읽은 뒤에 쓴다 (-Dump · -Do · -Render · 트레이가 모두 같은 함수)
+  assert.ok(main.indexOf(". (Join-Path $trayDir 'state.ps1')") < main.indexOf('if ($Dump)'));
+  assert.match(main, /Add-Type -ReferencedAssemblies System\.Windows\.Forms, System\.Drawing -LiteralPath \(\[IO\.Directory\]::GetFiles\(\$trayDir, '\*\.cs'\)\)/);
+  assert.doesNotMatch(main, /-TypeDefinition/, 'C# 은 .cs 에 (편집기 검사 · 강조를 받게)');
+  const cs = fs.readdirSync(TRAY_DIR).filter((f) => f.endsWith('.cs'));
+  assert.ok(cs.length >= 4);
+  for (const f of cs) {
+    const s = fs.readFileSync(path.join(TRAY_DIR, f), 'utf8');
+    assert.match(s, /^﻿\/\/ PC 트레이 C# — .+\n\/\/ .*원본: hyper_hq tools\/tray\.ps1 · main 5de5fcc9/, `${f}: 머리에 무엇 · 원본 (CLAUDE.md)`);
+    assert.match(s, /\nnamespace CSMTray \{\n/);
+  }
 });
 
 test('bin/install-task.ps1: 데몬 로그는 설정의 dataDir 에 — 트레이 「로그」 · 반영 스크립트가 보는 곳과 같다 (리뷰 2026-12-02)', (t) => {
@@ -120,7 +148,7 @@ test('bin/install-task.ps1: 데몬 로그는 설정의 dataDir 에 — 트레이
 });
 
 test('bin/tray.ps1: 5초마다 도는 길은 화면 스레드를 막지 않는다 — 작업 유무는 COM 으로 가끔 · Tailscale 은 30초마다 · 알림 가져오기는 기다리지 않음 (리뷰 2026-12-02)', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'bin', 'tray.ps1'), 'utf8').replace(/\r\n/g, '\n');
+  const src = traySrc().replace(/\r\n/g, '\n');
   const body = (name) => {
     const i = src.indexOf(`function ${name} {`);
     assert.ok(i > 0, name);
@@ -150,7 +178,7 @@ test('bin/tray.ps1: 5초마다 도는 길은 화면 스레드를 막지 않는�
 });
 
 test('bin/tray.ps1: 주 화면의 지금 배율로 직접 그린다 (늘린 그림이 아니다 · FINDINGS 10.62) · 배율이 바뀌면 알림 창 · 메뉴를 다시 맞춘다', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'bin', 'tray.ps1'), 'utf8');
+  const src = traySrc();
   // 프로세스 = 화면마다 (per-monitor v2 먼저) · 이 스레드도 — 시스템 배율(-2)만이면 뜰 때 배율로 굳고 Windows 가 늘린다
   assert.match(src, /foreach \(int v in new int\[\] \{ -4, -3, -2 \}\) if \(SetProcessDpiAwarenessContext\(new IntPtr\(v\)\)\) break;/);
   assert.match(src, /SetThreadDpiAwarenessContext\(new IntPtr\(-4\)\)/);
@@ -171,7 +199,7 @@ test('bin/tray.ps1: 주 화면의 지금 배율로 직접 그린다 (늘린 그�
 });
 
 test('bin/tray.ps1: 알림 창 글자는 크게 그려 줄인다 (브라우저처럼 · FINDINGS 10.63) — 가로는 부화소까지 · Windows 설정을 따른다', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'bin', 'tray.ps1'), 'utf8');
+  const src = traySrc();
   assert.match(src, /public const int K = 6;/, '부화소 셋으로 나뉘는 배수');
   // 글꼴 · 재기 · 그리기 모두 K배 크기로
   for (const px of [15, 14, 12]) assert.match(src, new RegExp(`\\(int\\)Math\\.Round\\(${px} \\* s\\) \\* Gdi\\.K\\)`), `${px}px 글꼴`);

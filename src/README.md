@@ -140,3 +140,4 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | 설정 값 하나 더 | `config.js` 기본값 · 검사 → `docs/SPEC.md` 16 |
 | 프로세스를 끄는 새 경우 | `win/kill.js` 에 확인 함수 하나 더 (다른 곳에 두면 시험이 막는다) |
 | 셸 탭에 얹는 것 (claude · 깨우는 키) | `../bin/tab.ps1` (그 탭의 PowerShell 안에서 돈다 · 프로세스를 끄거나 입력을 넣지 않는다) → `../bin/tab.js` `--shell` |
+| PC 트레이 (메뉴 · 알림 창) | `../bin/tray.ps1` (흐름 · 트레이) · `../bin/tray/` 의 `state.ps1` (메뉴 모양 · 상태) · `act.ps1` (동작) · `draw.ps1` (아이콘 · 메뉴) · `*.cs` (C# · 알림 창) → `tray.ps1 -Render` 그림 · `test/tray.test.js` |

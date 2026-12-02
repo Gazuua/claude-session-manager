@@ -267,7 +267,8 @@ test('알림: 트레이 알림에는 슬롯 (누르면 그 탭) · 폰 알림에
 });
 
 test('트레이: 누르면 앞으로 가져오기를 허락하고 데몬에게 (기다리지 않음) · 세션 목록은 메뉴를 열 때', () => {
-  const tray = fs.readFileSync(path.join(__dirname, '..', 'bin', 'tray.ps1'), 'utf8');
+  const bin = path.join(__dirname, '..', 'bin');
+  const tray = ['tray.ps1', ...fs.readdirSync(path.join(bin, 'tray')).filter((f) => /\.(ps1|cs)$/.test(f)).map((f) => `tray/${f}`)].map((f) => fs.readFileSync(path.join(bin, f), 'utf8')).join('\n'); // bin/tray.ps1 + 나눠 둔 것 (bin/tray/*.ps1 · *.cs)
   assert.match(tray, /AllowSetForegroundWindow\(-1\)/);
   assert.match(tray, /\/internal\/focus/);
   assert.match(tray, /\$menu\.add_Opening\(\{[^\n]*Update-Ui; try \{ Update-Sessions \}/);

@@ -129,7 +129,8 @@ test('데몬 멈춤 (bin/push-send.js): 로컬 모드는 보내지 않고 같은
 });
 
 test('트레이 · 반영 스크립트도 로컬 모드를 안다 (Tailscale 을 보지 않음 · 알림 가져오기 · 127.0.0.1 로 상태 읽기)', () => {
-  const tray = fs.readFileSync(path.join(__dirname, '..', 'bin', 'tray.ps1'), 'utf8');
+  const bin = path.join(__dirname, '..', 'bin');
+  const tray = ['tray.ps1', ...fs.readdirSync(path.join(bin, 'tray')).filter((f) => /\.(ps1|cs)$/.test(f)).map((f) => `tray/${f}`)].map((f) => fs.readFileSync(path.join(bin, f), 'utf8')).join('\n'); // bin/tray.ps1 + 나눠 둔 것 (bin/tray/*.ps1 · *.cs)
   assert.match(tray, /\$local = \$cfg\.access -eq 'local'/);
   assert.match(tray, /if \(\$local -or -not \$tsExe\) \{ return \$null \}/, 'tailscale CLI 를 부르지 않는다');
   assert.match(tray, /\/internal\/notices/);
