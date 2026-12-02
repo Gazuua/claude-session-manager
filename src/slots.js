@@ -205,9 +205,4 @@ function createFolder(cfg, dir) {
   return { ok: true };
 }
 
-/** 워크스페이스 바로 아래의 추가할 수 있는 폴더 (예전 이름 · 시험 · 화면은 folderChildren) */
-function folderCandidates(cfg, slots) {
-  return (folderChildren(cfg, slots, '') || []).filter((c) => !c.managed).map((c) => ({ name: c.name, dir: c.dir }));
-}
-
-module.exports = { normAc, MAX_DEPTH, validGroupName, newSlot, withParked, scopeSlots, initSlots, validateSlot, loadSlots, saveSlots, slotPath, dirParts, normRel, realFolder, folderChildren, folderCandidates, addableDir, validFolderName, createFolder };
+module.exports = { normAc, validGroupName, newSlot, withParked, scopeSlots, initSlots, validateSlot, loadSlots, saveSlots, slotPath, realFolder, folderChildren, addableDir, validFolderName, createFolder };

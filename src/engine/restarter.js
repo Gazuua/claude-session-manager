@@ -442,4 +442,4 @@ class Restarter {
   }
 }
 
-module.exports = { Restarter, START_WAIT_MS };
+module.exports = { Restarter };

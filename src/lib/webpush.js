@@ -118,4 +118,4 @@ function sendPush(sub, payload, { vapid, subject, ttl = 3600, urgency = 'normal'
   });
 }
 
-module.exports = { PUSH_HOSTS, endpointOk, keysOk, makeVapidKeys, vapidOk, vapidAuth, deriveKeys, encrypt, topicOf, sendPush };
+module.exports = { endpointOk, keysOk, makeVapidKeys, vapidOk, vapidAuth, deriveKeys, encrypt, topicOf, sendPush };

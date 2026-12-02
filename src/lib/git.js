@@ -106,4 +106,4 @@ async function gitTodayCommits(dir, since, { run = execFileP, gitPath = 'git', t
   }
 }
 
-module.exports = { parseStatus, parseFilterNames, gitStatus, gitTodayCommits, countCommits, ARGS, REFLOG_ARGS };
+module.exports = { parseStatus, parseFilterNames, gitStatus, gitTodayCommits, countCommits, ARGS };

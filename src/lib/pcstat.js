@@ -158,4 +158,4 @@ class PcStat {
   }
 }
 
-module.exports = { PcStat, cpuTimes, cpuPct, HOT, BUCKET_MS, BUCKETS };
+module.exports = { PcStat, cpuTimes, cpuPct, BUCKETS };

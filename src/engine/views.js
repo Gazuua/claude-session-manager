@@ -156,4 +156,4 @@ function todayOf(d, git, tz, t) {
   return work >= 60_000 || compacts || commits ? { work, compacts, commits } : null;
 }
 
-module.exports = { slotView, statusOf, stoppedOf, idleCompactAt, todayOf, ctxMaxOf };
+module.exports = { slotView, statusOf, idleCompactAt, todayOf, ctxMaxOf };

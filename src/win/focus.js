@@ -201,4 +201,4 @@ async function focusTab(cfg, title, { run = execFileP, wtPid = 0, name = null, s
   return word === 'ok' || word === 'notfound' ? word : 'error';
 }
 
-module.exports = { focusTab, FocusServer, nameArg, TITLE_RE };
+module.exports = { focusTab, FocusServer };

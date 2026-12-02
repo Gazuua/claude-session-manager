@@ -4,8 +4,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { buildConfig } = require('../src/config.js');
-const { initSlots, loadSlots, saveSlots, slotPath, folderCandidates, validateSlot, withParked, newSlot, validFolderName, createFolder } = require('../src/slots.js');
+const { initSlots, loadSlots, saveSlots, slotPath, folderChildren, validateSlot, withParked, newSlot, validFolderName, createFolder } = require('../src/slots.js');
 const { tmp } = require('./helpers.js');
+
+/** 워크스페이스 바로 아래의 추가할 수 있는 폴더 (화면의 폴더 고르기 첫 단계 · /api/folders) */
+const candidates = (cfg, slots) => (folderChildren(cfg, slots, '') || []).filter((c) => !c.managed);
 
 function cfgFor(t, extra = {}) {
   const root = tmp(t, 'csm-ws-');
@@ -89,7 +92,7 @@ test('폴더 후보: 바로 아래 폴더만 · 관리 중 · 점 폴더 · 파�
   fs.symlinkSync(path.join(ws, 'hyper_hq'), path.join(ws, 'link-managed'), 'junction');
   fs.symlinkSync(path.join(ws, 'deep', 'inner'), path.join(ws, 'link-deep'), 'junction');
   const { slots } = loadSlots(cfg);
-  const names = folderCandidates(cfg, slots).map((c) => c.name);
+  const names = candidates(cfg, slots).map((c) => c.name);
   assert.ok(names.includes('statusline'));
   assert.ok(names.includes('deep'));
   for (const bad of ['hyper_hq', 'claude_session_manager', '.csm-sandbox', 'notes.txt', 'link-out', 'link-root', 'link-managed', 'link-deep'])
@@ -99,7 +102,7 @@ test('폴더 후보: 바로 아래 폴더만 · 관리 중 · 점 폴더 · 파�
 test('폴더 후보: 워크스페이스가 없으면 빈 목록', (t) => {
   const { cfg, ws } = cfgFor(t);
   fs.rmSync(ws, { recursive: true });
-  assert.deepEqual(folderCandidates(cfg, []), []);
+  assert.deepEqual(candidates(cfg, []), []);
 });
 
 test('새 폴더 (SPEC 12.5): 이름만 — 경로가 될 글자 · 예약 이름은 받지 않는다 · 워크스페이스 바로 아래에 한 단계만 만든다 · 이미 있으면 만들지 않는다', (t) => {
@@ -122,7 +125,7 @@ test('새 폴더 (SPEC 12.5): 이름만 — 경로가 될 글자 · 예약 이�
 });
 
 test('폴더 경로 (SPEC 12.1 · 2026-11-26 여러 단계): 상대 경로만 · 마디마다 검사 · 저장은 / · 깊이 제한', () => {
-  const { dirParts, normRel, MAX_DEPTH } = require('../src/slots.js');
+  const { dirParts, normRel, MAX_DEPTH } = require('../src/lib/paths.js');
   assert.deepEqual(dirParts('a'), ['a']);
   assert.deepEqual(dirParts('a/b c/d'), ['a', 'b c', 'd'], '띄어쓰기 · 한글 폴더도 있는 그대로');
   assert.equal(normRel('a\\b'), 'a/b');

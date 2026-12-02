@@ -140,4 +140,4 @@ class Resources {
   }
 }
 
-module.exports = { Resources, FAST, SLOW };
+module.exports = { Resources };

@@ -18,4 +18,4 @@ function execClaude(file, args, opts, cb) {
   return execFile(file, args, opts, cb);
 }
 
-module.exports = { execClaude, isExe };
+module.exports = { execClaude };

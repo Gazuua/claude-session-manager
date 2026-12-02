@@ -157,4 +157,4 @@ function appFile(dataDir) {
   }
 }
 
-module.exports = { AppLink, appFile, ACK_MS, LIVE_MS, KEEP_MS, WAIT_SEC };
+module.exports = { AppLink, appFile, ACK_MS, LIVE_MS, KEEP_MS };

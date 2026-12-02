@@ -94,4 +94,4 @@ class LoginWatch {
   }
 }
 
-module.exports = { LoginWatch, authError, WARN_MS };
+module.exports = { LoginWatch, authError };

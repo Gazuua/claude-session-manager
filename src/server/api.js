@@ -6,7 +6,8 @@
  *     confirm 없이: 자동 전환 켜기/끄기 · 설정 저장(쉴 때) · 재부팅 후 이어서 진행 · 이어서 진행 · 폴더 추가 · 순서 · 폰 알림 · 켜기 · 빠진 세션 띄우기
  * - 내부 (127.0.0.1 · 토큰): 실행 계획 묻기 · 상태 알리기 (래퍼) · 빠진 세션 띄우기 (bin/open-tabs.js · claude-all.bat) · 데몬 끄기 (PC 트레이 · bin/tray.ps1)
  * - /healthz?tray=1 요약 (health · PC 트레이) */
-const { folderChildren, normRel } = require('../slots.js');
+const { folderChildren } = require('../slots.js');
+const { normRel } = require('../lib/paths.js');
 const { MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT } = require('../config.js');
 const { csrfOk, internalOk } = require('./security.js');
 const { webVersion } = require('./http.js');

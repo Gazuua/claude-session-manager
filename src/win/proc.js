@@ -133,4 +133,4 @@ function runPowerShell(script, timeoutMs, env = process.env) {
   });
 }
 
-module.exports = { pidExists, queryProcesses, parseQuery, processTable, parseTable, startUs, startedBefore, runPowerShell, ps51Env, POWERSHELL, SHELL_NAME_RE };
+module.exports = { pidExists, queryProcesses, processTable, parseTable, startUs, startedBefore, runPowerShell, ps51Env, POWERSHELL, SHELL_NAME_RE };

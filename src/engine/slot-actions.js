@@ -6,14 +6,14 @@
  * 꺼 둠 (SPEC 12.4 · slots.json 의 parked): 대시보드에서 끈 세션 · 바로 띄우지 않고 넣은 폴더 — 켜기 전까지 스스로 띄우지 않는다 */
 const path = require('node:path');
 const { readSessionFiles } = require('../claude/registry.js');
-const { normDir } = require('../lib/paths.js');
+const { normDir, dirParts, normRel } = require('../lib/paths.js');
 const { FAMILY_LABEL } = require('../claude/models.js');
 const { pidExists } = require('../win/proc.js');
 const { hasConversation } = require('../claude/projects.js');
 const { newSessionId } = require('../claude/launchspec.js');
 const { slotState } = require('./state.js');
 const { ifStillIdle, stopAndClose } = require('./slot-power.js');
-const { saveSlots, scopeSlots, validGroupName, addableDir, dirParts, normRel, newSlot, validFolderName, createFolder, normAc } = require('../slots.js');
+const { saveSlots, scopeSlots, validGroupName, addableDir, newSlot, validFolderName, createFolder, normAc } = require('../slots.js');
 const { MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT } = require('../config.js');
 
 /** 탭 이름 기본값: 폴더의 마지막 마디 · 이미 있으면 「위 마디-마지막 마디」 (여러 단계 폴더에서 같은 이름이 흔하다 · 예: app) */
