@@ -48,6 +48,31 @@ test('세션 지정: 모르면 가장 최근 대화 (대화형 먼저) · 없으
   assert.deepEqual(sessionFor(cfg, slots[0], {}), { resumeId: newer });
 });
 
+test('세션 지정: 기록 폴더를 같이 쓰는 다른 폴더(my_app · my-app)의 대화는 잇지 않는다 — 파일마다 cwd 를 본다 (2026-12-02 리뷰)', (t) => {
+  const home = fakeHome(t);
+  const ws = tmp(t, 'csm-ws-');
+  const shared = path.join(home, 'projects', 'C--w-my-app'); // Claude Code 는 _ 도 - 로 바꾼다
+  const put = (cwd, entry, mtime) => {
+    const sid = uuid();
+    const f = path.join(shared, `${sid}.jsonl`);
+    writeJsonl(f, [L.owner(), { ...L.user(mtime, cwd, sid), entrypoint: entry }]);
+    fs.utimesSync(f, mtime / 1000, mtime / 1000);
+    return sid;
+  };
+  const under = path.join(ws, 'my_app');
+  const dash = path.join(ws, 'my-app');
+  const mine = put(under, 'cli', Date.now() - 3600e3);
+  const theirs = put(dash, 'cli', Date.now()); // 더 최근
+  for (let i = 0; i < 4; i++) put(dash, 'sdk-cli', Date.now() - 7200e3 - i); // 폴더 앞 파일 몇 개로 폴더 전체를 정하지 않는다
+  assert.equal(latestSession(home, under).sessionId, mine);
+  assert.equal(latestSession(home, dash).sessionId, theirs);
+  assert.equal(latestSession(home, path.join(ws, 'my.app')), null, '이름이 겹쳐도 대화가 없는 폴더');
+  const { hasConversation } = require('../src/claude/projects.js');
+  assert.deepEqual([hasConversation(home, under), hasConversation(home, dash), hasConversation(home, path.join(ws, 'my.app'))], [true, true, false]);
+  const cfg = buildConfig({ workspace: ws, claudeHome: home, defaultSlots: [{ id: 'u', title: 'u', dir: 'my_app' }] });
+  assert.deepEqual(sessionFor(cfg, { id: 'u', dir: 'my_app' }, {}), { resumeId: mine });
+});
+
 test('세션 지정: print 모드 대화뿐이면 그것 (대화형이 없을 때만)', (t) => {
   const { cfg, slots, transcript } = setup(t);
   const sdk = uuid();

@@ -203,4 +203,10 @@ test('hasConversation: 기록의 cwd 로 맞춘다 (폴더 이름 규칙에 기�
   assert.equal(hasConversation(home, 'C:\\w\\has'), true);
   assert.equal(hasConversation(home, 'C:\\W\\HAS\\'), true);
   assert.equal(hasConversation(home, 'C:\\w\\none'), false);
+  // 막 생긴 기록(아직 cwd 줄 전)은 기억하지 않고 다음에 다시 읽는다
+  const fresh = path.join(home, 'projects', 'anything-name', `${uuid()}.jsonl`);
+  writeJsonl(fresh, [L.owner()]);
+  assert.equal(hasConversation(home, 'C:\\w\\new'), false);
+  appendJsonl(fresh, [L.user(min(1), 'C:\\w\\new', 'x')]);
+  assert.equal(hasConversation(home, 'C:\\w\\new'), true);
 });
