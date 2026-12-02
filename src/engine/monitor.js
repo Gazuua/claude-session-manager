@@ -43,6 +43,7 @@ const { OutageWatch } = require('./outage.js');
 const { Nudger } = require('./nudge.js');
 
 const PROC_FAIL_MS = 30_000; // 프로세스 확인이 이만큼 이어서 실패하면 경고
+const WARN_HOLD_MS = 60_000; // 풀린 경고: 이만큼 다시 안 나면 지운다 (한두 점검 잠깐 안 보인 것은 이어진 것으로)
 
 class Monitor extends MonitorApi {
   constructor({ cfg, slots, state, fresh, events, liveness, now = Date.now, persist = (st) => saveState(cfg, st), version = '0.0.0', launch = launchTabs, procQuery = queryProcesses, procTable = processTable, kill, endZero, probe, readSession, updater = null, auth = null, pushSend = null, input = sendInput, focus = focusTab }) {
@@ -54,8 +55,13 @@ class Monitor extends MonitorApi {
     this.events = events;
     this.liveness = liveness;
     this.now = now;
-    // 상태 파일 쓰기: 바뀌었을 때만 · 점검마다 바뀌는 값만 바뀌었으면 15초에 한 번 (state.js)
-    this.saver = new StateSaver({ write: persist, now, onError: (e) => this.warnOnce(`save:${e.code}`, { kind: 'system', action: '상태 저장 실패', text: e.code || '' }) });
+    this.warned = new Map(); // 경고 key → 마지막으로 난 때 (warnOnce · clearWarns)
+    // 상태 파일 쓰기: 바뀌었을 때만 · 점검마다 바뀌는 값만 바뀌었으면 15초에 한 번 (state.js) · 써지면 저장 실패는 풀린 것
+    const write = (st) => {
+      persist(st);
+      this.clearWarns('save:');
+    };
+    this.saver = new StateSaver({ write, now, onError: (e) => this.warnOnce(`save:${e.code}`, { kind: 'system', action: '상태 저장 실패', text: e.code || '' }) });
     this.version = version;
     // 바깥과 닿는 함수 (테스트는 가짜를 넘긴다)
     // 탭 띄우기 (win/launcher.js) — 띄운 때를 슬롯마다 적어 둔다 (그 탭이 데몬에 닿기 전: 켜는 중 · 또 띄우지 않게 · 그 사이에 끄면 닿자마자 닫히게)
@@ -78,7 +84,6 @@ class Monitor extends MonitorApi {
     this.procTable = procTable; // 프로세스 표 전체 (셸 찾기)
     this.sendInputFn = input; // 세션 탭에 입력 (win/console-input.js)
     this.focusFn = focus; // 세션 탭으로 가기 (win/focus.js · 입력 없음)
-    this.warned = new Set();
     this.startedAt = now();
     this.lastTickAt = null;
     this.lastBySlot = null; // 마지막 점검의 슬롯 → 세션 목록 항목
@@ -113,10 +118,17 @@ class Monitor extends MonitorApi {
     if (events && typeof events.onAppend === 'function') events.onAppend((r) => this.notify.onEvent(r)); // 로그에 남는 일이 알림의 재료
   }
 
+  /** 경고 한 번 — 같은 key 는 풀릴 때까지 다시 남기지 않는다 (부를 때마다 「아직 그렇다」고 적어 둔다)
+   *  풀린 것이 보이는 것(세션 겹침 · 세션 목록 · 기록 읽기 · 상태 저장)만 clearWarns 로 지운다 — 형식 경고 · 오류 글자는 데몬이 뜬 동안 한 번 */
   warnOnce(key, ev) {
-    if (this.warned.has(key)) return;
-    this.warned.add(key);
-    this.events.append({ level: 'warn', ...ev });
+    const fresh = !this.warned.has(key);
+    this.warned.set(key, this.now());
+    if (fresh) this.events.append({ level: 'warn', ...ev });
+  }
+  /** 풀린 경고를 지운다 → 다시 생기면 다시 남긴다 (리뷰 2026-12-02). holdMs: 그만큼 다시 안 난 것만 (점검마다 다시 부르는 것 · 잠깐 안 보인 것은 이어진 것으로) */
+  clearWarns(prefix, holdMs = 0) {
+    const t = this.now();
+    for (const [k, at] of this.warned) if (k.startsWith(prefix) && (!holdMs || t - at > holdMs)) this.warned.delete(k);
   }
 
   /** 점검의 한 단계: 던지면(기다리는 것은 거절되면) 경고 한 번 · 점검은 이어 간다 — 같은 오류 글자는 데몬이 뜬 동안 한 번 */
@@ -153,6 +165,7 @@ class Monitor extends MonitorApi {
     const reg = readSessionFiles(cfg.claudeHome);
     // 못 읽은 파일은 10초 넘게 이어질 때만 알린다 (써지는 순간에 읽으면 한 번은 깨져 보인다) · 기존 탭 교체는 한 번이라도 못 읽으면 기다린다 (regErrors)
     for (const e of lastingErrors(this.regSeen, reg.errors, t)) this.warnOnce(`reg:${e.file}:${e.error}`, { kind: 'system', action: '세션 목록 형식', text: `${e.file} · ${e.error}` });
+    this.clearWarns('reg:', WARN_HOLD_MS);
     for (const n of reg.notices || []) this.warnOnce(`regst:${n.status}`, { kind: 'system', action: '세션 상태 값', text: `${n.status} → 작업 중으로 봄` });
     this.regErrors = reg.errors.length;
     await this.wrappers.retryAdopt();
@@ -168,6 +181,7 @@ class Monitor extends MonitorApi {
     const { bySlot, warnings } = matchSlots(this.slots, reg.entries, live, cfg.workspace);
     this.lastBySlot = bySlot;
     for (const w of warnings) this.warnOnce(`dup:${w.slot}`, { kind: 'system', action: '세션 겹침', slot: w.slot, text: w.text });
+    this.clearWarns('dup:', WARN_HOLD_MS);
 
     // 2. 백그라운드 셸 · 답 대기 (로그)
     await this.shells.watch(bySlot, t);
@@ -188,6 +202,7 @@ class Monitor extends MonitorApi {
       rows.push({ slot, ent, live: ent ? live.get(ent.pid) : null, ...rec, wrapperAlive: tab.wrapperAlive, shellAlive: tab.shellAlive });
     }
     this.records.apply();
+    this.clearWarns('tr:', WARN_HOLD_MS); // 기록 읽기 실패 (records.js · 떠 있는 세션은 점검마다 읽는다)
     this.pids = new Map(rows.filter((r) => r.ent).map((r) => [r.slot.id, r.ent.pid]));
     if (this.fresh) {
       this.records.initialMode(t);

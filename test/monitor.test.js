@@ -141,6 +141,70 @@ test('같은 폴더 세션이 둘이면 경고를 한 번만 남긴다', async (
   fs.rmSync(path.join(home, 'sessions', '16.json'));
 });
 
+// 풀린 경고는 지운다 → 다시 생기면 다시 남긴다 (리뷰 2026-12-02 · 전에는 데몬을 다시 띄울 때까지 로그 · 알림이 없었다)
+test('세션 겹침이 풀린 뒤 다시 생기면 경고를 다시 남긴다 · 잠깐(1분 안) 안 보인 것은 이어진 것으로', async (t) => {
+  const { mon, home, cwd, events, setNow } = setup(t);
+  const dup = () => sessionFile(home, { pid: 16, sessionId: uuid(), cwd: cwd('hyper_hq'), status: 'idle', startedAt: NOW - 10e3 });
+  const undup = () => fs.rmSync(path.join(home, 'sessions', '16.json'));
+  const warns = () => events.read({ level: 'warn' }).filter((e) => e.action === '세션 겹침').length;
+  dup();
+  await mon.tick();
+  undup();
+  setNow(NOW + 30e3);
+  await mon.tick();
+  dup();
+  setNow(NOW + 40e3);
+  await mon.tick();
+  assert.equal(warns(), 1, '잠깐 안 보였다 다시 보인 것은 한 번');
+  undup();
+  setNow(NOW + 110e3);
+  await mon.tick();
+  dup();
+  setNow(NOW + 120e3);
+  await mon.tick();
+  assert.equal(warns(), 2, '풀린 뒤 다시 겹침');
+  undup();
+});
+
+test('상태 저장 실패가 풀린 뒤 다시 실패하면 경고를 다시 남긴다', (t) => {
+  let fail = true;
+  const { mon, events } = makeMonitor(t, {
+    persist: () => {
+      if (fail) throw Object.assign(new Error('disk'), { code: 'ENOSPC' });
+    },
+  });
+  const warns = () => events.read({ level: 'warn' }).filter((e) => e.action === '상태 저장 실패').length;
+  mon.save();
+  mon.save();
+  assert.equal(warns(), 1);
+  fail = false;
+  mon.save();
+  fail = true;
+  mon.save();
+  assert.equal(warns(), 2);
+});
+
+test('기록 읽기 실패가 풀린 뒤 다시 실패하면 경고를 다시 남긴다', async (t) => {
+  const { mon, events, sids, setNow } = setup(t);
+  await mon.tick();
+  const tr = mon.records.trackers.get(sids.main);
+  const fail = () => (tr.update = () => {
+    throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+  });
+  const warns = () => events.read({ level: 'warn' }).filter((e) => e.action === '기록 읽기 실패' && e.slot === 'main').length;
+  fail();
+  await mon.tick();
+  await mon.tick();
+  assert.equal(warns(), 1);
+  delete tr.update; // 다시 읽힌다
+  setNow(NOW + 70e3);
+  await mon.tick();
+  fail();
+  setNow(NOW + 80e3);
+  await mon.tick();
+  assert.equal(warns(), 2);
+});
+
 test('점검의 한 단계가 던져도(기다리는 단계가 거절돼도) 경고 한 번 · 점검은 끝까지 간다', async (t) => {
   const { mon, events } = makeMonitor(t);
   let nudged = 0;
