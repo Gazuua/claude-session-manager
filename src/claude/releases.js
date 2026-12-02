@@ -8,8 +8,8 @@
 const fs = require('node:fs');
 const https = require('node:https');
 const path = require('node:path');
-const { execFile } = require('node:child_process');
 const { cleanEnv } = require('../lib/env.js');
+const { execClaude } = require('./exec.js');
 
 const RELEASES = 'https://downloads.claude.ai/claude-code-releases';
 const VER_RE = /^\d+\.\d+\.\d+$/;
@@ -62,7 +62,7 @@ function fetchLatest(channel = 'latest', { get = httpsGet, timeoutMs = 8000 } = 
   });
 }
 
-function runClaude(cfg, args, { run = execFile, timeoutMs }) {
+function runClaude(cfg, args, { run = execClaude, timeoutMs }) {
   return new Promise((resolve) => {
     run(cfg.claudePath, args, { cwd: path.join(cfg.dataDir, 'probe'), env: cleanEnv(process.env), windowsHide: true, timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) =>
       resolve({ err, out: `${stdout || ''}\n${stderr || ''}` }),

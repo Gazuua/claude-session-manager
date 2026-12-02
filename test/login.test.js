@@ -44,6 +44,19 @@ test('authStatus: data/probe 에서 · 세션 환경 변수 없이 · 로그아�
   await assert.rejects(authStatus(cfg, { run: (e, a, o, cb) => cb(null, 'not json') }), { code: 'format' });
 });
 
+test('claudePath 가 .cmd 면 부르지 않고 까닭(NOT_EXE)을 낸다 — 로그인 · Fable 확인 · 버전 · 업데이트 (셸 없이는 EINVAL · 2026-12-02 리뷰)', async (t) => {
+  const { probeFable } = require('../src/claude/probe.js');
+  const { installedVersion, runUpdate } = require('../src/claude/releases.js');
+  const { tmp } = require('./helpers.js');
+  const cfg = buildConfig({ claudePath: 'C:\\nowhere\\npm\\claude.cmd', dataDir: tmp(t, 'csm-exe-'), dryRun: false });
+  await assert.rejects(authStatus(cfg), { code: 'NOT_EXE' });
+  assert.deepEqual((({ result, detail }) => ({ result, detail }))(await probeFable(cfg)), { result: 'unknown', detail: 'NOT_EXE' });
+  await assert.rejects(installedVersion(cfg), { code: 'NOT_EXE' });
+  assert.deepEqual(await runUpdate(cfg), { ok: false, code: 'NOT_EXE', locked: false, upToDate: false });
+  const bat = buildConfig({ claudePath: 'C:\\nowhere\\claude.BAT', dataDir: cfg.dataDir });
+  await assert.rejects(authStatus(bat), { code: 'NOT_EXE' });
+});
+
 /** 가짜 claude auth status — 값을 바꿔 가며 */
 function fakeAuth() {
   const f = { value: { loggedIn: true, expiresAt: T0 + 30 * DAY }, fail: null, calls: 0 };

@@ -70,6 +70,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `claude/releases.js` | 최신 버전 확인 · `claude update` |
 | `claude/usage.js` | 사용량 파일 읽기 (statusline 이 남긴 rate_limits · 5시간 · 주간 사용률 · 초기화 시각 · 그 값을 가진 세션의 기록 시각만) |
 | `claude/auth.js` | 로그인 상태 `claude auth status` (로그인했는지 · 끝나는 시각만) |
+| `claude/exec.js` | 데몬이 claude 를 부르는 한 곳 (Fable 확인 · 로그인 · 버전 · 업데이트) · `.exe` 만 (`.cmd` 는 셸 없이 못 띄운다) |
 | `claude/shell-cmd.js` | 백그라운드 셸 명령줄 읽기 · 비밀 가리기 |
 
 ### win/ — Windows 를 아는 곳

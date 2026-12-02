@@ -6,8 +6,8 @@
  * dry-run 이면 실행하지 않는다 */
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFile } = require('node:child_process');
 const { cleanEnv } = require('../lib/env.js');
+const { execClaude } = require('./exec.js');
 
 function probeArgs(cfg) {
   return ['-p', '--model', cfg.models.fable, '--no-session-persistence', '--strict-mcp-config', '--disable-slash-commands', '--tools', '', '--output-format', 'json', 'Reply with exactly: OK'];
@@ -30,7 +30,7 @@ function judge(stdout) {
 
 function runClaude(cfg, args, cwd, timeoutMs) {
   return new Promise((resolve) => {
-    execFile(cfg.claudePath, [...cfg.claudePrefixArgs, ...args], { cwd, env: cleanEnv(process.env), windowsHide: true, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) =>
+    execClaude(cfg.claudePath, [...cfg.claudePrefixArgs, ...args], { cwd, env: cleanEnv(process.env), windowsHide: true, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) =>
       resolve({ err, stdout: stdout || '' }),
     );
   });
