@@ -294,8 +294,28 @@ test('못 닿을 때 화면: 다크 모드가 바뀌면 따라간다 (앱이 액
 test('앱 소스: 앱 안 업데이트가 설치기에 넘긴 뒤 2분 안에 결과가 없으면 실패로 푼다 (확인 창이 조용히 막혀도 다시 받을 수 있게 · 리뷰 2026-12-02)', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'java', 'io', 'github', 'gazuua', 'csm', 'Updater.java'), 'utf8');
   assert.match(src, /RESULT_WAIT_MS = 2 \* 60_000;/);
-  assert.match(src, /s\.commit\(cb\.getIntentSender\(\)\);\s*\}\s*final int sid = id;\s*waiting = sid;\s*new Handler\(Looper\.getMainLooper\(\)\)\.postDelayed\(\(\) -> \{\s*if \(busy && waiting == sid\) report\("fail", "확인 창"\);\s*\}, RESULT_WAIT_MS\);/);
-  assert.match(src, /if \("fail"\.equals\(state\)\) \{\s*busy = false;\s*waiting = -1;/, '실패는 기다리던 것도 푼다');
+  assert.match(src, /s\.commit\(cb\.getIntentSender\(\)\);\s*\}\s*final int sid = id;\s*new Handler\(Looper\.getMainLooper\(\)\)\.postDelayed\(\(\) -> report\(sid, "fail", "확인 창"\), RESULT_WAIT_MS\);/);
+  assert.match(src, /if \(sid != waiting\) return;\s*if \("fail"\.equals\(state\)\) \{\s*busy = false;\s*waiting = -1;/, '실패는 기다리던 것도 푼다');
+});
+
+test('앱 소스: 앱 안 업데이트의 결과는 지금 설치 세션의 것만 — 2분 감시가 푼 뒤 다시 받는 중에 옛 세션의 늦은 결과가 와도 둘째를 풀지 않는다 (리뷰 2026-12-02 2차)', () => {
+  const dir = path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'java', 'io', 'github', 'gazuua', 'csm');
+  const src = fs.readFileSync(path.join(dir, 'Updater.java'), 'utf8');
+  const rcv = fs.readFileSync(path.join(dir, 'UpdateReceiver.java'), 'utf8');
+  // 세션 id 로 짝을 맞춘다: 지금 세션이 아니면 버린다 (화면에도 안 띄운다) · 맞으면 실패일 때 푼다
+  assert.match(src, /static void report\(int sid, String state, String why\) \{\s*synchronized \(Updater\.class\) \{\s*if \(sid != waiting\) return;\s*if \("fail"\.equals\(state\)\) \{\s*busy = false;\s*waiting = -1;\s*\}\s*\}\s*Listener l = listener;/);
+  // 새로 받기는 세션 전(-1)부터 · 세션을 만들자마자 그 세션을 기다린다 (넘기기 전 — 결과가 바로 와도 짝이 맞게)
+  assert.match(src, /synchronized \(Updater\.class\) \{\s*if \(busy\) return;\s*busy = true;\s*waiting = -1;\s*\}/);
+  assert.match(src, /id = pi\.createSession\(p\);\s*waiting = id;/);
+  // 결과에 세션 id 를 싣는다 (설치기도 채우지만 우리 것이 남는다)
+  assert.match(src, /new Intent\(app, UpdateReceiver\.class\)\.setPackage\(app\.getPackageName\(\)\)\.putExtra\(PackageInstaller\.EXTRA_SESSION_ID, id\);/);
+  // report 를 부르는 곳은 모두 그 세션을 넘긴다 (받기 실패 = id · 세션 전이면 -1 · 2분 감시 = sid)
+  const firstArgs = (s, re) => [...s.matchAll(re)].map((m) => m[1]);
+  assert.deepEqual(firstArgs(src, /[^.\w]report\((\w+), "/g), ['sid', 'id']);
+  assert.match(rcv, /int sid = i\.getIntExtra\(PackageInstaller\.EXTRA_SESSION_ID, -1\);[^\n]*\n\s*if \(sid < 0\) return;/);
+  assert.deepEqual(firstArgs(rcv, /Updater\.report\((\w+),/g), ['sid', 'sid', 'sid']);
+  // 「설치 중」은 넘기기 전에 알린다 (결과가 먼저 와서 실패 뒤에 「설치 중」이 남지 않게)
+  assert.match(src, /if \(l != null\) l\.on\("install", 100, null\);\s*s\.commit\(cb\.getIntentSender\(\)\);/);
 });
 
 function world(t, config = {}) {
