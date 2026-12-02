@@ -149,21 +149,25 @@ test('슬롯 짝짓기: 폴더(대소문자 무시) · 대화형(cli)만 · 같�
 test('세션 목록 폴더 지켜보기: 바뀌면 알린다 (몰려 와도 한 번) · 못 지켜보면 조금 뒤 다시 건다 · 그만두면 조용하다', async (t) => {
   const { watchSessions } = require('../src/claude/registry.js');
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  // 진짜 폴더: 파일을 쓰면 알림이 온다
+  // 진짜 폴더: 파일을 쓰면 알림이 온다 — OS 의 알림은 늦게 올 수 있다 (부하 · 백신 검사) → 올 때까지 기다리고(넉넉한 상한) · 몰림은 넉넉한 debounce 로
+  const until = async (ok, what, ms = 10_000) => {
+    for (const t0 = Date.now(); !ok(); await wait(20)) if (Date.now() - t0 > ms) assert.fail(`${what}: ${ms}ms 안에 안 옴`);
+  };
+  const DEBOUNCE = 300;
   const home = fakeHome(t);
   fs.mkdirSync(path.join(home, 'sessions'), { recursive: true });
   let n = 0;
-  const stop = watchSessions(home, () => n++, { debounceMs: 30 });
+  const stop = watchSessions(home, () => n++, { debounceMs: DEBOUNCE });
   await wait(50);
   for (let i = 0; i < 3; i++) fs.writeFileSync(path.join(home, 'sessions', '11.json'), JSON.stringify({ i }));
-  await wait(200);
+  await until(() => n >= 1, '바뀜 알림');
+  await wait(DEBOUNCE * 2);
   assert.equal(n, 1, '몰려 온 변화는 한 번으로');
   fs.rmSync(path.join(home, 'sessions', '11.json'));
-  await wait(200);
-  assert.equal(n, 2, '없어진 것도 알린다');
+  await until(() => n >= 2, '없어짐 알림');
   stop();
   fs.writeFileSync(path.join(home, 'sessions', '12.json'), '{}');
-  await wait(120);
+  await wait(DEBOUNCE * 2);
   assert.equal(n, 2, '그만둔 뒤에는 알리지 않는다');
 
   // 가짜 watch: 처음엔 못 건다(폴더 없음) → 다시 건다 → 오류가 나면 또 다시 건다

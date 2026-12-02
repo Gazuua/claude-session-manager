@@ -67,6 +67,7 @@ test('셸 탭 확인 (SPEC 10): pid · 시작 시각 · 이름 pwsh · 명령줄
 async function rawReader(t) {
   const dir = tmp(t, 'csm-in-');
   const out = path.join(dir, 'got.txt');
+  const ready = path.join(dir, 'ready');
   const script = path.join(dir, 'reader.js');
   fs.writeFileSync(
     script,
@@ -76,11 +77,12 @@ async function rawReader(t) {
       "process.stdin.setEncoding('utf8');",
       "let got = '';",
       "process.stdin.on('data', (d) => { got += d; if (/[\\r\\u001b]/.test(d)) { fs.writeFileSync(process.argv[2], got); process.exit(0); } });",
-      'setTimeout(() => process.exit(2), 20000);',
+      "fs.writeFileSync(process.argv[3], '1');", // 날것 입력 준비 끝 (시험이 이것을 기다린다 — 정해 둔 시간을 기다리지 않는다)
+      'setTimeout(() => process.exit(2), 50000);',
     ].join('\n'),
   );
   // --headless 의 conhost 는 자기 표준 입력을 터미널 연결로 쓴다 → 열린 파이프를 줘야 바로 끝나지 않는다
-  const host = spawn('conhost.exe', ['--headless', process.execPath, script, out], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+  const host = spawn('conhost.exe', ['--headless', process.execPath, script, out, ready], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
   host.stdout.resume();
   t.after(() => {
     if (host.exitCode === null) host.kill();
@@ -93,7 +95,8 @@ async function rawReader(t) {
     for (const [p, row] of tab) if (row.ppid === host.pid && /^node(\.exe)?$/i.test(row.name)) pid = p;
   }
   assert.ok(pid, 'reader 가 떴다');
-  await new Promise((r) => setTimeout(r, 700)); // 날것 입력 준비
+  for (let i = 0; i < 200 && !fs.existsSync(ready); i++) await new Promise((r) => setTimeout(r, 50)); // 날것 입력 준비 (10초까지)
+  assert.ok(fs.existsSync(ready), 'reader 가 날것 입력을 준비했다');
   const done = new Promise((r) => host.on('exit', r));
   return { pid, out, done };
 }

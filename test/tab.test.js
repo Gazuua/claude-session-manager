@@ -66,7 +66,7 @@ function setup(t, { plan, withDaemon = true, real = false }) {
     CLAUDE_CODE_MESSAGING_TOKEN: 'secret-token',
     CLAUDE_CODE_EFFORT_LEVEL: 'max',
   };
-  const ctx = { root, cfg, cfgFile, log, go, env, home };
+  const ctx = { t, root, cfg, cfgFile, log, go, env, home };
   if (withDaemon) {
     const token = ensureToken(cfg.dataDir);
     const { slots } = loadSlots(cfg);
@@ -84,6 +84,10 @@ function setup(t, { plan, withDaemon = true, real = false }) {
 
 function startTab(ctx, extra = []) {
   const child = spawn(process.execPath, [TAB, '--slot', 's1', '--config', ctx.cfgFile, ...extra], { env: ctx.env, stdio: ['pipe', 'pipe', 'pipe'] });
+  // 시험이 실패하거나 시간이 넘어도 띄운 래퍼는 끝낸다 (남으면 시험 파일이 끝나지 않는다 · 시간 제한은 시험마다 60초)
+  ctx.t.after(() => {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+  });
   let out = '';
   child.stdout.on('data', (d) => (out += d));
   child.stderr.on('data', (d) => (out += d));
@@ -124,7 +128,7 @@ async function waitRuns(ctx, n, ms = 10000) {
   return runs(ctx);
 }
 
-test('데몬과 함께: 실행 → 끝나면 기다림 → Enter 다시 → q 닫기 · 환경 변수 정리', async (t) => {
+test('데몬과 함께: 실행 → 끝나면 기다림 → Enter 다시 → q 닫기 · 환경 변수 정리', { timeout: 60000 }, async (t) => {
   const ctx = setup(t, { plan: 'exit:0,exit:3' });
   await ctx.ready;
   const tab = startTab(ctx);
@@ -158,7 +162,7 @@ test('데몬과 함께: 실행 → 끝나면 기다림 → Enter 다시 → q �
   assert.equal(ctx.monitor.state.slots.s1.wrapperPid, null);
 });
 
-test('재시작 의도: claude 가 끝나면 같은 래퍼가 바로 다시 띄운다 (--resume · 이어서 진행)', async (t) => {
+test('재시작 의도: claude 가 끝나면 같은 래퍼가 바로 다시 띄운다 (--resume · 이어서 진행)', { timeout: 60000 }, async (t) => {
   const ctx = setup(t, { plan: 'wait,exit:0' });
   await ctx.ready;
   const tab = startTab(ctx);
@@ -178,7 +182,7 @@ test('재시작 의도: claude 가 끝나면 같은 래퍼가 바로 다시 띄�
   assert.equal(await tab.exited, 0);
 });
 
-test('슬롯 effort 를 정하면 부모의 CLAUDE_CODE_EFFORT_LEVEL 대신 그 값이 넘어간다', async (t) => {
+test('슬롯 effort 를 정하면 부모의 CLAUDE_CODE_EFFORT_LEVEL 대신 그 값이 넘어간다', { timeout: 60000 }, async (t) => {
   const ctx = setup(t, { plan: 'exit:0' });
   ctx.monitor.slots = ctx.monitor.slots.map((s) => ({ ...s, effort: 'low' }));
   await ctx.ready;
@@ -191,7 +195,7 @@ test('슬롯 effort 를 정하면 부모의 CLAUDE_CODE_EFFORT_LEVEL 대신 그 
   assert.equal(await tab.exited, 0);
 });
 
-test('종료 의도: 래퍼도 끝난다 (탭이 닫힘)', async (t) => {
+test('종료 의도: 래퍼도 끝난다 (탭이 닫힘)', { timeout: 60000 }, async (t) => {
   const ctx = setup(t, { plan: 'wait' });
   await ctx.ready;
   const tab = startTab(ctx);
@@ -203,7 +207,7 @@ test('종료 의도: 래퍼도 끝난다 (탭이 닫힘)', async (t) => {
   assert.equal(runs(ctx).length, 1);
 });
 
-test('「세션 종료됨」에서 기다리는 중에도 데몬의 재시작 · 종료 의도를 받는다 (키 없이)', async (t) => {
+test('「세션 종료됨」에서 기다리는 중에도 데몬의 재시작 · 종료 의도를 받는다 (키 없이)', { timeout: 60000 }, async (t) => {
   const ctx = setup(t, { plan: 'exit:0,exit:0' });
   await ctx.ready;
   const tab = startTab(ctx);
@@ -219,7 +223,7 @@ test('「세션 종료됨」에서 기다리는 중에도 데몬의 재시작 ·
   assert.equal(runs(ctx).length, 2);
 });
 
-test('목록에서 빠짐: 관리 끝 · Enter 면 일반 탭처럼 --continue', async (t) => {
+test('목록에서 빠짐: 관리 끝 · Enter 면 일반 탭처럼 --continue', { timeout: 60000 }, async (t) => {
   const ctx = setup(t, { plan: 'wait,exit:0' });
   await ctx.ready;
   const tab = startTab(ctx);
@@ -236,7 +240,7 @@ test('목록에서 빠짐: 관리 끝 · Enter 면 일반 탭처럼 --continue',
   assert.equal(await tab.exited, 0);
 });
 
-test('데몬이 없으면 혼자: 파일을 읽기만 해서 띄우고 의도는 쓰지 않는다', async (t) => {
+test('데몬이 없으면 혼자: 파일을 읽기만 해서 띄우고 의도는 쓰지 않는다', { timeout: 60000 }, async (t) => {
   const ctx = setup(t, { plan: 'exit:0', withDaemon: false });
   fs.mkdirSync(ctx.cfg.dataDir, { recursive: true });
   const st = initialState();
@@ -256,7 +260,7 @@ test('데몬이 없으면 혼자: 파일을 읽기만 해서 띄우고 의도는
   assert.equal(await tab.exited, 0);
 });
 
-test('claude 에 넘기는 PATH 는 띄울 때마다 최신 — 래퍼가 뜬 뒤 레지스트리에 생긴 항목도 보이고 · 래퍼가 갖고 있던 것은 잃지 않는다', { skip: process.platform !== 'win32' }, async (t) => {
+test('claude 에 넘기는 PATH 는 띄울 때마다 최신 — 래퍼가 뜬 뒤 레지스트리에 생긴 항목도 보이고 · 래퍼가 갖고 있던 것은 잃지 않는다', { skip: process.platform !== 'win32', timeout: 60000 }, async (t) => {
   const { readRegistryPath } = require('../src/win/env-path.js');
   const { runPowerShell } = require('../src/win/proc.js');
   const ctx = setup(t, { plan: 'exit:0' });
@@ -285,7 +289,7 @@ test('claude 에 넘기는 PATH 는 띄울 때마다 최신 — 래퍼가 뜬 �
 
 /* ───── 셸 탭 (SPEC 10): 같은 프로그램을 --shell 로 — 보통 PowerShell 안의 명령 ───── */
 
-test('셸 탭: 재시작 의도는 같은 프로그램이 바로 다시 띄우고 · 사용자가 끝내면 이것도 끝난다 (코드 0 · 「세션 종료됨」 없음 · 조용히)', async (t) => {
+test('셸 탭: 재시작 의도는 같은 프로그램이 바로 다시 띄우고 · 사용자가 끝내면 이것도 끝난다 (코드 0 · 「세션 종료됨」 없음 · 조용히)', { timeout: 60000 }, async (t) => {
   const ctx = setup(t, { plan: 'wait,exit:0' });
   await ctx.ready;
   const tab = startTab(ctx, ['--shell', '--phase', 'start']);
@@ -306,7 +310,7 @@ test('셸 탭: 재시작 의도는 같은 프로그램이 바로 다시 띄우�
   assert.equal(runs(ctx).length, 2);
 });
 
-test('셸 탭: 종료 의도 → 87 (셸이 보고 탭을 닫는다) · 목록에서 빠짐 → 88 (돌던 중) · 89 (막 뜸 — 아무것도 띄우지 않는다)', async (t) => {
+test('셸 탭: 종료 의도 → 87 (셸이 보고 탭을 닫는다) · 목록에서 빠짐 → 88 (돌던 중) · 89 (막 뜸 — 아무것도 띄우지 않는다)', { timeout: 60000 }, async (t) => {
   const ctx = setup(t, { plan: 'wait,wait' });
   await ctx.ready;
   let tab = startTab(ctx, ['--shell']);
@@ -327,7 +331,7 @@ test('셸 탭: 종료 의도 → 87 (셸이 보고 탭을 닫는다) · 목록�
   ctx.monitor.slots = slots;
 });
 
-test('셸 탭 · 데몬 없음: 혼자 띄우되 남은 의도는 보지 않는다 (claude 를 칠 때마다 새 프로그램이라 한 번 쓴 의도를 기억하지 못한다)', async (t) => {
+test('셸 탭 · 데몬 없음: 혼자 띄우되 남은 의도는 보지 않는다 (claude 를 칠 때마다 새 프로그램이라 한 번 쓴 의도를 기억하지 못한다)', { timeout: 60000 }, async (t) => {
   const ctx = setup(t, { plan: 'exit:0,exit:0', withDaemon: false });
   fs.mkdirSync(ctx.cfg.dataDir, { recursive: true });
   const st = initialState();
@@ -384,7 +388,8 @@ test('실제 셸 탭: 열리자마자 종료 의도를 받으면 그대로 닫�
   ctx.monitor.state.slots.s1 = { stopIntent: { requestedAt: Date.now() } };
   const tab = openShellTab(t, ctx);
   try {
-    const how = await Promise.race([tab.closed.then(() => 'closed'), new Promise((r) => setTimeout(() => r('still open'), 60000))]);
+    // 기다림 타이머는 unref — 닫힌 뒤에도 남아 있으면 이 시험 파일이 60초를 더 산다 (전에는 tab.test.js 가 그래서 80초)
+    const how = await Promise.race([tab.closed.then(() => 'closed'), new Promise((r) => setTimeout(() => r('still open'), 60000).unref())]);
     assert.equal(how, 'closed');
     assert.equal(runs(ctx).length, 0, 'claude 는 띄우지 않았다');
   } finally {
