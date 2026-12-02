@@ -48,11 +48,12 @@ export function span(ms) {
   return `${mi}분`;
 }
 export const left = (ms) => (ms > 0 ? `${span(ms + 59999)} 남음` : '지남');
+/** 토큰 수: 999 · 233k · 1.2M — 먼저 반올림하고 단위를 고른다 (999,600 이 「1000k」가 되던 것 · 서버 lib/format.js kTok 과 같은 규칙 · 2차 리뷰) */
 export function tokens(n) {
   if (!Number.isFinite(n) || n <= 0) return '';
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
-  if (n >= 1000) return `${Math.round(n / 1000)}k`;
-  return String(n);
+  if (n < 1000) return String(n);
+  const k = Math.round(n / 1000);
+  return k < 1000 ? `${k}k` : `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
 }
 /** 바이트 → 1.8GB · 512MB · 1,373GB — 1GB 아래는 MB 로 (한 칸에 0.1GB 와 101MB 가 섞이지 않게) · bare = 'GB' 면 숫자만: 13.4 */
 export function size(n, bare = '') {

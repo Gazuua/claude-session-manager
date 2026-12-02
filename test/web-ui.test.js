@@ -173,6 +173,14 @@ test('창에는 이름 · 시트도 열면 포커스 · 고른 값은 aria-press
   }
 });
 
+test('토큰 수: 먼저 반올림하고 단위를 고른다 — 999,600 은 「1M」 (2차 리뷰 — 「1000k」가 나왔다) · 서버 kTok 과 같은 규칙', async () => {
+  const { tokens } = await web('fmt.js');
+  const { kTok } = require('../src/lib/format.js');
+  assert.deepEqual([500, 1000, 233_400, 999_499, 999_500, 999_600, 1_000_000, 1_234_567].map(tokens), ['500', '1k', '233k', '999k', '1M', '1M', '1M', '1.2M']);
+  assert.deepEqual([0, -5, NaN, undefined].map(tokens), ['', '', '', '']);
+  for (let n = 1000; n < 3e6; n += 1733) assert.equal(tokens(n), kTok(n), String(n));
+});
+
 test('쉴 때 압축의 이름은 한 표 (screens/menus.js IDLE_NAME — 설정 창 · 표의 문맥 칸 · PC 상세 · 2차 리뷰)', () => {
   for (const f of files()) {
     if (f.endsWith(path.join('screens', 'menus.js'))) continue;
