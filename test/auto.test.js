@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { sessionFile, writeJsonl, appendJsonl, transcriptPath, uuid, L } = require('./helpers.js');
 const { makeMonitor } = require('./kit.js');
+const { accountLimits } = require('../src/lib/limits.js');
 
 const T0 = Date.parse('2026-11-12T00:00:00Z');
 const RESET = 1794628800; // 2026-11-14 13:00 KST
@@ -191,6 +192,7 @@ test('Fable 로 응답을 받으면 lastFableOkAt 을 남긴다 · 일반 한도
   s.add('a1', [L.assistant(T0 + 20e3, 'claude-fable-5-2'), L.generalLimit(T0 + 25e3)]);
   await s.mon.tick();
   assert.equal(s.state.lastFableOkAt, T0 + 20e3);
+  assert.equal(s.state.lastOkAt, T0 + 20e3, '어느 모델이든 마지막으로 응답을 받은 때 (계정 한도가 풀렸는지 · lib/limits.js)');
   assert.equal(s.state.mode, 'fable');
   // 일반 한도는 계정의 일 (SPEC 7.7): 경고는 그 주기에 한 번 (세션 이름 없이 · 초기화 시각) · 세션마다는 「멈춤」 한 줄 (경고 아님)
   const warns = () => s.events.read({ level: 'warn' }).filter((e) => e.action === '세션 한도');
@@ -247,4 +249,23 @@ test('새 기록 파일 안의 지난 Fable 한도(이미 풀렸을 시각)는 �
   await s.mon.tick();
   assert.equal(s.mon.snap.slots.find((v) => v.id === 'a2').running, true, '새 기록 파일을 실제로 읽었다');
   assert.equal(s.state.mode, 'fable');
+});
+
+test('초기화권: 주간 한도로 멈춘 세션은 그 뒤에 다른 세션이 응답을 받으면 풀린 것으로 본다 — 초기화 시각 전이라도 (FINDINGS 10.66)', async (t) => {
+  const s = setup(t);
+  await s.mon.tick();
+  const week = { ...L.generalLimit(T0 + 10e3), apiErrorParams: { rate_limit_info: { status: 'rejected', resetsAt: (T0 + 100 * 3600e3) / 1000, rateLimitType: 'seven_day' } } };
+  s.setNow(T0 + 20e3);
+  s.add('a1', [week]);
+  await s.mon.tick();
+  const lim = () => accountLimits({ usage: s.mon.snap.usage, mode: s.mon.snap.mode, slots: s.mon.snap.slots, now: s.now() });
+  assert.deepEqual(lim().map((l) => [l.kind, l.slots]), [['sevenDay', 1]]);
+  // 초기화권을 쓰고 a2 에서 일을 시켰다 → Opus 로 응답 (초기화 시각은 그대로)
+  s.setNow(T0 + 20 * 60e3);
+  s.add('a2', [L.assistant(T0 + 19 * 60e3, 'claude-opus-5-5')]);
+  await s.mon.tick();
+  assert.equal(s.mon.snap.mode.okAt, T0 + 19 * 60e3);
+  assert.deepEqual(lim(), []);
+  assert.equal(s.mon.snap.slots.find((v) => v.id === 'a1').status, 'glimit', '멈춘 세션은 이어서 시킬 때까지 「멈춤」 (재개를 보낼 수 있다)');
+  assert.equal(s.state.mode, 'fable', '주간 한도는 모드를 바꾸지 않는다');
 });

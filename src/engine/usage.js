@@ -4,9 +4,11 @@
  * 넘으면 로그 한 번 — 세션 한도(5시간) 90% · 주간 한도 80% — 한 주기(초기화 시각)에 한 번 · 데몬을 다시 띄워도 되풀이 안 함 (state.usageWarned)
  *   → 폰 알림 「사용량」 묶음 (engine/notify.js)
  * 파일은 세션마다 번갈아 쓴다 — 쉬던 세션은 제가 마지막으로 받은 옛 값을 지금 시각으로 쓴다 (statusline 이 다시 그려질 때 · FINDINGS 10.51)
- *   → 옛 값을 거른다 (mergeUsage): 같은 주기 안에서 사용률은 줄지 않는다 · 초기화 시각이 더 앞이면 지난 주기의 값 */
+ *   → 옛 값을 거른다 (mergeUsage): 값에 그 세션의 기록 시각이 있으면 더 늦게 받은 값 · 없으면(옛 statusline 스크립트) 같은 주기 안에서 큰 값
+ *   초기화권은 초기화 시각을 그대로 둔 채 사용률을 내린다 — 큰 값만 믿으면 초기화 전 값이 남는다 (FINDINGS 10.66) */
 const path = require('node:path');
 const { readUsage } = require('../claude/usage.js');
+const { OK_AFTER_MS } = require('../lib/limits.js');
 const { fmtStamp } = require('../lib/schedule.js');
 
 // [칸, 화면 이름, 알릴 사용률]
@@ -29,9 +31,15 @@ function pickLimit(a, b, t) {
   return b.pct >= a.pct ? [b, true] : [a, false];
 }
 
-/** 믿던 값(prev) + 파일에서 새로 읽은 값(next) → 믿을 값 · at = 마지막으로 받아들인 값이 써진 때 (옛 값만 오면 그대로 — 화면이 「값 N 전」으로 흐리게) */
+/** 믿던 값(prev) + 파일에서 새로 읽은 값(next) → 믿을 값 · at = 마지막으로 받아들인 값이 써진 때 (옛 값만 오면 그대로 — 화면이 「값 N 전」으로 흐리게)
+ *  src = 그 값을 가진 세션의 기록이 마지막으로 바뀐 때: 있으면 더 늦은 쪽을 믿는다 — 같은 주기 안에서 내려가도 (초기화권) · 온 값에 없는 칸은 믿던 값을 주기가 끝날 때까지 */
 function mergeUsage(prev, next, t) {
   if (!prev) return next;
+  if (next.src) {
+    if (prev.src && next.src < prev.src) return prev; // 쉬던 세션의 옛 값
+    const keep = (a, b) => b || (a && a.resetsAt && a.resetsAt > t ? a : null);
+    return { fiveHour: keep(prev.fiveHour, next.fiveHour), sevenDay: keep(prev.sevenDay, next.sevenDay), at: next.at, src: next.src, keys: next.keys };
+  }
   const [fiveHour, a] = pickLimit(prev.fiveHour, next.fiveHour, t);
   const [sevenDay, b] = pickLimit(prev.sevenDay, next.sevenDay, t);
   return { fiveHour, sevenDay, at: a || b ? next.at : prev.at, keys: next.keys };
@@ -43,7 +51,7 @@ class UsageWatch {
     this.m = m;
     this.read = read;
     this.mtime = null;
-    this.cur = null; // { fiveHour, sevenDay, at, keys }
+    this.cur = null; // { fiveHour, sevenDay, at, src, keys }
   }
 
   file() {
@@ -52,6 +60,7 @@ class UsageWatch {
 
   /** 점검마다 */
   tick(t) {
+    this.outrun();
     const r = this.read(this.file(), this.mtime);
     if (r) {
       this.mtime = r.mtime;
@@ -60,6 +69,19 @@ class UsageWatch {
       else this.m.warnOnce('usage-format', { kind: 'system', action: '사용량 파일 형식', text: path.basename(this.file()) });
     }
     this.judge(t);
+  }
+
+  /** 100% 인 값을 받은 뒤로 어느 세션이든 응답을 받았다 = 그 값은 이제 아니다 (초기화권) → 그 칸은 파일의 값부터 다시
+   *  기록 시각(src)이 없는 값만 — 옛 statusline 스크립트는 같은 주기의 낮은 값을 옛 값과 가를 수 없어 큰 값만 믿는다 (mergeUsage) */
+  outrun() {
+    const u = this.cur;
+    const ok = this.m.state.lastOkAt;
+    if (!u || u.src || !ok || ok <= u.at + OK_AFTER_MS) return;
+    const full = LIMITS.map(([k]) => k).filter((k) => u[k] && u[k].pct >= 100);
+    if (!full.length) return;
+    this.cur = { ...u };
+    for (const k of full) this.cur[k] = null;
+    this.mtime = null;
   }
 
   /** 믿던 값을 버린다 — 다음 점검에 파일의 값을 그대로 받는다

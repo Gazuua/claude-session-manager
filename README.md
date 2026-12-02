@@ -39,7 +39,7 @@ Windows Terminal 탭에 띄워 둔 Claude Code 세션 여러 개를 데몬 하�
 | 알림 | Web Push — 내용 암호화(RFC 8291)와 VAPID 서명(RFC 8292)을 `node:crypto`로 직접 |
 | Windows | Windows Terminal(`wt.exe`), PowerShell 7(탭의 셸), CIM(프로세스 조회), `WriteConsoleInputW`(탭에 키 넣기) |
 | 외부 노출 | Tailscale serve. 서버는 127.0.0.1에만 엽니다 |
-| 시험 | `node:test` 504개, Edge headless로 화면 검사(DevTools 프로토콜) |
+| 시험 | `node:test` 508개, Edge headless로 화면 검사(DevTools 프로토콜) |
 
 JavaScript 약 12,000줄(데몬 7,800, 화면 2,800, 탭 · 도구 1,600), 시험 8,900줄. 그 밖에 화면 CSS · HTML 2,200줄, PowerShell(탭 · 트레이) 1,700줄, 안드로이드 앱(Java) 900줄.
 
@@ -139,19 +139,26 @@ Claude Code는 5시간 · 주간 한도 사용률을 statusline 스크립트에�
 ```python
 LIMITS_FILE = os.path.join(os.path.expanduser("~"), ".claude", "csm-rate-limits.json")
 
-def save_limits(limits):
+def save_limits(limits, transcript):
     if not limits:
         return
+    body = {"rate_limits": limits, "at": time.time()}
+    try:
+        body["transcript_at"] = os.path.getmtime(transcript)
+    except (OSError, TypeError, ValueError):
+        pass
     try:
         tmp = f"{LIMITS_FILE}.{os.getpid()}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"rate_limits": limits, "at": time.time()}, f)
+            json.dump(body, f)
         os.replace(tmp, LIMITS_FILE)
     except (OSError, TypeError, ValueError):
         pass
 
-# main() 안에서: save_limits(data.get("rate_limits") or {})
+# main() 안에서: save_limits(data.get("rate_limits") or {}, data.get("transcript_path"))
 ```
+
+`transcript_at`(그 세션의 기록이 마지막으로 바뀐 때)이 있어야 쉬던 세션이 덮어쓴 옛 값과 초기화권으로 내려간 값을 가릅니다. 없으면 같은 주기 안에서는 큰 값을 믿어서, 초기화권을 쓴 뒤에도 그 전 값이 남습니다. 100%였던 값만 다른 세션이 응답을 받으면 다시 읽습니다.
 
 ### 안드로이드 앱
 

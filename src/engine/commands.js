@@ -3,18 +3,18 @@
  * 그 탭에 정해진 글 + Enter, 또는 Esc — 콘솔에 넣는 것은 win/console-input.js (대상 탭 확인 뒤 · 셸 탭이면 셸 · 래퍼 탭이면 래퍼)
  * 재개 = 쉬는 중(셸만 도는 것 포함) · 마치고 중단 = 응답 중 · 즉시 중단 = 응답 중 또는 답 대기(질문 창을 닫고 멈춤) */
 const { verifyTab } = require('../win/console-input.js');
-const { limitOver } = require('../lib/limits.js');
+const { limitOver, acctOf } = require('../lib/limits.js');
 
 const CMDS = {
   resume: { label: '작업 재개', ok: (v) => !v.busy || v.shell != null, input: (cfg) => ({ text: cfg.commandPrompts.resume, enter: true }) },
   finish: { label: '작업 마치고 중단', ok: (v) => v.busy && v.shell == null && !v.ask, input: (cfg) => ({ text: cfg.commandPrompts.finish, enter: true }) },
   stop: { label: '작업 즉시 중단', ok: (v) => v.busy && v.shell == null, input: () => ({ esc: true }) },
 };
-/** 한도로 멈춘 세션: 그 한도가 걸려 있는 동안은 보내지 않는다 (또 한도 오류다) · 풀린 뒤에는 재개할 수 있다 (SPEC 7.7 · t = 지금 · fableUntil = Fable 복귀 예정) */
-const held = (v, t, fableUntil) => (v.stopped && v.stopped.kind ? !limitOver(v.stopped, t, fableUntil) : v.status === 'limit' || v.status === 'glimit');
-const commandable = (v, t, fableUntil) => v.running && v.wrapper && !['check', 'off'].includes(v.status) && !held(v, t, fableUntil);
+/** 한도로 멈춘 세션: 그 한도가 걸려 있는 동안은 보내지 않는다 (또 한도 오류다) · 풀린 뒤에는 재개할 수 있다 (SPEC 7.7 · t = 지금 · acct = 계정의 지금 — lib/limits.js acctOf) */
+const held = (v, t, acct) => (v.stopped && v.stopped.kind ? !limitOver(v.stopped, t, acct) : v.status === 'limit' || v.status === 'glimit');
+const commandable = (v, t, acct) => v.running && v.wrapper && !['check', 'off'].includes(v.status) && !held(v, t, acct);
 /** 화면용: 지금 보낼 수 있는 명령 */
-const cmdsFor = (v, t = Date.now(), fableUntil = null) => (commandable(v, t, fableUntil) ? Object.keys(CMDS).filter((k) => CMDS[k].ok(v)) : []);
+const cmdsFor = (v, t = Date.now(), acct = {}) => (commandable(v, t, acct) ? Object.keys(CMDS).filter((k) => CMDS[k].ok(v)) : []);
 
 class Commands {
   /** m: 감시(monitor) — slots · state · cfg · events · procQuery · sendInputFn · tick · viewById · snap · kick */
@@ -33,7 +33,7 @@ class Commands {
     if (fresh) await m.tick();
     const v = m.viewById(id);
     if (!v) return { ok: false, status: 404, error: 'slot' };
-    if (!commandable(v, m.now(), m.state.fableBlockedUntil) || !c.ok(v)) return { ok: false, status: 409, error: '상태 바뀜' };
+    if (!commandable(v, m.now(), acctOf(m.state)) || !c.ok(v)) return { ok: false, status: 409, error: '상태 바뀜' };
     const r = await verifyTab({ slot, st: m.state.slots[id], query: m.procQuery });
     if (!r.ok) {
       m.events.append({ kind: 'restart', level: 'warn', action: `${c.label} 안 함`, slot: id, text: r.why });
@@ -69,4 +69,4 @@ class Commands {
   }
 }
 
-module.exports = { Commands, cmdsFor };
+module.exports = { Commands, cmdsFor, acctOf }; // acctOf: 감시가 화면용 명령을 셀 때 (lib/limits.js)

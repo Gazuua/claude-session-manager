@@ -16,7 +16,10 @@ const body = (rl, at = T0 / 1000) => JSON.stringify({ rate_limits: rl, at });
 
 test('parseUsage: 사용률 · 초기화 시각(초 → ms)만 · 없는 한도는 null · 처음 보는 이름도 남긴다 · 형식이 다르면 null', () => {
   const u = parseUsage(body({ five_hour: { used_percentage: 42.5, resets_at: 1796000000 }, seven_day: { used_percentage: 64, resets_at: 1795838400 }, seven_day_opus: { used_percentage: 3 } }));
-  assert.deepEqual(u, { fiveHour: { pct: 42.5, resetsAt: 1796000000000 }, sevenDay: { pct: 64, resetsAt: 1795838400000 }, at: T0, keys: ['five_hour', 'seven_day', 'seven_day_opus'] });
+  assert.deepEqual(u, { fiveHour: { pct: 42.5, resetsAt: 1796000000000 }, sevenDay: { pct: 64, resetsAt: 1795838400000 }, at: T0, src: null, keys: ['five_hour', 'seven_day', 'seven_day_opus'] });
+  // 그 세션의 기록 시각 (새 statusline 스크립트 · FINDINGS 10.66)
+  assert.equal(parseUsage(JSON.stringify({ rate_limits: { seven_day: { used_percentage: 1, resets_at: 1 } }, at: 2, transcript_at: 1.5 })).src, 1500);
+  assert.equal(parseUsage(JSON.stringify({ rate_limits: { seven_day: { used_percentage: 1, resets_at: 1 } }, at: 2, transcript_at: 'x' })).src, null);
   // 2.1.332 · 이 PC 11-28 실제 모양: 주간만
   assert.deepEqual(parseUsage(body({ seven_day: { used_percentage: 64, resets_at: 1795838400 } })).fiveHour, null);
   assert.equal(parseUsage(body({ five_hour: { used_percentage: 'x' } })).fiveHour, null);
@@ -137,4 +140,52 @@ test('사용량 파일이 깨졌으면 경고 한 번 · 화면은 마지막 값
   await mon.tick();
   assert.equal(mon.snap.usage.sevenDay.pct, 20);
   assert.equal(events.read({ limit: 20 }).filter((e) => e.action === '사용량 파일 형식').length, 1);
+});
+
+test('초기화권: 초기화 시각은 그대로인 채 사용률이 내려간다 — 값에 그 세션의 기록 시각이 있으면 더 늦게 받은 값을 믿는다 (FINDINGS 10.66)', () => {
+  const W = T0 + 100 * HOUR;
+  const u = (pct, src, at, five = null) => ({ fiveHour: five, sevenDay: { pct, resetsAt: W }, at, src, keys: ['seven_day'] });
+  const full = u(100, T0 - 1000, T0);
+  // 쉬던 세션이 옛 값을 지금 시각으로 썼다 (기록 시각이 더 앞) → 그대로 · 높아도
+  assert.equal(mergeUsage(full, u(40, T0 - 3600e3, T0 + 5000), T0 + 5000), full);
+  // 초기화권을 쓴 뒤 일한 세션의 값 → 같은 주기에서 내려가도 받는다
+  const after = mergeUsage(full, u(2, T0 + 60e3, T0 + 61e3), T0 + 61e3);
+  assert.deepEqual(after, u(2, T0 + 60e3, T0 + 61e3));
+  // 그 뒤에 쉬던 세션이 초기화 전 값(100%)을 다시 써도 버린다
+  assert.equal(mergeUsage(after, u(100, T0 - 1000, T0 + 70e3), T0 + 70e3), after);
+  // 같은 세션이 다시 그렸다 (기록 시각 같음) → 받는다
+  assert.equal(mergeUsage(after, u(3, T0 + 60e3, T0 + 80e3), T0 + 80e3).sevenDay.pct, 3);
+  // 온 값에 없는 칸은 믿던 값을 그 주기가 끝날 때까지
+  const five = { pct: 40, resetsAt: T0 + 2 * HOUR };
+  assert.deepEqual(mergeUsage(u(2, T0, T0, five), u(3, T0 + 1000, T0 + 1000), T0 + 1000).fiveHour, five);
+  assert.equal(mergeUsage(u(2, T0, T0, five), u(3, T0 + 3 * HOUR, T0 + 3 * HOUR), T0 + 3 * HOUR).fiveHour, null);
+  // 믿던 값에 기록 시각이 없다 (옛 스크립트로 받은 값) → 기록 시각이 있는 값을 받는다
+  assert.equal(mergeUsage({ ...full, src: undefined }, u(2, T0 + 60e3, T0 + 61e3), T0 + 61e3).sevenDay.pct, 2);
+});
+
+test('감시: 옛 statusline 스크립트(기록 시각 없음)라도 100% 를 받은 뒤 5분 넘어 어느 세션이든 응답을 받으면 파일의 값부터 다시 (초기화권)', async (t) => {
+  const { mon, home, setNow } = makeMonitor(t, { now: T0 });
+  const f = path.join(home, 'csm-rate-limits.json');
+  let n = 0;
+  const write = (pct, at) => {
+    fs.writeFileSync(f, body({ seven_day: { used_percentage: pct, resets_at: (T0 + 100 * HOUR) / 1000 } }, at / 1000));
+    const m = new Date(Date.now() + (n += 2000));
+    fs.utimesSync(f, m, m);
+  };
+  write(100, T0);
+  await mon.tick();
+  write(3, T0 + 60_000); // 초기화권을 쓴 뒤의 값 — 옛 스크립트로는 쉬던 세션의 옛 값과 가를 수 없다
+  setNow(T0 + 60_000);
+  await mon.tick();
+  assert.equal(mon.snap.usage.sevenDay.pct, 100);
+  // 한도 직후의 응답은 아직 아니다 (그 전에 보낸 요청이 늦게 끝난 것일 수 있다)
+  mon.state.lastOkAt = T0 + 2 * 60_000;
+  setNow(T0 + 3 * 60_000);
+  await mon.tick();
+  assert.equal(mon.snap.usage.sevenDay.pct, 100);
+  // 100% 를 받고 5분 넘어 응답을 받았다 = 그 값은 이제 아니다
+  mon.state.lastOkAt = T0 + 6 * 60_000;
+  setNow(T0 + 6 * 60_000);
+  await mon.tick();
+  assert.equal(mon.snap.usage.sevenDay.pct, 3);
 });

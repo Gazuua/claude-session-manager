@@ -163,6 +163,7 @@ class Records {
     const m = this.m;
     const tz = m.cfg.fableReset.tz;
     this.countDay(slot, r);
+    if (r.k === 'a' && r.model && (!m.state.lastOkAt || r.t > m.state.lastOkAt)) m.state.lastOkAt = r.t; // 어느 모델로든 응답을 받았다 — 계정 한도가 풀렸는지 (lib/limits.js)
     if (r.k === 'limit' && r.fable) {
       const until = blockedUntil(r, m.cfg.fableReset);
       // 어느 규칙으로 잡았는지 남긴다 (형식이 바뀌면 알아채려고 · SPEC 7.4)
@@ -267,6 +268,10 @@ class Records {
     }
     const st = m.state;
     st.lastFableOkAt = okAt;
+    for (const tr of this.trackers.values()) {
+      const a = tr.summary.lastAssistant;
+      if (a && (!st.lastOkAt || a.t > st.lastOkAt)) st.lastOkAt = a.t;
+    }
     if (latest) {
       const until = blockedUntil(latest, m.cfg.fableReset);
       st.lastLimitEvent = { slot: firstSlot, t: first.t, resetsAt: latest.resetsAt, rateLimitType: latest.rateLimitType, rule: latest.rule };

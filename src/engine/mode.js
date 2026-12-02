@@ -197,6 +197,8 @@ class ModeEngine {
       since: st.modeSince,
       reason: st.modeReason,
       fableBlockedUntil: st.fableBlockedUntil,
+      okAt: st.lastOkAt || null, // 마지막으로 응답을 받은 때 · 그중 Fable — 한도가 풀렸는지 (lib/limits.js accountLimits)
+      fableOkAt: st.lastFableOkAt || null,
       blocked: fableBlocked(st, t),
       limited: fableLimited(st, t),
       returnDue: st.mode !== 'fable' && !!st.fableBlockedUntil && t >= st.fableBlockedUntil + bufMs && limitSeen(st),

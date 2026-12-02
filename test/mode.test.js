@@ -149,7 +149,7 @@ test('화면에 줄 모드: 고를 수 있는 모델 · 한도 때 모델 · 한
   const t = m.now();
   assert.deepEqual(me.view(), {
     mode: 'fable', models: ['fable', 'opus', 'sonnet'], fallback: 'opus', fallbacks: ['opus', 'sonnet'], autoSwitch: true, since: t, reason: 'init',
-    fableBlockedUntil: null, blocked: false, limited: false, returnDue: false, lastLimit: null, lastProbe: null, nextProbeAt: null, probing: false,
+    fableBlockedUntil: null, okAt: null, fableOkAt: null, blocked: false, limited: false, returnDue: false, lastLimit: null, lastProbe: null, nextProbeAt: null, probing: false,
   });
   // 손으로 고름 (한도 없음): 막힘 표시는 있지만(복귀 예정) 한도를 본 것은 아니다
   await me.manual('sonnet');

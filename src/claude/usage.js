@@ -2,7 +2,8 @@
 /* 사용량 파일 읽기 (5시간 · 주간 한도 · 사용자 요청 2026-11-28 · SPEC 14.9 · FINDINGS 10.39)
  * Claude Code 는 한도 사용률(rate_limits)을 statusline 스크립트의 입력으로만 준다 — 데몬이 받을 길이 없다
  * → statusline 이 받은 rate_limits 를 파일 하나에 남기고(이 PC: ~/.claude/statusline.py) 데몬은 그 파일을 읽는다
- *   모양: { "rate_limits": { "five_hour": { "used_percentage": 42, "resets_at": <초> }, "seven_day": { … } }, "at": <초> }
+ *   모양: { "rate_limits": { "five_hour": { "used_percentage": 42, "resets_at": <초> }, "seven_day": { … } }, "at": <초>, "transcript_at": <초> }
+ *   transcript_at = 그 값을 가진 세션의 기록 파일이 마지막으로 바뀐 때 (그 세션이 그 값을 받은 때에 가깝다 · 옛 스크립트에는 없다 · FINDINGS 10.66)
  * 한도 값(사용률 · 초기화 시각)만 꺼낸다 · 없는 칸은 null (그때 쓰는 요금제 · 모델에 따라 five_hour 가 없을 수 있다) */
 const fs = require('node:fs');
 
@@ -13,7 +14,7 @@ function limitOf(v) {
   return { pct: v.used_percentage, resetsAt: r };
 }
 
-/** 파일 내용(JSON 글자) → { fiveHour, sevenDay, at(ms), keys } · 형식이 다르면 null */
+/** 파일 내용(JSON 글자) → { fiveHour, sevenDay, at(ms), src(ms · 없으면 null), keys } · 형식이 다르면 null */
 function parseUsage(text) {
   let j;
   try {
@@ -27,6 +28,7 @@ function parseUsage(text) {
     fiveHour: limitOf(rl.five_hour),
     sevenDay: limitOf(rl.seven_day),
     at: j.at * 1000,
+    src: Number.isFinite(j.transcript_at) && j.transcript_at > 0 ? j.transcript_at * 1000 : null,
     keys: Object.keys(rl).filter((k) => /^[a-z_]{1,40}$/.test(k)).slice(0, 10), // 처음 보는 한도 이름을 알아채려고 (FINDINGS)
   };
 }

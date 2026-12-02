@@ -48,7 +48,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `lib/schedule.js` | 시간대 계산 · 주간 초기화 시각 · 복귀 시각 · 현지 날짜 · 그날 0시 |
 | `lib/env.js` | claude 에 넘길 환경 변수 정리 (세션 변수 빼기) |
 | `lib/format.js` | 로그 글자: 걸린 시간 · 토큰 수 |
-| `lib/limits.js` | 계정 한도 (세션 · 주간 · Fable): 한도 오류가 어느 한도인지 · 풀렸는지 · 지금 걸려 있는 한도들 (값만 받아 값만 돌려줌 · SPEC 7.5) |
+| `lib/limits.js` | 계정 한도 (세션 · 주간 · Fable): 한도 오류가 어느 한도인지 · 풀렸는지 (초기화 시각 · 그 뒤의 응답) · 지금 걸려 있는 한도들 (값만 받아 값만 돌려줌 · SPEC 7.5) |
 | `lib/paths.js` | 경로 비교 `normDir` (같은 폴더인지) · 슬롯 폴더 값의 모양 검사 `dirParts` · `normRel` (워크스페이스 기준 상대 경로 · 6단계까지 — 설정 · 슬롯 목록 · 대시보드가 같이 쓴다) |
 | `lib/webpush.js` | Web Push 보내기: 내용 암호화(RFC 8291) · VAPID 서명(RFC 8292) · 정해 둔 푸시 서버 주소만 |
 | `lib/git.js` | git 상태 읽기 (브랜치 · 앞뒤 커밋 · 바뀐 파일 수) · 오늘 만든 커밋 수 (reflog · 제목 앞 18칸만) — 인덱스 잠금을 안 잡고 저장소 설정의 프로그램을 안 띄움 · 파일 이름은 안 받음 |
@@ -68,7 +68,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `claude/launchplan.js` | 래퍼가 무엇을 실행할지 (이어서 · 새 대화 · 첫 입력) |
 | `claude/probe.js` | Fable 이 풀렸는지 확인 (`claude -p` · `data/probe/`) |
 | `claude/releases.js` | 최신 버전 확인 · `claude update` |
-| `claude/usage.js` | 사용량 파일 읽기 (statusline 이 남긴 rate_limits · 5시간 · 주간 사용률 · 초기화 시각만) |
+| `claude/usage.js` | 사용량 파일 읽기 (statusline 이 남긴 rate_limits · 5시간 · 주간 사용률 · 초기화 시각 · 그 값을 가진 세션의 기록 시각만) |
 | `claude/auth.js` | 로그인 상태 `claude auth status` (로그인했는지 · 끝나는 시각만) |
 | `claude/shell-cmd.js` | 백그라운드 셸 명령줄 읽기 · 비밀 가리기 |
 
@@ -105,7 +105,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/notify.js` | 폰 알림: 로그에서 답 대기 · 모드 · 경고를 골라 알림을 켠 기기로 · 기기 구독 `data/push.json` · 쉬는 시간 · 1분 한도 · 안드로이드 앱이 붙어 있으면 앱으로 (그 폰의 브라우저 구독은 예비) |
 | `engine/applink.js` | 안드로이드 앱으로 가는 알림 길: 앱이 걸어 둔 요청에 답하기 · 받았다는 답(ack) · 답이 없으면 예비 길 · 지금 붙어 있나 (값만 · 기기 목록은 notify.js) · 받을 수 있는 앱 파일 읽기 |
 | `engine/modelnames.js` | 모델 이름: 계열마다 최근에 본 실제 버전 이름 (`Fable 5.2`) — 기록에서 적어 두고 화면 · 트레이에 준다 |
-| `engine/usage.js` | 사용량: 파일이 바뀌면 다시 읽기 · 화면 값 · 세션 한도 90% · 주간 80% 를 넘으면 한 주기에 한 번 로그 (→ 폰 알림) |
+| `engine/usage.js` | 사용량: 파일이 바뀌면 다시 읽기 · 옛 값 거르기 (그 세션의 기록 시각 · 초기화권) · 화면 값 · 세션 한도 90% · 주간 80% 를 넘으면 한 주기에 한 번 로그 (→ 폰 알림) |
 | `engine/login.js` | 로그인 만료: 한 시간마다 확인 · 7일 전부터 알림 · 로그는 단계가 바뀔 때 한 번 |
 | `engine/git.js` | 세션 폴더의 git 상태: 1분마다 슬롯을 하나씩 (기다리지 않음) · 오늘 만든 커밋 수 (reflog) · 화면 값 |
 | `engine/outage.js` | API 장애 묶기: 10분 안에 세션 둘 이상이 API 오류 · 응답 없음 → 「API 장애 같음」 하나 · 끝나면 「API 장애 끝」 · 세션 화면 맨 위 카드 |

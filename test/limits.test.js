@@ -3,7 +3,7 @@
  * 풀린 뒤에는 멈춘 세션을 재개할 수 있다 (engine/commands.js) */
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { accountLimits, limitKind, limitOver, LIMIT_NAME } = require('../src/lib/limits.js');
+const { accountLimits, acctOf, limitKind, limitOver, LIMIT_NAME, OK_AFTER_MS } = require('../src/lib/limits.js');
 const { cmdsFor } = require('../src/engine/commands.js');
 
 const H = 3600_000;
@@ -26,9 +26,9 @@ test('한도가 풀렸나: 오류에 적힌 초기화 시각 · 없으면 그 �
   assert.equal(limitOver({ kind: 'fiveHour', t: NOW, resetsAt: null }, NOW + 5 * H), true);
   assert.equal(limitOver({ kind: 'sevenDay', t: NOW, resetsAt: null }, NOW + 6 * 24 * H), false);
   assert.equal(limitOver({ kind: 'other', t: NOW, resetsAt: null }, NOW), true, '모르는 종류에 시각도 없으면 걸려 있다고 보지 않는다');
-  assert.equal(limitOver({ kind: 'fable', t: NOW }, NOW, NOW + H), false);
-  assert.equal(limitOver({ kind: 'fable', t: NOW }, NOW + H, NOW + H), true);
-  assert.equal(limitOver({ kind: 'fable', t: NOW }, NOW, null), true);
+  assert.equal(limitOver({ kind: 'fable', t: NOW }, NOW, { fableUntil: NOW + H }), false);
+  assert.equal(limitOver({ kind: 'fable', t: NOW }, NOW + H, { fableUntil: NOW + H }), true);
+  assert.equal(limitOver({ kind: 'fable', t: NOW }, NOW, { fableUntil: null }), true);
 });
 
 test('지금 걸려 있는 계정 한도: 사용량 100% 이거나 그 한도로 멈춘 세션이 있다 — 한도마다 하나 · 멈춘 세션 수 · 풀리는 때', () => {
@@ -68,9 +68,34 @@ test('작업 명령: 한도가 걸려 있는 동안 멈춘 세션에는 못 보�
   const v = (stopped, status = 'glimit') => ({ running: true, wrapper: true, status, busy: false, shell: null, ask: null, stopped });
   assert.deepEqual(cmdsFor(v({ kind: 'fiveHour', t: NOW - 60_000, resetsAt: NOW + H }), NOW), [], '걸려 있는 동안');
   assert.deepEqual(cmdsFor(v({ kind: 'fiveHour', t: NOW - 6 * H, resetsAt: NOW - H }), NOW), ['resume'], '풀린 뒤');
-  assert.deepEqual(cmdsFor(v({ kind: 'fable', t: NOW - 60_000 }, 'limit'), NOW, NOW + H), []);
-  assert.deepEqual(cmdsFor(v({ kind: 'fable', t: NOW - 60_000 }, 'limit'), NOW + H, NOW + H), ['resume']);
+  assert.deepEqual(cmdsFor(v({ kind: 'fable', t: NOW - 60_000 }, 'limit'), NOW, { fableUntil: NOW + H }), []);
+  assert.deepEqual(cmdsFor(v({ kind: 'fable', t: NOW - 60_000 }, 'limit'), NOW + H, { fableUntil: NOW + H }), ['resume']);
   assert.deepEqual(cmdsFor(v(null, 'glimit'), NOW), [], '어느 한도인지 모르면(옛 상태) 전처럼 막는다');
   assert.deepEqual(cmdsFor(v(null, 'idle'), NOW), ['resume']);
   assert.deepEqual(cmdsFor({ ...v(null, 'check') }, NOW), []);
+});
+
+test('초기화권: 초기화 시각은 그대로인 채 풀린다 — 한도 오류 뒤 5분 넘어 어느 세션이든 응답을 받았으면 풀린 것 (FINDINGS 10.66)', () => {
+  const t0 = NOW - 2 * H;
+  const week = { kind: 'sevenDay', t: t0, resetsAt: NOW + 70 * H };
+  assert.equal(limitOver(week, NOW, {}), false, '초기화 시각 전');
+  assert.equal(limitOver(week, NOW, { okAt: t0 + 60_000 }), false, '한도 직후의 응답은 그 전에 보낸 요청이 늦게 끝난 것일 수 있다');
+  assert.equal(limitOver(week, NOW, { okAt: t0 + OK_AFTER_MS + 1 }), true);
+  assert.equal(limitOver({ kind: 'fiveHour', t: t0, resetsAt: NOW + H }, NOW, { okAt: NOW - 1000 }), true);
+  // Fable 한도는 Fable 로 받은 응답만 (다른 모델은 Fable 한도 중에도 돈다)
+  const fable = { kind: 'fable', t: t0 };
+  assert.equal(limitOver(fable, NOW, { fableUntil: NOW + 50 * H, okAt: NOW - 1000 }), false);
+  assert.equal(limitOver(fable, NOW, { fableUntil: NOW + 50 * H, fableOkAt: NOW - 1000 }), true);
+  // 어느 한도인지 모르면 (모델마다의 한도일 수 있다) 다른 응답으로 풀렸다고 보지 않는다
+  assert.equal(limitOver({ kind: 'other', t: t0, resetsAt: NOW + H }, NOW, { okAt: NOW - 1000 }), false);
+  // 상태 파일 → acct
+  assert.deepEqual(acctOf({ fableBlockedUntil: 5, lastOkAt: 6, lastFableOkAt: 7 }), { fableUntil: 5, okAt: 6, fableOkAt: 7 });
+  assert.deepEqual(acctOf({}), { fableUntil: null, okAt: null, fableOkAt: null });
+  // 화면: 걸려 있는 한도에서 빠지고 · 멈춘 세션은 재개할 수 있다
+  const slots = [cut('sevenDay', { t: t0, resetsAt: NOW + 70 * H }), { status: 'busy', stopped: null }];
+  assert.deepEqual(accountLimits({ slots, now: NOW }).map((l) => l.kind), ['sevenDay']);
+  assert.deepEqual(accountLimits({ slots, mode: { okAt: NOW - 1000 }, now: NOW }), []);
+  const v = { running: true, wrapper: true, status: 'glimit', busy: false, shell: null, ask: null, stopped: slots[0].stopped };
+  assert.deepEqual(cmdsFor(v, NOW, acctOf({})), []);
+  assert.deepEqual(cmdsFor(v, NOW, acctOf({ lastOkAt: NOW - 1000 })), ['resume']);
 });
