@@ -62,9 +62,27 @@ $busy = @()
 if ($s.cutover -and ($s.cutover.pending -or $s.cutover.running)) { $busy += '기존 탭 교체' }
 if ($s.recreate -and ($s.recreate.pending -or $s.recreate.running)) { $busy += '탭 다시 만들기' }
 if ($s.updates -and $s.updates.updating) { $busy += 'Claude Code 업데이트' }
+# 데몬이 끄고 다시 띄우는 중 (재시작 · 압축 · 끄기): 상태 파일의 의도로 본다 — 탭이 남을 때까지만 있고 화면 상태에는 없다
+#   「탭은 있고 claude 는 꺼짐」으로 보면 꺼 둔 세션 · 프롬프트의 셸 탭 · 「세션 종료됨」의 래퍼 탭(평소 상태)도 걸려 반영을 못 했다 (리뷰 2026-12-02)
+#   5분 넘은 의도는 진행 중으로 보지 않는다 (다시 뜨기를 기다리는 것은 2분 · 한 번 더 2분)
+$stateFile = Join-Path $cfg.dataDir 'state.json'
+$state = $null
+foreach ($try in 1, 2) {
+  try { $state = Get-Content -Raw -Encoding UTF8 $stateFile | ConvertFrom-Json; break } catch { Start-Sleep -Milliseconds 300 } # 데몬이 바꿔 끼우는 순간이면 한 번 더
+}
+if (-not $state) { Stop-Here "상태 파일을 읽지 못함: $stateFile" }
+$intents = @{}
+$nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+foreach ($p in @($state.slots.PSObject.Properties)) {
+  foreach ($k in 'restartIntent', 'stopIntent') {
+    $at = $p.Value.$k.requestedAt
+    if ($at -and $nowMs - [double]$at -lt 300000) { $intents[$p.Name] = $k }
+  }
+}
 foreach ($v in $s.slots) {
   if ($v.queued -or $v.pending -or $v.compacting) { $busy += "$($v.title) 재시작 · 압축 대기" }
-  elseif ($v.tab -and -not $v.running) { $busy += "$($v.title) 다시 뜨는 중이거나 꺼져 있음" }
+  elseif ($v.starting) { $busy += "$($v.title) 켜는 중" }
+  elseif ($intents[[string]$v.id]) { $busy += "$($v.title) $(if ($intents[[string]$v.id] -eq 'stopIntent') { '끄는 중' } else { '다시 뜨는 중' })" }
 }
 $tabs = @($s.slots | Where-Object { $_.wrapper }).Count
 Write-Host "데몬 $old · 슬롯 $(@($s.slots).Count) · 래퍼 탭 $tabs · 모드 $($s.mode.mode)"

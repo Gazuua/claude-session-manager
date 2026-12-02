@@ -146,3 +146,33 @@ test('트레이 · 반영 스크립트도 로컬 모드를 안다 (Tailscale 을
   const rd = fs.readFileSync(path.join(__dirname, '..', 'bin', 'restart-daemon.ps1'), 'utf8');
   assert.match(rd, /if \(\$cfg\.access -eq 'local'\) \{\s*\$statusUrl = "http:\/\/127\.0\.0\.1/);
 });
+
+test('반영 스크립트(bin/restart-daemon.ps1)가 읽는 상태 필드는 실제 상태에 있다 · 평소 상태(꺼 둠 · 프롬프트의 셸 탭)로는 막지 않는다 (리뷰 2026-12-02)', async (t) => {
+  const rd = fs.readFileSync(path.join(__dirname, '..', 'bin', 'restart-daemon.ps1'), 'utf8');
+  // PowerShell 은 없는 필드를 $null(거짓)로 본다 — 이름이 바뀌면 「진행 중인 일 없음」으로 지나가 버린다
+  // 업데이트 확인은 데몬에서는 늘 있다 (가짜 · 바깥에 묻지 않음)
+  const updater = { updateChannel: () => 'latest', fetchLatest: async () => null, installedVersion: async () => null, runUpdate: async () => ({ ok: false }) };
+  const { mon } = makeMonitor(t, { updater });
+  const snap = await mon.tick();
+  const top = new Set();
+  for (const [, a, b] of rd.matchAll(/\$(?:s|after)\.([a-z]+)(?:\.([a-z]+))?/g)) {
+    assert.ok(a in snap, `상태.${a}`);
+    if (b) {
+      assert.ok(snap[a] && typeof snap[a] === 'object' && b in snap[a], `상태.${a}.${b}`);
+      top.add(`${a}.${b}`);
+    }
+  }
+  for (const k of ['cutover.pending', 'cutover.running', 'recreate.pending', 'recreate.running', 'updates.updating', 'daemon.pid', 'daemon.config', 'mode.mode']) assert.ok(top.has(k), `읽는다: ${k}`);
+  const fields = new Set([...rd.matchAll(/\$(?:v|_)\.([a-z]+)\b/g)].map((m) => m[1]));
+  for (const f of fields) assert.ok(f in snap.slots[0], `슬롯.${f}`);
+  for (const f of ['queued', 'pending', 'compacting', 'starting', 'wrapper', 'title', 'id']) assert.ok(fields.has(f), `읽는다: 슬롯.${f}`);
+  // 「탭은 있고 claude 는 꺼짐」으로 막지 않는다 — 꺼 둔 세션 · 프롬프트의 셸 탭 · 「세션 종료됨」의 래퍼 탭은 평소 상태다
+  assert.doesNotMatch(rd, /\$v\.tab -and -not \$v\.running/);
+  // 데몬이 끄고 다시 띄우는 중인 것은 상태 파일의 의도(requestedAt)로 본다 — 의도를 남기는 곳이 그 모양인지
+  assert.match(rd, /foreach \(\$k in 'restartIntent', 'stopIntent'\) \{\s*\$at = \$p\.Value\.\$k\.requestedAt/);
+  assert.match(rd, /if \(-not \$state\) \{ Stop-Here /, '상태 파일을 못 읽으면 멈춘다 (추측해서 넘어가지 않는다)');
+  const src = (f) => fs.readFileSync(path.join(__dirname, '..', 'src', 'engine', f), 'utf8');
+  assert.match(src('restarter.js'), /st\.restartIntent = \{[^}]*requestedAt: t,/);
+  assert.match(src('slot-actions.js'), /st\.stopIntent = \{ requestedAt: m\.now\(\) \}/);
+  assert.match(src('recreate.js'), /sst\.stopIntent = \{ requestedAt: t \}/);
+});
