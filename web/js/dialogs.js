@@ -9,7 +9,7 @@
 import { data, MODELS, EFFORTS, WINDOWS, WIN, policyName, slotOf, scopeName, scopeWhole } from './state.js';
 import { I, esc, runFor, sw, pressed } from './fmt.js';
 import { bulkMenuBody, ALL, IDLE_NAME } from './screens/menus.js';
-import { statusTime, subLine, stOf } from './screens/slot.js';
+import { statusTime, subLine, stateOf } from './screens/slot.js';
 import { detailSheetBody } from './screens/detail.js';
 import { dashSheetBody } from './screens/dash.js';
 
@@ -102,7 +102,7 @@ function slotDialog(L, dis) {
   const v = slotOf(L.id);
   if (!v) return '';
   const f = L.form;
-  const [label, cls] = stOf(v);
+  const [label, cls] = stateOf(v);
   const now = [`<span class="${cls}">${label}</span>`];
   const t = statusTime(v);
   if (t) now.push(t);

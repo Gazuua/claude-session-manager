@@ -6,7 +6,7 @@ import { esc, ago, span, tokens, sw, lamp, gauge } from '../fmt.js';
 import { lampOf, ctxOf, stoppedBy } from '../watch.js';
 
 /** 상태 글자 · 색: 켜는 중 · 꺼 둠(대시보드에서 끈 것 — 켜기 전까지 스스로 뜨지 않는다 · SPEC 12.4)은 여기서 덧씌운다 */
-export function stOf(v) {
+export function stateOf(v) {
   if (v.starting) return ['켜는 중', 'st-pend'];
   if (v.status === 'off' && v.parked) return ['꺼 둠', 'st-idle'];
   return ST[v.status] || ST.off;
@@ -25,7 +25,7 @@ export const slotLamp = (v) => lamp(lampOf(v));
 export function stateWord(v) {
   const now = data.status.now;
   const kind = lampOf(v);
-  let word = stOf(v)[0];
+  let word = stateOf(v)[0];
   let at = v.running ? v.since : null;
   if (v.stall) {
     word = v.stall.kind === 'tool' ? '도구 실행' : '응답 없음';
@@ -145,5 +145,5 @@ export function statusTime(v) {
 export function stateLine(v) {
   const t = statusTime(v);
   if (v.stall) return t;
-  return `<span class="w-${lampOf(v)}">${stOf(v)[0]}</span>${t ? ` · ${t}` : ''}`;
+  return `<span class="w-${lampOf(v)}">${stateOf(v)[0]}</span>${t ? ` · ${t}` : ''}`;
 }
