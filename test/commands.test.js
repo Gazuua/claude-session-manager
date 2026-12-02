@@ -174,6 +174,16 @@ test('모니터: 래퍼 확인이 안 되면 보내지 않고 로그 · dry-run 
   assert.deepEqual(acts(fail.events).at(-1), ['작업 재개 실패', 'a', 'attach']);
 });
 
+test('모니터: 같은 슬롯에 같은 명령을 보내는 중이면 받지 않는다 — 두 요청이 같은 점검을 보고 둘 다 입력까지 가던 것 (webcode#11 · 2026-12-02)', async (t) => {
+  const w = world(t);
+  await w.mon.tick();
+  const [r1, r2] = await Promise.all([w.mon.sendCommand('a', 'resume'), w.mon.sendCommand('a', 'resume')]);
+  assert.deepEqual([r1, r2], [{ ok: true }, { ok: false, status: 409, error: '보내는 중' }]);
+  assert.equal(w.sent.length, 1, '글은 한 번만');
+  assert.deepEqual(await w.mon.sendCommand('a', 'resume'), { ok: true }, '끝난 뒤에는 다시 받는다');
+  assert.equal(w.sent.length, 2);
+});
+
 test('모니터 전체: 지금 보낼 수 있는 세션에만', async (t) => {
   const w = world(t, { status: 'busy' });
   await w.mon.tick();

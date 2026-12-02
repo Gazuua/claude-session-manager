@@ -20,13 +20,26 @@ class Commands {
   /** m: 감시(monitor) — slots · state · cfg · events · procQuery · sendInputFn · tick · viewById · snap · kick */
   constructor(m) {
     this.m = m;
+    this.inflight = new Set(); // 보내는 중인 「슬롯|명령」 — 끝날 때까지 같은 것은 받지 않는다
   }
 
-  /** 세션 하나 — 지금 상태에서 보낼 수 있을 때만 · 대상 탭을 확인한 뒤 그 탭 콘솔에 입력 */
-  async send(id, cmd, { fresh = true } = {}) {
+  /** 세션 하나 — 지금 상태에서 보낼 수 있을 때만 · 대상 탭을 확인한 뒤 그 탭 콘솔에 입력
+   *  같은 슬롯에 같은 명령을 보내는 중이면 받지 않는다 (409) — 두 요청(더블클릭 · 두 기기)이 같은 점검을 보고 둘 다 입력까지 갔다 (webcode#11 · 2026-12-02) */
+  async send(id, cmd, opts) {
+    if (!CMDS[cmd]) return { ok: false, status: 400, error: 'cmd' };
+    const key = `${id}|${cmd}`;
+    if (this.inflight.has(key)) return { ok: false, status: 409, error: '보내는 중' };
+    this.inflight.add(key);
+    try {
+      return await this.sendOne(id, cmd, opts);
+    } finally {
+      this.inflight.delete(key);
+    }
+  }
+
+  async sendOne(id, cmd, { fresh = true } = {}) {
     const m = this.m;
     const c = CMDS[cmd];
-    if (!c) return { ok: false, status: 400, error: 'cmd' };
     const slot = m.slots.find((s) => s.id === id);
     if (!slot) return { ok: false, status: 404, error: 'slot' };
     // 마지막 점검은 최대 tickSec 전이다 → 그 자리에서 다시 보고 정한다 (응답 중 · 쉼이 그새 바뀜 · FINDINGS 10.25)
