@@ -229,16 +229,18 @@ function titleFor(dir) {
   return t.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 40);
 }
 
+/** 폴더 추가 · 새 폴더 창의 처음 값 (두 창이 같은 칸 · 맨 끝 · 자동 · 바로 켜기 — webcode#10 새 폴더에 쉴 때 압축 · Ultracode 가 빠졌었다)
+ *  ac = 한 줄 고르기 값 (acOf) · idle = 쉴 때 압축 · uc = Ultracode */
+const addForm = (more) => ({ position: (data.status ? data.status.slots.length : 0) + 1, model: 'auto', effort: 'auto', ac: 'auto', idle: 'on', uc: 'off', launchNow: true, newConv: false, ...more });
+
 /** conv: 그 폴더에 지난 대화가 있음 → 「새 대화」 줄 (꺼 두면 지난 대화를 잇는다 · SPEC 6.4) */
 export function openAddDialog(dir, conv = false) {
-  const n = data.status ? data.status.slots.length : 0;
-  openLayer({ kind: 'add', dir, conv, form: { title: titleFor(dir), position: n + 1, model: 'auto', effort: 'auto', ac: 'auto', idle: 'on', uc: 'off', launchNow: true, newConv: false } }); // ac = 한 줄 고르기 값 (acOf) · idle = 쉴 때 압축 · uc = Ultracode
+  openLayer({ kind: 'add', dir, conv, form: addForm({ title: titleFor(dir) }) });
 }
 
 /** 새 폴더 (SPEC 12.5): 이름만 받아 폴더 화면에서 보고 있는 폴더 안에 만들고 세션으로 넣는다 — 언제나 새 대화 */
 export function openNewFolderDialog() {
-  const n = data.status ? data.status.slots.length : 0;
-  openLayer({ kind: 'add', create: true, parent: ui.folderDir || '', dir: '', conv: false, form: { dir: '', position: n + 1, model: 'auto', effort: 'auto', ac: 'auto', launchNow: true, newConv: false } });
+  openLayer({ kind: 'add', create: true, parent: ui.folderDir || '', dir: '', conv: false, form: addForm({ dir: '' }) });
 }
 
 const NEW_FOLDER_FAIL = { name: '이름 · 영문 숫자 _ -', exists: '이미 있는 이름', parent: '상위 폴더 없음', 'title-taken': '탭 이름 겹침', max: '가득 참', mkdir: '만들기 실패', 'dry-run': 'dry-run' };

@@ -92,6 +92,48 @@ function allIdle() {
   }
 }
 
+/* ───── webcode#10: 새 폴더 창의 처음 값 ───── */
+
+test('webcode#10 새 폴더 · 폴더 추가 창은 같은 처음 값 (쉴 때 압축 20만부터 · Ultracode 끔)', () => {
+  AS.openNewFolderDialog();
+  const a = S.ui.layer.form;
+  AS.openAddDialog('proj-x');
+  const b = S.ui.layer.form;
+  assert.equal(a.idle, 'on');
+  assert.equal(a.uc, 'off');
+  const { dir, ...ra } = a;
+  const { title, ...rb } = b;
+  assert.equal(dir, '');
+  assert.equal(title, 'proj-x');
+  assert.deepEqual(ra, rb);
+});
+
+/* ───── uiux#5: PC 에서 세션 하나의 쉴 때 압축 ───── */
+
+test('uiux#5 PC 표의 문맥 칸 메뉴 · 상세에 쉴 때 압축 (자동 압축이 꺼졌으면 숨김) → 팝업 → 그 값으로 저장', async () => {
+  const on = slot('sm');
+  const off = slot('off');
+  const menu = M.acMenuBody(on);
+  assert.match(menu, /<div class="mm-h">쉴 때 압축<\/div>/);
+  for (const k of ['on', '100k', 'off']) assert.match(menu, new RegExp(`data-field="idle" data-v="${k}"`));
+  assert.match(menu, /data-v="on"><span>20만부터<\/span><i class="hqi i-check/, '지금 값에 ✓ (값 없음 = 20만부터)');
+  assert.ok(!/data-field="idle"/.test(M.acMenuBody(off)), '자동 압축이 꺼졌으면 숨김 (SPEC 6.6)');
+  assert.match(D.detailCard(on), /<span>쉴 때 압축<\/span><select class="sel" data-field="idle" data-id="sm"/);
+  assert.ok(!/data-field="idle"/.test(D.detailCard(off)));
+  // 고르면 팝업 → 적용 → 쉴 때 압축을 실어 보낸다
+  A.pickSetting('sm', 'idle', '100k');
+  assert.equal(S.ui.layer.title, 'session_manager · 쉴 때 압축 10만부터');
+  S.ui.layer.run();
+  await tick();
+  assert.deepEqual(posts.pop().body.autocompact, { enabled: true, window: 'auto', idle: '100k' });
+  // 지금 값 · 모르는 값 · 자동 압축이 꺼진 세션은 아무 일도 없다
+  S.ui.layer = null;
+  A.pickSetting('sm', 'idle', 'on');
+  A.pickSetting('sm', 'idle', 'x');
+  A.pickSetting('off', 'idle', '100k');
+  assert.equal(S.ui.layer, null);
+});
+
 /* ───── uiux#8: 표의 아래쪽 줄 ⋯ 메뉴는 위로 ───── */
 
 test('uiux#8 PC 표의 아래쪽 세 줄은 ⋯ 메뉴도 위로 편다 (모델 · 문맥 칸과 같은 규칙)', () => {

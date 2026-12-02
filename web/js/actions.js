@@ -5,7 +5,7 @@ import { ui, data, POLICY, WIN, RESUME_RS, modelName, policyName, slotOf, scopeN
 import { esc, tokens, runFor } from './fmt.js';
 import { postJson, poll, pollSoon, loadEvents } from './api.js';
 import { render, openLayer, closeLayer, renderLayer, toast } from './frame.js';
-import { cmdTargets, restartTargets, compactTargets } from './screens/menus.js';
+import { cmdTargets, restartTargets, compactTargets, IDLE_NAME } from './screens/menus.js';
 import { KEEP } from './dialogs.js';
 
 /** 자동 압축 ↔ 한 줄 고르기 값 (auto · 200k · 500k · 1m · off — 설정 창 셋 · PC 표의 고르기 칸이 같이 쓴다)
@@ -364,10 +364,12 @@ export function saveAll(L) {
   send();
 }
 
+/** 세션 하나의 설정 창 · PC 에서 바로 고르기가 같이 쓰는 지금 값 */
+const slotForm = (v) => ({ model: v.model, effort: v.effort, ac: acKey(v.autocompact), idle: idleKey(v.autocompact), uc: v.ultracode ? 'on' : 'off', apply: 'idle' });
+
 export function openSlotDialog(id) {
   const v = slotOf(id);
-  if (!v) return;
-  openLayer({ kind: 'slot', id, form: { model: v.model, effort: v.effort, ac: acKey(v.autocompact), idle: idleKey(v.autocompact), uc: v.ultracode ? 'on' : 'off', apply: 'idle' } });
+  if (v) openLayer({ kind: 'slot', id, form: slotForm(v) });
 }
 
 /** 저장 (지금 + 작업 중이면 확인 창 · SPEC 14.4) */
@@ -389,11 +391,12 @@ export function onTableSelect(sel) {
   pickSetting(sel.dataset.id, sel.dataset.field, sel.value);
 }
 
-/** PC 에서 바로 고르기 (표의 모델 · 문맥 칸 메뉴 · 상세의 고르기 칸): 값 하나를 바꾼다 → 작은 팝업으로 쉴 때 / 지금 · 지금 값과 같으면 아무 일도 없다 */
+/** PC 에서 바로 고르기 (표의 모델 · 문맥 칸 메뉴 · 상세의 고르기 칸): 값 하나를 바꾼다 → 작은 팝업으로 쉴 때 / 지금 · 지금 값과 같으면 아무 일도 없다
+ *  쉴 때 압축은 자동 압축이 켜졌을 때만 (SPEC 6.6 · uiux#5) */
 export function pickSetting(id, field, value) {
   const v = slotOf(id);
   if (!v) return;
-  const form = { model: v.model, effort: v.effort, ac: acKey(v.autocompact), idle: idleKey(v.autocompact), uc: v.ultracode ? 'on' : 'off', apply: 'idle' };
+  const form = slotForm(v);
   let what = '';
   if (field === 'model') {
     if (!(value in POLICY) || value === form.model) return;
@@ -407,6 +410,10 @@ export function pickSetting(id, field, value) {
     if ((value !== 'off' && !(value in WIN)) || value === form.ac) return;
     form.ac = value;
     what = `자동 압축 ${value === 'off' ? '꺼짐' : WIN[value]}`;
+  } else if (field === 'idle') {
+    if (!Object.hasOwn(IDLE_NAME, value) || form.ac === 'off' || value === form.idle) return;
+    form.idle = value;
+    what = `쉴 때 압축 ${IDLE_NAME[value]}`;
   } else if (field === 'uc') {
     if ((value !== 'on' && value !== 'off') || value === form.uc) return;
     form.uc = value;

@@ -1,10 +1,10 @@
 /* 세션 상세 (SPEC 14.2 · DESIGN 7): 줄에서 뺀 것이 여기 있다 — 폰은 줄을 누르면 아래 시트 · PC 는 고른 세션이 오른쪽 열
- *   머리 (등 · 이름 · 태그) · 상태 줄 · 값 (모델 · 문맥 · 자원 · 오늘 · git · 폴더) · 동작 (「전원」 스위치 + ⋯ 메뉴와 같은 줄)
- *   PC 는 설정(모델 · effort · 자동 압축 · Ultracode)을 그 자리에서 고르고 · 그 세션의 로그를 아래에 */
+ *   머리 (등 · 이름 · 태그) · 상태 줄 · 값 (모델 · 문맥 · 자원 · 오늘 · git · 폴더) · 동작 (「전원」 스위치 + ⋯ 메뉴와 같은 줄 · 폰은 「열기」가 상태 줄 아래)
+ *   PC 는 설정(모델 · effort · 자동 압축 · 쉴 때 압축 · Ultracode)을 그 자리에서 고르고 · 그 세션의 로그를 아래에 */
 import { data, MODELS, EFFORTS, WINDOWS, WIN, modelName, policyName, can } from '../state.js';
 import { I, esc, tokens, size, pct1, sw } from '../fmt.js';
 import { slotLamp, stateLine, tagsOf, powerSwitch, modelLine, pendingModel, fixedTag, ctxGauge, idleCompactText, todayParts, gitLine } from './slot.js';
-import { slotMenuGroups, menuBody } from './menus.js';
+import { slotMenuGroups, menuBody, IDLE_NAME } from './menus.js';
 import { evRow } from './log.js';
 
 /** 값 줄: 모델 (바꿔 둔 것이 있으면 → 그것) · 문맥 (막대 · 지금 / 기준 · 곧 압축) · 자원 (그 세션의 프로세스 전부 · SPEC 14.15) · 오늘 · git · 폴더(PC) — 없는 것은 줄을 뺀다 */
@@ -35,7 +35,7 @@ export function detailSheetBody(v) {
   return `<div class="ds-h">${slotLamp(v)}<b class="ds-n">${esc(v.title)}</b>${tagsOf(v)}</div><div class="ds-st">${stateLine(v)}</div>${rc}${infoRows(v, false)}${menu ? `<hr>${menu}` : ''}`;
 }
 
-/* PC 상세의 설정: 고르기 칸 셋 (바꿔서 적용 대기인 칸은 강조색) — 고르면 「쉴 때 · 지금」 팝업 */
+/* PC 상세의 설정: 고르기 칸 (바꿔서 적용 대기인 칸은 강조색) — 고르면 「쉴 때 · 지금」 팝업 */
 function modelSelect(v) {
   const auto = `자동 · ${(v.actual && v.model === 'auto' && v.actual.model) || modelName(v.target.model)}`;
   const on = v.launched && v.launched.model !== v.target.model ? ' sel-on' : '';
@@ -52,6 +52,13 @@ function acSelect(v) {
   const on = l && (l.enabled !== v.target.autocompact.enabled || (l.window || null) !== (v.target.autocompact.window || null)) ? ' sel-on' : '';
   const opts = [...WINDOWS.map((w) => [w, `켜짐 · ${WIN[w]}`]), ['off', '꺼짐']];
   return `<select class="sel${on}" data-field="ac" data-id="${esc(v.id)}" aria-label="${esc(v.title)} 자동 압축">${opts.map(([k, n]) => `<option value="${k}"${cur === k ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
+}
+/** 쉴 때 압축 (SPEC 6.6 · uiux#5): 자동 압축이 켜졌을 때만 (부르는 쪽이 본다) — 띄운 사양에 없으면 20만부터(on)로 본다 */
+function idleSelect(v) {
+  const cur = v.autocompact.idle || 'on';
+  const l = v.launched && v.launched.autocompact;
+  const on = l && l.enabled && (l.idle || 'on') !== (v.target.autocompact.idle || 'on') ? ' sel-on' : '';
+  return `<select class="sel${on}" data-field="idle" data-id="${esc(v.id)}" aria-label="${esc(v.title)} 쉴 때 압축">${Object.entries(IDLE_NAME).map(([k, n]) => `<option value="${k}"${cur === k ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
 }
 
 /** Ultracode 스위치 (SPEC 6.7): 누르면 「쉴 때 · 지금」 팝업 (다른 칸과 같다) */
@@ -70,7 +77,8 @@ function actionButtons(v) {
 /** PC: 오른쪽 열의 상세 카드 */
 export function detailCard(v) {
   const edit = can();
-  const set = edit ? `<div class="dc-h">설정</div><div class="dc-set"><span>모델</span>${modelSelect(v)}<span>effort</span>${effortSelect(v)}<span>자동 압축</span>${acSelect(v)}<span>Ultracode</span>${ucSwitch(v)}</div>` : '';
+  const idle = v.autocompact.enabled ? `<span>쉴 때 압축</span>${idleSelect(v)}` : '';
+  const set = edit ? `<div class="dc-h">설정</div><div class="dc-set"><span>모델</span>${modelSelect(v)}<span>effort</span>${effortSelect(v)}<span>자동 압축</span>${acSelect(v)}${idle}<span>Ultracode</span>${ucSwitch(v)}</div>` : '';
   const power = powerSwitch(v);
   const acts = edit ? `${power ? `<label class="sw-l">${power}전원</label>` : ''}${actionButtons(v)}` : '';
   const log = data.slotLog && data.slotLog.id === v.id ? data.slotLog.events : [];

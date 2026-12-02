@@ -161,9 +161,14 @@ export function modelMenuBody(v) {
   return `<div class="mm-h">모델</div>${models}<hr><div class="mm-h">effort</div>${efforts}<hr><div class="mm-h">Ultracode</div>${uc}`;
 }
 
-/** 자동 압축 (표의 문맥 칸) */
+/** 쉴 때 압축 (SPEC 6.6): 20만부터(기본) · 10만부터 · 끔 — 설정 창(dialogs.js) · 표의 문맥 칸 · PC 상세가 같은 이름 */
+export const IDLE_NAME = { on: '20만부터', '100k': '10만부터', off: '끔' };
+
+/** 자동 압축 · 쉴 때 압축 (표의 문맥 칸 · uiux#5 2026-12-02 — PC 에서도 세션 하나의 쉴 때 압축을 바꾼다) · 쉴 때 압축은 자동 압축이 켜졌을 때만 */
 export function acMenuBody(v) {
-  const cur = v.autocompact.enabled ? v.autocompact.window : 'off';
+  const ac = v.autocompact;
+  const cur = ac.enabled ? ac.window : 'off';
   const rows = [...WINDOWS.map((w) => [w, `켜짐 · ${WIN[w]}`]), ['off', '꺼짐']];
-  return `<div class="mm-h">자동 압축</div>${rows.map(([k, n]) => opt(v.id, 'ac', k, n, cur === k)).join('')}`;
+  const idle = ac.enabled ? `<hr><div class="mm-h">쉴 때 압축</div>${Object.entries(IDLE_NAME).map(([k, n]) => opt(v.id, 'idle', k, n, (ac.idle || 'on') === k)).join('')}` : '';
+  return `<div class="mm-h">자동 압축</div>${rows.map(([k, n]) => opt(v.id, 'ac', k, n, cur === k)).join('')}${idle}`;
 }
