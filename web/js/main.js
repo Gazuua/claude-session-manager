@@ -14,6 +14,7 @@
  *   actions-slots.js  슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작 (actions.js 에서 나눔)
  *   push.js    폰 알림 (서비스 워커 · 이 기기 구독)
  *   reorder.js 순서 끌기 (hyper_hq 편집 모드 · 놓을 자리 계산 · 자동 스크롤)
+ *   pull.js    당겨서 새로 읽기 (폰 · 앱)
  *   nav.js     화면 이동 (탭 · 설정 항목 · 주소 · 자원 화면의 선 올리기)
  *   events.js  누름 · 키           main.js     시작 */
 import { POLL_MS, RES_TICK } from './state.js';
@@ -21,9 +22,11 @@ import { poll, pollTick, pollRes } from './api.js';
 import { render, updateTop, bindFrame } from './frame.js';
 import { bindEvents } from './events.js';
 import { initPush, noteAppVersion } from './push.js';
+import { bindPull } from './pull.js';
 
 bindEvents();
 bindFrame();
+bindPull();
 render();
 poll().then(noteAppVersion);
 pollRes(true); // 자원 화면으로 바로 열었을 때

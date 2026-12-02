@@ -1742,3 +1742,41 @@ label.mm-i.mm-sw {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* 당겨서 새로 읽기 (폰 · pull.js · 2026-12-02): 위 띠 아래의 작은 원 — 당기면 내려오고 · 놓을 만큼 당기면 강조색 · 읽는 동안 돈다 */
+.ptr {
+  position: fixed;
+  left: 50%;
+  top: 0;
+  width: 36px;
+  height: 36px;
+  margin-left: -18px;
+  border-radius: 50%;
+  background: var(--float);
+  border: 1px solid var(--rule);
+  box-shadow: var(--sh-pop);
+  color: var(--ink3);
+  display: grid;
+  place-items: center;
+  z-index: 50;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-44px);
+  transition: opacity 0.15s;
+}
+.ptr.on {
+  color: var(--pen);
+}
+.ptr.spin .hqi {
+  animation: ptr-spin 0.8s linear infinite;
+}
+@keyframes ptr-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ptr.spin .hqi {
+    animation: none;
+  }
+}
