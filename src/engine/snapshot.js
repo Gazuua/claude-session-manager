@@ -98,7 +98,8 @@ function buildSnapshot(m, views, entries, t) {
     // 할 수 있는 동작 (화면은 이것으로 단추를 보이거나 숨긴다 · SPEC 14 · DESIGN 2.1)
     //   preCompact: Fable 로 바뀌기 전에 먼저 압축 (SPEC 8.2) — 켜져 있으면 문맥 기준 · 꺼져 있으면 null
     //   effortDefaults: effort 「자동」이 모델마다 무엇이 되는지 (전체 설정 창이 다시 시작할 세션 수를 미리 셀 때 · SPEC 6.2)
-    caps: { actions: true, compact: cfg.compactEnabled, cutover: true, recreate: true, preCompact: cfg.compactEnabled && cfg.preSwitchCompact.enabled ? { minTokens: cfg.preSwitchCompact.minTokens } : null, effortDefaults: cfg.effortDefaults },
+    //   windows: 자동 압축 기준으로 고를 수 있는 값 (설정 autocompactWindows — 서버가 받는 값 그대로 · 리뷰 2026-12-02 arch#6)
+    caps: { actions: true, compact: cfg.compactEnabled, cutover: true, recreate: true, preCompact: cfg.compactEnabled && cfg.preSwitchCompact.enabled ? { minTokens: cfg.preSwitchCompact.minTokens } : null, effortDefaults: cfg.effortDefaults, windows: cfg.autocompactWindows },
   };
 }
 

@@ -30,12 +30,17 @@ function statusOf({ st, ent, cur, pending, stopped = (cur && cur.stoppedByLimit)
   return ent.statusRaw === 'shell' ? 'shell' : 'busy';
 }
 
-/** 문맥 막대의 100% (SPEC 14.2): 그 세션이 뜰 때 받은 자동 압축 기준(20만 · 50만 · 100만) — auto · 꺼짐 · 손으로 띄운 탭은 문맥 창 100만
+/** 문맥 막대의 100% (SPEC 14.2): 그 세션이 뜰 때 받은 자동 압축 기준(20만 · 50만 · 100만 …) — auto · 꺼짐 · 손으로 띄운 탭은 문맥 창 100만
  *  (auto 는 Claude Code 가 문맥이 거의 찼을 때 압축한다 — 실제 96만 ~ 97만 · FINDINGS 10.9) */
 const CTX_WINDOW = 1_000_000;
-const WIN_TOKENS = { '200k': 200_000, '500k': 500_000, '1m': 1_000_000 };
+/** 기준 글자 → 토큰 수: 설정이 받는 값 모두 (config.js autocompactWindows — 100k ~ 999k · 1m · 대소문자 무시) · auto · 모르는 글자는 null */
+function windowTokens(w) {
+  const k = /^([1-9]\d{2})k$/i.exec(w || '');
+  if (k) return Number(k[1]) * 1000;
+  return /^1m$/i.test(w || '') ? 1_000_000 : null;
+}
 function ctxMaxOf(ac) {
-  return (ac && ac.enabled !== false && WIN_TOKENS[ac.window]) || CTX_WINDOW;
+  return (ac && ac.enabled !== false && windowTokens(ac.window)) || CTX_WINDOW;
 }
 
 /** 화면의 실제 모델 · effort · 문맥: 기록이 기준. 다만 이번에 띄운 뒤 아직 응답이 없으면 띄울 때 쓴 모델

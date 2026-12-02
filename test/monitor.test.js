@@ -250,3 +250,9 @@ test('탭에서 직접 바꿈: 이번에 띄운 뒤 /model 을 치면 「수동�
   assert.deepEqual([main.manual, main.pending, main.actual.model], [true, false, 'Sonnet 5.5']);
   assert.equal(st.restartIntent, undefined, '되돌리려고 재시작하지 않는다');
 });
+
+test('화면이 고를 수 있는 자동 압축 기준은 설정 값 그대로 (snap.caps.windows · 리뷰 2026-12-02 arch#6)', async (t) => {
+  const { mon } = makeMonitor(t, { config: { autocompactWindows: ['auto', '300k', '1m'] } });
+  await mon.tick();
+  assert.deepEqual(mon.snap.caps.windows, ['auto', '300k', '1m']);
+});

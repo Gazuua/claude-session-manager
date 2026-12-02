@@ -143,6 +143,12 @@ test('문맥 막대의 100%: 뜰 때 받은 자동 압축 기준 · auto · 꺼�
   assert.equal(ctxMaxOf({ enabled: true, window: 'auto' }), 1_000_000);
   assert.equal(ctxMaxOf({ enabled: false, window: '200k' }), 1_000_000, '꺼져 있으면 기준이 없다');
   assert.equal(ctxMaxOf(null), 1_000_000);
+  // 설정이 받는 다른 기준도 (config.js autocompactWindows · 100k ~ 999k · 1m · 대소문자 무시 — 리뷰 2026-12-02 arch#6: 전에는 넷만 알아 300k 가 100만으로 그려졌다)
+  assert.equal(ctxMaxOf({ enabled: true, window: '300k' }), 300_000);
+  assert.equal(ctxMaxOf({ enabled: true, window: '999K' }), 999_000);
+  assert.equal(ctxMaxOf({ enabled: true, window: '200K' }), 200_000);
+  assert.equal(ctxMaxOf({ enabled: true, window: '1M' }), 1_000_000);
+  assert.equal(ctxMaxOf({ enabled: true, window: '50k' }), 1_000_000, '설정이 받지 않는 글자는 문맥 창');
   // 래퍼 탭: 뜰 때 받은 사양 (목표를 바꿔도 다시 뜨기 전까지는 그대로)
   const half = { modelKey: 'fable', effort: null, autocompact: { enabled: true, window: '500k', idle: 'on' } };
   assert.equal(wrapped({ st: { wrapperPid: 900, claudePid: 11, launchedSpec: half } }).ctxMax, 500_000);
