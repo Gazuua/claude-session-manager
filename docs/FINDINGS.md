@@ -829,7 +829,10 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
   - `--settings {"ultracode":true,"enableWorkflows":false}` → Ultracode 도 워크플로 도구도 없다 → `--settings` 의 `enableWorkflows` 가 먹는다 = 켤 때 같이 넘기면 동적 워크플로가 꺼진 PC 에서도 그 세션만 켜진다
   - 데몬은 이미 `--settings` 를 쓴다 (자동 압축 끔 · 쉴 때 압축 끔) → 여럿이면 하나로 합친다 (같은 옵션을 두 번 주면 하나만 먹을 수 있다 — 따로 재 보지는 않았다)
 - 고침 (SPEC 6.7): 슬롯 설정 `ultracode` · 세션 설정 · 전체 설정 · 폴더 추가 · PC 상세 · 표의 모델 칸 메뉴 · 모델 줄과 폰 세션 줄의 표시 · 바꾸면 적용 대기
-- 못 본 것: Fable · Sonnet 에서 켜지는지 (Claude Code 는 모델마다 「isn't available on …」을 낸다 — 이날 Fable 은 한도 · Opus 만 봤다) · 다른 PC 의 동적 워크플로 기본값 · 실제 세션(탭)에서 켠 모습 (확인은 `-p` 한 번씩)
+- 모델 (같은 날 · 사용자 질문 「Fable 과 sonnet 에서도 되는 거 맞지?」): Claude Code 가 Ultracode 를 받는 모델 = effort `xhigh` 를 받는 모델 (3.x · 4.x 들은 뺀다)
+  - Sonnet 5.5 · Haiku 5.5: `-p` 로 켜짐 확인 (설정 없이는 꺼짐)
+  - Fable 5.2: 그날 한도라 `-p` 로는 못 봤다 — 이 PC 의 Fable 5.2 응답 기록이 effort `xhigh` 11,477번 · `max` 3,824번이다 (기록의 effort 칸만 셈) → `xhigh` 를 받는 모델이라 켜진다 (추론)
+- 못 본 것: Fable 에서 실제로 켜진 모습 · 다른 PC 의 동적 워크플로 기본값 · 실제 세션(탭)에서 켠 모습
 
 ### 10.66 초기화권을 써도 주간 한도가 그대로 — 초기화권은 초기화 시각을 그대로 둔 채 내린다 (2026-12-02 · 사용자 지적 · 다른 PC)
 - 지적: 「회사 pc 초기화권 써서 초기화했는데 주간 한도가 초기화 안된 것처럼 보여」 (그 PC 의 화면은 못 봤다 — 아래는 코드와 Claude Code 로 확인한 것)

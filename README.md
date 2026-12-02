@@ -147,13 +147,16 @@ def save_limits(limits, transcript):
         body["transcript_at"] = os.path.getmtime(transcript)
     except (OSError, TypeError, ValueError):
         pass
+    tmp = f"{LIMITS_FILE}.{os.getpid()}.tmp"
     try:
-        tmp = f"{LIMITS_FILE}.{os.getpid()}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(body, f)
         os.replace(tmp, LIMITS_FILE)
     except (OSError, TypeError, ValueError):
-        pass
+        try:
+            os.remove(tmp)  # 바꿔치기가 실패하면 임시 파일을 남기지 않는다
+        except OSError:
+            pass
 
 # main() 안에서: save_limits(data.get("rate_limits") or {}, data.get("transcript_path"))
 ```
