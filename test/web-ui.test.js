@@ -245,6 +245,27 @@ test('화면은 style= 을 쓰지 않는다 (CSP) — 게이지의 폭 · 눈금
   assert.match(g, /width="\$\{Math\.max\(3, [^}]*\}%"/);
 });
 
+test('화면 모듈은 처음부터 한꺼번에 받는다 (2026-12-02 리뷰 — import 를 따라 HTML 뒤로 네 번 오갔다): index.html 의 modulepreload = main.js 에서 닿는 모듈 전부', () => {
+  const deps = (f) => [...fs.readFileSync(f, 'utf8').matchAll(/^\s*(?:import|export)\s[^'"]*?from\s+['"](\.{1,2}\/[^'"]+)['"]/gm)].map((m) => path.resolve(path.dirname(f), m[1]));
+  const seen = new Set();
+  const walk = (f) => {
+    if (seen.has(f)) return;
+    seen.add(f);
+    deps(f).forEach(walk);
+  };
+  const main = path.join(WEB, 'main.js');
+  walk(main);
+  seen.delete(main); // 시작점은 <script type="module"> 이 받는다
+  const want = [...seen].map((f) => `js/${path.relative(WEB, f).split(path.sep).join('/')}`).sort();
+  const html = fs.readFileSync(path.join(WEB, '..', 'index.html'), 'utf8');
+  const got = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((m) => m[1]).sort();
+  assert.ok(want.length >= 20);
+  assert.deepEqual(got, want, 'index.html 의 modulepreload 목록을 맞춘다 (모듈을 더하거나 뺐다)');
+  // 받는 곳은 정해 둔 목록(STATIC)뿐이다 — 서버가 모르는 파일을 미리 받지 않는다 (CSP script-src 'self')
+  const { STATIC } = require('../src/server/http.js');
+  for (const h of got) assert.ok(STATIC.has(`/${h}`), `/${h} 가 STATIC 에 없다`);
+});
+
 test('모든 세션의 모델은 하나다 (SPEC 7.2 · 사용자 요청 2026-11-28 · 11-30): 계기판의 모델 고르기 — 전체 설정의 모델 칸도 같은 것 (세션 일부만 든 묶음일 때만 따로)', () => {
   const dash = read('screens/dash.js');
   // 고를 수 있는 모델은 서버가 준다 (mode.models) · 지금 것이 켜짐 · 누르면 mode 동작 (확인 창)

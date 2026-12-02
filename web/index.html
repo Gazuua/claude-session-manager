@@ -12,6 +12,28 @@
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="app.css">
 <script src="theme.js"></script>
+<!-- 화면 모듈은 처음부터 한꺼번에 받는다 (import 를 따라 네 번 오가지 않게 · main.js 에서 닿는 것 전부 — test/web-ui.test.js) -->
+<link rel="modulepreload" href="js/state.js">
+<link rel="modulepreload" href="js/fmt.js">
+<link rel="modulepreload" href="js/watch.js">
+<link rel="modulepreload" href="js/api.js">
+<link rel="modulepreload" href="js/frame.js">
+<link rel="modulepreload" href="js/events.js">
+<link rel="modulepreload" href="js/push.js">
+<link rel="modulepreload" href="js/nav.js">
+<link rel="modulepreload" href="js/actions.js">
+<link rel="modulepreload" href="js/actions-slots.js">
+<link rel="modulepreload" href="js/reorder.js">
+<link rel="modulepreload" href="js/dialogs.js">
+<link rel="modulepreload" href="js/screens/sessions.js">
+<link rel="modulepreload" href="js/screens/dash.js">
+<link rel="modulepreload" href="js/screens/slot.js">
+<link rel="modulepreload" href="js/screens/detail.js">
+<link rel="modulepreload" href="js/screens/menus.js">
+<link rel="modulepreload" href="js/screens/log.js">
+<link rel="modulepreload" href="js/screens/res.js">
+<link rel="modulepreload" href="js/screens/folders.js">
+<link rel="modulepreload" href="js/screens/settings.js">
 </head>
 <body>
 <div id="app"></div>
