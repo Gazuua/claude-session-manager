@@ -119,7 +119,7 @@ class Monitor extends MonitorApi {
   }
 
   /** 경고 한 번 — 같은 key 는 풀릴 때까지 다시 남기지 않는다 (부를 때마다 「아직 그렇다」고 적어 둔다)
-   *  풀린 것이 보이는 것(세션 겹침 · 세션 목록 · 기록 읽기 · 상태 저장)만 clearWarns 로 지운다 — 형식 경고 · 오류 글자는 데몬이 뜬 동안 한 번 */
+   *  풀린 것이 보이는 것(세션 겹침 · 세션 목록 · 기록 읽기 · 상태 저장 · 셸 확인 · git 상태 · 알림 읽기 · 저장)만 clearWarns 로 지운다 — 형식 경고 · 오류 글자는 데몬이 뜬 동안 한 번 */
   warnOnce(key, ev) {
     const fresh = !this.warned.has(key);
     this.warned.set(key, this.now());

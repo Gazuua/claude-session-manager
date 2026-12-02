@@ -55,7 +55,9 @@ class GitWatch {
       } catch (e) {
         const msg = String((e && (e.code || e.message)) || e).slice(0, 60);
         this.m.warnOnce(`git:${s.id}:${msg}`, { kind: 'system', action: 'git 상태 못 읽음', slot: s.id, text: msg });
+        continue;
       }
+      this.m.clearWarns(`git:${s.id}:`); // 읽혔다 — 그 슬롯의 못 읽음 경고는 풀렸다 (다시 나면 다시 남긴다 · 리뷰 2026-12-02)
     }
   }
 

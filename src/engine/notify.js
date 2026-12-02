@@ -99,6 +99,7 @@ class Notifier {
       this.m.warnOnce(`push-read:${e.code}`, { kind: 'system', action: '알림 읽기 실패', text: e.code || '' });
       return { version: 1, vapid: null, devices: [], groups: Object.fromEntries(GROUPS.map((g) => [g, true])), quiet: quietOf(null), unread: true };
     }
+    this.m.clearWarns('push-read:'); // 읽혔다 — 다시 못 읽으면 다시 남긴다 (저장도 같다 · 리뷰 2026-12-02)
     raw = raw && typeof raw === 'object' ? raw : {};
     const push = this.channel === 'push';
     const keep = vapidOk(raw.vapid);
@@ -122,6 +123,7 @@ class Notifier {
     if (!this.data) return; // 못 읽은 동안은 쓰지 않는다 (load)
     try {
       writeJsonAtomic(this.file, this.data);
+      this.m.clearWarns('push-save:');
     } catch (e) {
       this.m.warnOnce(`push-save:${e.code}`, { kind: 'system', action: '알림 저장 실패', text: e.code || '' });
     }

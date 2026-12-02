@@ -111,6 +111,52 @@ test('push.json 을 잠깐 못 읽으면 (EBUSY 등) 기기 · 열쇠를 새로 
   assert.ok(w.events.read({ level: 'warn' }).some((e) => e.action === '알림 설정 깨짐'));
 });
 
+test('push.json 저장 · 읽기 실패 경고: 풀리면 지운다 → 다시 나면 다시 남긴다 (리뷰 2026-12-02 · 전에는 데몬을 다시 띄울 때까지 없었다)', (t) => {
+  const { Notifier } = require('../src/engine/notify.js');
+  const w = world(t);
+  const file = path.join(w.cfg.dataDir, 'push.json');
+  w.n.view();
+  const orig = { open: fs.openSync, read: fs.readFileSync };
+  const mine = (p) => path.basename(String(p)).startsWith('.push.json.') || path.resolve(String(p)) === path.resolve(file);
+  const count = (action) => w.events.read({ level: 'warn', limit: 100 }).filter((e) => e.action === action).length;
+  const failOpen = (p, ...a) => {
+    if (mine(p)) throw Object.assign(new Error('x'), { code: 'EACCES' });
+    return orig.open(p, ...a);
+  };
+  const withOpen = (fn) => {
+    fs.openSync = failOpen;
+    try {
+      fn();
+    } finally {
+      fs.openSync = orig.open;
+    }
+  };
+  withOpen(() => w.n.setGroup('warn', false));
+  withOpen(() => w.n.setGroup('warn', true));
+  assert.equal(count('알림 저장 실패'), 1, '이어지는 동안은 한 번');
+  w.n.setGroup('warn', false); // 써졌다 → 풀림
+  withOpen(() => w.n.setGroup('warn', true));
+  assert.equal(count('알림 저장 실패'), 2, '다시 나면 다시');
+  // 읽기: 못 읽음 → 읽힘 → 또 못 읽음
+  const failRead = (p, ...a) => {
+    if (path.resolve(String(p)) === path.resolve(file)) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    return orig.read(p, ...a);
+  };
+  const readOnce = () => {
+    const n = new Notifier(w.mon, async () => ({ status: 201 }));
+    fs.readFileSync = failRead;
+    try {
+      n.view();
+    } finally {
+      fs.readFileSync = orig.read;
+    }
+    return n;
+  };
+  readOnce().view(); // 못 읽음 → 다음에 읽힘
+  readOnce();
+  assert.equal(count('알림 읽기 실패'), 2);
+});
+
 test('경고 · 모드는 바로 · 같은 경고는 30분 쉬고 · Fable 한도는 여러 세션이 걸려도 한 번 · 전환은 매번 · 내용 · 열 주소', async (t) => {
   const w = world(t);
   const id = w.n.subscribe(sub()).id;

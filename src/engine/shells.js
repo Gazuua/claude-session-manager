@@ -36,6 +36,7 @@ class ShellWatch {
     let table = null;
     try {
       table = await m.procTable();
+      m.clearWarns('shellq:'); // 풀렸다 — 다시 못 읽으면 다시 남긴다 (리뷰 2026-12-02)
     } catch (e) {
       m.warnOnce(`shellq:${e.code || e.message}`, { kind: 'system', level: 'warn', action: '셸 확인 실패', text: String(e.code || '').slice(0, 40) });
     }

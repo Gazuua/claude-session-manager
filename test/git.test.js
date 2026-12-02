@@ -123,6 +123,7 @@ test('감시: 1분에 한 바퀴 · 하나씩 · 겹치지 않음 · 못 읽으�
   fs.mkdirSync(path.join(dir, 'a'));
   fs.mkdirSync(path.join(dir, 'b'));
   const warns = [];
+  const warned = new Set(); // 감시의 warnOnce · clearWarns 와 같은 뜻 (engine/monitor.js)
   let t = 1_000_000;
   let fail = false;
   let calls = 0;
@@ -130,7 +131,13 @@ test('감시: 1분에 한 바퀴 · 하나씩 · 겹치지 않음 · 못 읽으�
     cfg: { workspace: dir, gitStatus: true, fableReset: { tz: 'Asia/Seoul' } },
     slots: [{ id: 'a', dir: 'a' }, { id: 'b', dir: 'b' }, { id: 'c', dir: 'none' }],
     now: () => t,
-    warnOnce: (k, r) => warns.push([k, r.action]),
+    warnOnce: (k, r) => {
+      if (!warned.has(k)) warns.push([k, r.action]);
+      warned.add(k);
+    },
+    clearWarns: (p) => {
+      for (const k of [...warned]) if (k.startsWith(p)) warned.delete(k);
+    },
   };
   const w = new GitWatch(m, {
     status: async (d) => {
@@ -153,6 +160,14 @@ test('감시: 1분에 한 바퀴 · 하나씩 · 겹치지 않음 · 못 읽으�
     await w.tick(t + 61_000);
     assert.deepEqual(warns, [['git:b:ETIMEDOUT', 'git 상태 못 읽음']]);
     assert.equal(w.vals.has('c'), false);
+    await w.tick(t + 122_000);
+    assert.equal(warns.length, 1, '같은 실패가 이어지면 한 번');
+    // 풀렸다가 다시 못 읽으면 다시 알린다 (리뷰 2026-12-02 · 전에는 데몬을 다시 띄울 때까지 없었다)
+    fail = false;
+    await w.tick(t + 183_000);
+    fail = true;
+    await w.tick(t + 244_000);
+    assert.deepEqual(warns.map((x) => x[0]), ['git:b:ETIMEDOUT', 'git:b:ETIMEDOUT']);
     m.cfg.gitStatus = false;
     assert.equal(w.view('a'), null);
     assert.equal(w.tick(t + 200_000), null);

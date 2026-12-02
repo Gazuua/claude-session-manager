@@ -132,6 +132,30 @@ test('모니터: 셸로 들어갈 때 · 바뀔 때 · 끝날 때만 로그 · �
   ]);
 });
 
+test('모니터: 셸 확인 실패 경고는 풀리면 지운다 → 다시 나면 다시 남긴다 (리뷰 2026-12-02 · 전에는 데몬을 다시 띄울 때까지 없었다)', async (t) => {
+  let fail = true;
+  const k = makeMonitor(t, {
+    slots: [{ id: 'a', title: 'a', dir: 'a' }],
+    procTable: async () => {
+      if (fail) throw Object.assign(new Error('x'), { code: 'ETIMEDOUT' });
+      return table([[100, 1, 'claude.exe', 'claude', 0]]);
+    },
+  });
+  sessionFile(k.home, { pid: 100, sessionId: uuid(), cwd: path.join(k.ws, 'a'), status: 'shell' });
+  const warns = () => k.events.read({ level: 'warn', limit: 50 }).filter((e) => e.action === '셸 확인 실패').length;
+  await k.mon.tick();
+  k.setNow(k.getNow() + 61e3);
+  await k.mon.tick();
+  assert.equal(warns(), 1, '이어지는 동안은 한 번');
+  fail = false;
+  k.setNow(k.getNow() + 61e3);
+  await k.mon.tick();
+  fail = true;
+  k.setNow(k.getNow() + 61e3);
+  await k.mon.tick();
+  assert.equal(warns(), 2, '풀렸다가 다시 나면 다시');
+});
+
 /* ───── 셸 종료 (대시보드) ───── */
 const { verifyShell } = require('../src/win/kill.js');
 
