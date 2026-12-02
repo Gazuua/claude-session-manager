@@ -1,37 +1,12 @@
 /* 누름 · 키 · 주소 (SPEC 14.4): 문서 하나에 듣는 함수를 달고 data-* 로 나눈다
  * data-tab = 탭 · data-kind = 로그 종류 · data-theme = 테마 · data-rsr = 이어서 진행 · data-act = 동작 (창 안이면 창의 동작)
- * 메뉴(폰 아래 시트 · PC 펼침)의 줄은 본문의 같은 이름 동작으로 간다 — 세션 하나 · 전체 메뉴가 같은 이름을 쓴다 (screens/sessions.js) */
+ * 메뉴(폰 아래 시트 · PC 펼침)의 줄은 본문의 같은 이름 동작으로 간다 — 세션 하나 · 전체 메뉴가 같은 이름을 쓴다 (screens/sessions.js)
+ * 본문의 동작은 표 하나(ACTS · data-act → 함수) — 새 동작은 동작 모듈의 함수 + 표에 한 줄 (arch#7 2026-12-02 · 전에는 59갈래 switch) */
 import { ui, data, scopeSlots, slotOf, setResEvery, webStale } from './state.js';
 import { poll, pollFresh, loadFolders } from './api.js';
 import { setTab, route, openSetPage, closeSetPage, chartHover } from './nav.js';
 import { render, updateTop, openLayer, closeLayer, renderLayer, frameKind, resetFrame } from './frame.js';
-import {
-  setLogKind,
-  moreEvents,
-  setTheme,
-  setAutoSwitch,
-  setResumeOnBoot,
-  setResumeOnRestart,
-  setFallbackModel,
-  sendCmd,
-  confirmBulkCmd,
-  openRc,
-  confirmShellKill,
-  confirmMode,
-  confirmRestart,
-  confirmRestartAll,
-  confirmCompactAll,
-  confirmCompact,
-  openAllDialog,
-  saveAll,
-  openSlotDialog,
-  saveSlot,
-  onTableSelect,
-  pickSetting,
-  checkUpdates,
-  confirmUpdate,
-  confirmRestartOutdated,
-} from './actions.js';
+import { setLogKind, moreEvents, setTheme, setAutoSwitch, setResumeOnBoot, setResumeOnRestart, setFallbackModel, sendCmd, confirmBulkCmd, openRc, confirmShellKill, confirmMode, confirmRestart, confirmRestartAll, confirmCompactAll, confirmCompact, openAllDialog, saveAll, openSlotDialog, saveSlot, onTableSelect, pickSetting, checkUpdates, confirmUpdate, confirmRestartOutdated } from './actions.js';
 import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd, startOrdering, finishOrdering, dropOrder, keyMoveOrder, setGroupFilter, openGroupDialog, toggleMember, saveGroup, ungroup, confirmCutover, cancelCutover, confirmRecreate, cancelRecreate } from './actions-slots.js';
 import { dragTarget, startDrag } from './reorder.js';
 import { togglePush, setPushGroup, setPushQuiet, testPush, removePushDevice, appAsk, appUpdate } from './push.js';
@@ -91,198 +66,102 @@ function onLayerClick(L, el, a, id) {
   }
 }
 
-/** 본문(창 바깥)의 누름 — 메뉴 · 시트의 줄도 여기로 온다 */
+/** 본문의 동작: data-act → (누른 요소, data-id) — 새 동작은 여기 한 줄 (⋯ 여닫기 menu 는 onPageClick · 창 안의 누름은 onLayerClick)
+ *  화면에 놓인 동작마다 여기 있는지는 test/web-ui.test.js 가 본다 */
+export const ACTS = {
+  sheet: (el, id) => openLayer({ kind: 'sheet', id }),
+  dash: () => openLayer({ kind: 'dash' }),
+  // 설정: 항목을 연다 · 첫 화면으로 · 자원 화면을 새로 읽는 주기 (설정 › 화면 · 이 기기)
+  'set-page': (el) => openSetPage(el.dataset.v),
+  'set-back': () => closeSetPage(),
+  'res-every': (el) => {
+    setResEvery(Number(el.dataset.v));
+    render(true);
+  },
+  // 자원 화면: 프로세스를 무엇으로 줄 세울지
+  'res-sort': (el) => {
+    ui.resSort = el.dataset.v === 'cpu' ? 'cpu' : 'mem';
+    render(true);
+  },
+  // PC: 세션을 고른다 (오른쪽 열의 상세 · 같은 줄을 다시 누르면 풀림 — 이상 줄에서 오면 늘 고름) · 표에서 바로 고르기
+  pick: (el, id) => selectSlot(el.dataset.on || ui.sel !== id ? id : null),
+  unpick: () => selectSlot(null),
+  set: (el, id) => {
+    pickSetting(id, el.dataset.field, el.dataset.v);
+    render(true);
+  },
+  // 세션 하나
+  edit: (el, id) => openSlotDialog(id),
+  power: (el, id) => togglePower(id),
+  restart: (el, id) => confirmRestart(id),
+  compact: (el, id) => confirmCompact(id),
+  'on-new': (el, id) => confirmOnNew(id),
+  off: (el, id) => confirmOff(id),
+  remove: (el, id) => confirmRemove(id),
+  shells: (el, id) => openLayer({ kind: 'shells', id }),
+  rc: (el, id) => openRc(id),
+  'cmd-resume': (el, id) => sendCmd(id, 'resume'),
+  'cmd-finish': (el, id) => sendCmd(id, 'finish'),
+  'cmd-stop': (el, id) => sendCmd(id, 'stop'),
+  // 전체 (세션 카드 머리 「전체」)
+  'all-edit': () => openAllDialog(),
+  'all-restart': () => confirmRestartAll(),
+  'all-compact': () => confirmCompactAll(),
+  'all-on': () => confirmPowerAll('on'),
+  'all-off': () => confirmPowerAll('off'),
+  'all-cmd-resume': () => confirmBulkCmd('resume'),
+  'all-cmd-finish': () => confirmBulkCmd('finish'),
+  'all-cmd-stop': () => confirmBulkCmd('stop'),
+  // 묶음 (SPEC 12.7): 걸러 보기 · 새 묶음 · 고치기 · 풀기 · 탭 (기존 탭 교체 · 다시 만들기)
+  'group-pick': (el) => setGroupFilter(el.dataset.v),
+  'group-new': () => openGroupDialog(false),
+  'group-edit': () => openGroupDialog(true),
+  'group-del': () => ungroup(),
+  cutover: () => confirmCutover(),
+  'cutover-cancel': () => cancelCutover(),
+  recreate: () => confirmRecreate(),
+  'recreate-cancel': () => cancelRecreate(),
+  // 모델 카드 · 설정
+  mode: (el) => confirmMode(el.dataset.target),
+  'auto-switch': () => setAutoSwitch(!data.status.mode.autoSwitch),
+  fallback: (el) => setFallbackModel(el.dataset.v),
+  boot: () => setResumeOnBoot(!data.status.settings.resumePromptOnBoot),
+  'upd-check': () => checkUpdates(),
+  'upd-install': () => confirmUpdate(),
+  'upd-restart': () => confirmRestartOutdated(),
+  // 폰 알림 (설정 · SPEC 14.8) · 안드로이드 앱의 권한 줄 (SPEC 14.14)
+  'push-device': () => togglePush(),
+  'push-group': (el) => setPushGroup(el.dataset.v),
+  'push-test': () => testPush(),
+  'push-quiet': () => setPushQuiet({ enabled: !data.status.push.quiet.enabled }),
+  'push-keep': (el) => setPushQuiet({ keep: el.dataset.v }),
+  'push-remove': (el, id) => removePushDevice(id),
+  'app-ask': (el) => appAsk(el.dataset.v),
+  'app-update': () => appUpdate(),
+  // 폴더
+  add: (el) => openAddDialog(el.dataset.dir, el.dataset.conv === '1'),
+  'new-folder': () => openNewFolderDialog(),
+  order: () => startOrdering(),
+  'order-done': () => finishOrdering(),
+  // 폴더 화면: 그 폴더로 들어가거나 위로 (서버가 준 경로만)
+  'folder-go': (el) => {
+    ui.folderDir = el.dataset.dir || '';
+    loadFolders()
+      .then(() => render(true))
+      .catch(() => {});
+  },
+  more: () => moreEvents(),
+};
+
+/** 본문(창 바깥)의 누름 — 메뉴 · 시트의 줄도 여기로 온다 · ⋯ 말고 무엇을 누르든 열린 ⋯ 메뉴는 닫는다 */
 function onPageClick(el, a, id) {
-  if (a !== 'menu') ui.menu = null;
-  switch (a) {
-    case 'menu':
-      ui.menu = ui.menu === id ? null : id;
-      render(true);
-      break;
-    case 'sheet':
-      openLayer({ kind: 'sheet', id });
-      break;
-    // 설정: 항목을 연다 · 첫 화면으로
-    case 'set-page':
-      openSetPage(el.dataset.v);
-      break;
-    case 'set-back':
-      closeSetPage();
-      break;
-    case 'res-every': // 설정 › 화면: 자원 화면을 새로 읽는 주기 (이 기기)
-      setResEvery(Number(el.dataset.v));
-      render(true);
-      break;
-    case 'res-sort': // 자원 화면: 프로세스를 무엇으로 줄 세울지
-      ui.resSort = el.dataset.v === 'cpu' ? 'cpu' : 'mem';
-      render(true);
-      break;
-    case 'dash':
-      openLayer({ kind: 'dash' });
-      break;
-    // PC: 세션을 고른다 (오른쪽 열의 상세 · 같은 줄을 다시 누르면 풀림 — 이상 줄에서 오면 늘 고름) · 표에서 바로 고르기
-    case 'pick':
-      selectSlot(el.dataset.on || ui.sel !== id ? id : null);
-      break;
-    case 'unpick':
-      selectSlot(null);
-      break;
-    case 'set':
-      pickSetting(id, el.dataset.field, el.dataset.v);
-      render(true);
-      break;
-    // 세션 하나
-    case 'edit':
-      openSlotDialog(id);
-      break;
-    case 'power':
-      togglePower(id);
-      break;
-    case 'restart':
-      confirmRestart(id);
-      break;
-    case 'compact':
-      confirmCompact(id);
-      break;
-    case 'on-new':
-      confirmOnNew(id);
-      break;
-    case 'off':
-      confirmOff(id);
-      break;
-    case 'remove':
-      confirmRemove(id);
-      break;
-    case 'shells':
-      openLayer({ kind: 'shells', id });
-      break;
-    case 'rc':
-      openRc(id);
-      break;
-    case 'cmd-resume':
-    case 'cmd-finish':
-    case 'cmd-stop':
-      sendCmd(id, a.slice(4));
-      break;
-    // 전체 (세션 카드 머리 「전체」)
-    case 'all-edit':
-      openAllDialog();
-      break;
-    case 'all-restart':
-      confirmRestartAll();
-      break;
-    case 'all-compact':
-      confirmCompactAll();
-      break;
-    case 'all-on':
-      confirmPowerAll('on');
-      break;
-    case 'all-off':
-      confirmPowerAll('off');
-      break;
-    case 'all-cmd-resume':
-    case 'all-cmd-finish':
-    case 'all-cmd-stop':
-      confirmBulkCmd(a.slice(8));
-      break;
-    // 묶음 (SPEC 12.7): 걸러 보기 · 새 묶음 · 고치기 · 풀기
-    case 'group-pick':
-      setGroupFilter(el.dataset.v);
-      break;
-    case 'group-new':
-      openGroupDialog(false);
-      break;
-    case 'group-edit':
-      openGroupDialog(true);
-      break;
-    case 'group-del':
-      ungroup();
-      break;
-    case 'cutover':
-      confirmCutover();
-      break;
-    case 'cutover-cancel':
-      cancelCutover();
-      break;
-    case 'recreate':
-      confirmRecreate();
-      break;
-    case 'recreate-cancel':
-      cancelRecreate();
-      break;
-    // 모델 카드 · 설정
-    case 'mode':
-      confirmMode(el.dataset.target);
-      break;
-    case 'auto-switch':
-      setAutoSwitch(!data.status.mode.autoSwitch);
-      break;
-    case 'fallback':
-      setFallbackModel(el.dataset.v);
-      break;
-    case 'boot':
-      setResumeOnBoot(!data.status.settings.resumePromptOnBoot);
-      break;
-    case 'upd-check':
-      checkUpdates();
-      break;
-    case 'upd-install':
-      confirmUpdate();
-      break;
-    case 'upd-restart':
-      confirmRestartOutdated();
-      break;
-    // 폰 알림 (설정 · SPEC 14.8)
-    case 'push-device':
-      togglePush();
-      break;
-    case 'push-group':
-      setPushGroup(el.dataset.v);
-      break;
-    case 'push-test':
-      testPush();
-      break;
-    case 'push-quiet':
-      setPushQuiet({ enabled: !data.status.push.quiet.enabled });
-      break;
-    case 'push-keep':
-      setPushQuiet({ keep: el.dataset.v });
-      break;
-    case 'push-remove':
-      removePushDevice(id);
-      break;
-    // 안드로이드 앱의 권한 줄 (SPEC 14.14)
-    case 'app-ask':
-      appAsk(el.dataset.v);
-      break;
-    case 'app-update':
-      appUpdate();
-      break;
-    // 폴더
-    case 'add':
-      openAddDialog(el.dataset.dir, el.dataset.conv === '1');
-      break;
-    case 'new-folder':
-      openNewFolderDialog();
-      break;
-    case 'order':
-      startOrdering();
-      break;
-    case 'order-done':
-      finishOrdering();
-      break;
-    case 'folder-go':
-      // 폴더 화면: 그 폴더로 들어가거나 위로 (서버가 준 경로만)
-      ui.folderDir = el.dataset.dir || '';
-      loadFolders()
-        .then(() => render(true))
-        .catch(() => {});
-      break;
-    case 'more':
-      moreEvents();
-      break;
-    default:
+  if (a === 'menu') {
+    ui.menu = ui.menu === id ? null : id;
+    render(true);
+    return;
   }
+  ui.menu = null;
+  if (Object.hasOwn(ACTS, a)) ACTS[a](el, id);
 }
 
 function onClick(e) {

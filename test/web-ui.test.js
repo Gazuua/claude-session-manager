@@ -48,9 +48,11 @@ test('켜고 끄는 칸은 스위치: 체크 칸이 없다 · 스위치는 fmt.j
   assert.match(read('dialogs.js'), /switchRow\('launchNow'/);
 });
 
-test('화면에 놓인 동작마다 누름 처리가 있다 (글자로 박힌 data-act · 메뉴 줄의 동작)', () => {
+test('화면에 놓인 동작마다 누름 처리가 있다 (글자로 박힌 data-act · 메뉴 줄의 동작) — 본문은 events.js 의 표 ACTS · ⋯ 와 창 안은 a === …', async () => {
   const ev = read('events.js');
-  const handled = new Set([...ev.matchAll(/case '([a-z-]+)'/g)].map((m) => m[1]).concat([...ev.matchAll(/a === '([a-z-]+)'/g)].map((m) => m[1])));
+  const { ACTS } = await web('events.js');
+  assert.ok(Object.keys(ACTS).length >= 50, '동작 표');
+  const handled = new Set([...Object.keys(ACTS), ...[...ev.matchAll(/a === '([a-z-]+)'/g)].map((m) => m[1])]);
   const used = new Map();
   for (const p of ['screens/sessions.js', 'screens/slot.js', 'screens/menus.js', 'screens/dash.js', 'screens/detail.js', 'screens/settings.js', 'screens/folders.js', 'screens/log.js', 'screens/res.js', 'dialogs.js']) {
     const s = read(p);
@@ -489,7 +491,7 @@ test('자원 갱신 주기 (SPEC 14.15 · 사용자 요청 2026-11-29): 기본 1
   // 설정 줄: 이름이 있는 고르기 단추 (화면 항목 — 테마 아래)
   const s = read('screens/settings.js');
   assert.match(s, /\['자원 갱신', `<span class="set-v">\$\{seg\(every, ui\.resEvery, \(k\) => `data-act="res-every" data-v="\$\{k\}"`\)\}<\/span>`\]/);
-  assert.match(read('events.js'), /case 'res-every':[^\n]*\n\s+setResEvery\(Number\(el\.dataset\.v\)\);/);
+  assert.match(read('events.js'), /'res-every': \(el\) => \{\s+setResEvery\(Number\(el\.dataset\.v\)\);/);
   // 읽기: 고른 주기로 · 서버에 주기를 알린다 · 지난 1시간은 가진 칸을 알려 준다
   const api = read('api.js');
   assert.match(api, /if \(!now && t - net\.resAt < ui\.resEvery \* 1000 - 80\) return;/);
