@@ -11,8 +11,8 @@ const { initialState } = require('../src/engine/state.js');
 const WS = 'C:\\w';
 const SLOT = { id: 'a', title: 'a', dir: 'proj-a', order: 1, protected: false, model: 'auto', effort: 'auto', autocompact: { enabled: true, window: 'auto' } };
 
-function rig({ dryRun = false, sess = {}, real = {}, st = {} } = {}) {
-  const cfg = buildConfig({ workspace: WS, dryRun, idleDebounceSec: 45, restartGapSec: 0, restartLimits: { minIntervalMin: 10, maxPerHour: 3 } });
+function rig({ dryRun = false, sess = {}, real = {}, st = {}, cfg: over = {} } = {}) {
+  const cfg = buildConfig({ workspace: WS, dryRun, idleDebounceSec: 45, restartGapSec: 0, restartLimits: { minIntervalMin: 10, maxPerHour: 3 }, ...over });
   let t = 1_000_000_000;
   const state = initialState(t);
   state.slots.a = { claudePid: 200, wrapperPid: 100, sessionId: 'sid-1', ...st };
@@ -183,10 +183,13 @@ test('끌 대상 확인이 잠깐 실패해도 사용자가 누른 재시작 · 
   assert.equal(z.events.filter((e) => /보류/.test(e.action)).length, 2);
 });
 
+const PRE = { compactEnabled: true }; // 지금 압축 켬 · 전환 전 압축은 기본 (켬 · 20만부터)
+
 test('지금 압축을 전환 전 압축으로 삼을 때 (모델이 바뀌기를 기다리는 세션 · 코드 리뷰 2026-12-02): 지금 모델로 · 전환의 이유를 적어 둔다 — 전환 전 압축을 이미 한 번 했으면 그때 적은 것 그대로', async () => {
-  const x = rig({ st: { pendingReason: '모델 전환(Opus → Fable)', pendingResume: false } });
-  const v = x.view({ pending: true, status: 'pending', launched: { model: 'opus' }, target: { model: 'fable' } });
+  const x = rig({ cfg: PRE, st: { pendingReason: '모델 전환(Opus → Fable)', pendingResume: false } });
+  const v = x.view({ pending: true, status: 'pending', launched: { model: 'opus' }, target: { model: 'fable' }, actual: { ctx: 300_000 } });
   assert.deepEqual(x.r.compactJob(v), { firstInput: 'compact', keepSpec: true, asPre: true });
+  assert.deepEqual(x.r.compactJob({ ...v, compacted: true }), { firstInput: 'compact', keepSpec: true, asPre: true }, '누른 압축은 마지막 응답 뒤에 압축했는지 보지 않는다');
   assert.deepEqual(x.r.compactJob({ ...v, pending: false }), { firstInput: 'compact' }, '적용 대기가 아니면 그냥 압축');
   assert.deepEqual(x.r.compactJob({ ...v, target: { model: 'opus' } }), { firstInput: 'compact' }, '같은 모델');
   assert.deepEqual(x.r.compactJob({ ...v, stopped: { kind: 'fiveHour', t: x.now() - 60e3, resetsAt: x.now() + 3600e3 } }), { firstInput: 'compact' }, '한도에 걸려 있으면 지금 모델로는 압축할 수 없다');
@@ -196,17 +199,67 @@ test('지금 압축을 전환 전 압축으로 삼을 때 (모델이 바뀌기�
   const pc = x.state.slots.a.preCompact;
   assert.deepEqual([x.state.slots.a.restartIntent.keepSpec, pc.phase, pc.reason, pc.resume, pc.adopted], [true, 'running', '모델 전환(Opus → Fable)', false, true]);
 
-  const y = rig({ st: { preCompact: { phase: 'done', at: 1, deadline: 2, reason: '모델 전환(Opus → Fable)', when: 'idle', resume: true } } }); // 슬롯의 이유는 다시 띄울 때 지워졌다
+  const y = rig({ cfg: PRE, st: { preCompact: { phase: 'done', at: 1, deadline: 2, reason: '모델 전환(Opus → Fable)', when: 'idle', resume: true } } }); // 슬롯의 이유는 다시 띄울 때 지워졌다
   y.r.enqueue({ slot: 'a', reason: '압축', ...y.r.compactJob(v), when: 'now', user: true });
   await y.r.tick({ slots: [v] });
   const pc2 = y.state.slots.a.preCompact;
   assert.deepEqual([pc2.phase, pc2.reason, pc2.resume, pc2.adopted, pc2.at], ['running', '모델 전환(Opus → Fable)', true, undefined, y.now()]);
 
   // 그사이 목표가 떠 있는 모델로 돌아왔으면 그냥 압축
-  const z = rig();
+  const z = rig({ cfg: PRE });
   z.r.enqueue({ slot: 'a', reason: '압축', ...z.r.compactJob(v), when: 'now', user: true });
   await z.r.tick({ slots: [{ ...v, pending: false, target: { model: 'opus' } }] });
   assert.deepEqual([z.state.slots.a.restartIntent.keepSpec, z.state.slots.a.preCompact], [undefined, undefined]);
+});
+
+test('지금 압축을 전환 전 압축으로 삼는 조건은 전환 전 압축과 같다 — 설정이 꺼져 있거나 문맥이 작으면 목표 모델로 한 번에 (코드 리뷰 2026-12-02)', () => {
+  const v = (x, o = {}) => x.view({ pending: true, status: 'pending', launched: { model: 'opus' }, target: { model: 'fable' }, actual: { ctx: 300_000 }, ...o });
+  const plain = { firstInput: 'compact' };
+  const off = rig({ cfg: { compactEnabled: true, preSwitchCompact: { enabled: false, minTokens: 200_000, timeoutSec: 600 } } });
+  assert.deepEqual(off.r.compactJob(v(off)), plain, '전환 전 압축 꺼짐');
+  const noCompact = rig();
+  assert.deepEqual(noCompact.r.compactJob(v(noCompact)), plain, '지금 압축 꺼짐 (compactEnabled)');
+  const small = rig({ cfg: PRE });
+  assert.deepEqual(small.r.compactJob(v(small, { actual: { ctx: 150_000 } })), plain, '문맥이 기준(20만)보다 작다');
+  assert.deepEqual(small.r.compactJob(v(small, { actual: null })), plain, '문맥을 모른다');
+  assert.deepEqual(small.r.compactJob(v(small)), { firstInput: 'compact', keepSpec: true, asPre: true });
+});
+
+test('지금 압축을 전환 전 압축으로 삼은 일: 실행할 때 띄운 모델로 압축할 수 없게 됐으면 (한도에 걸림 · Fable 막힘) 목표 모델로 압축한다 (코드 리뷰 2026-12-02)', async () => {
+  // 손으로 Opus 로 바꿔 둔 Fable 세션 — 쉴 때로 압축을 누른 뒤 기다리는 동안 한도에 걸렸다 (멈춤이라 바로 돈다)
+  const x = rig({ cfg: PRE });
+  const v = x.view({ pending: true, status: 'pending', launched: { model: 'fable' }, target: { model: 'opus' }, actual: { ctx: 300_000 } });
+  x.r.enqueue({ slot: 'a', reason: '압축', ...x.r.compactJob(v), when: 'idle', user: true });
+  assert.equal(x.r.queue[0].asPre, true);
+  await x.r.tick({ slots: [{ ...v, stopped: { kind: 'fiveHour', t: x.now() - 1000, resetsAt: x.now() + 3600e3 } }] });
+  assert.deepEqual(x.kills, [200]);
+  const it = x.state.slots.a.restartIntent;
+  assert.deepEqual([it.firstInput, it.keepSpec, x.state.slots.a.preCompact], ['compact', undefined, undefined]);
+  // Fable 이 막혔다 (한도 오류를 봤고 복귀 시각 전)
+  const y = rig({ cfg: PRE });
+  y.r.enqueue({ slot: 'a', reason: '압축', ...y.r.compactJob(v), when: 'now', user: true });
+  Object.assign(y.state, { fableBlockedUntil: y.now() + 3600e3, lastLimitEvent: { t: y.now() - 1000 } });
+  await y.r.tick({ slots: [v] });
+  assert.deepEqual([y.state.slots.a.restartIntent.keepSpec, y.state.slots.a.preCompact], [undefined, undefined]);
+});
+
+test('끄기 실패: 지금 압축을 전환 전 압축으로 삼은 일은 있던 기록(이미 끝난 전환 전 압축)을 되돌린다 · 새로 만든 것만 지운다 (코드 리뷰 2026-12-02)', async () => {
+  const boom = async () => {
+    throw Object.assign(new Error('x'), { code: 5 });
+  };
+  const done = { phase: 'done', at: 1, deadline: 2, reason: '모델 전환(Opus → Fable)', when: 'idle', resume: true };
+  const x = rig({ cfg: PRE, st: { preCompact: { ...done } } });
+  const v = x.view({ pending: true, status: 'pending', launched: { model: 'opus' }, target: { model: 'fable' }, actual: { ctx: 300_000 } });
+  x.r.kill = boom;
+  x.r.enqueue({ slot: 'a', reason: '압축', ...x.r.compactJob(v), when: 'now', user: true });
+  await x.r.tick({ slots: [v] });
+  assert.deepEqual([x.state.slots.a.preCompact, x.state.slots.a.restartIntent], [done, undefined], '이유 · 이어서 진행 메시지가 그대로 (전환이 「설정 변경」으로 가지 않는다)');
+  assert.ok(x.events.some((e) => e.action === '압축 실패'));
+  const y = rig({ cfg: PRE, st: { pendingReason: '모델 전환(Opus → Fable)' } });
+  y.r.kill = boom;
+  y.r.enqueue({ slot: 'a', reason: '압축', ...y.r.compactJob(v), when: 'now', user: true });
+  await y.r.tick({ slots: [v] });
+  assert.deepEqual([y.state.slots.a.preCompact, y.state.slots.a.pendingReason], [undefined, '모델 전환(Opus → Fable)'], '새로 만든 것은 지운다');
 });
 
 test('claude 가 꺼진 탭(래퍼만 기다림): 끄지 않고 의도만 남긴다 (래퍼가 물어서 받는다)', async () => {

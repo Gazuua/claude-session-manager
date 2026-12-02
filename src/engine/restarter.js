@@ -196,20 +196,26 @@ class Restarter {
   }
 
   /** 전환 전 압축을 할 것인가 (SPEC 8.2 · 2026-11-23 어떤 모델로 바뀌든): 띄울 모델이 지금 떠 있는 모델과 다르고 · 문맥이 크다
-   *  새 모델이 큰 문맥을 처음부터 다시 읽지 않게, 바꾸기 전 모델로 먼저 줄인다 (지금 모델로 압축할 수 없으면 하지 않는다 · canCompactBefore) */
-  wantsPreCompact(v, t = this.now()) {
+   *  새 모델이 큰 문맥을 처음부터 다시 읽지 않게, 바꾸기 전 모델로 먼저 줄인다 (지금 모델로 압축할 수 없으면 하지 않는다 · canCompactBefore)
+   *  user = 사용자가 누른 압축을 전환 전 압축으로 삼을 때 (compactJob) — 마지막 응답 뒤에 압축했는지는 보지 않는다 (누른 압축이다) */
+  wantsPreCompact(v, t = this.now(), { user = false } = {}) {
     const pc = this.cfg.preSwitchCompact;
     if (!pc || !pc.enabled || !this.cfg.compactEnabled) return false;
     if (!this.canCompactBefore(v, t)) return false;
-    if (v.compacted) return false; // 마지막 응답 뒤에 이미 압축했다 (손으로 · 쉴 때) — 또 넣어도 「압축할 것 없음」이다 (기준이 낮아도 두 번 하지 않는다)
+    if (!user && v.compacted) return false; // 마지막 응답 뒤에 이미 압축했다 (손으로 · 쉴 때) — 또 넣어도 「압축할 것 없음」이다 (기준이 낮아도 두 번 하지 않는다)
     return !!(v.actual && v.actual.ctx >= pc.minTokens);
   }
 
-  /** 바뀌기 전 모델(지금 떠 있는 모델)로 압축할 수 있는가: 띄울 모델이 떠 있는 모델과 다르고 · 관리 탭에 떠 있고 · 막혀 있지 않다
-   *  안 되는 것: 지금도 걸린 한도로 멈춘 세션 · 막혀 있는 Fable (한도 때 Opus 로) — 풀린 한도의 「멈춤」은 된다 (새 응답 전까지 남는다 · SPEC 7.7 · 코드 리뷰 2026-12-02) */
+  /** 바뀌기 전 모델(지금 떠 있는 모델)로 압축할 수 있는가: 관리 탭에 떠 있고 · 그 모델로 압축할 수 있다 (beforeModelOk) */
   canCompactBefore(v, t = this.now()) {
-    if (!v || !v.launched || !v.launched.model || !v.target || v.launched.model === v.target.model) return false;
-    if (!v.running || !v.wrapper || this.held(v, t)) return false;
+    return !!v && !!v.running && !!v.wrapper && this.beforeModelOk(v, t);
+  }
+
+  /** 띄운 모델로 압축해도 되는가 (떠 있는지는 안 본다 — runJob 이 asPre 를 다시 볼 때도 쓴다): 띄울 모델이 띄운 모델과 다르고 · 막혀 있지 않다
+   *  안 되는 것: 지금도 걸린 한도로 멈춘 세션 · 막혀 있는 Fable (한도 때 Opus 로) — 풀린 한도의 「멈춤」은 된다 (새 응답 전까지 남는다 · SPEC 7.7 · 코드 리뷰 2026-12-02) */
+  beforeModelOk(v, t = this.now()) {
+    if (!v.launched || !v.launched.model || !v.target || v.launched.model === v.target.model) return false;
+    if (this.held(v, t)) return false;
     return !(v.launched.model === 'fable' && fableLimited(this.m.state, t));
   }
 
@@ -220,9 +226,10 @@ class Restarter {
   }
 
   /** 지금 압축 · 전체 압축의 일 (SPEC 8.1): 적용 대기 중 모델이 바뀌는 세션이면 지금 모델로 압축하고 그것을 전환 전 압축으로 삼는다 (8.2 · asPre)
-   *  — 목표 모델로 띄워 압축하면 새 모델이 문맥 전체를 처음부터 읽는다 (코드 리뷰 2026-12-02) · 지금 모델로 압축할 수 없으면 전처럼 목표 모델로 */
+   *  — 목표 모델로 띄워 압축하면 새 모델이 문맥 전체를 처음부터 읽는다 (코드 리뷰 2026-12-02)
+   *  조건은 전환 전 압축과 같다 (설정 · 문맥 크기 · 지금 모델로 압축할 수 있음 · wantsPreCompact) — 아니면 전처럼 목표 모델로 한 번에 */
   compactJob(v, t = this.now()) {
-    return { firstInput: 'compact', ...(v && v.pending && this.canCompactBefore(v, t) ? { keepSpec: true, asPre: true } : {}) };
+    return { firstInput: 'compact', ...(v && v.pending && this.wantsPreCompact(v, t, { user: true }) ? { keepSpec: true, asPre: true } : {}) };
   }
 
   /** 「… 보류」 경고: 슬롯 · 까닭마다 한 번 (같은 것은 한 시간에 한 번) — 적용 대기는 점검마다 다시 넣어 또 보류된다 (5초마다 쌓였다 · 코드 리뷰 2026-12-02) */
@@ -338,8 +345,9 @@ class Restarter {
         return;
       }
     }
-    // 지금 압축을 전환 전 압축으로 삼은 일(asPre)인데 그사이 목표가 떠 있는 모델로 돌아왔으면 그냥 압축이다
-    if (job.asPre && !(v.launched && v.target && v.launched.model !== v.target.model)) Object.assign(job, { asPre: false, keepSpec: false });
+    // 지금 압축을 전환 전 압축으로 삼은 일(asPre)은 실행할 때 다시 본다 — 그사이 목표가 떠 있는 모델로 돌아왔거나 · 띄운 모델로 압축할 수 없게 됐으면
+    //   (기다리는 동안 한도에 걸림 · Fable 이 막힘) 그냥 목표 모델로 압축한다 (막힌 모델로 /compact 하면 압축 없이 전환만 된다 · 코드 리뷰 2026-12-02)
+    if (job.asPre && !this.beforeModelOk(v, t)) Object.assign(job, { asPre: false, keepSpec: false });
     const label = job.pre ? '전환 전 압축' : job.start ? '켜기' : job.firstInput === 'compact' ? '압축' : '재시작';
     const ctxText = `문맥 ${kTok(v.actual && v.actual.ctx)}`;
     let target = null;
@@ -372,10 +380,10 @@ class Restarter {
     // 1. 재시작 의도를 남긴다 (래퍼가 claude 종료를 보고 이것을 받아 같은 탭에서 다시 띄운다)
     //    keepSpec = 띄울 때 쓴 실행 사양 그대로 (전환 전 압축: 바뀌기 전 모델로 /compact)
     st.restartIntent = { reason: job.reason, firstInput: job.firstInput, sessionId: (target && target.sessionId) || st.sessionId || null, requestedAt: t, jobId: job.id, ...(job.keepSpec ? { keepSpec: true } : {}) };
+    // 전환 전 압축을 이미 한 번 한 뒤면(전환이 쉴 때를 기다리는 중) 그때 적어 둔 것을 그대로 쓴다 — 슬롯의 이유는 그때 지워졌다 (끄기가 실패하면 그것으로 되돌린다)
+    const was = (job.asPre && st.preCompact) || null;
     if (job.pre || job.asPre) {
       // 원래 전환의 이유 · 언제 · 이어서 진행 메시지를 적어 둔다 (다시 띄우면 슬롯의 것은 지워진다) · 지금 압축을 삼은 것(asPre)은 세지 않았으니 뒤의 전환을 센다 (adopted)
-      //   전환 전 압축을 이미 한 번 한 뒤면(전환이 쉴 때를 기다리는 중) 그때 적어 둔 것을 그대로 쓴다 — 슬롯의 이유는 그때 지워졌다
-      const was = job.asPre && st.preCompact;
       st.preCompact = was ? { ...was, phase: 'running', at: t, deadline: t + this.cfg.preSwitchCompact.timeoutSec * 1000 } : this.preState(st, t, job.asPre ? { adopted: true } : {});
       if (job.pre) ev.append({ kind: 'restart', action: '전환 전 압축', slot: slot.id, text: ctxText });
     }
@@ -389,7 +397,9 @@ class Restarter {
         await this.kill(target.pid);
       } catch (e) {
         delete st.restartIntent;
-        if (job.pre || job.asPre) delete st.preCompact;
+        // 이 일이 만든 전환 전 압축 기록만 지운다 — 있던 것(이미 끝난 압축의 이유 · 이어서 진행 메시지)은 되돌린다 (지우면 전환이 「설정 변경」으로 간다 · 코드 리뷰 2026-12-02)
+        if (was) st.preCompact = was;
+        else if (job.pre || job.asPre) delete st.preCompact;
         this.m.save();
         ev.append({ kind: 'restart', level: 'warn', action: `${label} 실패`, slot: slot.id, text: e.code || 'error' });
         return;
