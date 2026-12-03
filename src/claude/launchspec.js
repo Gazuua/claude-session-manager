@@ -32,30 +32,32 @@ function sameSpec(a, b) {
 /** 쉴 때 압축 값 (이 기능 전에 띄운 세션의 사양에는 없다 = Claude Code 기본 on) */
 const idleOf = (ac) => (ac && ac.enabled !== false ? ac.idle || 'on' : null);
 
+/** 떠 있는 세션에 명령을 넣어 바꿀 수 있게 띄웠다는 표시 (launchedSpec.live · 2026-12-03 · engine/live.js)
+ *  effort 를 환경 변수 없이 · 자동 압축을 폴더 설정 파일로 · 동적 워크플로를 켜고 띄운 세션만 — 그전에 띄운 세션 · 손으로 띄운 세션은 다시 띄워 바꾼다 */
+const LIVE = 1;
+
 /** 그 세션에만 줄 Claude Code 설정 (--settings 하나로 · settings.json 은 그대로)
- *  자동 압축 끔 · 쉴 때 압축 끔 (FINDINGS 8절 12번 · 10.44) · Ultracode (FINDINGS 10.67 — 동적 워크플로가 켜져 있어야 돈다 → 같이 켠다) */
+ *  동적 워크플로는 늘 켠다 — 떠 있는 세션에 `/effort ultracode` 를 넣으려면 켜져 있어야 한다 (FINDINGS 10.67 · 10.69 · 켜 두기만으로는 동작이 바뀌지 않는다)
+ *  자동 압축 · 쉴 때 압축은 여기가 아니라 폴더 설정 파일로 (claude/local-settings.js — 옵션은 그 파일보다 앞서서, 옵션으로 띄우면 떠 있는 동안 못 바꾼다) */
 function settingsOf(spec) {
-  const s = {};
-  const ac = spec.autocompact;
-  if (!ac || ac.enabled === false) s.autoCompactEnabled = false;
-  else if (ac.idle === 'off') s.idleCompaction = false;
-  if (spec.ultracode) Object.assign(s, { ultracode: true, enableWorkflows: true });
-  return Object.keys(s).length ? ['--settings', JSON.stringify(s)] : [];
+  return ['--settings', JSON.stringify({ enableWorkflows: true, ...(spec.ultracode ? { ultracode: true } : {}) })];
 }
 
-/** 자동 압축 기준 (FINDINGS 8절 11번) */
-const autocompactArgs = (ac) => (ac && ac.enabled !== false && ac.window && ac.window !== 'auto' ? ['--autocompact', ac.window] : []);
+const EFFORTS = /^(low|medium|high|xhigh|max)$/;
+/** 사용자 환경 변수의 effort (이 PC 는 max · FINDINGS 10.11) — effort 를 정하지 않은 세션에 --effort 로 넘긴다
+ *  claude 에는 이 환경 변수를 넘기지 않는다 (bin/tab.js): 있으면 탭 · 데몬이 넣은 /effort 가 「Not applied」로 무시된다 (2.1.335 · FINDINGS 10.69) */
+const envEffort = (env = process.env) => (EFFORTS.test(env.CLAUDE_CODE_EFFORT_LEVEL || '') ? env.CLAUDE_CODE_EFFORT_LEVEL : null);
+/** 실제로 넘기는 effort: 정한 값 · 없으면 사용자 환경 변수 · 그것도 없으면 null (모델 기본) */
+const effortOf = (spec, env = process.env) => spec.effort || envEffort(env);
 
 /** 그 claude 에게만 넘길 환경 변수 (래퍼가 정해 둔 이름 · 값만 받는다 · bin/tab.js)
- *  - CLAUDE_CODE_EFFORT_LEVEL: 이 변수가 --effort 옵션보다 앞선다 (FINDINGS 10.12) → effort 를 정했으면 같은 값으로
- *  - CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: 쉴 때 압축 기준 (Claude Code 기본 20만 · 10만 아래는 Claude Code 가 10만으로 올린다 · FINDINGS 10.44)
+ *  - effort 는 환경 변수로 넘기지 않는다 (2026-12-03 — 넘기면 /effort 가 안 먹는다 · --effort 로만 · effortOf)
+ *  - 쉴 때 압축 기준도 아니다 — 폴더 설정 파일의 env 로 (claude/local-settings.js · 떠 있는 동안 바꿀 수 있게)
  *  - CLAUDE_CODE_DISABLE_TERMINAL_TITLE: 설정 tabTitle 이 slot 일 때만 — claude 가 탭 제목을 못 바꾼다 (탭 이름 = 슬롯 이름)
  *    기본(claude)은 넘기지 않는다: Claude Code 가 제목에 상태 표시(쉼 ✳ · 작업 중 ◐◑)와 세션 이름을 쓴다 (SPEC 14.7 · FINDINGS 10.54) */
 function launchEnv(spec, cfg = null) {
   const env = {};
   if (cfg && cfg.tabTitle === 'slot') env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE = '1';
-  if (spec.effort) env.CLAUDE_CODE_EFFORT_LEVEL = spec.effort;
-  if (spec.autocompact && spec.autocompact.idle === '100k') env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS = '100000';
   return env;
 }
 
@@ -67,8 +69,9 @@ function buildArgs(spec, session, firstInput, cfg) {
   else if (session && session.newId) a.push('--session-id', session.newId);
   if (session && session.name) a.push('--name', session.name); // 이름 없는 대화의 이름 = 슬롯 이름 (탭 제목에 쓰인다 · launchplan.js)
   a.push('--model', spec.model);
-  if (spec.effort) a.push('--effort', spec.effort);
-  a.push(...settingsOf(spec), ...autocompactArgs(spec.autocompact));
+  const effort = effortOf(spec);
+  if (effort) a.push('--effort', effort);
+  a.push(...settingsOf(spec));
   a.push(...cfg.extraClaudeArgs);
   if (firstInput) a.push(firstInput);
   return a;
@@ -81,4 +84,4 @@ const newSessionId = () => crypto.randomUUID();
 const launchText = (spec, firstInput) =>
   [FAMILY_LABEL[spec.modelKey] || spec.model, spec.effort, spec.ultracode ? 'Ultracode' : null, firstInput === 'resume' ? '이어서 진행' : firstInput === 'compact' ? '압축' : null].filter(Boolean).join(' · ');
 
-module.exports = { targetModelKey, computeSpec, sameSpec, launchEnv, buildArgs, resumePrompt, newSessionId, launchText };
+module.exports = { LIVE, targetModelKey, computeSpec, sameSpec, launchEnv, buildArgs, resumePrompt, newSessionId, launchText, effortOf, envEffort };

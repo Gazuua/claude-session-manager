@@ -211,6 +211,8 @@ class Records {
         m.events.append({ kind: 'switch', level: 'warn', action: LIMIT_NAME.fable, slot: slot.id, text: `복귀 ${fmtStamp(blockedUntil(lim, m.cfg.fableReset), tz)} · compact` });
         m.mode.onFableLimit(slot.id, lim);
       }
+    } else if ((r.k === 'model' || r.k === 'effort') && r.t <= ((m.state.slots[slot.id] || {}).liveUntil || 0)) {
+      // 데몬이 떠 있는 세션에 넣은 /model · /effort (SPEC 8.3 · restarter.js runLive) — 「탭에서」가 아니다
     } else if (r.k === 'model') {
       m.events.append({ kind: 'settings', action: '탭에서 모델', slot: slot.id, text: r.label });
     } else if (r.k === 'effort') {

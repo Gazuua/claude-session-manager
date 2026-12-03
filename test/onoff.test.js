@@ -254,7 +254,7 @@ test('켜기: 평소 프롬프트의 셸 탭 → 그 탭을 깨워 같은 대화
   const p = await x.press('b', 301);
   assert.deepEqual([p.action, p.sessionId, p.firstInput], ['run', x.sid.b, null]);
   assert.deepEqual(p.args.slice(0, 2), ['--resume', x.sid.b]);
-  assert.equal(p.args.at(-1), 'fable', '끝에 첫 메시지가 붙지 않는다');
+  assert.deepEqual(p.args.slice(-3), ['fable', '--settings', '{"enableWorkflows":true}'], '끝에 첫 메시지가 붙지 않는다');
   await x.next();
   assert.deepEqual([x.view('b').running, x.view('b').wrapper, x.view('b').starting], [true, true, false]);
   assert.ok(x.evs().some((e) => e[0] === '띄움' && e[1] === 'b') && !x.evs().some((e) => e[0] === '재시작' && e[1] === 'b'));

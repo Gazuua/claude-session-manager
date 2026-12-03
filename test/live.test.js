@@ -1,0 +1,222 @@
+'use strict';
+/* 떠 있는 세션에 명령 넣기 (SPEC 8.3 · 사용자 요청 2026-12-03 — 다시 띄우면 캐시가 식어 문맥 전체를 다시 읽는다)
+ * 압축 · 모델 · effort · Ultracode · 자동 압축을 다시 띄우지 않고 그 탭에 친다 · 재시작 · 끄기 전에는 문맥이 크면 먼저 압축
+ * 입력 · 끄기는 가짜 (test/kit.js calls.inputs · kills) — 래퍼 탭 하나 (래퍼 200 · claude 100) */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { sessionFile, writeJsonl, appendJsonl, transcriptPath, uuid, L } = require('./helpers.js');
+const { makeMonitor } = require('./kit.js');
+const { livePlan } = require('../src/engine/live.js');
+const { localOf, writeLocal } = require('../src/claude/local-settings.js');
+const { classify } = require('../src/claude/transcript-lines.js');
+
+const T0 = Date.parse('2026-12-03T04:02:00Z');
+const WSTART = '134389000000000200';
+const pstart = (pid) => `1343890000000${String(pid).padStart(5, '0')}`;
+const AC = { enabled: true, window: 'auto', idle: 'on' };
+const OPUS = { modelKey: 'opus', model: 'opus', effort: 'max', autocompact: AC, ultracode: false, live: 1 };
+const FABLE = { modelKey: 'fable', model: 'fable', effort: null, autocompact: AC, ultracode: false, live: 1 };
+const typed = (calls) => calls.inputs.map(([, o]) => (o.esc ? 'ESC' : o.text));
+
+/** 슬롯 a: 래퍼 탭 · launched 로 떠 있음 · 쉰 지 1시간 · 문맥 ctx */
+function world(t, { ctx = 400_000, mode = 'opus', launched = OPUS, model = 'claude-opus-5-5', config = {} } = {}) {
+  const cmdline = 'node C:\\csm\\bin\\tab.js --slot a';
+  const procs = new Map([[200, { start: WSTART, name: 'node', ppid: 1, cmdline }]]);
+  const w = makeMonitor(t, {
+    slots: [{ id: 'a', title: 'a', dir: 'a' }],
+    config: { dryRun: false, compactEnabled: true, restartGapSec: 0, liveInput: true, ...config },
+    now: T0,
+    state: { mode },
+    ppid: (pid) => (procs.get(pid) || {}).ppid ?? 1,
+    procQuery: async (pids) => new Map(pids.filter((p) => procs.has(p)).map((p) => [p, procs.get(p)])),
+  });
+  w.mon.sleepFn = async () => {}; // 명령 사이 쉼 (live.js)
+  const sid = uuid();
+  const cwd = path.join(w.ws, 'a');
+  const file = transcriptPath(w.home, cwd, sid);
+  writeJsonl(file, [L.assistant(T0 - 3600e3, model, { cc: 0, cr: ctx - 2 })]);
+  w.state.slots.a = { wrapperPid: 200, wrapperStart: WSTART, sessionId: sid, launchedSpec: launched };
+  const up = (pid) => {
+    procs.set(pid, { start: pstart(pid), name: 'claude', ppid: 200 });
+    sessionFile(w.home, { pid, sessionId: sid, cwd, status: 'idle', startedAt: w.getNow() - 3600e3, procStart: pstart(pid) });
+    w.mon.report({ slot: 'a', event: 'claude-start', wrapperPid: 200, claudePid: pid });
+  };
+  const evs = () =>
+    w.events
+      .read({ limit: 50 })
+      .reverse()
+      .map((e) => [e.action, e.text || '']);
+  const compacted = (pre = ctx, post = 40_000) => appendJsonl(file, [L.compact(w.getNow(), 'manual', pre, post)]);
+  return { ...w, sid, file, cwd, up, evs, compacted, view: () => w.mon.viewById('a'), st: () => w.state.slots.a, advance: (ms) => w.setNow(w.getNow() + ms) };
+}
+
+test('지금 압축: 다시 띄우지 않고 그 탭에 /compact — 압축 중 표시 · 흔적이 오면 거둔다', async (t) => {
+  const x = world(t);
+  x.up(100);
+  await x.mon.tick();
+  assert.deepEqual(x.mon.requestRestart('a', { compact: true }).ok, true);
+  await x.mon.tick();
+  assert.deepEqual([typed(x.calls), x.calls.kills, x.calls.inputs[0][0]], [['/compact'], [], 200], '래퍼 탭의 콘솔에 (끄지 않는다)');
+  await x.mon.tick(); // 화면 상태는 다음 점검에
+  assert.deepEqual([x.view().compacting, typed(x.calls).length], [true, 1], '또 넣지 않는다');
+  assert.equal(x.st().restartIntent, undefined, '다시 띄울 의도가 없다');
+  x.compacted();
+  await x.mon.tick();
+  assert.equal(x.view().compacting, false);
+  assert.deepEqual(x.evs().slice(-2), [
+    ['압축', '문맥 400k'],
+    ['압축', '400k → 40k'],
+  ]);
+});
+
+test('Fable 복귀: 큰 문맥은 지금 모델로 /compact → 흔적 → /model fable (+ 확인 Enter) · /effort — 끄지 않는다 · 이어서 진행 없음', async (t) => {
+  const x = world(t);
+  x.up(100);
+  await x.mon.tick();
+  x.mon.mode.returnToFable('auto-reset');
+  await x.mon.tick();
+  assert.deepEqual([typed(x.calls), x.st().preCompact.phase, x.view().pending], [['/compact'], 'running', true], '① 지금 모델(Opus)로 압축');
+  x.compacted();
+  await x.mon.tick();
+  await x.mon.tick();
+  assert.deepEqual(typed(x.calls), ['/compact', '/model fable', '', '/effort auto'], '② 모델 · 확인 창 Enter · effort (정하지 않음 = auto)');
+  await x.mon.tick();
+  assert.deepEqual([x.calls.kills, x.st().launchedSpec.modelKey, x.st().launchedSpec.live, x.view().pending], [[], 'fable', 1, false]);
+  assert.equal(x.st().preCompact, undefined, '전환이 끝나면 전환 전 압축 기록을 지운다');
+  assert.match(x.evs().at(-1)[0], /^적용$/);
+  assert.match(x.evs().at(-1)[1], /^Fable · /, '이어서 진행 메시지 없이');
+});
+
+test('Fable 한도로 멈춘 세션: 먼저 압축하지 않고 /model opus · /effort max · 끊긴 일은 이어서 진행 메시지로', async (t) => {
+  const x = world(t, { mode: 'fable', launched: FABLE, model: 'claude-fable-5-2' });
+  x.up(100);
+  await x.mon.tick();
+  appendJsonl(x.file, [L.fableLimitHit(x.getNow(), Math.round(T0 / 1000) + 3 * 86400)]); // 사흘 뒤 풀림
+  x.advance(1000);
+  await x.mon.tick();
+  await x.mon.tick();
+  const got = typed(x.calls);
+  assert.deepEqual(got.slice(0, 3), ['/model opus', '', '/effort max']);
+  assert.match(got[3] || '', /^세션 매니저가/, '설정(모두) · 멈춘 세션 → 이어서 진행');
+  await x.mon.tick();
+  assert.deepEqual([x.calls.kills, x.st().launchedSpec.modelKey], [[], 'opus']);
+  assert.equal(x.view().stopped, null, '바꾼 뒤에는 Fable 한도로 멈춘 것으로 보지 않는다 (liveAt)');
+});
+
+test('설정 변경: effort · Ultracode · 자동 압축 → /effort · /effort ultracode · 폴더 설정 파일 (끄지 않는다)', async (t) => {
+  const x = world(t);
+  x.up(100);
+  await x.mon.tick();
+  fs.mkdirSync(path.join(x.cwd, '.claude'), { recursive: true });
+  const local = path.join(x.cwd, '.claude', 'settings.local.json');
+  fs.writeFileSync(local, JSON.stringify({ permissions: { allow: ['Bash(ls)'] } }));
+  const r = x.mon.updateSlotSettings('a', { effort: 'high', ultracode: true, autocompact: { enabled: true, window: '500k', idle: 'off' } });
+  assert.equal(r.ok, true);
+  await x.mon.tick();
+  await x.mon.tick();
+  assert.deepEqual([typed(x.calls), x.calls.kills, x.view().pending], [['/effort high', '/effort ultracode'], [], false]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(local, 'utf8')), { permissions: { allow: ['Bash(ls)'] }, idleCompaction: false, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '500000' } }, '사용자의 설정은 그대로');
+  // 데몬이 넣은 /effort 의 결과(2.1.335 는 user 줄)는 「탭에서 바꿈」이 아니다 — 넣은 뒤 잠깐 안의 것
+  const out = (ts, s) => ({ type: 'user', message: { role: 'user', content: `<local-command-stdout>${s}</local-command-stdout>` }, timestamp: new Date(ts).toISOString() });
+  appendJsonl(x.file, [out(x.getNow() + 1000, 'Set effort level to high (saved as your default for new sessions): x')]);
+  x.advance(2000);
+  await x.mon.tick();
+  assert.equal(x.view().manual, false);
+  assert.ok(!x.evs().some(([a]) => a === '탭에서 effort'));
+  // 그 뒤 사람이 친 것은 그대로 「탭에서」
+  x.advance(60_000);
+  appendJsonl(x.file, [out(x.getNow(), 'Set effort level to low (saved as your default for new sessions): x')]);
+  await x.mon.tick();
+  assert.deepEqual([x.view().manual, x.evs().at(-1)], [true, ['탭에서 effort', 'low']]);
+});
+
+test('이 방식 전에 띄운 세션(live 표시 없음)은 전처럼 다시 띄운다 — effort 환경 변수 · 자동 압축 옵션으로 떠 있어 명령이 안 먹는다', async (t) => {
+  const x = world(t, { launched: { ...OPUS, live: undefined } });
+  x.up(100);
+  await x.mon.tick();
+  x.mon.updateSlotSettings('a', { effort: 'high' });
+  await x.mon.tick();
+  assert.deepEqual([typed(x.calls), x.calls.kills], [[], [100]]);
+});
+
+test('재시작 단추: 문맥이 크면 먼저 /compact → 흔적 → 그때 끄고 다시 띄운다 · 작은 문맥은 바로', async (t) => {
+  const x = world(t);
+  x.up(100);
+  await x.mon.tick();
+  x.mon.requestRestart('a', {});
+  await x.mon.tick();
+  assert.deepEqual([typed(x.calls), x.calls.kills], [['/compact'], []]);
+  assert.deepEqual(x.evs().at(-1), ['재시작 전 압축', '문맥 400k']);
+  await x.mon.tick();
+  assert.deepEqual(x.calls.kills, [], '압축이 끝나기를 기다린다');
+  x.compacted();
+  await x.mon.tick();
+  assert.deepEqual([x.calls.kills, x.st().restartIntent.reason], [[100], '수동 재시작']);
+  const y = world(t, { ctx: 100_000 });
+  y.up(100);
+  await y.mon.tick();
+  y.mon.requestRestart('a', {});
+  await y.mon.tick();
+  assert.deepEqual([typed(y.calls), y.calls.kills], [[], [100]]);
+});
+
+test('끄기: 문맥이 크면 먼저 압축하고 끝나면 끈다 (꺼 둠은 바로) · 그사이 켜기를 누르면 끄기를 거둔다', async (t) => {
+  const x = world(t);
+  x.up(100);
+  await x.mon.tick();
+  const r = await x.mon.slotOff('a');
+  assert.deepEqual([r.ok, r.compacting, typed(x.calls), x.calls.kills, x.mon.slots[0].parked], [true, true, ['/compact'], [], true]);
+  await x.mon.tick();
+  assert.deepEqual(x.calls.kills, []);
+  x.compacted();
+  await x.mon.tick();
+  assert.deepEqual([x.calls.kills, x.st().offAfterCompact], [[100], undefined]);
+
+  const y = world(t);
+  y.up(100);
+  await y.mon.tick();
+  await y.mon.slotOff('a');
+  assert.deepEqual(y.mon.slotOn('a'), { ok: true });
+  assert.equal(!!y.mon.slots[0].parked, false);
+  y.compacted();
+  await y.mon.tick();
+  assert.deepEqual(y.calls.kills, [], '켜기를 눌렀으니 끄지 않는다');
+});
+
+test('livePlan: 모델 → effort → Ultracode 순 · 모델을 바꾸면 effort 를 다시 · 옛 방식은 null · 자동 압축은 파일로', () => {
+  const env = {};
+  assert.equal(livePlan({ ...OPUS, live: undefined }, FABLE, env), null);
+  assert.deepEqual(livePlan(OPUS, OPUS, env), { cmds: [], local: null });
+  assert.deepEqual(livePlan(OPUS, { ...FABLE, ultracode: true }, env).cmds.map((c) => c.text), ['/model fable', '/effort auto', '/effort ultracode']);
+  assert.equal(livePlan(OPUS, FABLE, env).cmds[0].confirm, true, '모델은 확인 창 Enter');
+  assert.deepEqual(livePlan(OPUS, { ...OPUS, ultracode: true }, env).cmds.map((c) => c.text), ['/effort ultracode']);
+  assert.deepEqual(livePlan({ ...OPUS, ultracode: true }, OPUS, env).cmds.map((c) => c.text), ['/effort ultracode off']);
+  assert.deepEqual(livePlan(FABLE, FABLE, { CLAUDE_CODE_EFFORT_LEVEL: 'max' }).cmds, [], '정하지 않은 effort 는 환경 변수 값끼리 견준다');
+  assert.deepEqual(livePlan(OPUS, { ...OPUS, autocompact: { enabled: false } }, env), { cmds: [], local: { autoCompactEnabled: false } });
+});
+
+test('폴더 설정 파일: 다루는 키만 고친다 · 기본값이면 지운다 · 고칠 것 없으면 만들지 않는다 · JSON 이 아니면 건드리지 않는다', (t) => {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'csm-local-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, '.claude', 'settings.local.json');
+  assert.deepEqual(writeLocal(dir, localOf(AC)), { changed: false });
+  assert.equal(fs.existsSync(file), false, '기본값뿐이면 파일을 만들지 않는다');
+  assert.deepEqual(writeLocal(dir, localOf({ enabled: true, window: '1m', idle: '100k' })), { changed: true });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '1000000', CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: '100000' } });
+  fs.writeFileSync(file, JSON.stringify({ model: 'x', env: { FOO: '1', CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: '100000' } }));
+  assert.deepEqual(writeLocal(dir, localOf(AC)), { changed: true });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { model: 'x', env: { FOO: '1' } });
+  fs.writeFileSync(file, '{ 깨진');
+  assert.throws(() => writeLocal(dir, { autoCompactEnabled: false }), { code: 'BAD_LOCAL' });
+  assert.equal(fs.readFileSync(file, 'utf8'), '{ 깨진');
+});
+
+test('기록: 2.1.335 의 /model · /effort 결과(user 줄)도 읽는다', () => {
+  const ts = new Date(T0).toISOString();
+  const u = (s) => ({ type: 'user', message: { role: 'user', content: `<local-command-stdout>${s}</local-command-stdout>` }, timestamp: ts });
+  assert.deepEqual(classify(u('Set model to `Haiku 5.5` and saved as your default for new sessions')), { k: 'model', t: T0, label: 'Haiku 5.5' });
+  assert.deepEqual(classify(u('Set effort level to medium (saved as your default for new sessions): Balanced')), { k: 'effort', t: T0, level: 'medium' });
+  assert.equal(classify(u('Ultracode on (this session only)')), null);
+});

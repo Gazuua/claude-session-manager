@@ -120,7 +120,7 @@ test('모니터: 설치 버전보다 낮은 래퍼 세션만 재시작 (쉴 때�
   const jobs = [];
   w.mon.restarter.enqueue = (j) => jobs.push(j);
   assert.deepEqual(w.mon.restartOutdated(), { ok: true, queued: ['a'] });
-  assert.deepEqual(jobs, [{ slot: 'a', reason: 'Claude Code 업데이트', bySetting: true, when: 'idle', user: true }], '이어서 진행 메시지는 설정대로 (SPEC 9)');
+  assert.deepEqual(jobs, [{ slot: 'a', reason: 'Claude Code 업데이트', bySetting: true, restart: true, when: 'idle', user: true }], '이어서 진행 메시지는 설정대로 (SPEC 9)');
   w.mon.snap.slots[0].version = '2.1.330';
   assert.equal(w.mon.restartOutdated().error, 'none');
 });

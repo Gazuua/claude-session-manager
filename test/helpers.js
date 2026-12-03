@@ -6,6 +6,9 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
+// 이 PC 의 사용자 환경 변수(effort max · FINDINGS 10.11)에 시험이 기대지 않게 — 띄울 때 그 값을 --effort 로 넘긴다 (claude/launchspec.js effortOf) · 필요한 시험은 스스로 둔다
+delete process.env.CLAUDE_CODE_EFFORT_LEVEL;
+
 function tmp(t, prefix = 'csm-') {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   // 지우지 못해도 던지지 않는다: 던지면 뒤의 정리(시험이 띄운 프로세스 끝내기 · 서버 닫기)가 돌지 않아 시험이 끝나지 않는다

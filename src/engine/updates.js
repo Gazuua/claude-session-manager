@@ -102,7 +102,7 @@ class UpdateManager {
     const m = this.m;
     const list = this.outdated();
     if (!list.length) return { ok: false, status: 409, error: 'none' };
-    for (const v of list) m.restarter.enqueue({ slot: v.id, reason: 'Claude Code 업데이트', bySetting: true, when: 'idle', user: true });
+    for (const v of list) m.restarter.enqueue({ slot: v.id, reason: 'Claude Code 업데이트', bySetting: true, restart: true, when: 'idle', user: true }); // 새 버전으로 다시 띄우는 것이 목적 — 명령을 넣지 않는다 (SPEC 8.3)
     m.events.append({ kind: 'restart', action: '재시작 예약 · Claude Code 업데이트', text: `${list.map((v) => v.title).join(' ')} · ${this.state.installed}` });
     m.kick();
     return { ok: true, queued: list.map((v) => v.id) };

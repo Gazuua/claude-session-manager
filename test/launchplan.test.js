@@ -135,17 +135,22 @@ test('재부팅 후 이어서 진행: 기동 때 띄운 것 · 설정이 켜져 
   assert.equal(planFor({ cfg, slots, state: st2, slotId: 'a', phase: 'start' }).firstInput, null, '새 대화에는 보내지 않는다');
 });
 
-test('effort: 정했으면 그 claude 에게 CLAUDE_CODE_EFFORT_LEVEL 로도 넘긴다 (환경 변수가 옵션보다 앞섬 · FINDINGS 10.12)', (t) => {
+test('effort: 환경 변수로 넘기지 않고 --effort 로만 — 정한 값 · 없으면 사용자 환경 변수 (탭 · 데몬이 넣은 /effort 가 먹게 · FINDINGS 10.69)', (t) => {
   const { cfg, slots } = setup(t);
   const st = initialState();
+  const effortArg = (p) => (p.args.includes('--effort') ? p.args[p.args.indexOf('--effort') + 1] : null);
   st.mode = 'opus';
   const p = planFor({ cfg, slots, state: st, slotId: 'a', phase: 'start' });
-  assert.deepEqual(p.env, { CLAUDE_CODE_EFFORT_LEVEL: 'max' }, '자동 + Opus = max');
-  assert.ok(p.args.includes('--effort'));
+  assert.deepEqual([p.env, effortArg(p)], [{}, 'max'], '자동 + Opus = max · 환경 변수는 없음');
   st.mode = 'fable';
-  assert.deepEqual(planFor({ cfg, slots, state: st, slotId: 'a', phase: 'start' }).env, {}, '자동 + Fable = effort 는 넘기지 않음 (사용자 환경 변수를 따름) · 탭 제목만');
+  assert.equal(effortArg(planFor({ cfg, slots, state: st, slotId: 'a', phase: 'start' })), null, '자동 + Fable · 사용자 환경 변수 없음 = 넘기지 않음 (모델 기본)');
+  process.env.CLAUDE_CODE_EFFORT_LEVEL = 'max';
+  t.after(() => delete process.env.CLAUDE_CODE_EFFORT_LEVEL);
+  const pe = planFor({ cfg, slots, state: st, slotId: 'a', phase: 'start' });
+  assert.deepEqual([pe.env, effortArg(pe)], [{}, 'max'], '사용자 환경 변수의 값을 옵션으로 (이 PC 는 max — 전과 같은 effort)');
   const low = [{ ...slots[0], effort: 'low' }];
-  assert.deepEqual(planFor({ cfg, slots: low, state: st, slotId: 'a', phase: 'start' }).env, { CLAUDE_CODE_EFFORT_LEVEL: 'low' });
+  assert.equal(effortArg(planFor({ cfg, slots: low, state: st, slotId: 'a', phase: 'start' })), 'low', '정한 값이 앞선다');
+  assert.equal(pe.spec.live, 1, '명령을 넣을 수 있게 띄운 표시 (SPEC 8.3)');
 });
 
 test('전환 전 압축: 의도에 keepSpec 이 있으면 띄울 때 쓴 실행 사양 그대로 (목표가 바뀌었어도) · 없거나 모르면 지금 목표 (SPEC 8.2)', (t) => {
@@ -158,8 +163,8 @@ test('전환 전 압축: 의도에 keepSpec 이 있으면 띄울 때 쓴 실행 
   state.slots.a = { sessionId: sid, launchedSpec: opus, restartIntent: { reason: '전환 전 압축', firstInput: 'compact', keepSpec: true, sessionId: sid, requestedAt: 1 } };
   const p = planFor({ cfg, slots, state, slotId: 'a', phase: 'exit' });
   assert.equal(p.spec.modelKey, 'opus');
-  assert.deepEqual(p.args.slice(-7), ['--resume', sid, '--model', 'opus', '--effort', 'max', '/compact']);
-  assert.deepEqual(p.env, { CLAUDE_CODE_EFFORT_LEVEL: 'max' });
+  assert.deepEqual(p.args.slice(-9), ['--resume', sid, '--model', 'opus', '--effort', 'max', '--settings', '{"enableWorkflows":true}', '/compact']);
+  assert.deepEqual(p.env, {});
   assert.equal(state.slots.a.restartIntent, undefined, '의도는 한 번 쓰면 지운다');
 
   state.slots.a.restartIntent = { reason: '모델 전환(Opus → Fable)', firstInput: 'resume', sessionId: sid, requestedAt: 2 };

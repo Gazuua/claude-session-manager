@@ -20,6 +20,7 @@ const { launchTabs } = require('../win/launcher.js');
 const { queryProcesses, processTable } = require('../win/proc.js');
 const { killTree, exitZero } = require('../win/kill.js');
 const { sendInput } = require('../win/console-input.js');
+const { Live } = require('./live.js');
 const { focusTab } = require('../win/focus.js');
 const { saveState, StateSaver, resumeOnRestart } = require('./state.js');
 const { MonitorApi } = require('./monitor-api.js');
@@ -116,6 +117,7 @@ class Monitor extends MonitorApi {
     this.shells = new ShellWatch(this);
     this.asks = new AskWatch(this);
     this.commands = new Commands(this);
+    this.live = new Live(this); // 떠 있는 세션에 명령 넣기 (SPEC 8.3 · live.js)
     this.updates = new UpdateManager(this, updater); // updater = claude/releases.js 의 함수들 (데몬만 넘긴다 — 없으면 기능 꺼짐)
     this.login = new LoginWatch(this, auth); // auth = claude/auth.js 의 authStatus (데몬만 넘긴다 — 없으면 기능 꺼짐)
     this.usage = new UsageWatch(this); // 5시간 · 주간 한도 (statusline 이 남긴 파일 · SPEC 14.9)

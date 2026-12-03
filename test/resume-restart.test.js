@@ -128,7 +128,7 @@ test('하이브리드 · 끊긴 세션만: Fable 한도 → 「자동」 메인�
   // 한꺼번에: sm (쉬던 세션 — 메시지 없이) · main (한도로 멈춘 세션 — 기다리지 않고 · 이어서 진행)
   assert.deepEqual(x.killed(), ['sm', 'main']);
   const pSm = await x.relaunch('sm');
-  assert.deepEqual([pSm.spec.modelKey, pSm.firstInput, pSm.args.slice(-4)], ['opus', null, ['--model', 'opus', '--effort', 'max']]);
+  assert.deepEqual([pSm.spec.modelKey, pSm.firstInput, pSm.args.slice(-4)], ['opus', null, ['--effort', 'max', '--settings', '{"enableWorkflows":true}']]);
   const pMain = await x.relaunch('main');
   assert.deepEqual([pMain.spec.modelKey, pMain.firstInput, prompted(pMain)], ['opus', 'resume', true]);
   assert.match(pMain.args.at(-1), /모델 전환\(Fable → Opus\) 때문에/);

@@ -15,7 +15,8 @@ const FABLE_TEXT_RE = /\bFable limit\b/;
 // Fable 주간 한도의 rateLimitType (11-11 · 11-26 둘 다 이 값) — 문구가 또 바뀌어도 잡게 · 그때 모델이 Fable 일 때만 (reduce)
 const FABLE_RATE_TYPE = 'seven_day_overage_included';
 // 이 글자가 든 줄만 파싱한다 (JSON 안의 같은 글자는 \" 로 escape 돼 있어 걸리지 않는다) · 표지가 통째로 안 맞게 바뀌면 transcripts.js noteMiss 가 알린다
-const MARKERS = ['"type":"assistant"', '"subtype":"local_command"', '"subtype":"compact_boundary"', '"subtype":"turn_duration"', '"subtype":"informational"'].map((s) => Buffer.from(s));
+// 'local-command-stdout>Set ' = 2.1.335 의 /model · /effort 결과 (user 줄 · 아래 classify)
+const MARKERS = ['"type":"assistant"', '"subtype":"local_command"', '"subtype":"compact_boundary"', '"subtype":"turn_duration"', '"subtype":"informational"', 'local-command-stdout>Set '].map((s) => Buffer.from(s));
 // 쉴 때 압축 뒤에 Claude Code 가 붙이는 알림 (2.1.332 · 쉬는 동안 · 자리 비운 사이 써 둔 요약) — 압축 줄 자체는 trigger auto 다 (FINDINGS 10.46)
 const IDLE_NOTES = ['Compacted while idle, before the prompt cache expired', 'Compacted using a summary written while you were away'];
 const IDLE_NOTE_GAP_MS = 60_000; // 압축 줄과 알림 줄 사이 (실제 0.3초)
@@ -80,6 +81,14 @@ function classify(j) {
     const cc = u.cache_creation || {};
     const ttl = num(cc.ephemeral_1h_input_tokens) > 0 ? '1h' : num(cc.ephemeral_5m_input_tokens) > 0 ? '5m' : null;
     return { k: 'a', t, model, effort: str(j.effort), ctx: ctx || null, tool, ttl };
+  }
+  // 2.1.335: /model · /effort 의 결과가 system 줄이 아니라 user 줄의 <local-command-stdout> 로 적힌다 (FINDINGS 10.69 · 「… and saved as your default for new sessions」)
+  if (j.type === 'user' && j.message && typeof j.message.content === 'string' && j.message.content.startsWith('<local-command-stdout>Set ')) {
+    const out = j.message.content.slice(0, 300);
+    const m = /^<local-command-stdout>Set model to `([^`]{1,40})`/.exec(out);
+    if (m) return { k: 'model', t, label: m[1] };
+    const e = /^<local-command-stdout>Set effort level to ([a-z]{2,8})\b/.exec(out);
+    return e ? { k: 'effort', t, level: e[1] } : null;
   }
   if (j.type === 'system') {
     if (j.subtype === 'local_command' && j.commandRun && typeof j.commandRun.command === 'string') {

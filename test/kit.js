@@ -35,7 +35,7 @@ function makeMonitor(
   { slots = [{ id: 'a', title: 'a', dir: 'a' }, { id: 'b', title: 'b', dir: 'b' }], config = {}, cfg: given = null, slotList = null, home = null, now: t0 = T_DEFAULT, realClock = false, state: st = {}, ppid = () => 1, fresh = false, ...over } = {},
 ) {
   const h = home || (given ? given.claudeHome : fakeHome(t));
-  const cfg = given || buildConfig({ workspace: 'C:\\w', claudeHome: h, dataDir: tmp(t, 'csm-kit-'), defaultSlots: slots, ...config });
+  const cfg = given || buildConfig({ workspace: 'C:\\w', claudeHome: h, dataDir: tmp(t, 'csm-kit-'), defaultSlots: slots, liveInput: false, ...config }); // 명령 넣기(SPEC 8.3)는 그 시험만 켠다 (test/live.test.js) — 나머지는 다시 띄우는 길을 본다
   let now = t0;
   const clock = realClock ? Date.now : () => now;
   const events = new EventLog(path.join(cfg.dataDir, 'events.jsonl'), { now: clock });

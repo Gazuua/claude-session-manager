@@ -139,8 +139,9 @@ test('데몬과 함께: 실행 → 끝나면 기다림 → Enter 다시 → q �
   assert.equal(path.basename(r[0].cwd), 's1');
   assert.deepEqual(r[0].argv.slice(0, 2), ['--session-id', r[0].argv[1]], '대화가 없는 폴더 → 새 ID 로 시작');
   assert.match(r[0].argv[1], /^[0-9a-f-]{36}$/);
-  assert.deepEqual(r[0].argv.slice(2), ['--name', 's1', '--model', 'fable'], '새 대화의 이름 = 슬롯 이름 (탭 제목)');
-  assert.deepEqual(r[0].env, { CLAUDECODE: null, CLAUDE_CODE_SESSION_ID: null, CLAUDE_CODE_CHILD_SESSION: null, CLAUDE_CODE_MESSAGING_TOKEN: null, CLAUDE_CODE_EFFORT_LEVEL: 'max' });
+  assert.deepEqual(r[0].argv.slice(2), ['--name', 's1', '--model', 'fable', '--settings', '{"enableWorkflows":true}'], '새 대화의 이름 = 슬롯 이름 (탭 제목)');
+  // effort 환경 변수도 넘기지 않는다 — 있으면 /effort 가 안 먹는다 (SPEC 8.3 · 그 값은 데몬이 --effort 로 · 이 시험의 데몬은 환경 변수가 없다)
+  assert.deepEqual(r[0].env, { CLAUDECODE: null, CLAUDE_CODE_SESSION_ID: null, CLAUDE_CODE_CHILD_SESSION: null, CLAUDE_CODE_MESSAGING_TOKEN: null, CLAUDE_CODE_EFFORT_LEVEL: null });
   const st = ctx.monitor.state.slots.s1;
   assert.equal(st.sessionId, r[0].argv[1], '새로 정한 ID 를 기억');
   assert.equal(st.launchedSpec.model, 'fable');
@@ -174,7 +175,8 @@ test('재시작 의도: claude 가 끝나면 같은 래퍼가 바로 다시 띄�
   fs.writeFileSync(path.join(ctx.go, '0'), ''); // 강제로 끝난 것처럼
   const r = await waitRuns(ctx, 2);
   assert.deepEqual(r[1].argv.slice(0, 6), ['--resume', first.argv[1], '--model', 'opus', '--effort', 'max']);
-  assert.match(r[1].argv[6], /^세션 매니저가 모델 전환\(Fable → Opus\) 때문에/);
+  assert.deepEqual(r[1].argv.slice(6, 8), ['--settings', '{"enableWorkflows":true}']);
+  assert.match(r[1].argv[8], /^세션 매니저가 모델 전환\(Fable → Opus\) 때문에/);
   assert.equal(ctx.monitor.state.slots.s1.restartIntent, undefined, '의도는 한 번 쓰면 지운다');
   await tab.waitFor(/세션 종료됨/);
   assert.equal(tab.count('세션 종료됨'), 1, '첫 종료에서는 기다리지 않고 바로 다시 띄웠다');
@@ -183,14 +185,14 @@ test('재시작 의도: claude 가 끝나면 같은 래퍼가 바로 다시 띄�
   assert.equal(await tab.exited, 0);
 });
 
-test('슬롯 effort 를 정하면 부모의 CLAUDE_CODE_EFFORT_LEVEL 대신 그 값이 넘어간다', { timeout: 60000 }, async (t) => {
+test('슬롯 effort 를 정하면 --effort 로 그 값 · 부모의 CLAUDE_CODE_EFFORT_LEVEL 은 넘기지 않는다 (/effort 가 먹게 · SPEC 8.3)', { timeout: 60000 }, async (t) => {
   const ctx = setup(t, { plan: 'exit:0' });
   ctx.monitor.slots = ctx.monitor.slots.map((s) => ({ ...s, effort: 'low' }));
   await ctx.ready;
   const tab = startTab(ctx);
   const [r] = await waitRuns(ctx, 1);
-  assert.equal(r.env.CLAUDE_CODE_EFFORT_LEVEL, 'low');
-  assert.deepEqual(r.argv.slice(-2), ['--effort', 'low']);
+  assert.equal(r.env.CLAUDE_CODE_EFFORT_LEVEL, null);
+  assert.deepEqual(r.argv.slice(-4), ['--effort', 'low', '--settings', '{"enableWorkflows":true}']);
   await tab.waitFor(/세션 종료됨/);
   tab.child.stdin.write('q\n');
   assert.equal(await tab.exited, 0);
@@ -345,7 +347,8 @@ test('셸 탭 · 데몬 없음: 혼자 띄우되 남은 의도는 보지 않는�
     assert.equal(await tab.exited, 0, '탭을 닫지 않는다 (남은 종료 의도를 보지 않는다)');
     assert.match(tab.out(), /^세션 매니저 · s1 · 데몬 없음 · 혼자 띄움\r?\n$/);
     assert.equal(runs(ctx).length, i);
-    assert.deepEqual(runs(ctx)[i - 1].argv, ['--resume', sid, '--model', 'fable'], '이어서 진행 메시지를 다시 넣지 않는다');
+    // 데몬이 없으면 래퍼가 정한다 — 부모의 effort 환경 변수(max)를 --effort 로 (claude 에는 환경 변수로 넘기지 않는다)
+    assert.deepEqual(runs(ctx)[i - 1].argv, ['--resume', sid, '--model', 'fable', '--effort', 'max', '--settings', '{"enableWorkflows":true}'], '이어서 진행 메시지를 다시 넣지 않는다');
   }
 });
 
@@ -489,7 +492,7 @@ async function realShellTab(ctx, { closed, plain }) {
   // 1. 탭이 열리면 claude 가 한 번 뜬다 → 끝나면(exit:0) 띄우는 프로그램도 끝나고 셸은 평소 프롬프트로 남는다
   const [first] = await waitRuns(ctx, 1, 60000);
   assert.equal(path.basename(first.cwd), 's1');
-  assert.deepEqual(first.argv.slice(2), ['--name', 's1', '--model', 'fable']);
+  assert.deepEqual(first.argv.slice(2), ['--name', 's1', '--model', 'fable', '--settings', '{"enableWorkflows":true}']);
   await atPrompt();
   const shellPid = st().shellPid;
   assert.ok(pidExists(shellPid), '셸은 살아 있다');

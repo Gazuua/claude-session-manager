@@ -64,7 +64,8 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `claude/transcript-lines.js` | 기록 한 줄 → 작은 기록 → 요약 · 한도 판정 (값만 · **기록 형식이 바뀌면 고칠 곳**) |
 | `claude/transcripts.js` | 기록(jsonl) 따라 읽기: 처음엔 끝에서 거꾸로 · 그다음엔 새 줄만 (대화 내용은 안 읽음) · 버전마다 형식 점검 수 (표지가 맞는 줄 없이 표지 없는 대화 줄이 2000줄 넘게 이어지면 못 읽은 응답 줄로 센다) · 오늘 한 일 처음 세기 |
 | `claude/models.js` | 모델 이름표 (`FAMILY_LABEL` · 화면 이름 · 계열) |
-| `claude/launchspec.js` | 실행 사양(모델 · effort · 자동 압축 · Ultracode) → claude 인자 (`--settings` 하나로) · 로그 글자 |
+| `claude/launchspec.js` | 실행 사양(모델 · effort · 자동 압축 · Ultracode) → claude 인자 (`--settings` 하나로 · effort 는 `--effort` 로만) · 로그 글자 |
+| `claude/local-settings.js` | 세션 폴더의 `.claude/settings.local.json` — 자동 압축 · 쉴 때 압축 (Claude Code 가 바로 다시 읽어 떠 있는 동안 바뀐다 · 데몬이 다루는 키만) |
 | `claude/launchplan.js` | 래퍼가 무엇을 실행할지 (이어서 · 새 대화 · 첫 입력) |
 | `claude/probe.js` | Fable 이 풀렸는지 확인 (`claude -p` · `data/probe/`) |
 | `claude/releases.js` | 최신 버전 확인 · `claude update` |
@@ -94,7 +95,8 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/pace.js` | 점검 당기기: 지금 한 번 더 (사용자 동작 · 래퍼의 알림 · 세션 목록이 바뀜 — 몰려 와도 한 번 · 돌고 있는 점검이 끝난 뒤에) · 조금 뒤에 (재시작기가 기다리는 때) |
 | `engine/records.js` | 슬롯 세션 기록 따라가기 · Fable 한도 감지 · 처음 뜰 때 모드 판단 · API 오류 → 장애 묶기 · 형식 점검 경고 · 오늘 한 일(작업 중 시간 · 압축 수) |
 | `engine/mode.js` | 자동 전환(한도 → Opus · 초기화 → Fable) · 수동 전환 · probe |
-| `engine/restarter.js` | 재시작 대기열 (쉴 때 · 지금 · 실행할 수 있는 것은 한꺼번에 · 횟수 제한은 자동 전환만) · 켜기(꺼진 세션 띄우기 — 새 탭 · 그 탭에서) |
+| `engine/restarter.js` | 재시작 대기열 (쉴 때 · 지금 · 실행할 수 있는 것은 한꺼번에 · 횟수 제한은 자동 전환만) · 켜기(꺼진 세션 띄우기 — 새 탭 · 그 탭에서) · 재시작 전 압축 |
+| `engine/live.js` | 떠 있는 세션에 명령 넣기 (SPEC 8.3) — 압축 `/compact` · 적용 `/model` · `/effort` · 폴더 설정 파일 (다시 띄우지 않아 캐시가 식지 않는다) |
 | `engine/wrappers.js` | `bin/tab.js` 와 주고받기 (plan · report · 래퍼 · 셸 등록 · 손으로 띄운 claude 받아들이기) |
 | `engine/nudge.js` | 셸 탭 깨우기: 평소 프롬프트에 있는 탭에 재시작 · 종료 의도를 키(F24)로 전한다 · 여러 탭은 한꺼번에 (셸 확인 한 번 · 프로세스 표 한 번 · 키 함께 — 「명령 뒤 5초 안에」) |
 | `engine/slot-actions.js` | 슬롯 설정 · 재시작 · 압축 · 빼기 · 추가 · 새 폴더 · 묶음 · 순서 · 빠진 세션 띄우기 |

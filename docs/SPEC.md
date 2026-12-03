@@ -1,12 +1,12 @@
 # claude_session_manager 상세 기획사양
 
-- 버전: v0.72 (초안)
+- 버전: v0.73 (초안)
 - 작성: 2026-11-12, workspace 총괄 세션 · v0.4부터 구현 세션
 - 상태: 구현 세션이 검증하면서 고쳐 나가는 문서다. 근거 데이터는 `FINDINGS.md`에 있다.
 - 변경 이력: [`SPEC-HISTORY.md`](SPEC-HISTORY.md) — v0.1 부터 모두. 최근 셋:
+  - v0.73 (2026-12-03): 떠 있는 세션에 명령 넣기 (8.3) — 압축 · 모델 · effort · Ultracode · 자동 압축을 다시 띄우지 않고 · 재시작 · 끄기 전 압축 · effort 는 `--effort` 로만 (6.2)
   - v0.72 (2026-12-02): 폰에서 당겨서 새로 읽기 (14.5) · 리뷰의 남은 제안 — PC 덜 넓은 창에서도 상세는 표 옆 열 (14.3) · 꺼 두기 · 셸 종료 아이콘 (14.2) · 보내기가 바로 실패해도 `응답 없음` (14.5 · 14.8) · `caps.windows` (14.6) · 자원 읽기의 프로세스 표 (14.15)
   - v0.71 (2026-12-02): 전체 리뷰에서 고친 동작을 사양에 맞춤 — 꺼 둔 세션은 적용 대기 아님 · 적용 대기 중 압축 · 한도 풀림 · 셸 탭 깨우기 · 확인 창 · 폰 줄 · 보안 · 설정 검사 · 기동 순서 (6 ~ 18)
-  - v0.70 (2026-12-02): 세션마다 Ultracode (6.7)
 
 ## 1. 배경
 
@@ -167,15 +167,17 @@
 ### 6.2 effort 정책
 - `auto`: `config.effortDefaults`에서 목표 모델의 값을 쓴다. 기본값은 `opus: "max"`, 나머지는 `null`(옵션을 넘기지 않아 모델 기본값을 따름)이다.
   - 이 PC에는 사용자 환경 변수 `CLAUDE_CODE_EFFORT_LEVEL=max`가 있어서, 옵션을 넘기지 않으면 실제로는 모든 모델이 max다 (FINDINGS 10.11). 래퍼는 이 변수를 그대로 넘긴다
-  - **이 환경 변수가 `--effort` 옵션보다 앞선다** (FINDINGS 10.12). 그래서 effort가 정해진 슬롯(자동 + Opus = max 포함)은 래퍼가 그 claude에게만 `CLAUDE_CODE_EFFORT_LEVEL`을 같은 값으로 넘긴다 (옵션도 같이 넘긴다). 사용자의 영구 설정은 바꾸지 않는다
+  - **이 환경 변수가 `--effort` 옵션보다 앞서고, 떠 있는 세션의 `/effort`도 막는다** (FINDINGS 10.12 · 10.69 — `Not applied: CLAUDE_CODE_EFFORT_LEVEL=… overrides effort this session`). 그래서 래퍼는 claude 에 이 환경 변수를 넘기지 않고 effort 를 `--effort`로만 넘긴다 (2026-12-03 — 전에는 정한 값을 이 변수로 넘겨서 탭에서 친 `/effort`가 먹지 않았다). 정한 값이 없으면 사용자 환경 변수의 값을 `--effort`로 (이 PC 는 max — 전과 같은 effort). 사용자의 영구 설정은 바꾸지 않는다
 - 고정 값(`low`~`max`): 어떤 모델이든 그 값을 넘긴다.
 - 모델마다 지원하는 effort 단계가 다를 수 있다 (확인 필요). 지원하지 않는 조합은 화면에서 고를 수 없게 막고, 서버에서도 거부한다.
 - 참고: settings.json에는 `max`를 저장할 수 없다 (FINDINGS 5절). 그래서 effort는 항상 실행 옵션으로 넘긴다.
 
 ### 6.3 자동 압축
-- `enabled: false` → 그 세션에서만 자동 압축을 끈다. 후보 방법은 `--settings '{"autoCompactEnabled":false}'`다 (세션 단위로 덮어써지는지 확인 필요).
-- `window` → `--autocompact <값>`. help 문구는 "auto, or 100k–1M tokens"다. `200k` 같은 표기가 받아지는지 숫자만 받는지 확인한다.
-- `auto` + 켜짐이면 옵션을 넘기지 않는다 (전역 설정을 따름).
+- 세션 폴더의 `.claude/settings.local.json`에 둔다 (2026-12-03 · `claude/local-settings.js` — Claude Code 가 이 파일이 바뀌면 떠 있는 세션에도 바로 다시 읽는다 · FINDINGS 10.69). 실행 옵션(`--settings` · `--autocompact`)은 이 파일보다 앞서서, 옵션으로 띄우면 떠 있는 동안 못 바꾼다 — 그래서 띄울 때도 이 파일로만 준다 (래퍼가 띄우기 직전에 쓴다)
+  - `enabled: false` → `"autoCompactEnabled": false`
+  - `window` → `"env": {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000"}` (설정 키 `autoCompactWindow`는 숫자를 줘도 100만으로 보였다 · 환경 변수는 바로 먹었다)
+  - 데몬이 다루는 키만 고치고 나머지(권한 설정 등)는 그대로 둔다 · 기본값(켜짐 · auto · 20만부터)이면 키를 지운다 · 고칠 것이 없으면 파일을 만들지 않는다 · 파일이 JSON 이 아니면 건드리지 않는다
+  - 그전(~12-02)에는 `--settings {"autoCompactEnabled":false}` · `--autocompact <값>`으로 넘겼다
 
 ### 6.4 실행 사양 계산
 슬롯 하나의 실행 사양은 아래 순서로 만든다.
@@ -210,7 +212,7 @@
 ### 6.6 쉴 때 압축 (사용자 승인 2026-11-28)
 Claude Code(2.1.332)에 이미 있는 기능을 세션마다 고른다 — 데몬이 따로 압축하지 않는다 (FINDINGS 10.44).
 - Claude Code 의 `idleCompaction`: 기본 켜짐. 자동 압축이 켜져 있고 프롬프트 캐시가 1시간이고 문맥이 20만 토큰 이상이면, 쉬는 동안 캐시가 끝나기 전에(마지막 요청 뒤 54분 · 1시간의 0.9) 압축한다. 기록의 압축 줄은 보통 압축과 같은 `trigger: auto`이고, 바로 뒤에 Claude Code 알림 줄(`system` · `informational`)이 붙는다: `Compacted while idle, before the prompt cache expired …` · 자리 비운 사이 써 둔 요약으로 하면 `Compacted using a summary written while you were away …` (2.1.332 · FINDINGS 10.46)
-- 슬롯 설정 `autocompact.idle`: `on` = 20만부터 (Claude Code 기본 · 아무것도 안 넘김) · `100k` = 10만부터 (그 claude 에게만 환경 변수 `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=100000` — 10만 아래는 Claude Code 가 10만으로 올린다) · `off` = 끔 (그 세션에만 `--settings {"idleCompaction":false}`). `~/.claude/settings.json`은 건드리지 않는다
+- 슬롯 설정 `autocompact.idle`: `on` = 20만부터 (Claude Code 기본 · 아무것도 안 넘김) · `100k` = 10만부터 (`CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=100000` — 10만 아래는 Claude Code 가 10만으로 올린다) · `off` = 끔 (`"idleCompaction": false`). 둘 다 세션 폴더의 설정 파일로 (6.3 · 2026-12-03 — 전에는 환경 변수 · `--settings`). `~/.claude/settings.json`은 건드리지 않는다
 - 자동 압축이 꺼져 있으면 쉴 때 압축도 없다 — 화면의 칸을 숨긴다
 - 바꾸면 적용 대기 (6.5) · 이 기능 전에 띄운 세션의 사양(값 없음)은 `on`과 같다고 본다 (배포만으로 다시 뜨지 않는다)
 - 일어나면 로그 `쉴 때 압축 · 슬롯 · 320k → 41k` (재시작 종류 · 숫자만): 알림 줄이 정해 둔 문구로 시작하고 1분 안에 앞선 `auto` 압축이 있으면 그 압축의 숫자로. 압축 줄이 `idle` · `precompute`로 적히면(코드에는 있는 값) 그것으로도 · 두 번 적지 않는다
@@ -224,8 +226,9 @@ Claude Code(2.1.334)에 이미 있는 모드를 세션마다 켠다 — 데몬�
 - Claude Code 의 Ultracode: 켜진 세션의 모델은 실질적인 일마다 워크플로(에이전트 여럿 · 병렬 · 서로 검증)를 짜서 돌린다. 「토큰 비용은 제약이 아니다」가 그 지시라 사용량이 훨씬 빨리 찬다. 대화 · 아주 작은 일은 혼자 한다
   - Claude Code 에서 켜는 길: 설정 키 `ultracode` (`--settings` 로도) · `/effort ultracode` · `claude --effort ultracode`. effort 와는 따로다 (「Effort stays …」) — 슬롯의 effort 는 그대로 둔다
   - 동적 워크플로(`/config` 의 Dynamic workflows · 설정 키 `enableWorkflows`)가 켜져 있어야 돈다. 조직 정책이 막으면(`disableWorkflows`) 켜지지 않는다
-- 슬롯 설정 `ultracode` (true · false · 없으면 꺼짐): 켜면 그 세션에만 `--settings {"ultracode":true,"enableWorkflows":true}` — 동적 워크플로가 꺼진 PC 에서도 그 세션만 켠다. `~/.claude/settings.json` 은 건드리지 않는다
-  - `--settings` 는 하나로 합친다 (자동 압축 끔 · 쉴 때 압축 끔과 같이: `{"idleCompaction":false,"ultracode":true,"enableWorkflows":true}`)
+- 슬롯 설정 `ultracode` (true · false · 없으면 꺼짐): 켜면 그 세션에만 `--settings {"enableWorkflows":true,"ultracode":true}`. `~/.claude/settings.json` 은 건드리지 않는다
+  - 동적 워크플로(`enableWorkflows`)는 꺼진 세션도 늘 켜서 띄운다 (2026-12-03) — 떠 있는 세션에 `/effort ultracode`를 넣으려면 켜져 있어야 한다 (8.3). 켜 두기만으로는 동작이 바뀌지 않는다
+  - 떠 있는 동안 켜고 끄기: `/effort ultracode` · `/effort ultracode off` (그 세션에만 · 8.3)
 - 바꾸면 적용 대기 (6.5 · 쉴 때 · 지금) · 이 기능 전에 띄운 세션의 사양(값 없음)은 꺼짐과 같다고 본다 (배포만으로 다시 뜨지 않는다) · 탭에서 `/effort` 로 바꾼 것은 보지 않는다
 - 화면
   - 세션 설정 · 폴더 추가 창: `Ultracode` 스위치 · 전체 설정 창: `그대로 · 켬 · 끔`
@@ -386,7 +389,7 @@ Fable을 다시 쓸 수 있게 되면(자동 복귀의 probe 성공 또는 수�
 세션의 대화 문맥을 바로 요약해 줄인다. 되돌릴 수 없으므로 확인 창을 거친다 (14.4).
 
 - 위치: 세션 `⋯` (PC는 펼침, 폰은 아래 시트)의 `지금 압축`
-- 방법: 그 슬롯을 제자리 재시작하면서 첫 입력으로 `/compact`를 넣는다
+- 방법: 떠 있는 세션이면 그 탭에 `/compact`를 친다 (8.3 · 2026-12-03 — 캐시가 따뜻할 때 압축한다). 아래는 그 방식 전에 띄운 세션 · 꺼져 있는 세션 · `liveInput`을 끈 때: 그 슬롯을 제자리 재시작하면서 첫 입력으로 `/compact`를 넣는다
   - `claude --resume <sessionId> <실행 사양 옵션> "/compact"`
   - 첫 입력이 슬래시 명령으로 실행된다 (FINDINGS 10.12 · 2026-11-12 확인). 설정 `compactEnabled`가 켜져 있을 때만 화면에 보인다
   - 압축할 때는 이어서 진행 메시지를 보내지 않는다. 압축이 끝나면 세션은 그대로 대기한다
@@ -437,6 +440,31 @@ Fable을 다시 쓸 수 있게 되면(자동 복귀의 probe 성공 또는 수�
 - 수동 `Fable 복귀` 확인 창에 먼저 압축할 세션 수를 보여 준다 (`먼저 압축 n개`)
 - 토큰: 전체 문맥을 한 번 읽는 일은 바뀌기 전 모델(Opus)이 하고, Fable은 요약된 문맥에서 시작한다. 압축은 요약이라 세부 문맥이 줄어든다 (되돌릴 수 없다)
 - 시간: 슬롯마다 압축 1.5 ~ 3분 + 쉬는 시간 45초가 더 든다. 8개 전체가 Fable로 넘어가는 데 2분 → 10분쯤
+
+### 8.3 떠 있는 세션에 명령 넣기 (사용자 요청 2026-12-03 · `engine/live.js`)
+사용자: 「콜드부팅시 캐시가 식어서 비용이 큼. 세션 종료 전 전체 압축을 돌려야 토큰이 적게 든다. 떠있는 세션 그대로 냅둔 채 명령을 입력하도록 변경, effort 셋팅 오버라이드 못하게 돼있는거 되도록 변경 필요」.
+claude 를 끄고 다시 띄우면 프롬프트 캐시가 식어 다음 요청이 문맥 전체를 비싸게 다시 읽는다 — 다시 띄운 뒤 `/compact`를 넣던 압축도 그랬다. 그래서 **바꿀 수 있는 것은 떠 있는 세션의 탭에 명령을 친다** (작업 명령과 같은 콘솔 입력 · 18.1).
+
+| 일 | 탭에 넣는 것 |
+|---|---|
+| 지금 압축 · 전체 압축 · 전환 전 압축 | `/compact` |
+| 모델 | `/model <별칭>` → 2.5초 뒤 Enter (캐시가 따뜻하고 계열이 바뀌면 Claude Code 가 확인 창을 띄운다 · 안 뜨면 빈 Enter 라 아무 일 없다) |
+| effort | `/effort <단계>` · 정하지 않음(모델 기본)이면 `/effort auto` — 모델을 바꿨으면 늘 다시 친다 |
+| Ultracode | `/effort ultracode` · `/effort ultracode off` (그 세션에만 · effort 를 쳤고 켜져 있으면 다시) |
+| 자동 압축 · 기준 · 쉴 때 압축 | 치지 않고 세션 폴더의 설정 파일을 고친다 (6.3) |
+
+- 대상: `liveInput`(기본 켜짐)이고 · 관리 탭에 떠 있고 · **이 방식으로 띄운 세션**(`launchedSpec.live` — effort 를 환경 변수 없이 · 자동 압축을 설정 파일로 · 동적 워크플로를 켜고). 그전에 띄운 세션 · 손으로 띄운 세션은 전처럼 다시 띄워 바꾸고, 그때부터 이 방식이 된다 (배포만으로 다시 뜨지 않는다)
+- 다시 띄우는 것으로 남는 것: `재시작` · 전체 재시작 · Claude Code 업데이트 재시작(다시 띄우는 것이 목적) · 켜기 · 다시 시도
+- 언제: 재시작과 같다 (8 — 쉴 때 45초 · 지금). 일하는 중에 `지금`이면 먼저 Esc (작업 즉시 중단과 같다)
+- 이어서 진행 메시지 (9): 정해 둔 것(Fable 한도 풀림 · Fable 복귀)은 그대로 · 설정을 따르는 것은 끊긴 일이 있을 때만 (한도로 멈춤 · 지금 끊음) — 세션을 끄지 않으니 끊긴 일이 없으면 보내지 않는다 (보내면 새 모델이 문맥 전체를 바로 읽는다)
+- 넣은 뒤: 띄운 사양을 목표로 바꾼다 (적용 대기가 풀린다) · 넣은 뒤 20초 안에 기록에 적힌 `/model` · `/effort`는 `탭에서 바꿈`이 아니다 · 응답 전에는 바꾼 모델로 보여 준다 · Fable 한도로 멈춘 세션을 다른 모델로 바꿨으면 더는 멈춘 것으로 보지 않는다
+- 로그: 압축 `압축 · 슬롯 / 문맥 410k` · 적용 `적용 · 슬롯 / Opus · max · 이어서 진행 · 이유` · 못 넣으면 `… 보류 · 까닭` (누른 일은 3초 간격으로 3번 더) · `… 실패`
+- 전환 전 압축(8.2)은 그대로 두 단계다 — ① 지금 모델로 `/compact` → 흔적 → ② `/model` … (다시 띄우지 않는다)
+- **재시작 · 끄기 전 압축** (사용자: 「세션 종료 전 전체 압축」): `재시작` · 전체 재시작 · 업데이트 재시작 · 끄기 · 전체 끄기 때 문맥이 `preSwitchCompact.minTokens`(20만) 이상이고 쉬는 중이면 먼저 `/compact` → 흔적(또는 할 것 없음 · 실패 · 취소 · 기한 5분) 뒤에 끈다 — 다시 뜬 claude 가 작은 문맥에서 시작한다. 로그 `재시작 전 압축` · `끄기 전 압축`
+  - 끄기는 꺼 둠을 바로 적는다 (그사이 아무것도 띄우지 않게) · 압축 중에 `켜기`를 누르면 끄기를 거둔다
+  - 하지 않는 때: 일하는 중 · 답 대기 · 이미 압축함 · 압축 중 · 지금 모델로 압축할 수 없음(걸린 한도 · 막힌 Fable) · 전환 전 압축이 꺼짐 · `liveInput` 꺼짐. 이 방식 전에 띄운 세션에도 한다 (`/compact`는 어느 세션에도 먹는다)
+- Claude Code 가 `/model` · `/effort`로 고른 값을 기본값(`~/.claude/settings.json`)에도 저장한다 (「… saved as your default for new sessions」 · FINDINGS 10.69). 데몬이 띄우는 세션은 늘 `--model` · `--effort`를 넘겨 영향이 없고, 손으로 띄운 claude 가 마지막에 고른 모델로 뜬다
+- 끄려면 설정 `liveInput: false` — 전처럼 다시 띄워서 바꾼다
 
 ## 9. 이어서 진행 메시지
 - 데몬이 세션을 재시작할 때 보낸다.
@@ -525,7 +553,8 @@ Fable을 다시 쓸 수 있게 되면(자동 복귀의 probe 성공 또는 수�
   - 셸 탭에서는 막 떴을 때도 한 번 정리한다 (손으로 띄운 claude를 데몬이 끈 뒤일 수 있다 — 그때는 정리해 줄 래퍼가 없었다)
 - claude는 config `claudePath`의 절대경로로 실행한다. 폴더는 슬롯 폴더다 (셸 탭에서 사용자가 다른 폴더로 옮겨 가 있어도)
   - `claudePath`가 스크립트(`.cmd` · `.bat` · `.ps1`)면 띄우지 않고 탭에 까닭을 남긴다 (셸 없이는 못 띄운다 · 설정 검사에서도 막힌다 · 16 · 2026-12-02)
-- claude에 넘기는 환경 변수에서 세션 전용 변수(`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_CHILD_SESSION`, 메시지 소켓 · 토큰 등)를 뺀다. 사용자가 정한 것(`CLAUDE_CODE_EFFORT_LEVEL` 등)은 남긴다 (FINDINGS 10.11). 셸 탭에서는 그 탭의 셸에서 사용자가 정한 환경 변수도 그대로 넘어간다
+- claude에 넘기는 환경 변수에서 세션 전용 변수(`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_CHILD_SESSION`, 메시지 소켓 · 토큰 등)를 뺀다. 사용자가 정한 것은 남긴다 (FINDINGS 10.11) — `CLAUDE_CODE_EFFORT_LEVEL`만 뺀다 (있으면 `/effort`가 안 먹는다 · 그 값은 계획이 `--effort`로 넘긴다 · 6.2 · 2026-12-03). 셸 탭에서는 그 탭의 셸에서 사용자가 정한 환경 변수도 그대로 넘어간다
+- 띄우기 직전에 계획의 자동 압축 설정을 세션 폴더의 `.claude/settings.local.json`에 쓴다 (6.3). 못 쓰면 탭에 한 줄 남기고 그대로 띄운다
 - **PATH는 claude를 띄울 때마다 최신으로 넘긴다** (`src/win/env-path.js` · FINDINGS 10.28). 탭의 첫 프로세스는 뜰 때 받은 환경 변수를 계속 쥐고 있어서, 그 뒤에 설치한 도구(PowerShell 7 등)가 제자리 재시작한 claude에 보이지 않았다. 레지스트리의 시스템 · 사용자 PATH를 다시 읽어 앞에 두고, 갖고 있던 항목은 뒤에 남긴다. 못 읽으면 그대로 둔다. 래퍼 탭에서 래퍼 코드 자체가 바뀐 경우에는 탭을 다시 만들어야 한다 (11.1 · 셸 탭의 래퍼는 띄울 때마다 새로 뜨므로 고친 코드가 바로 쓰인다 — `bin/tab.ps1`을 고쳤을 때만 다시 만든다)
 - 데몬이 없을 때는 `state.json` · `slots.json`을 **읽기만** 한다 (고치거나 옮기지 않음). 재시작 의도를 지울 수 없으므로 한 번 쓴 의도는 기억해 두고 다시 쓰지 않는다 (재시작 고리 방지). 셸 탭의 래퍼는 `claude`를 칠 때마다 새로 뜨므로, 자기가 뜨기 전에 남겨진 의도는 보지 않는다 (칠 때마다 이어서 진행 메시지 · `/compact`가 다시 들어가거나 탭이 닫히지 않게)
 - 끝낼 때는 `process.exit`을 직접 부른다 (Windows에서는 한 번 읽은 stdin이 프로세스를 붙잡아 탭이 닫히지 않는다)
@@ -1250,7 +1279,8 @@ config 예시:
   - `wtPath`: 기본 `wt.exe`
   - `tabHost`: 탭의 첫 프로세스 (10절). `shell`(기본 · 보통 PowerShell 7 안에서 claude) · `wrapper`(래퍼가 첫 프로세스). 새로 띄우는 탭부터 적용된다
   - `tabShell`: 셸 탭의 PowerShell 7(`pwsh.exe`) 절대경로. `null`(기본)이면 설치 자리(`%ProgramFiles%\PowerShell\7`)에서 찾고, 없으면 래퍼 탭으로 띄운다
-  - `preSwitchCompact`: 전환 전 압축 (8.2). `{ "enabled": true, "minTokens": 200000, "timeoutSec": 600 }`가 기본값이다. 일부만 적으면 나머지는 기본값. `compactEnabled`가 꺼져 있으면 하지 않는다
+  - `liveInput`: 떠 있는 세션에 명령 넣기 (8.3). 기본 `true` · `false`면 전처럼 다시 띄워서 바꾼다
+  - `preSwitchCompact`: 전환 전 압축 (8.2) · 재시작 · 끄기 전 압축의 기준도 (8.3). `{ "enabled": true, "minTokens": 200000, "timeoutSec": 600 }`가 기본값이다. 일부만 적으면 나머지는 기본값. `compactEnabled`가 꺼져 있으면 하지 않는다
   - `extraClaudeArgs`: claude를 띄울 때 끝에 붙이는 옵션. **개발 설정 전용**(샌드박스 세션을 `--permission-mode plan`으로). 운영은 비워 둔다
   - `claudePrefixArgs`: `claudePath` 바로 뒤에 넣는 인자 (4개까지). **시험 전용** (`claudePath` = node · 가짜 claude 스크립트). 운영은 비워 둔다
   - `allowLocalUi`: 신원 헤더 없는 127.0.0.1 요청도 받는다. **개발 전용**이고, `dryRun`이거나 `extraClaudeArgs`가 plan 모드로만 띄울 때만 켤 수 있다 (15절) — 마지막 `--permission-mode`가 `plan`(`--permission-mode=plan`도) · `--dangerously…` 없음 · 한 칸에 띄어쓰기 없음 (2026-12-02 · 전에는 이어 붙인 글자에 `--permission-mode plan`이 있는지만 봐서 `planx` · 뒤에 붙은 다른 모드 · 권한 건너뛰기를 놓쳤다)

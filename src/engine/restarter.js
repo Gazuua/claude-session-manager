@@ -15,6 +15,8 @@ const { verifyTarget } = require('../win/kill.js');
 const { kTok } = require('../lib/format.js');
 const { resumeOnRestart, fableLimited, slotState } = require('./state.js');
 const { limitOver, acctOf } = require('../lib/limits.js');
+const { computeSpec } = require('../claude/launchspec.js');
+const { livePlan, runLive, COMPACT_WATCH_MS } = require('./live.js');
 
 const RELAUNCH_WAIT_MS = 120_000; // 다시 뜨기를 기다리는 시간 (SPEC 8 절차 5)
 const START_WAIT_MS = 60_000; // 켜기를 누른 뒤 「켜는 중」으로 보는 시간 — 그동안 또 누른 것은 받지 않는다 (탭이 둘이 되지 않게)
@@ -22,7 +24,7 @@ const HOLD_RETRIES = 3; // 사용자가 누른 일이 끌 대상 확인에서 �
 const HOLD_RETRY_MS = 3000; // 그 간격 (점검 주기를 기다리지 않는다)
 
 class Restarter {
-  /** monitor: 감시 — cfg · state · slots · events · now · save · launch · launchedAt(띄운 때 · monitor.js) · wake
+  /** monitor: 감시 — cfg · state · slots · events · now · save · launch · launchedAt(띄운 때 · monitor.js) · wake · live(명령 넣기) · power(끄기 전 압축 뒤 끄기)
    *  kill · query · readSession: 감시가 받은 바깥 함수 (끄기 · 프로세스 조회 · 세션 파일 — 기본값이 없다: 시험은 가짜를 넘긴다) */
   constructor({ monitor, kill, query, readSession, now = () => monitor.now() }) {
     this.m = monitor;
@@ -101,7 +103,15 @@ class Restarter {
     // 기다리는 전환 전 압축은 점검마다 다시 본다 — 넣은 뒤에 문맥이 줄었으면(그사이 손으로 압축) 거둔다 → 아래에서 바로 전환을 넣는다
     //   (넣을 때의 문맥으로 정한 것을 쉴 때까지 들고 있다가 또 압축했다 · FINDINGS 10.59) · 다시 시도는 그대로 둔다 (꺼져 있어 문맥을 볼 수 없다)
     this.queue = this.queue.filter((j) => !j.pre || j.retry || this.wantsPreCompact(snap.slots.find((x) => x.id === j.slot) || {}, t));
+    // 끄기 전 압축 (SPEC 8.3 · 12.4): 압축이 끝났으면(흔적 · 할 것 없음 · 실패 · 취소 · 기한 — 어느 것이든 compactWatch 가 지워진다) 이제 끈다
     for (const v of snap.slots) {
+      const known = this.m.state.slots[v.id];
+      if (!known || !known.offAfterCompact || known.compactWatch) continue;
+      delete known.offAfterCompact;
+      if (this.m.power) await this.m.power.off(v.id, { afterCompact: true });
+    }
+    for (const v of snap.slots) {
+      if (this.m.state.slots[v.id] && this.m.state.slots[v.id].offAfterCompact) continue; // 끄기 전 압축 중 — 적용 대기를 넣지 않는다
       // 전환 전 압축 기록은 그 전환이 끝났거나(목표 모델로 뜸) 거둬졌을 때(목표가 떠 있는 모델로 돌아감) 지운다 — 띄운 사양으로 본다 (적용 대기 표시는 한 점검쯤 흔들릴 수 있다)
       const known = this.m.state.slots[v.id]; // 여기서는 만들지 않는다 (상태가 괜히 바뀌어 저장되지 않게)
       if (known && known.preCompact && v.launched && v.launched.model === v.target.model) delete known.preCompact;
@@ -242,6 +252,7 @@ class Restarter {
    *  켜기(start)는 pumpStarts 만 한다 — 여기서 집으면 탭이 없는 슬롯은 「재시작 보류 · 탭 없음」으로 사라진다 (코드 리뷰 2026-11-26) */
   runnable(j, snap, t) {
     if (j.start || this.inflight.has(j.slot)) return false;
+    if (j.afterCompact && this.m.state.slots[j.slot] && this.m.state.slots[j.slot].compactWatch) return false; // 재시작 전 압축이 끝나기를 (SPEC 8.3)
     const v = snap.slots.find((x) => x.id === j.slot);
     return !!v && (j.when === 'now' || this.idleEnough(v, t) || !v.running);
   }
@@ -294,6 +305,33 @@ class Restarter {
     if (typeof this.m.wake === 'function') this.m.wake(ms);
   }
 
+  /** 다시 띄우지 않고 명령을 넣을 일인가 (SPEC 8.3) → 넣을 것 | null (다시 띄운다)
+   *  명령을 넣을 수 있게 띄운 세션(launchedSpec.live — 이 방식 전에 띄운 세션 · 손으로 띄운 세션은 한 번 다시 떠야 된다)이 관리 탭에 떠 있을 때
+   *  - 압축(지금 압축 · 전체 압축 · 전환 전 압축) → /compact · 적용 대기(설정 · 모드 · Fable 풀림) → /model · /effort · 폴더 설정 파일 (live.js livePlan)
+   *  - 아닌 것: 켜기 · 재시작 단추 · 업데이트 재시작(restart — 다시 띄우는 것이 목적) · 다시 시도 · 꺼져 있는 세션 */
+  liveOf(job, v, st, slot) {
+    if (!this.cfg.liveInput || job.start || job.restart || job.retry || !v.running || !v.wrapper || !this.m.live || !st.launchedSpec || !st.launchedSpec.live) return null;
+    if (job.firstInput === 'compact') return { compact: true };
+    const to = computeSpec(slot, this.m.state.mode, this.cfg);
+    const plan = livePlan(st.launchedSpec, to);
+    return plan ? { to, ...plan } : null;
+  }
+
+  /** 다시 띄우기 · 끄기 전에 먼저 압축할 것인가 (SPEC 8.3 · 사용자 요청 2026-12-03 「세션 종료 전 압축」): 관리 탭에 떠 있고 · 쉬는 중이고 · 문맥이 크고 · 지금 모델로 압축할 수 있다
+   *  설정은 전환 전 압축과 같다 (preSwitchCompact.enabled · minTokens) · 일하는 중(지금 끊기)이면 하지 않는다 · 이미 압축한 세션도 */
+  compactFirst(v, t = this.now()) {
+    const pc = this.cfg.preSwitchCompact;
+    if (!pc || !pc.enabled || !this.cfg.compactEnabled || !this.cfg.liveInput || !this.m.live) return false;
+    if (!v || !v.running || !v.wrapper || v.busy || v.status === 'ask' || v.compacted || v.compacting) return false;
+    if (this.held(v, t) || (v.launched && v.launched.model === 'fable' && fableLimited(this.m.state, t))) return false;
+    return !!(v.actual && v.actual.ctx >= pc.minTokens);
+  }
+
+  /** 떠 있는 세션에 넣는다 (SPEC 8.3 · live.js runLive) */
+  runLive(job, v, slot, st, t, plan, opts) {
+    return runLive(this, job, v, slot, st, t, plan, opts);
+  }
+
   async runJob(job, snap) {
     const { cfg } = this;
     const ev = this.m.events;
@@ -325,6 +363,11 @@ class Restarter {
     if (job.asPre && !this.beforeModelOk(v, t)) Object.assign(job, { asPre: false, keepSpec: false });
     const label = job.pre ? '전환 전 압축' : job.start ? '켜기' : job.firstInput === 'compact' ? '압축' : '재시작';
     const ctxText = `문맥 ${kTok(v.actual && v.actual.ctx)}`;
+    // 떠 있는 세션이면 다시 띄우지 않고 명령을 넣는다 (SPEC 8.3 · 2026-12-03 — 다시 띄우면 캐시가 식어 문맥 전체를 다시 읽는다)
+    const live = this.liveOf(job, v, st, slot);
+    if (live) return this.runLive(job, v, slot, st, t, live, { counted, label, ctxText });
+    // 다시 띄우는 재시작(재시작 단추 · 전체 재시작 · Claude Code 업데이트)은 문맥이 크면 먼저 압축한다 — 다시 뜬 claude 가 작은 문맥에서 시작하게
+    if (job.restart && !job.afterCompact && this.compactFirst(v, t)) return this.runLive(job, v, slot, st, t, { compact: true, then: 'restart' }, { counted: false, label: '재시작 전 압축', ctxText });
     let target = null;
     if (v.running) {
       target = await verifyTarget({ cfg, slot, st, query: this.query, readSession: this.readSession });

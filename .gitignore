@@ -19,3 +19,5 @@ android/app/build/
 android/local.properties
 *.jks
 *.keystore
+# Claude Code 의 이 폴더 설정 — 데몬이 자동 압축 설정을 쓸 수 있다 (SPEC 6.3 · 8.3)
+.claude/settings.local.json

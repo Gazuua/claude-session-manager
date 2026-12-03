@@ -4,7 +4,8 @@
  *   phase: start(래퍼가 막 뜸) · exit(claude 가 끝남) · manual(사용자가 Enter)
  *   결과: run(실행) · prompt(「세션 종료됨」에서 기다림) · stop(래퍼도 끝냄 → 탭 닫힘) · detach(관리 끝 · 일반 탭처럼) */
 const crypto = require('node:crypto');
-const { computeSpec, buildArgs, launchEnv, resumePrompt, newSessionId } = require('./launchspec.js');
+const { LIVE, computeSpec, buildArgs, launchEnv, resumePrompt, newSessionId } = require('./launchspec.js');
+const { localOf } = require('./local-settings.js');
 const { findTranscript, latestSession } = require('./projects.js');
 const { slotPath } = require('../slots.js');
 
@@ -33,7 +34,8 @@ function firstInputText(cfg, kind, reason) {
 
 /** spec 을 주면 그 실행 사양으로 (전환 전 압축: 바뀌기 전 모델로 한 번 더 띄운다 · SPEC 8.2) · 안 주면 지금 목표 */
 function runPlan(cfg, slot, state, { session, firstInput = null, reason = null, spec: given = null, unnamed = false }) {
-  const spec = given || computeSpec(slot, state.mode, cfg);
+  // live: 떠 있는 세션에 명령을 넣어 바꿀 수 있게 띄운다 (launchspec.js LIVE · engine/live.js)
+  const spec = { ...(given || computeSpec(slot, state.mode, cfg)), live: LIVE };
   const text = session.newId ? null : firstInputText(cfg, firstInput, reason); // 새 대화에는 보내지 않는다 (SPEC 9)
   // 이름 없는 대화는 슬롯 이름으로 이름 붙인다 (설정 tabTitle: claude) — Claude Code 가 탭 제목을 「상태 표시 + 세션 이름」으로 쓰므로 탭으로 가기가 찾을 수 있다 (SPEC 14.7)
   //   이름 없는 대화 = 새 대화 · 아무도 이름을 안 붙인 것을 본 대화 (unnamed) — 사용자가 붙인 이름은 덮지 않는다 (모르면 붙이지 않는다)
@@ -44,7 +46,8 @@ function runPlan(cfg, slot, state, { session, firstInput = null, reason = null, 
     launchId: crypto.randomBytes(6).toString('hex'),
     claudePath: cfg.claudePath,
     args: [...cfg.claudePrefixArgs, ...buildArgs(spec, session, text, cfg)],
-    env: launchEnv(spec, cfg), // 그 claude 에게만 (effort · 쉴 때 압축 기준 · launchspec.js)
+    env: launchEnv(spec, cfg), // 그 claude 에게만 (탭 제목 · launchspec.js)
+    local: localOf(spec.autocompact), // 띄우기 전에 폴더 설정 파일에 (자동 압축 · 쉴 때 압축 · claude/local-settings.js — 래퍼가 쓴다)
     cwd: slotPath(cfg, slot),
     spec,
     sessionId: session.resumeId || session.newId || null,

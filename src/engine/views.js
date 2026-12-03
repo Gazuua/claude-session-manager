@@ -14,7 +14,8 @@ function stoppedOf(cur, st, wrapper) {
   const lim = cur && cur.stoppedByLimit;
   if (!lim) return null;
   const ls = st.launchedSpec;
-  if (lim.fable && wrapper && ls && ls.modelKey !== 'fable' && st.claudeStartedAt > lim.t) return null;
+  // 떠 있는 세션에 /model 을 넣어 바꾼 것도 (liveAt · SPEC 8.3)
+  if (lim.fable && wrapper && ls && ls.modelKey !== 'fable' && Math.max(st.claudeStartedAt || 0, st.liveAt || 0) > lim.t) return null;
   return lim;
 }
 
@@ -48,7 +49,8 @@ function ctxMaxOf(ac) {
 function actualOf(cur, st, wrapper, manual, names) {
   const fromCur = cur ? { model: cur.model ? cur.model.label : null, family: cur.model ? cur.model.family : null, effort: cur.effort, ctx: cur.ctx, lastAt: cur.lastAt } : null;
   const ls = st.launchedSpec;
-  if (wrapper && ls && st.claudeStartedAt && !manual && (!cur || !cur.lastAt || cur.lastAt < st.claudeStartedAt)) {
+  const since = Math.max(st.claudeStartedAt || 0, st.liveAt || 0); // 띄운 때 · 떠 있는 세션에 명령을 넣어 바꾼 때 (SPEC 8.3)
+  if (wrapper && ls && st.claudeStartedAt && !manual && (!cur || !cur.lastAt || cur.lastAt < since)) {
     return { model: (names && names[ls.modelKey]) || FAMILY_LABEL[ls.modelKey] || ls.model, family: ls.modelKey, effort: ls.effort || (fromCur && fromCur.effort) || null, ctx: fromCur ? fromCur.ctx : null, lastAt: fromCur ? fromCur.lastAt : null };
   }
   return fromCur;
@@ -87,7 +89,8 @@ function slotView({ slot, ent = null, live = null, cur = null, summary = null, w
   //   꺼 둔 세션(SPEC 12.4)은 아니다 — 켜기 전까지 안 뜬다 (래퍼 탭에서 전환 · 설정 변경이 꺼 둔 세션을 띄웠다 · 코드 리뷰 2026-12-02) · 켜면 그때의 목표로 뜬다
   const pending = !slot.parked && !!((wrapper || (wrapperAlive && !shellAlive && !running)) && ((st.launchedSpec && !sameSpec(spec, st.launchedSpec)) || st.forceRelaunch));
   // 탭에서 직접 바꿈 (SPEC 6.5): 이번에 띄운 뒤 탭에서 /model · /effort 를 쳤다 · 또는 손으로 띄웠다 — 되돌리지 않고 표시만
-  const since = st.claudeStartedAt || 0;
+  //   데몬이 넣은 /model · /effort (SPEC 8.3)는 빼고 본다 — 넣은 뒤 GRACE 안에 적힌 것 (liveUntil · engine/live.js)
+  const since = Math.max(st.claudeStartedAt || 0, st.liveUntil || 0);
   const manual = !!(byHand || (wrapper && summary && ((summary.lastModelCmd && summary.lastModelCmd.t > since) || (summary.lastEffortCmd && summary.lastEffortCmd.t > since))));
   const stopped = stoppedOf(cur, st, wrapper);
   return {

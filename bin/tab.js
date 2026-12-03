@@ -16,6 +16,7 @@ const { readToken, readJson } = require('../src/lib/store.js');
 const { planFor } = require('../src/claude/launchplan.js');
 const { launchText } = require('../src/claude/launchspec.js');
 const { cleanEnv } = require('../src/lib/env.js');
+const { writeLocal } = require('../src/claude/local-settings.js');
 const { withFreshPath } = require('../src/win/env-path.js');
 const { initialState } = require('../src/engine/state.js');
 const { initSlots } = require('../src/slots.js');
@@ -180,13 +181,21 @@ async function runClaude(plan, onSpawn) {
   const base = await withFreshPath(cleanEnv(process.env));
   // 탭 제목은 계획이 정한다 (설정 tabTitle) — 물려받은 값은 뺀다 (WT 는 wt.exe 를 부른 쪽의 환경 변수를 새 탭에 넘긴다 · FINDINGS 10.16)
   for (const k of Object.keys(base)) if (/^CLAUDE_CODE_DISABLE_TERMINAL_TITLE$/i.test(k)) delete base[k];
+  // effort 환경 변수는 넘기지 않는다 — 있으면 탭 · 데몬이 넣은 /effort 가 무시된다 (2026-12-03 · 그 값은 계획이 --effort 로 넘긴다 · claude/launchspec.js effortOf)
+  for (const k of Object.keys(base)) if (/^CLAUDE_CODE_EFFORT_LEVEL$/i.test(k)) delete base[k];
+  // 자동 압축 · 쉴 때 압축은 폴더 설정 파일로 (떠 있는 동안 바꿀 수 있게 · claude/local-settings.js) — 못 쓰면 알리고 그대로 띄운다
+  if (plan.local && plan.cwd) {
+    try {
+      writeLocal(plan.cwd, plan.local);
+    } catch (e) {
+      console.error(`  자동 압축 설정을 못 씀 (.claude/settings.local.json · ${e.code || 'error'})`);
+    }
+  }
   return new Promise((resolve) => {
     const t0 = Date.now();
     let child;
-    // 계획이 정한 환경 변수는 정해 둔 것만 받는다 (effort · 쉴 때 압축 기준 · claude/launchspec.js launchEnv)
+    // 계획이 정한 환경 변수는 정해 둔 것만 받는다 (탭 제목 · claude/launchspec.js launchEnv)
     const extra = {};
-    if (plan.env && /^(low|medium|high|xhigh|max)$/.test(plan.env.CLAUDE_CODE_EFFORT_LEVEL || '')) extra.CLAUDE_CODE_EFFORT_LEVEL = plan.env.CLAUDE_CODE_EFFORT_LEVEL;
-    if (plan.env && /^[1-9]\d{4,6}$/.test(plan.env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS || '')) extra.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS = plan.env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS;
     if (plan.env && plan.env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE === '1') extra.CLAUDE_CODE_DISABLE_TERMINAL_TITLE = '1'; // 설정 tabTitle: slot — 탭 이름을 슬롯 이름으로 둔다
     try {
       child = spawn(plan.claudePath, plan.args, { cwd: plan.cwd, stdio: 'inherit', env: { ...base, ...extra }, windowsHide: false });

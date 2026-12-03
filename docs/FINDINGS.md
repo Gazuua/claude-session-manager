@@ -960,3 +960,16 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
 - **다크의 빨강 · 강조색** (uiux#13 · 토큰 값으로 계산 · 그대로 둠 — DESIGN 7): 빨강 ↔ 강조색 ΔE2000 다크(`#f07466` ↔ `#e2895c`) 11.5 · 라이트(`#c4302b` ↔ `#a9532e`) 10.7 — 다크만의 일이 아니다. a* 차이는 다크 17 · 라이트 25 라 9px 등에서는 다크가 더 가깝게 보인다. 제2색맹 흉내(Machado 2009 · 정도 1.0)에서는 빨강 ↔ 강조색 라이트 1.6 · 다크 2.4 로 거의 같은 색 · 초록과도 9 ~ 14 (등 옆의 낱말로 읽힌다)
 - **로그 · 기록 읽기**: 실제 `events.jsonl` 121KB (813줄 · 20일) — 최근 8줄 0.20ms · 세션 · 경고로 거르기 0.38ms · 하루 6KB 쯤이라 2MB(돌려쓰기)까지 약 11개월 · 꽉 찬 로그(3만 3천 줄)도 14 ~ 18ms. 큰 기록의 처음 읽기: Fable 흔적 없는 200MB 185ms · Opus 만 쓴 150MB 284ms (뜰 때 한 번). `state.json` 26KB
 - **시험**: 510개 80초 → 622개 36초 (`node --test test/` · 32코어) → 남은 제안 고침 뒤 637개 34초. `tab.test.js` 의 `Promise.race` 60초 타이머가 남아 시험이 끝난 뒤 그 파일이 60초를 더 살았다 → `unref`. 510개 때 줄 커버리지 94.9% · 분기 89.8% — 화면 JS 3,833줄(`web/js` 3,657 + `web` 바로 아래 176)은 측정 밖이었다 (지금은 node 에서 화면 모듈을 그려 보는 시험이 있다)
+
+### 10.69 떠 있는 세션에 친 명령 — `/model` · `/effort` · `/effort ultracode` · 설정 파일 (2026-12-03 · Claude Code 2.1.335 · 사용자 요청 · SPEC 8.3)
+스크래치 폴더에 claude 하나를 따로 띄우고(별도 WT 창 · 관리 대상 아님 · Sonnet · 짧은 질문 몇 번) 작업 명령과 같은 콘솔 입력으로 쳐 봤다. 기록에서는 모델 · effort 필드와 명령 결과 줄만 봤다.
+- **effort 환경 변수가 `/effort`를 막는다**: 실행 파일에 `Not applied: CLAUDE_CODE_EFFORT_LEVEL=… overrides effort this session` 문구가 있다 — 래퍼가 정한 effort 를 이 변수로 넘겨서(10.12) 탭에서 친 `/effort`가 먹지 않았다
+  - 변수 없이 `--effort max`로 띄우면 응답의 effort 는 max · 그 뒤 `/effort medium` → 다음 응답 medium (바로 먹는다)
+- **`/model haiku`**: 바로 바뀐다. 캐시가 따뜻하고 계열이 바뀌면 확인 창이 뜬다 — 처음에 1초 뒤 친 질문이 그 창에 먹혀 사라졌다 · 2.5초 뒤 Enter 를 치니 바뀌었다 (실행 파일: 캐시가 따뜻할 수 있고 · 마지막 응답의 계열과 다르면 확인) · 같은 계열로 돌아갈 때는 창이 없었다. effort 는 모델을 바꿔도 그대로였다
+- **`/model` · `/effort`는 기본값에도 저장한다**: 결과 줄 `Set model to \`Haiku 5.5\` and saved as your default for new sessions` · `Set effort level to medium (saved as your default for new sessions): …` — `~/.claude/settings.json`의 `model` · 모델별 `effortLevel`이 바뀌었다 (시험 뒤 되돌렸다). `--model` 로 띄운 세션에서도 저장했다
+- **결과 줄의 형식이 바뀌었다**: `/model` · `/effort` 결과가 `system` · `local_command` 줄이 아니라 `user` 줄의 `<local-command-stdout>…</local-command-stdout>`로 적힌다 (`/context`는 아직 `system` 줄). 전처럼 `system` 줄만 읽으면 탭에서 친 것을 못 본다 → 둘 다 읽는다 (`claude/transcript-lines.js`)
+- **Ultracode**: `/effort ultracode` → `Ultracode on (this session only): … Effort stays medium.` · `/effort ultracode off` → `Ultracode off. Effort stays high.` — `--settings {"ultracode":true}`로 띄운 세션도 꺼진다 · 기본값 파일은 그대로
+- **설정 파일은 바로 다시 읽는다**: 세션 폴더의 `.claude/settings.local.json`에 `{"autoCompactEnabled": false}`를 쓰고 `/context`를 치니 `Autocompact buffer`가 `Compact buffer: 3k`로 바뀌었다 (창 400k → 1m) · `{"env": {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "250000"}}` → `Auto-compact window: 250k tokens` · 설정 키 `{"autoCompactWindow": 200000}`은 `1m tokens`로 보여 쓰지 않는다
+  - 쉴 때 압축 기준(`CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`)은 압축할 때 환경 변수를 읽는다 (실행 파일) — 같은 `env`로 넣는다. 쉴 때 압축 끔(`idleCompaction`)은 자동 압축 끔과 같은 설정 읽기 함수다. 둘은 54분을 기다려야 해서 직접 보지는 못했다
+  - 실행 옵션(`--settings` · `--autocompact`)은 이 파일보다 앞선다 → 띄울 때도 이 파일로만 준다
+- `.claude/settings.local.json`을 git 이 무시하는지는 저장소마다 다르다: 관리 폴더 둘은 무시 · 이 저장소는 안 해서 `.gitignore`에 넣었다. 데몬은 기본값과 다른 설정이 있을 때만 이 파일을 만든다

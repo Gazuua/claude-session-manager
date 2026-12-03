@@ -75,7 +75,7 @@ test('Fable 복귀: 큰 문맥은 바뀌기 전 모델(Opus)로 먼저 압축 �
   const p1 = await x.relaunch(101);
   assert.equal(p1.spec.modelKey, 'opus', '바뀌기 전 모델로');
   // 아무도 이름을 안 붙인 대화(세션 목록의 nameSource: derived)라 슬롯 이름을 붙인다 (--name · 탭 제목)
-  assert.deepEqual(p1.args.slice(-9), ['--resume', x.sid, '--name', 'a', '--model', 'opus', '--effort', 'max', '/compact']);
+  assert.deepEqual(p1.args.slice(-11), ['--resume', x.sid, '--name', 'a', '--model', 'opus', '--effort', 'max', '--settings', '{"enableWorkflows":true}', '/compact']);
   assert.equal(x.st().launchedSpec.modelKey, 'opus');
 
   // 압축이 도는 동안: 적용 대기로 남고 전환은 시작하지 않는다
@@ -95,7 +95,7 @@ test('Fable 복귀: 큰 문맥은 바뀌기 전 모델(Opus)로 먼저 압축 �
   const p2 = await x.relaunch(102);
   assert.equal(p2.spec.modelKey, 'fable');
   assert.ok(p2.args.includes('fable') && !p2.args.includes('opus'));
-  assert.deepEqual([p2.args.slice(-6), p2.firstInput], [['--resume', x.sid, '--name', 'a', '--model', 'fable'], null], '쉬던 세션 — 메시지 없이 띄우기만 (토큰을 쓰지 않는다)');
+  assert.deepEqual([p2.args.slice(-8), p2.firstInput], [['--resume', x.sid, '--name', 'a', '--model', 'fable', '--settings', '{"enableWorkflows":true}'], null], '쉬던 세션 — 메시지 없이 띄우기만 (토큰을 쓰지 않는다)');
   await x.mon.tick();
   assert.deepEqual([x.view().pending, x.view().compacting, x.st().preCompact], [false, false, undefined]);
   assert.equal(x.st().restartHistory.length, 1, '두 번 띄웠지만 재시작 횟수는 한 번');

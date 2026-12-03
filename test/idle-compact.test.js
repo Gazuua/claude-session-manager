@@ -19,16 +19,17 @@ test('값: on(기본) · 100k · off · 옛 슬롯(idle 없음)은 on · 틀린 
   assert.deepEqual(validateSlot({ ...slotWith(), autocompact: { enabled: true, window: 'auto', idle: '50k' } }, cfg), ['autocompact']);
 });
 
-test('띄울 때: 끔 = 그 세션에만 --settings {"idleCompaction":false} · 10만부터 = 그 claude 의 환경 변수 · 자동 압축이 꺼져 있으면 쉴 때 압축도 없음', () => {
+test('띄울 때: 폴더 설정 파일로 — 끔 = idleCompaction false · 10만부터 = env 의 기준 · 자동 압축이 꺼져 있으면 쉴 때 압축도 없음 (옵션 · 환경 변수로 넘기지 않는다 · SPEC 8.3)', () => {
+  const { localOf } = require('../src/claude/local-settings.js');
+  const local = (ac) => localOf(computeSpec(slotWith(ac), 'fable', cfg).autocompact);
   const args = (ac) => buildArgs(computeSpec(slotWith(ac), 'fable', cfg), { newId: 'x' }, null, cfg);
-  assert.ok(!args({}).includes('--settings'), '기본(20만부터)은 아무것도 안 넘긴다');
+  assert.deepEqual(local({}), {}, '기본(20만부터)은 아무것도 안 쓴다');
+  assert.deepEqual(local({ enabled: true, window: '500k', idle: 'off' }), { idleCompaction: false, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '500000' } });
+  assert.deepEqual(local({ enabled: false, window: 'auto', idle: 'off' }), { autoCompactEnabled: false });
+  assert.deepEqual(local({ enabled: true, window: 'auto', idle: '100k' }), { env: { CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: '100000' } });
   const off = args({ enabled: true, window: '500k', idle: 'off' });
-  assert.equal(off[off.indexOf('--settings') + 1], '{"idleCompaction":false}');
-  assert.equal(off[off.indexOf('--autocompact') + 1], '500k');
-  assert.equal(args({ enabled: false, window: 'auto', idle: 'off' })[args({ enabled: false, idle: 'off' }).indexOf('--settings') + 1], '{"autoCompactEnabled":false}');
-  const spec100 = computeSpec(slotWith({ enabled: true, window: 'auto', idle: '100k' }), 'fable', cfg);
-  assert.equal(launchEnv(spec100).CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS, '100000');
-  assert.equal(launchEnv(computeSpec(slotWith({}), 'fable', cfg)).CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS, undefined);
+  assert.ok(!off.includes('--autocompact') && off[off.indexOf('--settings') + 1] === '{"enableWorkflows":true}', '옵션은 이 파일보다 앞서서 넘기지 않는다');
+  assert.equal(launchEnv(computeSpec(slotWith({ enabled: true, window: 'auto', idle: '100k' }), 'fable', cfg)).CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS, undefined);
   assert.equal(computeSpec(slotWith({ enabled: false, window: 'auto', idle: '100k' }), 'fable', cfg).autocompact.idle, null);
 });
 

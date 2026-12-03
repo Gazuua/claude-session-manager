@@ -50,7 +50,7 @@ async function stopAndClose(m, slot, v, st, { kind, failAction }) {
 }
 
 class SlotPower {
-  /** m: 감시(monitor) — cfg · slots(바꾸면 다시 넣는다) · state · events · now · save · kick · tick · viewById · procQuery · readSession · killFn · restarter */
+  /** m: 감시(monitor) — cfg · slots(바꾸면 다시 넣는다) · state · events · now · save · kick · tick · viewById · procQuery · readSession · killFn · restarter · live(끄기 전 압축) */
   constructor(m) {
     this.m = m;
   }
@@ -60,7 +60,7 @@ class SlotPower {
    *  작업 중이어도 끈다 (확인 창이 알린다 · 재시작과 같다) · 기존 탭은 끄지 않는다
    *  보호 슬롯도 하나씩은 끌 수 있다 (2026-11-25 — 보호는 「뺄 수 없다」뿐이다 · 켜기로 되돌린다) · 전체 끄기는 보호 슬롯을 뺀다 (offAll)
    *  idleSeen: 쉬는 줄 알고 연 확인 창 — 그새 일을 시작했으면 끄지 않는다 (409 busy · ifStillIdle) */
-  async off(id, { log = true, idleSeen = false } = {}) {
+  async off(id, { log = true, idleSeen = false, afterCompact = false } = {}) {
     if (idleSeen) return ifStillIdle(this.m, id, () => this.off(id, { log }));
     const m = this.m;
     const slot = m.slots.find((s) => s.id === id);
@@ -73,8 +73,32 @@ class SlotPower {
       target = await verifyTarget({ cfg: m.cfg, slot, st, query: m.procQuery, readSession: m.readSession });
       if (!target.ok) return { ok: false, status: 409, error: target.why };
     }
+    // 문맥이 크면 먼저 압축하고 끈다 (SPEC 8.3 · 사용자 요청 2026-12-03 「세션 종료 전 압축」 — 다음에 켤 때 작은 문맥에서 시작한다 · 식은 캐시로 큰 문맥을 다시 읽지 않게)
+    //   꺼 둠은 바로 적는다 (그사이 아무것도 띄우지 않게) · 압축이 끝나면(흔적 · 실패 · 취소 · 기한) 재시작기가 이것을 다시 불러 끈다 (afterCompact)
+    if (target && !afterCompact && m.restarter.compactFirst(v)) {
+      m.restarter.drop(id);
+      delete st.restartIntent;
+      delete st.preCompact;
+      let r;
+      try {
+        r = await m.live.type(slot, st, [{ text: '/compact' }]);
+      } catch (e) {
+        r = { ok: false, why: String(e.code || 'error') };
+      }
+      if (r.ok) {
+        st.compactWatch = { since: m.now(), deadline: m.now() + 5 * 60_000 };
+        st.offAfterCompact = { at: m.now() };
+        if (!slot.parked) park(m, id, true);
+        if (log) m.events.append({ kind: 'restart', action: '끄기 전 압축', slot: id, text: `문맥 ${Math.round(v.actual.ctx / 1000)}k` });
+        m.save();
+        m.kick();
+        return { ok: true, stopped: false, compacting: true };
+      }
+      // 못 넣었으면 그냥 끈다
+    }
     // 예약해 둔 것은 끄기 전에 거둔다 (재시작 · 켜기 · 전환 전 압축 · 다시 뜨기 확인) — 끈 claude 를 래퍼가 다시 띄우지 않게 · 다음에 켤 때 그때의 목표로 뜬다
     m.restarter.drop(id);
+    delete st.offAfterCompact;
     delete st.restartIntent;
     delete st.preCompact;
     st.compactWatch = null;
@@ -151,6 +175,14 @@ class SlotPower {
     if (!slot) return { ok: false, status: 404, error: 'slot' };
     const v = m.viewById(id);
     if (!v) return { ok: false, status: 409, error: 'starting' }; // 첫 점검 전
+    if (v.running && slotState(m.state, id).offAfterCompact) {
+      // 끄기 전 압축 중에 다시 켬 → 끄기를 거둔다 (압축은 그대로 끝난다 · SPEC 8.3)
+      delete slotState(m.state, id).offAfterCompact;
+      park(m, id, false);
+      if (log) m.events.append({ kind: 'restart', action: '켜기', slot: id, text: '끄기 거둠' });
+      m.save();
+      return { ok: true };
+    }
     if (v.running) return { ok: false, status: 409, error: 'running' };
     // 띄우는 중 (켜기를 눌렀거나 다른 길로 탭을 띄웠다): 또 띄우면 탭이 둘이 된다 · 새 대화로 켜기는 이미 옛 대화로 뜨는 중이라 받지 않는다 (코드 리뷰 2026-11-26)
     const st = slotState(m.state, id);

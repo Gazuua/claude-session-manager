@@ -54,6 +54,9 @@ const DEFAULTS = {
   // — 큰 문맥을 Fable 이 처음부터 다시 읽지 않게. compactEnabled 가 켜져 있어야 한다 · minTokens 보다 작은 문맥은 그냥 바꾼다
   //   (압축 뒤에도 문맥은 75k ~ 80k 다 — 시스템 글 · 도구 · 다시 붙는 파일 · FINDINGS 10.27 — 그래서 그보다 넉넉히 클 때만)
   preSwitchCompact: { enabled: true, minTokens: 200_000, timeoutSec: 600 },
+  // 떠 있는 세션에 명령 넣기 (SPEC 8.3 · 사용자 요청 2026-12-03): 압축 · 모델 · effort · Ultracode · 자동 압축을 다시 띄우지 않고 그 탭에 친다 (캐시가 식지 않게)
+  //   재시작 · 끄기 전에는 문맥이 크면 먼저 압축한다 (preSwitchCompact 의 켜짐 · minTokens) — 끄면 전처럼 다시 띄워서 바꾼다
+  liveInput: true,
   // 폰 알림 (SPEC 14.8 · 사용자 승인 2026-11-28): askDelaySec = 답 대기가 이만큼 이어지면 알린다 (PC 에서 바로 답하는 것까지 울리지 않게)
   //   subject = VAPID 의 연락처 (푸시 서버가 보는 값 · mailto: 또는 https:) — 메일을 적고 싶지 않으면 그대로
   push: { askDelaySec: 30, subject: 'mailto:push@localhost' },
@@ -221,6 +224,7 @@ function validate(c) {
   need(typeof c.dryRun === 'boolean', 'dryRun: true/false');
   need(typeof c.allowLocalUi === 'boolean', 'allowLocalUi: true/false');
   need(typeof c.compactEnabled === 'boolean', 'compactEnabled: true/false');
+  need(typeof c.liveInput === 'boolean', 'liveInput: true/false');
   const pc = c.preSwitchCompact;
   need(isObj(pc) && typeof pc.enabled === 'boolean' && intIn(pc.minTokens, 0, 2_000_000) && intIn(pc.timeoutSec, 60, 3600), 'preSwitchCompact: enabled true/false · minTokens 0 ~ 2000000 · timeoutSec 60 ~ 3600');
   const pu = c.push;

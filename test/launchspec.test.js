@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { buildConfig } = require('../src/config.js');
 const { computeSpec, sameSpec, buildArgs, resumePrompt, targetModelKey } = require('../src/claude/launchspec.js');
+delete process.env.CLAUDE_CODE_EFFORT_LEVEL; // 이 PC · 이 세션의 effort 환경 변수에 기대지 않게 (그 값을 --effort 로 넘긴다 · effortOf)
 
 const cfg = buildConfig({});
 const slot = (o = {}) => ({ id: 's', title: 's', dir: 's', order: 1, protected: false, model: 'auto', effort: 'auto', autocompact: { enabled: true, window: 'auto' }, ...o });
@@ -29,13 +30,15 @@ test('effort: 자동 = effortDefaults (opus max · 나머지 넘기지 않음) �
 
 test('옵션: 세션 지정 · 모델 별칭 · effort · 자동 압축 · 첫 입력 (SPEC 6.4)', () => {
   const spec = computeSpec(slot(), 'opus', cfg);
-  assert.deepEqual(buildArgs(spec, { resumeId: 'abc' }, '이어서', cfg), ['--resume', 'abc', '--model', 'opus', '--effort', 'max', '이어서']);
-  assert.deepEqual(buildArgs(computeSpec(slot(), 'fable', cfg), { continueLast: true }, null, cfg), ['--continue', '--model', 'fable']);
-  assert.deepEqual(buildArgs(computeSpec(slot({ model: 'sonnet' }), 'opus', cfg), { newId: 'n1' }, null, cfg), ['--session-id', 'n1', '--model', 'sonnet']);
+  const S = ['--settings', '{"enableWorkflows":true}']; // 동적 워크플로는 늘 (떠 있는 세션에 /effort ultracode 를 넣을 수 있게 · SPEC 8.3)
+  assert.deepEqual(buildArgs(spec, { resumeId: 'abc' }, '이어서', cfg), ['--resume', 'abc', '--model', 'opus', '--effort', 'max', ...S, '이어서']);
+  assert.deepEqual(buildArgs(computeSpec(slot(), 'fable', cfg), { continueLast: true }, null, cfg), ['--continue', '--model', 'fable', ...S]);
+  assert.deepEqual(buildArgs(computeSpec(slot({ model: 'sonnet' }), 'opus', cfg), { newId: 'n1' }, null, cfg), ['--session-id', 'n1', '--model', 'sonnet', ...S]);
+  // 자동 압축은 옵션으로 넘기지 않는다 — 폴더 설정 파일로 (claude/local-settings.js · 옵션은 그 파일보다 앞서서 떠 있는 동안 못 바꾼다)
   const off = computeSpec(slot({ autocompact: { enabled: false, window: 'auto' } }), 'fable', cfg);
-  assert.deepEqual(buildArgs(off, { resumeId: 'x' }, null, cfg).slice(-2), ['--settings', '{"autoCompactEnabled":false}']);
+  assert.deepEqual(buildArgs(off, { resumeId: 'x' }, null, cfg).slice(-2), S);
   const w = computeSpec(slot({ autocompact: { enabled: true, window: '500k' } }), 'fable', cfg);
-  assert.deepEqual(buildArgs(w, { resumeId: 'x' }, null, cfg).slice(-2), ['--autocompact', '500k']);
+  assert.deepEqual(buildArgs(w, { resumeId: 'x' }, null, cfg).slice(-2), S);
   const dev = buildConfig({ extraClaudeArgs: ['--permission-mode', 'plan'], allowLocalUi: true });
   assert.deepEqual(buildArgs(computeSpec(slot(), 'fable', dev), { resumeId: 'x' }, '/compact', dev).slice(-3), ['--permission-mode', 'plan', '/compact']);
 });
@@ -60,13 +63,11 @@ test('Ultracode (SPEC 6.7 · FINDINGS 10.67): 그 세션에만 --settings 로 ul
   const on = computeSpec(slot({ ultracode: true }), 'opus', cfg);
   assert.equal(on.ultracode, true);
   assert.equal(computeSpec(slot(), 'opus', cfg).ultracode, false, '칸이 없는 슬롯 = 꺼짐');
-  assert.deepEqual(buildArgs(on, { resumeId: 'x' }, null, cfg).slice(-2), ['--settings', '{"ultracode":true,"enableWorkflows":true}']);
-  // 쉴 때 압축 끔 · 자동 압축 끔과 겹치면 --settings 하나로 (둘을 주면 하나만 먹을 수 있다)
+  assert.deepEqual(buildArgs(on, { resumeId: 'x' }, null, cfg).slice(-2), ['--settings', '{"enableWorkflows":true,"ultracode":true}']);
+  // 자동 압축 설정과 겹쳐도 --settings 는 하나 (자동 압축은 폴더 설정 파일로 · SPEC 8.3)
   const both = buildArgs(computeSpec(slot({ ultracode: true, autocompact: { enabled: true, window: '500k', idle: 'off' } }), 'opus', cfg), { resumeId: 'x' }, null, cfg);
   assert.equal(both.filter((x) => x === '--settings').length, 1);
-  assert.deepEqual(both.slice(-4), ['--settings', '{"idleCompaction":false,"ultracode":true,"enableWorkflows":true}', '--autocompact', '500k']);
-  const offAc = buildArgs(computeSpec(slot({ ultracode: true, autocompact: { enabled: false, window: 'auto' } }), 'fable', cfg), { resumeId: 'x' }, null, cfg);
-  assert.deepEqual(offAc.slice(-2), ['--settings', '{"autoCompactEnabled":false,"ultracode":true,"enableWorkflows":true}']);
+  assert.deepEqual(both.slice(-2), ['--settings', '{"enableWorkflows":true,"ultracode":true}']);
   // 적용 대기: 켜고 끄면 다시 띄울 일 · 이 칸 전에 띄운 세션의 사양(칸 없음)은 꺼짐과 같다 — 데몬을 새로 띄워도 세션이 다시 뜨지 않는다
   const before = computeSpec(slot(), 'opus', cfg);
   delete before.ultracode;
