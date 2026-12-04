@@ -96,7 +96,8 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/records.js` | 슬롯 세션 기록 따라가기 · Fable 한도 감지 · 처음 뜰 때 모드 판단 · API 오류 → 장애 묶기 · 형식 점검 경고 · 오늘 한 일(작업 중 시간 · 압축 수) |
 | `engine/mode.js` | 자동 전환(한도 → Opus · 초기화 → Fable) · 수동 전환 · probe |
 | `engine/restarter.js` | 재시작 대기열 (쉴 때 · 지금 · 실행할 수 있는 것은 한꺼번에 · 횟수 제한은 자동 전환만) · 켜기(꺼진 세션 띄우기 — 새 탭 · 그 탭에서) · 재시작 전 압축 |
-| `engine/live.js` | 떠 있는 세션에 명령 넣기 (SPEC 8.3) — 압축 `/compact` · 적용 `/model` · `/effort` · 폴더 설정 파일 (다시 띄우지 않아 캐시가 식지 않는다) |
+| `engine/live.js` | 떠 있는 세션에 명령 넣기 (SPEC 8.3) — 압축 `/compact` · 적용 `/model` · `/effort` · 폴더 설정 파일 (다시 띄우지 않아 캐시가 식지 않는다) · 넣은 명령의 결과 줄 확인 (`watch` — 보이면 적용 · 기한까지 안 보이면 다시 띄움) |
+| `engine/live-ack.js` | 넣은 `/model` · `/effort` 의 확인 (값만): 결과 줄이 넣은 값과 같은가 · 기다릴 값 · 「탭에서 바꿈」과 가르기 |
 | `engine/wrappers.js` | `bin/tab.js` 와 주고받기 (plan · report · 래퍼 · 셸 등록 · 손으로 띄운 claude 받아들이기) |
 | `engine/nudge.js` | 셸 탭 깨우기: 평소 프롬프트에 있는 탭에 재시작 · 종료 의도를 키(F24)로 전한다 · 여러 탭은 한꺼번에 (셸 확인 한 번 · 프로세스 표 한 번 · 키 함께 — 「명령 뒤 5초 안에」) |
 | `engine/slot-actions.js` | 슬롯 설정 · 재시작 · 압축 · 빼기 · 추가 · 새 폴더 · 묶음 · 순서 · 빠진 세션 띄우기 |

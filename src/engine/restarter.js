@@ -253,6 +253,7 @@ class Restarter {
   runnable(j, snap, t) {
     if (j.start || this.inflight.has(j.slot)) return false;
     if (j.afterCompact && this.m.state.slots[j.slot] && this.m.state.slots[j.slot].compactWatch) return false; // 재시작 전 압축이 끝나기를 (SPEC 8.3)
+    if (this.m.state.slots[j.slot] && this.m.state.slots[j.slot].liveApply) return false; // 넣은 /model · /effort 의 결과 줄을 기다린다 (SPEC 8.3 · live.js watch — 기한 20초)
     const v = snap.slots.find((x) => x.id === j.slot);
     return !!v && (j.when === 'now' || this.idleEnough(v, t) || !v.running);
   }

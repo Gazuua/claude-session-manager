@@ -165,6 +165,8 @@ class Wrappers {
         st.needsCheck = false; // 떴다 — 「확인 필요」는 풀린 것 (claude-start 와 같다)
         st.launchedSpec = computeSpec(slot, m.state.mode, m.cfg);
         delete st.pendingLaunch;
+        delete st.liveApply;
+        delete st.liveTyped;
         m.events.append({ kind: 'restart', action: '손으로 띄움', slot: slot.id });
       }
     }
@@ -191,6 +193,8 @@ class Wrappers {
       st.byHand = false;
       st.needsCheck = false; // 그 탭에 claude 가 떴다 — 「확인 필요」(다시 뜨지 않음)는 풀린 것 (탭에서 손으로 되살린 것도 · 코드 리뷰 2026-12-02)
       delete st.offIntent;
+      delete st.liveApply; // 새 claude 다 — 앞 claude 에 넣은 명령의 확인은 거둔다 (SPEC 8.3)
+      delete st.liveTyped;
       if (p) {
         st.launchedSpec = p.spec;
         if (p.sessionId) st.sessionId = p.sessionId;
