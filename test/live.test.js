@@ -317,6 +317,28 @@ test('폴더 설정 파일: 다루는 키만 고친다 · 기본값이면 지운
   assert.equal(fs.readFileSync(file, 'utf8'), '{ 깨진');
 });
 
+test('폴더 설정 파일: 바꿔 넣기 직전에 Claude Code 가 쓴 것(권한 등)을 덮지 않는다 — 다시 읽어 합친다 · 계속 바뀌면 쓰지 않는다', (t) => {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'csm-local-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, '.claude', 'settings.local.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ permissions: { allow: ['Bash(ls)'] } }));
+  let n = 0;
+  const r = writeLocal(dir, { autoCompactEnabled: false }, {
+    beforeSwap: () => {
+      // 데몬이 읽은 뒤 · 바꿔 넣기 전에 Claude Code 가 권한을 저장했다 (한 번만)
+      if (n++ === 0) fs.writeFileSync(file, JSON.stringify({ permissions: { allow: ['Bash(ls)', 'Bash(git status)'] } }));
+    },
+  });
+  assert.deepEqual(r, { changed: true });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { permissions: { allow: ['Bash(ls)', 'Bash(git status)'] }, autoCompactEnabled: false }, '그새 저장된 권한이 남는다');
+  assert.equal(n, 2, '한 번 버리고 다시 합쳤다');
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['settings.local.json'], '버린 임시 파일이 남지 않는다');
+  let k = 0;
+  assert.throws(() => writeLocal(dir, { idleCompaction: false }, { beforeSwap: () => fs.writeFileSync(file, JSON.stringify({ v: k++ })) }), { code: 'BUSY_LOCAL' });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { v: 2 }, '계속 바뀌면 쓰지 않는다 (남이 쓴 마지막 것 그대로)');
+});
+
 test('기록: 2.1.335 의 /model · /effort 결과(user 줄)도 읽는다', () => {
   const ts = new Date(T0).toISOString();
   const u = (s) => ({ type: 'user', message: { role: 'user', content: `<local-command-stdout>${s}</local-command-stdout>` }, timestamp: ts });
