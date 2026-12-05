@@ -135,7 +135,7 @@ const click = (dataset) => handlers.click.forEach((fn) => fn({ target: { dataset
 const inLayer = (dataset) => handlers.click.forEach((fn) => fn({ target: { dataset: {}, closest: (sel) => (sel.includes('[data-act]') ? { dataset, closest: (s) => (s === '#layer' ? {} : null) } : null) }, preventDefault() {} }));
 const tick = () => new Promise((r) => setImmediate(r));
 
-test('화면 (PC): 「선택」 → 줄을 눌러 고른다 (줄 앞에 고름 칸) → 「전체」 단추가 「선택 n」 → 「완료」', () => {
+test('화면 (PC): 「선택」 → 줄을 눌러 고른다 (줄 앞에 고름 칸) → 「전체」 단추가 「선택 n」 → 「취소」', () => {
   phone = false;
   let html = SC.sessionsScreen(false);
   assert.match(html, /data-act="pick-mode">선택<\/button>/, '머리에 「선택」');
@@ -143,7 +143,7 @@ test('화면 (PC): 「선택」 → 줄을 눌러 고른다 (줄 앞에 고름 �
   click({ act: 'pick-mode' });
   assert.equal(S.ui.picking, true);
   html = SC.sessionsScreen(false);
-  assert.match(html, /data-act="pick-mode"><i class="hqi i-check"><\/i>완료<\/button>/);
+  assert.match(html, /<button type="button" class="btn sm ghost" data-act="pick-mode">취소<\/button>/, '고르는 중의 머리 = 취소 (강조 없는 단추 — 눌러야 하는 확정이 아니다)');
   const n = S.data.status.slots.length;
   assert.equal((html.match(/data-act="pick-toggle"/g) || []).length, n, '모든 줄이 고르는 줄');
   assert.equal((html.match(/<span class="pk">/g) || []).length, n);
@@ -162,7 +162,7 @@ test('화면 (PC): 「선택」 → 줄을 눌러 고른다 (줄 앞에 고름 �
   click({ act: 'pick-toggle', id: y.id });
   assert.deepEqual([S.ui.picking, S.ui.picks], [true, []], 'PC 는 다 풀어도 고르는 중이다 (단추로 들어왔다)');
   click({ act: 'pick-mode' });
-  assert.deepEqual([S.ui.picking, S.ui.picks], [false, []], '완료 — 고른 것을 비운다');
+  assert.deepEqual([S.ui.picking, S.ui.picks], [false, []], '취소 — 고른 것을 비운다');
 });
 
 /* ───── 폰: 줄을 길게 눌러 고르기 (사용자 요청 2026-12-05 「폰은 선택 버튼 대신 길게 누르고 있으면 선택으로 변하게」) ───── */
@@ -198,7 +198,7 @@ test('폰: 머리에 「선택」이 없다 — 줄을 길게 누르면 그 줄�
     wait(330);
     assert.deepEqual([S.ui.picking, S.ui.picks, S.ui.layer], [true, [x.id], null], '그 줄을 고른 채 · 상세는 안 열린다');
     html = SC.sessionsScreen(true);
-    assert.match(html, /data-act="pick-mode"><i class="hqi i-check"><\/i>완료<\/button>/, '고르는 중의 머리 = 완료');
+    assert.match(html, /data-act="pick-mode">취소<\/button>/, '고르는 중의 머리 = 취소');
     assert.match(html, /data-id="\*"[^>]*>(<i[^>]*><\/i>)?선택 1</, '+ 선택 1');
     assert.ok(!/data-tab="folders"/.test(html), '고르는 중에는 추가를 숨긴다');
     assert.equal((html.match(/<span class="pk on">/g) || []).length, 1);
@@ -213,7 +213,7 @@ test('폰: 머리에 「선택」이 없다 — 줄을 길게 누르면 그 줄�
     click({ act: 'pick-toggle', id: x.id });
     click({ act: 'pick-toggle', id: y.id });
     assert.deepEqual([S.ui.picking, S.ui.picks], [false, []], '폰은 마지막 하나를 풀면 고르기가 끝난다');
-    // 「완료」로도 끝낸다
+    // 「취소」로도 끝낸다
     fire('pointerdown', { target: onRow(y.id) });
     assert.equal(fire('contextmenu', { target: onRow(y.id) }), true, '브라우저가 길게 누름을 먼저 알리면 그때 들어간다 · 누름 메뉴는 막는다');
     assert.deepEqual([S.ui.picking, S.ui.picks], [true, [y.id]]);
@@ -327,14 +327,14 @@ test('화면: 고르는 중의 「전체」 메뉴는 고른 세션만 다룬다
   const sent = posts.find((p) => p.url === 'api/slots/restart');
   assert.deepEqual(sent.body.ids, [run[0].id, run[2].id]);
   assert.equal(sent.body.group, undefined);
-  assert.equal(S.ui.picking, true, '보낸 뒤에도 고른 채다 (이어서 다른 동작) — 「완료」로 끝낸다');
+  assert.equal(S.ui.picking, true, '보낸 뒤에도 고른 채다 (이어서 다른 동작) — 「취소」로 끝낸다');
   // 새 묶음은 고른 세션들로 연다
   S.ui.layer = null;
   click({ act: 'group-new', id: '*' });
   assert.deepEqual(S.ui.layer.form.members, [run[0].id, run[2].id]);
 });
 
-test('화면: 묶음을 보면서 고르면 그 묶음 안에서만 · 화면을 옮기면 고르기가 끝난다 · Esc = 완료', async () => {
+test('화면: 묶음을 보면서 고르면 그 묶음 안에서만 · 화면을 옮기면 고르기가 끝난다 · Esc = 취소', async () => {
   const [a, b, c] = S.data.status.slots;
   a.group = 'g';
   b.group = 'g';

@@ -91,7 +91,7 @@ export const ACTS = {
   // PC: 세션을 고른다 (오른쪽 열의 상세 · 같은 줄을 다시 누르면 풀림 — 이상 줄에서 오면 늘 고름) · 표에서 바로 고르기
   pick: (el, id) => selectSlot(el.dataset.on || ui.sel !== id ? id : null),
   unpick: () => selectSlot(null),
-  // 여러 개 고르기 (SPEC 12.8): 머리의 「선택」 · 「완료」 · 줄을 눌러 고르고 푼다
+  // 여러 개 고르기 (SPEC 12.8): 머리의 「선택」 · 「취소」 · 줄을 눌러 고르고 푼다
   'pick-mode': () => setPicking(!ui.picking),
   'pick-toggle': (el, id) => togglePick(id),
   set: (el, id) => {
@@ -281,7 +281,7 @@ function onKey(e) {
     finishOrdering();
     return;
   }
-  // 여러 개 고르는 중: Esc = 완료 (열린 창 · 메뉴가 먼저 닫힌다)
+  // 여러 개 고르는 중: Esc = 취소 (열린 창 · 메뉴가 먼저 닫힌다)
   if (e.key === 'Escape' && ui.picking && !L && !ui.menu) {
     setPicking(false);
     return;

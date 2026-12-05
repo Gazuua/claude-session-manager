@@ -4,7 +4,7 @@
  *   PC: 왼쪽에 계기판 · 이상 · 세션 표 (세션마다 한 줄) · 오른쪽 열에 고른 세션의 상세 (안 골랐으면 최근 로그)
  *        표의 모델 · 문맥 칸은 평소 글자 — 누르면 고르는 메뉴 (모델 · effort · 자동 압축)
  * 묶음 (SPEC 12.7): 걸러 보기(전체 · 묶음 이름들) — 고른 묶음의 세션만 보이고 「전체」 메뉴도 그 묶음만 (단추 이름 = 묶음 이름)
- * 여러 개 고르기 (SPEC 12.8 · 사용자 요청 2026-12-04): 머리의 「선택」 → 줄을 눌러 고른다 (줄 앞에 고름 칸) → 「전체」 메뉴가 「선택 n」이 되어 고른 세션만 다룬다 → 「완료」 */
+ * 여러 개 고르기 (SPEC 12.8 · 사용자 요청 2026-12-04): 머리의 「선택」 → 줄을 눌러 고른다 (줄 앞에 고름 칸) → 「전체」 메뉴가 「선택 n」이 되어 고른 세션만 다룬다 → 「취소」 */
 import { ui, data, ST, slotOf, can, groupNames, scopeName, viewSlots } from '../state.js';
 import { I, esc, tokens, cardHead, pressed } from '../fmt.js';
 import { evRow } from './log.js';
@@ -45,9 +45,9 @@ function groupSeg() {
   return `<span class="seg grp-seg">${btn('', '전체')}${names.map((n) => btn(n, n)).join('')}</span>`;
 }
 
-/** 여러 개 고르기 (SPEC 12.8): 「선택」 → 고르는 중에는 「완료」 (순서 편집과 같은 모양) · 세션이 둘 이상일 때만
- *  폰은 「선택」이 없다 — 줄을 길게 눌러 들어간다 (events.js hold*) · 머리에는 고르는 중의 「완료」만 */
-const pickButton = () => (!can() || data.status.slots.length < 2 ? '' : ui.picking ? `<button type="button" class="btn sm" data-act="pick-mode">${I('check')}완료</button>` : `<button type="button" class="btn sm ghost" data-act="pick-mode">선택</button>`);
+/** 여러 개 고르기 (SPEC 12.8): 「선택」 → 고르는 중에는 「취소」 (고르기를 끝낸다 · 고른 것을 비운다 — 전의 「완료」는 확정처럼 읽혔다 · 사용자 지적 2026-12-05) · 세션이 둘 이상일 때만
+ *  폰은 「선택」이 없다 — 줄을 길게 눌러 들어간다 (events.js hold*) · 머리에는 고르는 중의 「취소」만 */
+const pickButton = () => (!can() || data.status.slots.length < 2 ? '' : ui.picking ? `<button type="button" class="btn sm ghost" data-act="pick-mode">취소</button>` : `<button type="button" class="btn sm ghost" data-act="pick-mode">선택</button>`);
 /** 줄 앞의 고름 칸 (고르는 중에만 · 등 자리) */
 const pickBox = (v) => {
   const on = ui.picks.includes(v.id);
@@ -59,7 +59,7 @@ const addButton = (phone) => (can() ? (phone ? `<button type="button" class="ic"
 
 /* ───── 폰: 세션 줄 ───── */
 
-/** 줄 머리: 묶음 걸러 보기 (묶음이 없으면 「세션 n」) · 예약해 둔 탭 작업 · 추가 (고르는 중에는 「완료」) · 전체 */
+/** 줄 머리: 묶음 걸러 보기 (묶음이 없으면 「세션 n」) · 예약해 둔 탭 작업 · 추가 (고르는 중에는 「취소」) · 전체 */
 function phoneHead() {
   const seg = groupSeg();
   const left = seg ? `<div class="grp-row">${seg}</div>` : `<span class="shead-n">세션 <span class="num muted">${viewSlots().length}</span></span>`;
