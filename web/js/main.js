@@ -12,6 +12,7 @@
  *   dialogs.js 창 내용            frame.js    틀 · 그리기 · 창 여닫기 · 토스트
  *   api.js     서버 · 새로 읽기   actions.js  동작 (보내기 · 확인 창)
  *   actions-slots.js  슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작 (actions.js 에서 나눔)
+ *   plan.js    미리 보기 셈: 저장하면 어느 세션이 어떻게 되는가 (적용 · 다시 시작 · 먼저 압축 — 값만)
  *   push.js    폰 알림 (서비스 워커 · 이 기기 구독)
  *   reorder.js 순서 끌기 (hyper_hq 편집 모드 · 놓을 자리 계산 · 자동 스크롤)
  *   pull.js    당겨서 새로 읽기 (폰 · 앱)

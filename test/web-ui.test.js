@@ -381,12 +381,12 @@ test('모든 세션의 모델은 하나다 (SPEC 7.2 · 사용자 요청 2026-11
   assert.match(read('dialogs.js'), /settingRows\(f, true, scopeWhole\(\) \? data\.status\.mode\.models \|\| \['fable', 'opus'\] : MODELS\)/);
   assert.match(read('state.js'), /export const scopeWhole = \(\) => !!data\.status && scopeSlots\(\)\.length === data\.status\.slots\.length;/);
   // 바뀌는 세션 셈: 모드가 바뀌면 모두 · 같은 모델이면 따로 정해 둔 세션만 (「자동」으로 돌아온다)
-  assert.match(read('actions.js'), /scopeWhole\(\) && f\.model !== 'auto' \? v\.model !== 'auto' \|\| data\.status\.mode\.mode !== f\.model : v\.model !== f\.model/);
+  assert.match(read('plan.js'), /scopeWhole\(\) && f\.model !== 'auto' \? v\.model !== 'auto' \|\| data\.status\.mode\.mode !== f\.model : v\.model !== f\.model/);
   // 확인 창: 고른 모델 이름 · 따로 정한 세션은 빠진다는 것 · 지금 모델이면 아무 일도 없다
   const act = read('actions.js');
   assert.match(act, /if \(!target \|\| target === m\.mode \|\| !\(m\.models \|\| \[\]\)\.includes\(target\)\) return;/);
   assert.match(act, /title: \`\$\{esc\(name\)\} 전환\`/);
-  assert.match(act, /고정 세션 <span class="num">\$\{n\}<\/span>개 제외/, '세션 줄의 태그와 같은 말');
+  assert.match(read('plan.js'), /고정 세션 \$\{num\(n\)\}개 제외/, '세션 줄의 태그와 같은 말 (확인 창의 영향 줄 · plan.js modeDetail)');
   // 한도 때 모델 (설정 → 자동)
   assert.match(read('screens/settings.js'), /\['한도 때 모델', `<span class="set-v">\$\{fb\}<\/span>`\]/);
   // 계기판의 「Fable 한도」는 한도를 봤을 때만 (손으로 고른 것뿐이면 아니다)

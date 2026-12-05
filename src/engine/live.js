@@ -18,6 +18,7 @@ const CONFIRM_MS = 2500; // /model 뒤 확인 창이 뜨기를 기다렸다가 E
 const COMPACT_WATCH_MS = 5 * 60_000; // 시킨 압축의 기한 (wrappers.js 와 같다 · records.js 가 본다)
 const HOLD_RETRIES = 3; // 사용자가 누른 일이 탭 확인에서 보류되면 더 해 보는 횟수 (restarter.js 와 같다)
 const HOLD_RETRY_MS = 3000;
+const LIVE_IDLE_MS = 3000; // 사용자가 누른 일을 명령으로 넣을 때 「쉴 때」로 보는 시간 — 끊을 일이 없어 idleDebounceSec(45초)를 기다리지 않는다 (응답이 막 끝난 순간만 피한다)
 const GRACE_MS = 20_000; // 데몬이 친 /model · /effort 가 기록에 적히는 데 걸리는 시간 — 이 안의 것은 「탭에서 바꿈」이 아니다 (views.js · records.js)
 
 /** 띄운 사양 → 바꿀 사양: 칠 명령 · 폴더 설정 파일에 쓸 값 — 이 방식으로 띄운 세션이 아니면 null (다시 띄운다)
@@ -135,5 +136,5 @@ async function runLive(r, job, v, slot, st, t, plan, { counted, label, ctxText }
   r.m.save();
 }
 
-module.exports = { Live, livePlan, runLive, GRACE_MS, COMPACT_WATCH_MS };
+module.exports = { Live, livePlan, runLive, GRACE_MS, COMPACT_WATCH_MS, LIVE_IDLE_MS };
 

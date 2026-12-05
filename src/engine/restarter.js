@@ -16,7 +16,7 @@ const { kTok } = require('../lib/format.js');
 const { resumeOnRestart, fableLimited, slotState } = require('./state.js');
 const { limitOver, acctOf } = require('../lib/limits.js');
 const { computeSpec } = require('../claude/launchspec.js');
-const { livePlan, runLive, COMPACT_WATCH_MS } = require('./live.js');
+const { livePlan, runLive, COMPACT_WATCH_MS, LIVE_IDLE_MS } = require('./live.js');
 
 const RELAUNCH_WAIT_MS = 120_000; // 다시 뜨기를 기다리는 시간 (SPEC 8 절차 5)
 const START_WAIT_MS = 60_000; // 켜기를 누른 뒤 「켜는 중」으로 보는 시간 — 그동안 또 누른 것은 받지 않는다 (탭이 둘이 되지 않게)
@@ -232,11 +232,15 @@ class Restarter {
     return { phase: 'running', at: t, deadline: t + this.cfg.preSwitchCompact.timeoutSec * 1000, reason: st.pendingReason || '설정 변경', when: st.applyWhen === 'now' ? 'now' : 'idle', ...(typeof st.pendingResume === 'boolean' ? { resume: st.pendingResume } : {}), ...(st.applyBy === 'user' ? { user: true } : {}), ...extra };
   }
 
-  idleEnough(v, t) {
+  idleEnough(v, t, need = this.cfg.idleDebounceSec * 1000) {
     if (v.stopped) return true; // 한도로 멈춘 세션은 기다리지 않는다
     if (v.status !== 'idle' && v.status !== 'pending') return false;
     if (v.busy) return false;
-    return !!v.since && t - v.since >= this.cfg.idleDebounceSec * 1000;
+    return !!v.since && t - v.since >= need;
+  }
+  /** 쉰 지 얼마면 되나: 사용자가 누른 일을 명령으로 넣을 때(v.live · SPEC 8.3)는 잠깐 — 끊을 일이 없다 · 다시 띄우는 일 · 자동 전환은 idleDebounceSec */
+  idleNeed(j, v) {
+    return j.user && !j.restart && v.live ? LIVE_IDLE_MS : this.cfg.idleDebounceSec * 1000;
   }
 
   /** 횟수 제한: 같은 슬롯 minIntervalMin 안에 다시 안 함 · 한 시간 maxPerHour 넘으면 멈추고 경고 */
@@ -254,7 +258,7 @@ class Restarter {
     if (j.start || this.inflight.has(j.slot)) return false;
     if (j.afterCompact && this.m.state.slots[j.slot] && this.m.state.slots[j.slot].compactWatch) return false; // 재시작 전 압축이 끝나기를 (SPEC 8.3)
     const v = snap.slots.find((x) => x.id === j.slot);
-    return !!v && (j.when === 'now' || this.idleEnough(v, t) || !v.running);
+    return !!v && (j.when === 'now' || this.idleEnough(v, t, this.idleNeed(j, v)) || !v.running);
   }
 
   /** 실행할 수 있는 일을 모두 한꺼번에 한다 (쉴 때를 기다리는 것은 남긴다 · 2026-11-29 — 전에는 점검 한 번에 하나라 8개에 2분 · FINDINGS 10.53)
@@ -294,7 +298,7 @@ class Restarter {
       if (j.start || j.when === 'now' || this.inflight.has(j.slot)) continue;
       const v = snap.slots.find((x) => x.id === j.slot);
       if (!v || !v.running || v.busy || !v.since || (v.status !== 'idle' && v.status !== 'pending')) continue;
-      const at = v.since + this.cfg.idleDebounceSec * 1000;
+      const at = v.since + this.idleNeed(j, v);
       if (at > t) due = Math.min(due, at);
     }
     if (due !== Infinity) this.wake(due - t);

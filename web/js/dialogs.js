@@ -107,9 +107,11 @@ function slotDialog(L, dis) {
   const t = statusTime(v);
   if (t) now.push(t);
   now.push(subLine(v));
+  // 적용(쉴 때 · 지금)은 물을 까닭이 있을 때만: 작업 중이거나 다시 띄워야 하는 세션 — 꺼진 세션 · 쉬고 있는 명령 넣기 세션은 저장하면 바로다 (SPEC 8.3 · 14.4 · plan.js asksWhen 과 같다)
+  const asks = v.running && !(v.live && !v.busy);
   const body = `<div class="kv">${now.join(' · ')}</div>
-${settingRows(f)}
-<div class="fr"><span>적용</span>${applySeg('pick', f.apply)}</div>`;
+${settingRows(f)}${asks ? `
+<div class="fr"><span>적용</span>${applySeg('pick', f.apply)}</div>` : ''}`;
   return editor({ icon: 'list', title: esc(v.title), body, saveText: '저장', dis });
 }
 

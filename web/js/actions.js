@@ -1,18 +1,14 @@
 /* 동작 (SPEC 14.4 · 18.1): 서버에 보내고 토스트 · 되돌리기 어려운 것은 먼저 확인 창
  * 확인 창의 경고만 문장 예외 (DESIGN 2.1) · 보내고 나면 바로 · 1초 · 3초 뒤에 다시 읽는다 (pollSoon)
- * 슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작 · 탭(교체 · 다시 만들기)은 actions-slots.js (파일 하나 500줄까지) · 실패 글자는 failText 한 길 */
+ * 슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작 · 탭(교체 · 다시 만들기)은 actions-slots.js (파일 하나 500줄까지) · 실패 글자는 failText 한 길
+ * 저장하면 어느 세션이 어떻게 되는지(적용 · 다시 시작 · 먼저 압축)의 셈은 plan.js */
 import { ui, data, MODELS, WIN, RESUME_RS, CMD_LABEL, modelName, policyName, slotOf, scopeSlots, scopeWhole, scopeLabel, scopeBody } from './state.js';
 import { esc, tokens, runFor } from './fmt.js';
 import { postJson, poll, pollSoon, loadEvents } from './api.js';
 import { render, openLayer, closeLayer, renderLayer, toast } from './frame.js';
 import { cmdTargets, restartTargets, compactTargets, IDLE_NAME } from './screens/menus.js';
 import { KEEP } from './dialogs.js';
-
-/** 자동 압축 ↔ 한 줄 고르기 값 (auto · 200k · 500k · 1m · off — 설정 창 셋 · PC 표의 고르기 칸이 같이 쓴다)
- *  idle = 쉴 때 압축 (on · 100k · off · SPEC 6.6) — 안 주면 보내지 않는다 (서버가 그 세션 것 그대로) */
-const acKey = (ac) => (ac && ac.enabled === false ? 'off' : (ac && ac.window) || 'auto');
-const idleKey = (ac) => (ac && ac.idle) || 'on';
-export const acOf = (k, idle) => ({ ...(k === 'off' ? { enabled: false, window: 'auto' } : { enabled: true, window: k }), ...(idle ? { idle } : {}) });
+import { acKey, idleKey, acOf, modeDetail, allChanged, allSummary, afterOf, touches, firstCompactText, asksWhen } from './plan.js';
 
 /** 서버 오류 코드 → 화면 글자 (arch#12 2026-12-02 · 영문 코드가 토스트에 그대로 나가지 않게 — 실패 글자는 이 길 하나) */
 const ERR = { none: '대상 없음', slot: '세션 없음', slots: '세션 없음', group: '묶음 없음', legacy: '기존 탭', 'no-legacy': '기존 탭 없음', 'no-tab': '탭 없음', busy: '작업 중', running: '이미 떠 있음', starting: '켜는 중', closing: '탭 닫는 중', kill: '못 끔', input: '입력 못 함', protected: '보호 세션', fable: 'Fable 아직 막힘', updating: '업데이트 중', order: '목록이 바뀜', exists: '이미 있는 이름', parent: '상위 폴더 없음', 'title-taken': '탭 이름 겹침', max: '가득 참', mkdir: '만들기 실패', 'dry-run': 'dry-run' };
@@ -196,45 +192,20 @@ export function confirmShellKill(id, pid, start) {
   });
 }
 
-const autoCount = () => data.status.slots.filter((v) => v.model === 'auto' && v.wrapper).length;
-const restartDetail = (n) => (n > 0 ? `세션 ${n}개 다시 시작 · 쉴 때부터` : '쉴 때부터');
-const preText = (n) => (n ? ` · 먼저 압축 <span class="num">${n}</span>개` : '');
-/** 지금 떠 있는 모델과 다른 모델(fam)로 다시 띄울 때 먼저 압축하는가 (SPEC 8.2 · 서버 재시작기 wantsPreCompact 와 같다) */
-const preCompactFor = (v, fam) => {
-  const pc = data.status.caps.preCompact;
-  if (!pc || !v.launched || !v.launched.model || v.launched.model === fam) return false;
-  if (!v.running || !v.wrapper || v.stopped) return false;
-  if (v.launched.model === 'fable' && data.status.mode.limited) return false; // 한도로 막힌 Fable 로는 압축할 수 없다
-  if (v.compacted) return false; // 마지막 응답 뒤에 이미 압축했다
-  return !!(v.actual && v.actual.ctx >= pc.minTokens);
-};
-/** 모델 전환 때 먼저 압축할 「자동」 세션 수 */
-const preCompactCount = (fam) => data.status.slots.filter((v) => v.model === 'auto' && preCompactFor(v, fam)).length;
-/** 슬롯 모델 → 띄울 모델 (자동 = 지금 모드) */
-const familyOf = (policy) => (policy === 'auto' ? data.status.mode.mode : policy);
-
-/** 모델을 따로 정해 둔 세션 (「자동」이 아님 — 모델 전환을 따르지 않는다) */
-const fixedText = () => {
-  const n = data.status.slots.filter((v) => v.model !== 'auto').length;
-  return n ? `<br>고정 세션 <span class="num">${n}</span>개 제외` : '';
-};
-
 /** 모델 전환 (SPEC 7.2 · 2026-11-28 아무 모델로나): 「자동」 세션이 쓸 모델을 바꾼다 — 지금 모델이면 아무 일도 없다
  *  Fable 복귀는 서버가 먼저 확인(probe)하고, 막혀 있으면 경고와 「그래도 복귀」 */
 export function confirmMode(target) {
   const m = data.status.mode;
   if (!target || target === m.mode || !(m.models || []).includes(target)) return;
-  const n = autoCount();
   if (target !== 'fable') {
     const name = modelName(target);
-    openLayer({ kind: 'confirm', title: `${esc(name)} 전환`, detail: `${esc(restartDetail(n))}${preText(preCompactCount(target))}${fixedText()}`, ok: '전환', run: () => act(postJson('api/mode', { target, confirm: true }), `전환 · ${name}`, '전환 실패') });
+    openLayer({ kind: 'confirm', title: `${esc(name)} 전환`, detail: modeDetail(target), ok: '전환', run: () => act(postJson('api/mode', { target, confirm: true }), `전환 · ${name}`, '전환 실패') });
     return;
   }
-  const pre = preCompactCount('fable');
   const L = {
     kind: 'confirm',
     title: 'Fable 복귀',
-    detail: `${esc(restartDetail(n))}${preText(pre)}${fixedText()}`,
+    detail: modeDetail('fable'),
     ok: '복귀',
     run: async () => {
       L.busy = true;
@@ -274,7 +245,7 @@ export function confirmRestart(id) {
     kind: 'confirm',
     title: `${v.title} 세션 재시작`,
     // 백그라운드로 넘어간 대화 (SPEC 10.5): 그 세션을 멈추고 탭에서 같은 대화를 잇는다
-    detail: (x) => `${v.bg ? '백그라운드 세션 멈춤 · 탭에서 이어 감' : '띄운 프로그램도 종료'}${v.busy || x.warned ? ` · ${CUT}` : ''}`,
+    detail: (x) => `${v.bg ? '백그라운드 세션 멈춤 · 탭에서 이어 감' : '띄운 프로그램도 종료'}${v.busy || x.warned ? ` · ${CUT}` : firstCompactText(v)}`,
     ok: '재시작',
     run: () => idleRun(L, v, () => {}, (seen) => act(postJson(`api/slots/${encodeURIComponent(id)}/restart`, { confirm: true, now: true, ...seen }), `세션 재시작 · ${v.title}`, failText('세션 재시작 안 함'))),
   };
@@ -342,37 +313,6 @@ export function openAllDialog() {
   openLayer(L);
 }
 
-/** effort 「자동」이 그 모델에서 무엇이 되는지 (서버 config effortDefaults · SPEC 6.2) */
-const effortOf = (policy, fam) => (policy === 'auto' ? ((data.status.caps.effortDefaults || {})[fam] ?? null) : policy);
-/** 전체 설정을 저장하면 그 슬롯이 무엇이 되는지 */
-function afterOf(v, f) {
-  const model = f.model === KEEP ? v.model : f.model;
-  const fam = familyOf(model);
-  const ac = { ...(f.ac === KEEP ? v.autocompact : acOf(f.ac)), idle: f.idle === KEEP ? idleKey(v.autocompact) : f.idle };
-  return { fam, effort: effortOf(f.effort === KEEP ? v.effort : f.effort, fam), ac, uc: f.uc === KEEP ? !!v.ultracode : f.uc === 'on' };
-}
-/** 모델 칸으로 그 세션이 바뀌는가: 모든 세션이 대상이면 모드가 바뀌거나 · 따로 정해 둔 세션이 「자동」으로 돌아온다 */
-const modelChanges = (v, f) => (scopeWhole() && f.model !== 'auto' ? v.model !== 'auto' || data.status.mode.mode !== f.model : v.model !== f.model);
-const allChanged = (f) =>
-  scopeSlots().filter((v) => (f.model !== KEEP && modelChanges(v, f)) || (f.effort !== KEEP && v.effort !== f.effort) || (f.ac !== KEEP && acKey(v.autocompact) !== f.ac) || (f.idle !== KEEP && (f.ac === KEEP ? v.autocompact.enabled !== false : f.ac !== 'off') && idleKey(v.autocompact) !== f.idle) || (f.uc !== KEEP && !!v.ultracode !== (f.uc === 'on')));
-/** 다시 뜰 세션: 관리 탭으로 떠 있고 · 띄운 사양과 바뀐 뒤의 목표가 다르다 (서버 sameSpec 과 같은 비교) */
-function relaunches(v, a) {
-  const l = v.launched;
-  if (!v.wrapper || !l) return false;
-  const la = l.autocompact || {};
-  const idleL = la.enabled ? la.idle || 'on' : null;
-  return l.model !== a.fam || (l.effort || null) !== (a.effort || null) || !!la.enabled !== !!a.ac.enabled || (la.window || null) !== (a.ac.enabled ? a.ac.window || 'auto' : null) || idleL !== (a.ac.enabled ? a.ac.idle || 'on' : null) || !!l.ultracode !== a.uc;
-}
-function allSummary(f) {
-  const ch = allChanged(f);
-  if (!ch.length) return '바뀌는 세션 없음';
-  const re = ch.filter((v) => relaunches(v, afterOf(v, f)));
-  const pre = re.filter((v) => preCompactFor(v, afterOf(v, f).fam)).length;
-  const busy = f.apply === 'now' ? re.filter((v) => v.busy).length : 0;
-  const when = f.apply === 'now' ? '지금' : '쉴 때부터';
-  return `${ch.map((v) => esc(v.title)).join(' · ')}<br>${re.length ? `세션 <span class="num">${re.length}</span>개 다시 시작 · ${when}` : '다시 시작 없음'}${preText(pre)}${busy ? `<br><span class="st-bad">작업 중 <span class="num">${busy}</span>개 · 지금 끊김</span>` : ''}`;
-}
-
 /** 전체 설정 저장 — 고른 칸만 보낸다 · 지금 + 다시 뜰 세션 중에 작업 중이 있으면 확인 창 (세션 하나와 같다) */
 export function saveAll(L) {
   const f = L.form;
@@ -388,7 +328,7 @@ export function saveAll(L) {
   // Fable 로 가는데 아직 막혀 있으면 서버가 아무것도 바꾸지 않는다 (409 fable · 「그래도 복귀」는 계기판의 모델 고르기에서)
   // 세션 수는 서버가 바꾼 것으로 — 로그와 같은 수 (arch#1 · 화면의 셈 ch 는 미리 보기)
   const send = () => act(postJson('api/slots/settings', body), `${head} 설정`, failText(`${head} 설정 안 함`)).then((r) => r.ok && toast(`${head} 설정 · 세션 ${(Array.isArray(r.body.changed) ? r.body.changed : ch).length}개`));
-  const busy = f.apply === 'now' ? ch.filter((v) => v.busy && relaunches(v, afterOf(v, f))).length : 0;
+  const busy = f.apply === 'now' ? ch.filter((v) => v.busy && touches(v, afterOf(v, f))).length : 0;
   // 확인 창에서 취소하면 이 창으로 돌아온다 (고른 값 그대로 · cancelTo — events.js · webcode#14) · 적용하면 닫는다
   if (busy) return openLayer({ kind: 'confirm', title: `${head} 지금 적용`, detail: `<span class="st-bad">작업 중 <span class="num">${busy}</span>개 · 지금 끊김</span>`, ok: '적용', danger: true, run: send, cancelTo: L });
   send();
@@ -419,7 +359,7 @@ export function onTableSelect(sel) {
 }
 
 /** PC 에서 바로 고르기 (표의 모델 · 문맥 칸 메뉴 · 상세의 고르기 칸): 값 하나를 바꾼다 → 작은 팝업으로 쉴 때 / 지금 · 지금 값과 같으면 아무 일도 없다
- *  쉴 때 압축은 자동 압축이 켜졌을 때만 (SPEC 6.6 · uiux#5) */
+ *  쉴 때 압축은 자동 압축이 켜졌을 때만 (SPEC 6.6 · uiux#5) · 팝업은 물을 까닭이 있을 때만 (작업 중 · 다시 띄워야 하는 세션) */
 export function pickSetting(id, field, value) {
   const v = slotOf(id);
   if (!v) return;
@@ -446,6 +386,8 @@ export function pickSetting(id, field, value) {
     form.uc = value;
     what = `Ultracode ${value === 'on' ? '켬' : '끔'}`;
   } else return;
+  // 꺼진 세션 · 쉬고 있는 명령 넣기 세션은 묻지 않고 바로 (SPEC 8.3 · 14.4 — 끊을 일도 다시 띄울 일도 없다 · plan.js asksWhen)
+  if (!asksWhen(v)) return saveSlot(v.id, { ...form, apply: 'idle' });
   const L = {
     kind: 'pop',
     id: v.id,
