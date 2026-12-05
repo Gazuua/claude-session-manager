@@ -2,12 +2,12 @@
  * data-tab = 탭 · data-kind = 로그 종류 · data-theme = 테마 · data-rsr = 이어서 진행 · data-act = 동작 (창 안이면 창의 동작)
  * 메뉴(폰 아래 시트 · PC 펼침)의 줄은 본문의 같은 이름 동작으로 간다 — 세션 하나 · 전체 메뉴가 같은 이름을 쓴다 (screens/sessions.js)
  * 본문의 동작은 표 하나(ACTS · data-act → 함수) — 새 동작은 동작 모듈의 함수 + 표에 한 줄 (arch#7 2026-12-02 · 전에는 59갈래 switch) */
-import { ui, data, viewSlots, slotOf, setResEvery, setPollEvery, webStale, isPhone, can, appBridge } from './state.js';
+import { ui, data, viewSlots, slotOf, setResEvery, setPollEvery, webStale } from './state.js';
 import { poll, pollFresh, loadFolders } from './api.js';
 import { setTab, route, openSetPage, closeSetPage, chartHover } from './nav.js';
 import { render, updateTop, openLayer, closeLayer, renderLayer, frameKind, resetFrame } from './frame.js';
 import { setLogKind, moreEvents, setTheme, setAutoSwitch, setResumeOnBoot, setResumeOnRestart, setFallbackModel, sendCmd, confirmBulkCmd, openRc, confirmShellKill, confirmMode, confirmRestart, confirmRestartAll, confirmCompactAll, confirmCompact, openAllDialog, saveAll, openSlotDialog, saveSlot, onTableSelect, pickSetting, checkUpdates, confirmUpdate, confirmRestartOutdated } from './actions.js';
-import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd, setPicking, holdPick, togglePick, startOrdering, finishOrdering, dropOrder, keyMoveOrder, setGroupFilter, openGroupDialog, toggleMember, saveGroup, ungroup, confirmCutover, cancelCutover, confirmRecreate, cancelRecreate } from './actions-slots.js';
+import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd, setPicking, togglePick, startOrdering, finishOrdering, dropOrder, keyMoveOrder, setGroupFilter, openGroupDialog, toggleMember, saveGroup, ungroup, confirmCutover, cancelCutover, confirmRecreate, cancelRecreate } from './actions-slots.js';
 import { dragTarget, startDrag } from './reorder.js';
 import { togglePush, setPushGroup, setPushQuiet, testPush, removePushDevice, appAsk, appUpdate } from './push.js';
 
@@ -173,7 +173,7 @@ function onPageClick(el, a, id) {
 }
 
 function onClick(e) {
-  // 길게 눌러 고르기에 들어간 뒤 손을 뗄 때의 누름 (아래 hold*) — 방금 고른 줄이 도로 풀리지 않게 삼킨다
+  // 길게 눌러 고르기에 들어간 뒤 손을 뗄 때의 누름 (hold.js) — 방금 고른 줄이 도로 풀리지 않게 삼킨다
   if (ui.held) {
     ui.held = false;
     e.preventDefault();
@@ -235,35 +235,6 @@ function onInput(e) {
   const L = ui.layer;
   if (L && L.kind === 'add' && (e.target.dataset.name === 'title' || e.target.dataset.name === 'dir')) L.form[e.target.dataset.name] = e.target.value.trim();
   if (L && L.kind === 'group' && e.target.dataset.name === 'gname') L.form.name = e.target.value;
-}
-
-/* ───── 폰: 세션 줄을 길게 누르면 고르기 (SPEC 12.8 · 사용자 요청 2026-12-05 「폰은 선택 버튼 대신 길게 누르고 있으면 선택으로」) ─────
- * 누른 채 HOLD_MS 가 지나거나 브라우저가 길게 누름을 먼저 알리면(contextmenu — 기기의 길게 누르기 시간) 그 줄을 고른 채 고르기로 들어간다
- * 그 전에 움직이거나(밀기 · 당겨서 새로 읽기) 떼면 보통 누름이다 · 들어간 뒤 손을 뗄 때 오는 누름은 삼킨다 (onClick) */
-const HOLD_MS = 450;
-const HOLD_SLOP = 8; // 이만큼 움직이면 누르고 있는 것이 아니다 (px · 안드로이드의 터치 기준과 같다)
-let hold = null; // 누르고 있는 줄 { id, x, y, timer }
-
-function holdEnd() {
-  if (hold) clearTimeout(hold.timer);
-  hold = null;
-}
-/** 길게 누를 수 있는 줄인가 → 그 세션 id (폰의 세션 줄 · 고르는 중 · 순서 편집 · 창 · 메뉴가 아닐 때 · 세션이 둘 이상 — PC 의 「선택」 단추와 같은 조건) */
-function holdTarget(e) {
-  if (!isPhone() || ui.tab !== 'sessions' || ui.picking || ui.ordering || ui.layer || ui.menu) return null;
-  if (e.isPrimary === false || (e.pointerType === 'mouse' && e.button !== 0)) return null;
-  if (!can() || data.status.slots.length < 2) return null;
-  const row = e.target && e.target.closest ? e.target.closest('.srow[data-act="sheet"]') : null;
-  return row ? row.dataset.id : null;
-}
-/** 길게 눌렀다: 그 줄을 고른 채 고르기로 · 손끝 알림 (앱 v1.2.5 ~ csmApp.haptic — 기기의 터치 진동 설정을 따른다) */
-function holdFire() {
-  const h = hold;
-  holdEnd();
-  if (!h || ui.pulling || ui.layer || ui.menu || ui.ordering || !holdPick(h.id)) return; // 당기는 중이면 당기기다 (pull.js)
-  ui.held = true;
-  const app = appBridge();
-  if (app && typeof app.haptic === 'function') app.haptic();
 }
 
 /** PC 의 세션 화면인가 (순서 편집 중이 아닐 때) */
@@ -364,28 +335,6 @@ export function bindEvents() {
   };
   document.addEventListener('pointerup', released);
   document.addEventListener('pointercancel', released);
-  // 폰: 세션 줄을 길게 누르면 고르기 (위 hold*)
-  document.addEventListener('pointerdown', (e) => {
-    holdEnd();
-    ui.held = false;
-    const id = holdTarget(e);
-    if (id) hold = { id, x: e.clientX, y: e.clientY, timer: setTimeout(holdFire, HOLD_MS) };
-  });
-  document.addEventListener('pointermove', (e) => {
-    if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > HOLD_SLOP) holdEnd();
-  });
-  const holdUp = () => {
-    holdEnd();
-    if (ui.held) setTimeout(() => (ui.held = false), 300); // 손을 뗀 바로 뒤의 누름만 삼킨다
-  };
-  document.addEventListener('pointerup', holdUp);
-  document.addEventListener('pointercancel', holdUp);
-  // 브라우저가 길게 누름을 먼저 알릴 때 (안드로이드): 그때 들어간다 · 그 손가락의 누름 메뉴는 띄우지 않는다 (Windows 의 터치는 손을 뗄 때 온다)
-  document.addEventListener('contextmenu', (e) => {
-    if (!hold && !ui.held) return;
-    e.preventDefault();
-    if (hold) holdFire();
-  });
   window.addEventListener('hashchange', route);
   // 안드로이드 앱의 뒤로 단추 (SPEC 14.14): 열린 창 · 메뉴 · 순서 편집을 먼저 닫는다 → 닫았으면 true (아니면 앱이 앞 화면으로 · 끝)
   window.csmBack = () => {

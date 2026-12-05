@@ -124,6 +124,7 @@ test.before(async () => {
   M = await load('screens/menus.js');
   SC = await load('screens/sessions.js');
   (await load('events.js')).bindEvents();
+  (await load('hold.js')).bindHold();
 });
 test.beforeEach(() => {
   if (!S) return;
@@ -168,8 +169,20 @@ test('화면 (PC): 「선택」 → 줄을 눌러 고른다 (줄 앞에 고름 �
 /* ───── 폰: 줄을 길게 눌러 고르기 (사용자 요청 2026-12-05 「폰은 선택 버튼 대신 길게 누르고 있으면 선택으로 변하게」) ───── */
 
 /** 폰의 세션 줄 (평소 = 상세를 여는 줄) */
-const rowEl = (id) => ({ dataset: { act: 'sheet', id }, closest: () => null });
+/** 처음 누른 줄에 단 듣는 함수 (touchmove · touchend · touchcancel — hold.js 가 그 줄에 직접 단다: 터치의 움직임은 그 줄로만 온다) */
+const onTouched = {};
+const rowEl = (id) => ({ dataset: { act: S.ui.picking ? 'pick-toggle' : 'sheet', id }, closest: () => null, addEventListener: (type, fn) => (onTouched[type] = fn) });
 const onRow = (id) => ({ dataset: {}, closest: (sel) => (sel.includes('.srow') || sel.includes('[data-act]') ? rowEl(id) : null) });
+/** 손가락이 (x, y) 로 움직였다 (처음 누른 줄로 온다) → 본문이 밀리는 것을 막았나 */
+function touchMove(y, x = 100) {
+  let prevented = false;
+  onTouched.touchmove({ cancelable: true, preventDefault: () => (prevented = true), touches: [{ clientX: x, clientY: y }] });
+  return prevented;
+}
+/** 화면의 줄들 (끌어 고르기가 손가락 밑의 줄을 찾는다): 줄 n 은 y = 300 + 50n 부터 46 높이 */
+const ROW_Y = 300;
+const rowsOnScreen = () => S.viewSlots().map((v, i) => ({ dataset: { id: v.id }, getBoundingClientRect: () => ({ top: ROW_Y + i * 50, bottom: ROW_Y + i * 50 + 46 }) }));
+const midOf = (i) => ROW_Y + i * 50 + 23;
 /** 손가락 · 마우스 (pointerdown · pointermove · pointerup · pointercancel · contextmenu · click) → 기본 동작을 막았나 */
 function fire(type, o = {}) {
   let prevented = false;
@@ -351,4 +364,131 @@ test('화면: 묶음을 보면서 고르면 그 묶음 안에서만 · 화면을
   nav.setTab('log');
   assert.deepEqual([S.ui.picking, S.ui.picks], [false, []]);
   assert.deepEqual(S.scopeBody(), { group: 'g' }, '고르지 않을 때는 전과 같다 (묶음 · 전체)');
+});
+
+/* ───── 폰: 길게 누른 손가락으로 끌어 더 고르기 (사용자 요청 2026-12-05 「폰은 드래그로 다중선택 가능하게」) ───── */
+
+test('끌어 고르기 (dragPick): 처음 누른 줄부터 손가락 밑의 줄까지 · 위로도 · 되돌아오면 도로 풀린다 · 끌기 전에 고른 것은 그대로 · 보이는 순서대로', () => {
+  const ids = S.data.status.slots.map((v) => v.id);
+  AS.holdPick(ids[2]);
+  assert.deepEqual([S.ui.picking, S.ui.picks], [true, [ids[2]]]);
+  AS.dragPick(ids[2], ids[5], []);
+  assert.deepEqual(S.ui.picks, ids.slice(2, 6), '아래로 넷');
+  AS.dragPick(ids[2], ids[3], []);
+  assert.deepEqual(S.ui.picks, ids.slice(2, 4), '되돌아오면 지나쳤던 줄은 풀린다');
+  AS.dragPick(ids[2], ids[0], []);
+  assert.deepEqual(S.ui.picks, ids.slice(0, 3), '처음 누른 줄을 넘어 위로');
+  AS.dragPick(ids[2], ids[2], []);
+  assert.deepEqual(S.ui.picks, [ids[2]]);
+  // 끌기 전에 골라 둔 것은 그대로 (그 사이에 들어도 한 번만)
+  AS.dragPick(ids[4], ids[6], [ids[0], ids[5]]);
+  assert.deepEqual([...S.ui.picks].sort(), [ids[0], ids[4], ids[5], ids[6]].sort());
+  AS.dragPick(ids[4], ids[4], [ids[0], ids[5]]);
+  assert.deepEqual([...S.ui.picks].sort(), [ids[0], ids[4], ids[5]].sort(), '되돌아와도 전에 고른 것은 남는다');
+  AS.dragPick(ids[4], 'no-such', [ids[0]]);
+  assert.deepEqual([...S.ui.picks].sort(), [ids[0], ids[4], ids[5]].sort(), '모르는 줄이면 그대로');
+  // 고르는 중에 다시 길게 누르면 그 줄을 더 고른다 (풀지 않는다)
+  AS.holdPick(ids[0]);
+  AS.holdPick(ids[7]);
+  assert.deepEqual([...S.ui.picks].sort(), [ids[0], ids[4], ids[5], ids[7]].sort());
+  // 묶음을 보고 있으면 그 묶음의 줄 사이만
+  AS.setPicking(false);
+  for (const i of [1, 3, 5]) S.data.status.slots[i].group = 'g';
+  S.ui.group = 'g';
+  AS.holdPick(ids[1]);
+  AS.dragPick(ids[1], ids[5], []);
+  assert.deepEqual(S.ui.picks, [ids[1], ids[3], ids[5]]);
+  AS.setPicking(false);
+  AS.dragPick(ids[1], ids[5], []);
+  assert.deepEqual([S.ui.picking, S.ui.picks], [false, []], '고르는 중이 아니면 아무것도 안 한다');
+});
+
+test('폰: 길게 누른 손가락을 떼지 않고 끌면 지나간 줄까지 고른다 — 그동안 본문은 밀리지 않는다 · 길게 누르기 전의 움직임은 그대로 둔다 (밀기) · 손을 떼면 끝', (t) => {
+  const wait = clock(t);
+  phone = true;
+  const qsa = document.querySelectorAll;
+  document.querySelectorAll = (sel) => (sel.includes('.srow') ? rowsOnScreen() : []);
+  try {
+    const ids = S.data.status.slots.map((v) => v.id);
+    fire('pointerdown', { target: onRow(ids[1]), clientY: midOf(1) });
+    assert.equal(touchMove(midOf(1) + 3), false, '길게 누르기 전: 막지 않는다 (밀기는 브라우저의 일)');
+    assert.equal(S.ui.picking, false);
+    wait(500);
+    assert.deepEqual(S.ui.picks, [ids[1]], '길게 눌러 들어감');
+    assert.equal(touchMove(midOf(3)), true, '끄는 동안에는 본문이 밀리지 않게 막는다');
+    assert.deepEqual(S.ui.picks, ids.slice(1, 4), '지나간 줄까지');
+    touchMove(midOf(4) + 20);
+    assert.deepEqual(S.ui.picks, ids.slice(1, 5));
+    touchMove(midOf(2));
+    assert.deepEqual(S.ui.picks, ids.slice(1, 3), '되돌아오면 풀린다');
+    touchMove(ROW_Y - 200);
+    assert.deepEqual(S.ui.picks, ids.slice(0, 2), '줄들 위로 나가면 첫 줄까지');
+    touchMove(ROW_Y + 5000);
+    assert.deepEqual(S.ui.picks, ids.slice(1), '아래로 나가면 끝 줄까지');
+    touchMove(midOf(2));
+    onTouched.touchend();
+    assert.equal(touchMove(midOf(6)), false, '손을 뗀 뒤에는 아니다');
+    assert.deepEqual([S.ui.picking, S.ui.picks], [true, ids.slice(1, 3)], '고른 것은 남는다');
+    assert.equal(fire('click', { target: onRow(ids[2]) }), true, '뗄 때의 누름은 삼킨다');
+    wait(330);
+    // 고르는 중에 다시 길게 눌러 끈다: 그때까지 고른 것은 그대로 · 짧게 누르는 것은 전처럼 하나씩
+    click({ act: 'pick-toggle', id: ids[1] });
+    assert.deepEqual(S.ui.picks, [ids[2]]);
+    fire('pointerdown', { target: onRow(ids[5]), clientY: midOf(5) });
+    wait(500);
+    assert.deepEqual([...S.ui.picks].sort(), [ids[2], ids[5]].sort());
+    touchMove(midOf(7));
+    assert.deepEqual([...S.ui.picks].sort(), [ids[2], ids[5], ids[6], ids[7]].sort());
+    fire('pointerup');
+    // 마우스 (좁은 창): 누른 채 움직이면 같다
+    AS.setPicking(false);
+    wait(330);
+    fire('pointerdown', { target: onRow(ids[0]), clientY: midOf(0), pointerType: 'mouse' });
+    wait(500);
+    fire('pointermove', { pointerType: 'mouse', clientY: midOf(2) });
+    assert.deepEqual(S.ui.picks, ids.slice(0, 3));
+    fire('pointerup', { pointerType: 'mouse' });
+    fire('pointermove', { pointerType: 'mouse', clientY: midOf(6) });
+    assert.deepEqual(S.ui.picks, ids.slice(0, 3), '단추를 뗀 뒤의 움직임은 아니다');
+  } finally {
+    document.querySelectorAll = qsa;
+    phone = false;
+  }
+});
+
+test('폰: 끌어 고르다 본문의 끝에 닿으면 본문이 밀린다 — 끝에 가까울수록 빨리 · 더 밀 데가 없으면 멈춘다', (t) => {
+  const wait = clock(t);
+  phone = true;
+  const qsa = document.querySelectorAll;
+  const scr = elOf('scr');
+  const frames = (n) => { for (let i = 0; i < n; i++) wait(16); }; // 본문 밀기는 한 장(16ms)에 한 번 — 가짜 시계는 한 번에 한 장씩 보낸다
+  // 본문: 화면의 100 ~ 700 · 내용 1,000 (400 까지 밀 수 있다) · 줄은 밀린 만큼 올라간다
+  Object.assign(scr, { scrollTop: 0, clientHeight: 600, scrollHeight: 1000, getBoundingClientRect: () => ({ top: 100, bottom: 700 }) });
+  document.querySelectorAll = (sel) => (sel.includes('.srow') ? S.viewSlots().map((v, i) => ({ dataset: { id: v.id }, getBoundingClientRect: () => ({ top: ROW_Y + i * 100 - scr.scrollTop, bottom: ROW_Y + i * 100 + 96 - scr.scrollTop }) })) : []);
+  try {
+    const ids = S.data.status.slots.map((v) => v.id);
+    fire('pointerdown', { target: onRow(ids[0]), clientY: 340 });
+    wait(500);
+    touchMove(500);
+    frames(6);
+    assert.deepEqual([scr.scrollTop, S.ui.picks], [0, ids.slice(0, 3)], '가운데서는 밀리지 않는다');
+    touchMove(690); // 아래 끝에서 10px
+    const at = S.ui.picks.length;
+    frames(10);
+    assert.equal(scr.scrollTop, 100, '열 장에 100 (끝에서 10px = 한 장에 10)');
+    assert.ok(S.ui.picks.length > at, '밀린 만큼 더 고른다 (손가락은 그대로)');
+    frames(60);
+    assert.equal(scr.scrollTop, 400, '끝까지 밀면 멈춘다');
+    touchMove(110); // 위 끝
+    frames(10);
+    assert.equal(scr.scrollTop, 300, '위 끝에서는 위로');
+    onTouched.touchend();
+    const y = scr.scrollTop;
+    frames(20);
+    assert.equal(scr.scrollTop, y, '손을 떼면 멈춘다');
+  } finally {
+    document.querySelectorAll = qsa;
+    delete scr.getBoundingClientRect;
+    phone = false;
+  }
 });

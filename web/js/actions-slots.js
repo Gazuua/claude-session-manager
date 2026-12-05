@@ -1,7 +1,7 @@
 /* 슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작 (SPEC 12 · 14.4) — actions.js 에서 나눴다 (파일 하나 500줄까지)
  * 켜기 · 끄기 · 전체 켜기 · 끄기 (12.4) · 빼기 (12.3) · 순서 (12.6) · 묶음 (12.7) · 폴더 추가 (12.2) · 새 폴더 (12.5) · 탭 (기존 탭 교체 · 다시 만들기 · 11)
  * 보내고 알리는 일(act)은 actions.js 것을 쓴다 */
-import { ui, data, slotOf, scopeName, scopeLabel, scopeBody, pickedSlots, isPhone } from './state.js';
+import { ui, data, slotOf, viewSlots, scopeName, scopeLabel, scopeBody, pickedSlots, isPhone } from './state.js';
 import { esc } from './fmt.js';
 import { postJson, loadFolders, poll } from './api.js';
 import { moveAt } from './reorder.js';
@@ -141,14 +141,30 @@ export function setPicking(on) {
   ui.menu = null;
   render(true);
 }
-/** 폰: 줄을 길게 눌러 고르기로 들어간다 — 그 줄을 고른 채 (사용자 요청 2026-12-05 「폰은 선택 버튼 대신 길게 누르고 있으면 선택으로」 · 누름은 events.js) → 들어갔나 */
+/** 폰: 줄을 길게 눌러 고르기로 들어간다 (고르는 중이면 그 줄을 더 고른다) — 그 줄을 고른 채 (사용자 요청 2026-12-05 「폰은 선택 버튼 대신 길게 누르고 있으면 선택으로」 · 누름은 hold.js) → 들어갔나 */
 export function holdPick(id) {
-  if (ui.picking || !slotOf(id)) return false;
-  ui.picking = true;
-  ui.picks = [id];
-  ui.menu = null;
+  if (!slotOf(id)) return false;
+  if (!ui.picking) {
+    ui.picking = true;
+    ui.picks = [];
+    ui.menu = null;
+  }
+  if (!ui.picks.includes(id)) ui.picks = [...ui.picks, id]; // 고르는 중에 다시 길게 누르면 그 줄을 더 고른다 (풀지 않는다)
   render(true);
   return true;
+}
+/** 폰: 길게 누른 손가락으로 끌어 더 고른다 (사용자 요청 2026-12-05 「폰은 드래그로 다중선택」) — 처음 누른 줄(anchor)부터 손가락 밑의 줄(to)까지 · 보이는 순서대로
+ *  끌기 전에 골라 둔 것(base)은 그대로 · 되돌아오면 지나쳤던 줄은 도로 풀린다 (그 사이만 고른다) */
+export function dragPick(anchor, to, base) {
+  const ids = viewSlots().map((v) => v.id);
+  const a = ids.indexOf(anchor);
+  const b = ids.indexOf(to);
+  if (!ui.picking || a < 0 || b < 0) return;
+  const range = ids.slice(Math.min(a, b), Math.max(a, b) + 1);
+  const next = [...base.filter((id) => !range.includes(id)), ...range];
+  if (next.length === ui.picks.length && next.every((id) => ui.picks.includes(id))) return;
+  ui.picks = next;
+  render(true);
 }
 /** 줄을 눌러 고르고 푼다 — 폰에서는 마지막 하나를 풀면 고르기가 끝난다 (하나를 고르며 들어왔다) */
 export function togglePick(id) {

@@ -105,7 +105,7 @@ export function bindPull() {
     'touchmove',
     (e) => {
       if (y0 === null) return;
-      if (ui.held) return void (y0 = null); // 길게 눌러 고르기에 들어간 손가락이다 (events.js) — 당기기가 아니다
+      if (ui.held) return void (y0 = null); // 길게 눌러 고르기에 들어간 손가락이다 (hold.js) — 당기기가 아니다
       const s = scr();
       const dy = e.touches[0].clientY - y0;
       const dx = Math.abs(e.touches[0].clientX - x0);

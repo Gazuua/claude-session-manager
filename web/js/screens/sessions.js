@@ -46,7 +46,7 @@ function groupSeg() {
 }
 
 /** 여러 개 고르기 (SPEC 12.8): 「선택」 → 고르는 중에는 「취소」 (고르기를 끝낸다 · 고른 것을 비운다 — 전의 「완료」는 확정처럼 읽혔다 · 사용자 지적 2026-12-05) · 세션이 둘 이상일 때만
- *  폰은 「선택」이 없다 — 줄을 길게 눌러 들어간다 (events.js hold*) · 머리에는 고르는 중의 「취소」만 */
+ *  폰은 「선택」이 없다 — 줄을 길게 눌러 들어간다 · 그 손가락으로 끌면 더 고른다 (hold.js) · 머리에는 고르는 중의 「취소」만 */
 const pickButton = () => (!can() || data.status.slots.length < 2 ? '' : ui.picking ? `<button type="button" class="btn sm ghost" data-act="pick-mode">취소</button>` : `<button type="button" class="btn sm ghost" data-act="pick-mode">선택</button>`);
 /** 줄 앞의 고름 칸 (고르는 중에만 · 등 자리) */
 const pickBox = (v) => {
