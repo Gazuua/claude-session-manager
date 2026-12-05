@@ -70,8 +70,8 @@ export function tagsOf(v) {
     .join('');
 }
 
-/** Ultracode 가 지금 도는가 (SPEC 6.7): 떠 있으면 데몬이 띄울 때 넘긴 것 (데몬이 안 띄운 claude — 기존 탭 · 손으로 띄움 — 는 모른다 → 아니다) · 안 떠 있으면 띄울 것 */
-export const ucOn = (v) => (v.running ? !!(v.launched && v.launched.ultracode) : !!v.target.ultracode);
+/** Ultracode 가 지금 도는가 (SPEC 6.7): 떠 있으면 서버가 본 지금 값 (띄울 때 넘긴 것 · 그 뒤 탭에서 켜고 끈 것 — ucNow) · 안 떠 있으면 띄울 것 */
+export const ucOn = (v) => (v.running ? (typeof v.ucNow === 'boolean' ? v.ucNow : !!(v.launched && v.launched.ultracode)) : !!v.target.ultracode);
 
 /** 실제 모델 · effort (기록이 없으면 띄울 모델 — 버전까지 · state.js modelName) · Ultracode */
 export function modelLine(v) {

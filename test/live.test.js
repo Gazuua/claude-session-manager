@@ -218,5 +218,8 @@ test('기록: 2.1.335 의 /model · /effort 결과(user 줄)도 읽는다', () =
   const u = (s) => ({ type: 'user', message: { role: 'user', content: `<local-command-stdout>${s}</local-command-stdout>` }, timestamp: ts });
   assert.deepEqual(classify(u('Set model to `Haiku 5.5` and saved as your default for new sessions')), { k: 'model', t: T0, label: 'Haiku 5.5' });
   assert.deepEqual(classify(u('Set effort level to medium (saved as your default for new sessions): Balanced')), { k: 'effort', t: T0, level: 'medium' });
-  assert.equal(classify(u('Ultracode on (this session only)')), null);
+  // /effort ultracode [off] 의 결과: 그 세션에 켜고 끈 것 (2026-12-05 — 탭에서 친 것도 화면에 바로 · SPEC 6.7)
+  assert.deepEqual(classify(u('Ultracode on (this session only): deeper work. Effort stays medium.')), { k: 'ultra', t: T0, on: true });
+  assert.deepEqual(classify(u('Ultracode off. Effort stays high.')), { k: 'ultra', t: T0, on: false });
+  assert.equal(classify(u('Ultracode is not available here')), null);
 });

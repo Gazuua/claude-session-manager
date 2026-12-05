@@ -48,12 +48,12 @@ test('화면 파일: 꼬리표(ETag)를 주고 · 같은 꼬리표로 물으면 
   assert.notEqual((await get('/app.css')).etag, doc.etag);
 });
 
-test('화면 파일 묶음의 버전: 같은 파일이면 같은 값 · 상태(api/status)에 실린다', () => {
+test('화면 파일 묶음의 버전: 같은 파일이면 같은 값 · 상태(api/status)에 실린다', async () => {
   const v = webVersion();
   assert.match(v, /^[A-Za-z0-9_-]{12}$/);
   assert.equal(webVersion(Date.now() + 60_000), v, '파일이 그대로면 다시 재도 같다');
   const api = makeApi({ monitor: { snap: { slots: [] } }, cfg: buildConfig({ dryRun: true }) });
-  const s = api.get['/api/status']({ who: { via: 'local' } });
+  const s = await api.get['/api/status']({ who: { via: 'local' } });
   assert.equal(s.web, v);
 });
 

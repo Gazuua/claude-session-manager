@@ -2,7 +2,7 @@
  * data-tab = 탭 · data-kind = 로그 종류 · data-theme = 테마 · data-rsr = 이어서 진행 · data-act = 동작 (창 안이면 창의 동작)
  * 메뉴(폰 아래 시트 · PC 펼침)의 줄은 본문의 같은 이름 동작으로 간다 — 세션 하나 · 전체 메뉴가 같은 이름을 쓴다 (screens/sessions.js)
  * 본문의 동작은 표 하나(ACTS · data-act → 함수) — 새 동작은 동작 모듈의 함수 + 표에 한 줄 (arch#7 2026-12-02 · 전에는 59갈래 switch) */
-import { ui, data, scopeSlots, slotOf, setResEvery, webStale } from './state.js';
+import { ui, data, scopeSlots, slotOf, setResEvery, setPollEvery, webStale } from './state.js';
 import { poll, pollFresh, loadFolders } from './api.js';
 import { setTab, route, openSetPage, closeSetPage, chartHover } from './nav.js';
 import { render, updateTop, openLayer, closeLayer, renderLayer, frameKind, resetFrame } from './frame.js';
@@ -76,6 +76,11 @@ export const ACTS = {
   'set-back': () => closeSetPage(),
   'res-every': (el) => {
     setResEvery(Number(el.dataset.v));
+    render(true);
+  },
+  // 상태를 새로 읽는 주기 (설정 › 화면 › 화면 갱신 · 이 기기)
+  'poll-every': (el) => {
+    setPollEvery(Number(el.dataset.v));
     render(true);
   },
   // 자원 화면: 프로세스를 무엇으로 줄 세울지

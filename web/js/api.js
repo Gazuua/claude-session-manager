@@ -1,4 +1,4 @@
-/* 서버와 주고받기 (SPEC 14.5 · 14.6 · 15): GET · POST (X-CSM-Request 머리) · 5초마다 새로 읽기 · 자원 화면은 고른 주기로 (기본 1초) · 로그 더 보기 */
+/* 서버와 주고받기 (SPEC 14.5 · 14.6 · 15): GET · POST (X-CSM-Request 머리) · 고른 주기로 새로 읽기 (기본 2초 · 설정 › 화면) · 자원 화면은 그 주기로 (기본 1초) · 로그 더 보기 */
 import { ui, data, net, isPhone, webStale, POLL_MS } from './state.js';
 import { render } from './frame.js';
 
@@ -99,6 +99,7 @@ export async function poll() {
   }
   net.inflight = true;
   const t0 = Date.now();
+  net.pollAt = t0;
   let fresh = false;
   try {
     const st = await getJson('api/status');
@@ -133,9 +134,11 @@ export async function poll() {
   }
 }
 
-/** 5초마다 (main.js): 읽는 중이면 그것으로 · 숨은 화면은 건너뛴다 */
+/** 주기마다 (main.js 가 0.25초마다 부른다): 때가 됐을 때만 읽는다 (ui.pollEvery 초 · 설정 › 화면 › 화면 갱신 · 기본 2초) · 읽는 중이면 그것으로 · 숨은 화면은 건너뛴다
+ *  서버는 읽을 때마다 새 값을 준다 (마지막 점검이 1초쯤 넘었으면 점검하고 답한다 · 서버 monitor.freshen) */
 export function pollTick() {
-  if (!net.inflight) poll();
+  if (net.inflight || Date.now() - net.pollAt < ui.pollEvery * 1000 - 80) return;
+  poll();
 }
 
 /** 다시 보였을 때 (앱을 다시 열었다 · 뒤에 있던 탭): 지금 읽는다 — 진행 중인 읽기(뒤에 가 있던 사이 멎었을 수 있다)가 있으면 그것이 끝나는 대로 한 번 더
@@ -147,7 +150,7 @@ export function pollFresh() {
   else poll();
 }
 
-/** 동작을 보낸 뒤: 바로 한 번 · 1초 · 3초 뒤에 한 번씩 더 읽는다 — 그 결과(다시 뜨는 중 · 떴음)가 다음 5초 읽기를 기다리지 않게 */
+/** 동작을 보낸 뒤: 바로 한 번 · 1초 · 3초 뒤에 한 번씩 더 읽는다 — 그 결과(다시 뜨는 중 · 떴음)가 다음 읽기를 기다리지 않게 */
 export function pollSoon() {
   poll();
   for (const ms of [1000, 3000]) setTimeout(poll, ms);

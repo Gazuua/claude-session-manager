@@ -122,8 +122,10 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
     get: {
       // pc = 이 PC 의 CPU · 메모리 (계기판 · lib/pcstat.js — 데몬이 넘긴다) · 점검(tickSec · 기본 5초) 사이에도 바뀌므로 읽을 때 값
       // slotUse = 세션마다 쓰는 CPU · 메모리 (세션 상세의 자원 줄 · engine/resources.js — 화면이 열려 있는 동안만 잰다)
-      '/api/status': ({ who }) => {
+      //   읽을 때 마지막 점검이 1초쯤 넘었으면 한 번 점검한다 (monitor.freshen) — 화면이 보는 동안은 화면의 읽기 주기마다 새 값 (SPEC 14.5 · 탭에서 친 /model · /effort 가 바로 보인다)
+      '/api/status': async ({ who }) => {
         if (!monitor.snap) return { status: 503, body: { error: 'starting' } };
+        if (monitor.freshen) await monitor.freshen();
         if (resources) resources.touch(false);
         const s = monitor.snap;
         // limits = 지금 걸려 있는 계정 한도 (세션 · 주간 · Fable — 이상 구역의 한 줄 · SPEC 7.7) · slotUse 는 usage(세션 · 주간 한도)와 다른 것

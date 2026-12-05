@@ -50,6 +50,8 @@ const { Nudger } = require('./nudge.js');
 
 const PROC_FAIL_MS = 30_000; // 프로세스 확인이 이만큼 이어서 실패하면 경고
 const WARN_HOLD_MS = 60_000; // 풀린 경고: 이만큼 다시 안 나면 지운다 (한두 점검 잠깐 안 보인 것은 이어진 것으로)
+const FRESH_MS = 900; // 화면이 읽을 때: 마지막 점검이 이보다 오래됐으면 지금 한 번 (화면의 읽기 주기는 1초부터 · SPEC 14.5)
+const FRESH_WAIT_MS = 300; // 그 점검을 기다리는 시간 — 넘으면 가진 것으로 답한다 (프로세스 조회가 낀 점검은 0.8초쯤)
 
 class Monitor extends MonitorApi {
   constructor({ cfg, slots, state, fresh, events, liveness, now = Date.now, persist = (st) => saveState(cfg, st), version = '0.0.0', launch = launchTabs, procQuery = queryProcesses, procTable = processTable, kill = killTree, endZero = exitZero, probe, readSession = readSessionFile, updater = null, auth = null, pushSend = null, input = sendInput, focus = focusTab, bgStop = (job) => stopJob(cfg, job) }) {
@@ -267,6 +269,16 @@ class Monitor extends MonitorApi {
 
   save() {
     this.saver.save(this.state);
+  }
+
+  /** 화면이 상태를 읽을 때 (server/api.js · 사용자 요청 2026-12-04 「탭에서 친 명령도 실시간으로」): 마지막 점검이 오래됐으면 지금 한 번 돌리고 잠깐 기다린다
+   *  → 화면이 보는 동안은 화면의 읽기 주기(1 ~ 5초)마다 새 값이다 (점검 주기 tickSec 를 기다리지 않는다 · 점검 한 번은 보통 1ms) · 아무도 안 보면 전과 같다
+   *  돌고 있는 점검(재시작 · 명령 넣기는 몇 초 걸린다)은 기다리지 않는다 — 화면이 그동안 멎지 않게 */
+  async freshen(maxAgeMs = FRESH_MS, waitMs = FRESH_WAIT_MS) {
+    if (this.ticking || !this.lastTickAt || this.now() - this.lastTickAt < maxAgeMs) return;
+    let timer;
+    await Promise.race([this.tick().catch(() => {}), new Promise((r) => (timer = setTimeout(r, waitMs)))]);
+    clearTimeout(timer);
   }
 
   /** 다음 점검을 기다리지 않고 한 번 더 점검한다 — 사용자 동작 · 래퍼의 알림 · 세션 목록이 바뀜 (돌고 있는 점검이 있으면 끝난 뒤에 · pace.js) */

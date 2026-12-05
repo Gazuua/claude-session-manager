@@ -4,7 +4,7 @@
  * 자세한 것은 한 단계 아래: 폰은 줄을 누르면 그 항목의 화면 (「‹ 설정」 · 뒤로 키로 나온다 · 주소 #settings/<항목>) · PC 는 왼쪽 목록 + 오른쪽 내용 (눌러 들어가지 않는다)
  * 줄 = [이름, 값(HTML), 스위치 줄인가] — 켜고 끄는 칸은 스위치 (hyper_hq 6.4.1 · 줄 글자를 눌러도 바뀐다) · 줄마다 할 일은 하나 · 조작에는 이름 (아이콘만 두지 않는다)
  * 세션을 한꺼번에 하는 일(기존 탭 교체 · 탭 다시 만들기)은 세션 카드의 「전체」 메뉴 (2026-11-26) */
-import { ui, data, WD, RESUME_RS, SET_PAGES, PUSH_GROUP, modelName, can, pushOn, appState, appNewer, RES_EVERY } from '../state.js';
+import { ui, data, WD, RESUME_RS, SET_PAGES, PUSH_GROUP, modelName, can, pushOn, appState, appNewer, RES_EVERY, POLL_EVERY } from '../state.js';
 import { I, esc, span, stamp, left, pageHead, cardHead, sw, pressed } from '../fmt.js';
 import { sysNote, pushNote, newerVer } from '../watch.js';
 
@@ -118,7 +118,10 @@ function pushPage(s) {
 function screenPage() {
   const pref = themePref();
   // 자원 갱신 = 자원 화면을 새로 읽는 주기 (SPEC 14.15) — 테마처럼 이 기기에만 (폰은 느리게 · PC 는 빠르게 둘 수 있다)
-  const every = RES_EVERY.map((n) => [n, `<span class="num">${n}</span>초`]);
+  const sec = (n) => [n, `<span class="num">${n}</span>초`];
+  const every = RES_EVERY.map(sec);
+  // 화면 갱신 = 상태를 새로 읽는 주기 (SPEC 14.5 · 사용자 요청 2026-12-04) — 이 기기에만 · 서버는 읽을 때마다 새 값을 준다
+  const poll = POLL_EVERY.map(sec);
   return {
     sum: [THEMES.find(([k]) => k === pref)[1], ''],
     groups: [
@@ -126,6 +129,7 @@ function screenPage() {
         null,
         [
           ['테마', `<span class="set-v">${seg(THEMES, pref, (k) => `data-theme="${k}"`)}</span>`],
+          ['화면 갱신', `<span class="set-v">${seg(poll, ui.pollEvery, (k) => `data-act="poll-every" data-v="${k}"`)}</span>`],
           ['자원 갱신', `<span class="set-v">${seg(every, ui.resEvery, (k) => `data-act="res-every" data-v="${k}"`)}</span>`],
         ],
       ],

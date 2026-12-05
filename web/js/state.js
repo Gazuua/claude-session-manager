@@ -2,7 +2,10 @@
  * ui = 화면에서 고른 것(탭 · 로그 종류 · 열린 창 · 메뉴) · data = 서버에서 읽은 것 · net = 연결 상태
  * 서버에도 있는 이름 · 값 목록(상태 · 한도 · 모델 · effort · 이어서 진행 · 알림 묶음 · 작업 명령 · 로그 종류 · 자원 주기)은 화면에서는 여기 한 곳 — 서버 상수와 같은지는 test/web-names.test.js */
 
-export const POLL_MS = 5000;
+export const POLL_MS = 5000; // 가장 긴 읽기 주기 — 끊김 판단 · 다시 보인 뒤 기다림의 기준 (주기를 줄여도 그대로)
+export const POLL_TICK = 250; // 상태를 읽을 때가 됐는지 보는 간격 (주기는 ui.pollEvery)
+export const POLL_EVERY = [1, 2, 3, 5]; // 화면을 새로 읽는 주기 (초 · 설정 › 화면 › 화면 갱신 · 이 기기에만 · SPEC 14.5 · 사용자 요청 2026-12-04) — 기본 2초
+const POLL_DEFAULT = 2;
 export const RES_TICK = 250; // 자원 화면을 읽을 때가 됐는지 보는 간격 (주기는 ui.resEvery)
 export const RES_EVERY = [1, 2, 5]; // 자원 화면을 새로 읽는 주기 (초 · 설정 › 화면 · 이 기기에만 · SPEC 14.15 · 서버 server/api.js 와 같다)
 export const TABS = [
@@ -78,6 +81,25 @@ export function setResEvery(n) {
   }
 }
 
+/** 화면을 새로 읽는 주기 (기기마다 · localStorage csm.pollEvery · 없거나 이상하면 2초) */
+function savedPollEvery() {
+  try {
+    const n = Number(localStorage.getItem('csm.pollEvery'));
+    return POLL_EVERY.includes(n) ? n : POLL_DEFAULT;
+  } catch {
+    return POLL_DEFAULT;
+  }
+}
+export function setPollEvery(n) {
+  if (!POLL_EVERY.includes(n)) return;
+  ui.pollEvery = n;
+  try {
+    localStorage.setItem('csm.pollEvery', String(n));
+  } catch {
+    // 막혀 있으면 이번만
+  }
+}
+
 /** 세션 화면에서 보던 묶음 (기기마다 · localStorage csm.group · 막혀 있으면 이번만) */
 function savedGroup() {
   try {
@@ -106,10 +128,10 @@ const tabFromHash = () => routeFromHash()[0];
 // folderDir = 폴더 화면에서 보고 있는 폴더 (워크스페이스 기준 · '' = 워크스페이스)
 // push = 이 브라우저의 알림 (SPEC 14.8 · push.js 가 채운다): 되는지 · 권한 · 이 기기 번호 · 바꾸는 중
 // ordering = 순서 편집 중 (SPEC 12.6) · dragging = 줄을 끄는 중 · orderIds = 저장이 끝날 때까지 그릴 순서 · orderChanged = 이번 편집에서 바꿈 · focusGrip = 키로 옮기던 손잡이
-export const ui = { tab: tabFromHash(), logKind: 'all', layer: null, menu: null, lastFocus: null, folderDir: '', push: { supported: false, permission: 'default', id: null, busy: false, app: false, update: null }, ordering: false, dragging: false, pulling: false, orderIds: null, orderChanged: false, focusGrip: null, group: savedGroup(), sel: null, setPage: routeFromHash()[1], setPushed: false, subPushed: false, resSort: 'mem', resHover: null, resEvery: savedResEvery(), pressAt: 0 }; // group = 세션 화면에서 보는 묶음 (SPEC 12.7 · null = 전체) · sel = PC 세션 화면에서 고른 세션 (오른쪽 열의 상세 · null = 로그) · setPage = 설정에서 보고 있는 항목 (null = 폰 첫 화면 · PC 는 첫 항목) · setPushed = 폰에서 눌러 들어왔다 (주소 기록에 첫 화면이 있다 → 나갈 때 뒤로)
+export const ui = { tab: tabFromHash(), logKind: 'all', layer: null, menu: null, lastFocus: null, folderDir: '', push: { supported: false, permission: 'default', id: null, busy: false, app: false, update: null }, ordering: false, dragging: false, pulling: false, orderIds: null, orderChanged: false, focusGrip: null, group: savedGroup(), sel: null, setPage: routeFromHash()[1], setPushed: false, subPushed: false, resSort: 'mem', resHover: null, resEvery: savedResEvery(), pollEvery: savedPollEvery(), pressAt: 0 }; // group = 세션 화면에서 보는 묶음 (SPEC 12.7 · null = 전체) · sel = PC 세션 화면에서 고른 세션 (오른쪽 열의 상세 · null = 로그) · setPage = 설정에서 보고 있는 항목 (null = 폰 첫 화면 · PC 는 첫 항목) · setPushed = 폰에서 눌러 들어왔다 (주소 기록에 첫 화면이 있다 → 나갈 때 뒤로)
 export const data = { status: null, events: null, eventsMore: [], eventsEnd: false, recent: null, folders: null, slotLog: null, res: null }; // slotLog = { id, events } 고른 세션의 로그 (PC 상세)
 // web = 이 화면이 받은 화면 파일의 버전 (첫 상태의 web) · shownAt = 다시 보인 때 (앱을 다시 열었다 · 뒤에 있던 탭) · again = 진행 중인 읽기가 끝나면 한 번 더
-export const net = { ok: 0, fail: 0, inflight: false, resBusy: false, resAt: 0, web: null, shownAt: 0, again: false };
+export const net = { ok: 0, fail: 0, inflight: false, pollAt: 0, resBusy: false, resAt: 0, web: null, shownAt: 0, again: false }; // pollAt = 마지막으로 상태 읽기를 시작한 때
 /** 화면 파일이 바뀌었나 (서버의 버전 ≠ 이 화면이 받은 버전) — 앱은 다시 열 때 이것을 보고 새로 받는다 (SPEC 14.14) */
 export const webStale = () => !!(data.status && data.status.web && net.web && data.status.web !== net.web);
 

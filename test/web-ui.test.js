@@ -154,7 +154,8 @@ test('창에는 이름 · 시트도 열면 포커스 · 고른 값은 aria-press
   assert.ok(!/role="menu"/.test(htmls.join('')), '전체 시트는 메뉴가 아니라 창 (menuitem 이 없다)');
   // 세그먼트 · 고르기 칸: 모든 단추에 aria-pressed · 세그먼트마다 눌린 것은 하나
   const screens = [sessionsScreen(true), sessionsScreen(false), dashSheetBody(), logScreen(true), resScreen(true), ...setPages, ...htmls].join('');
-  const segs = [...screens.matchAll(/<span class="seg[^"]*"[^>]*>([\s\S]*?)<\/span>/g)].map((m) => m[1]);
+  // 세그먼트는 단추로 끝난다 — 단추 안의 <span>(숫자)에서 끊기지 않게 마지막 단추까지 (전에는 첫 단추만 봤다 · 2026-12-05)
+  const segs = [...screens.matchAll(/<span class="seg[^"]*"[^>]*>([\s\S]*?<\/button>)<\/span>/g)].map((m) => m[1]);
   assert.ok(segs.length >= 10, `세그먼트 ${segs.length}개`);
   for (const s of segs) {
     const btns = s.match(/<button[^>]*>/g) || [];

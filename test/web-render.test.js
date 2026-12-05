@@ -159,7 +159,7 @@ async function realWorld(t) {
   w.setNow(NOW + 5e3);
   await mon.tick();
   const api = makeApi({ cfg, monitor: mon, events, getSlots: () => mon.slots, token: 'x'.repeat(64) });
-  const status = api.get['/api/status']({ who: { via: 'tailscale' } });
+  const status = await api.get['/api/status']({ who: { via: 'tailscale' } });
   assert.ok(status && Array.isArray(status.slots) && status.slots.length === 4, '상태가 왔다');
   const url = (p) => new URL(`http://127.0.0.1${p}`);
   return { status, events: api.get['/api/events']({ url: url('/api/events?limit=50') }).events, folders: api.get['/api/folders']({ url: url('/api/folders') }) };

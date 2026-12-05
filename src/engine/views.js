@@ -95,7 +95,10 @@ function slotView({ slot, ent = null, tabEnt = ent, bg = null, live = null, entL
   // 탭에서 직접 바꿈 (SPEC 6.5): 이번에 띄운 뒤 탭에서 /model · /effort 를 쳤다 · 또는 손으로 띄웠다 — 되돌리지 않고 표시만
   //   데몬이 넣은 /model · /effort (SPEC 8.3)는 빼고 본다 — 넣은 뒤 GRACE 안에 적힌 것 (liveUntil · engine/live.js)
   const since = Math.max(st.claudeStartedAt || 0, st.liveUntil || 0);
-  const manual = !!(byHand || (wrapper && summary && ((summary.lastModelCmd && summary.lastModelCmd.t > since) || (summary.lastEffortCmd && summary.lastEffortCmd.t > since))));
+  const typed = (c) => !!(c && c.t > since);
+  const manual = !!(byHand || (wrapper && summary && (typed(summary.lastModelCmd) || typed(summary.lastEffortCmd) || typed(summary.lastUltraCmd))));
+  // Ultracode 가 지금 켜져 있나 (SPEC 6.7): 이번에 띄운 뒤 그 탭에서 켜고 끈 것이 있으면 그것 (/effort ultracode — 그 세션에만 · 기록) · 없으면 띄울 때 넘긴 것
+  const uc = summary && summary.lastUltraCmd && summary.lastUltraCmd.t > (st.claudeStartedAt || 0) ? !!summary.lastUltraCmd.on : null;
   const stopped = stoppedOf(cur, st, wrapper);
   return {
     id: slot.id,
@@ -110,6 +113,7 @@ function slotView({ slot, ent = null, tabEnt = ent, bg = null, live = null, entL
     effort: slot.effort,
     autocompact: slot.autocompact,
     ultracode: !!slot.ultracode, // Claude Code 의 Ultracode (SPEC 6.7)
+    ucNow: running ? (uc !== null ? uc : !!(wrapper && st.launchedSpec && st.launchedSpec.ultracode)) : null, // 지금 켜져 있나 (탭에서 켜고 끈 것까지 · 꺼진 세션은 null)
     group: slot.group || null, // 묶음 (SPEC 12.7)
     running,
     wrapper,

@@ -221,7 +221,7 @@ function fresh({ phone = true, tab = 'sessions' } = {}) {
   env.reloads = 0;
   globalThis.document.hidden = false;
   Object.assign(S.ui, { tab, layer: null, menu: null, lastFocus: null, sel: null, folderDir: '', logKind: 'all', pressAt: 0, ordering: false, focusGrip: null });
-  Object.assign(S.net, { ok: Date.now(), fail: 0, inflight: false, again: false, shownAt: 0, web: null });
+  Object.assign(S.net, { ok: Date.now(), fail: 0, inflight: false, pollAt: 0, again: false, shownAt: 0, web: null });
   Object.assign(S.data, { status: status(), events: null, eventsMore: [], eventsEnd: false, folders: null, slotLog: null, recent: null });
   F.closeLayer();
 }
@@ -265,6 +265,37 @@ test('보내기 전에 출발한 읽기는 버리고 다시 읽는다 — 누르
   gets('api/status')[1].ok(after);
   await tick();
   assert.equal(S.data.status.mode.autoSwitch, want);
+});
+
+test('화면 갱신 주기 (SPEC 14.5 · 사용자 요청 2026-12-04): 고른 주기가 됐을 때만 읽는다 (기본 2초 · 이 기기에만) — 자주 불려도 그사이에는 읽지 않는다', async () => {
+  fresh();
+  assert.equal(S.ui.pollEvery, 2, '저장된 값이 없으면 2초');
+  A.pollTick();
+  assert.equal(gets('api/status').length, 1, '때가 됐다 (읽은 적 없음)');
+  gets('api/status')[0].ok(status());
+  await tick();
+  A.pollTick();
+  A.pollTick();
+  assert.equal(gets('api/status').length, 1, '방금 읽었다 — 주기가 차기 전에는 읽지 않는다');
+  S.net.pollAt = Date.now() - 1950;
+  A.pollTick();
+  assert.equal(gets('api/status').length, 2, '2초가 찼다');
+  gets('api/status')[1].ok(status());
+  await tick();
+  // 주기를 바꾸면 그 주기로 (이 기기에 저장 · 모르는 값은 받지 않는다)
+  S.setPollEvery(5);
+  S.net.pollAt = Date.now() - 3000;
+  A.pollTick();
+  assert.equal(gets('api/status').length, 2, '5초로 바꿨다 — 3초에는 읽지 않는다');
+  S.setPollEvery(7);
+  assert.equal(S.ui.pollEvery, 5);
+  S.setPollEvery(1);
+  S.net.pollAt = Date.now() - 1000;
+  A.pollTick();
+  assert.equal(gets('api/status').length, 3);
+  gets('api/status')[2].ok(status());
+  await tick();
+  S.setPollEvery(2);
 });
 
 test('숨은 화면은 읽지 않는다 (다시 보이면 바로 읽는다) — 첫 읽기는 한다', async () => {
