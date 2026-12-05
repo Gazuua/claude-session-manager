@@ -729,6 +729,16 @@ wt1 ~ wt4 처럼 같이 움직이는 세션을 묶어 한꺼번에 다룬다. �
   - 로그 `묶음 · hq · a b c` (이름을 바꾸면 `hq (옛 이름)`) · `묶음 풀기 · hq`
 - 서버: `POST /api/groups` · 전체 동작 API 는 `group`을 받으면 그 묶음만 (없는 묶음 404 · 14.6)
 
+### 12.8 여러 개 고르기 (사용자 요청 2026-12-04)
+「세션 여러 개 선택해서 선택 세션들만 조작」 — 묶음(12.7)은 이름을 붙여 두는 것이고, 이것은 그때그때 고르는 것이다.
+- 세션 카드 머리의 `선택` (세션이 둘 이상일 때 · 폰 · PC 같다) → 고르는 중: 줄을 누르면 고르고 다시 누르면 푼다 (줄 앞 등 자리에 고름 칸 · 고르면 강조색 ✓) · 상세는 열리지 않는다
+- 고르는 중에는 `전체` 단추가 `선택 n` 이다 — 같은 메뉴 · 같은 확인 창이 고른 세션만 다룬다 (설정 · 재시작 · 지금 압축 · 켜기 · 끄기 · 작업 명령 · 대상 수도 그 안에서). 고른 것이 없으면 단추를 숨긴다
+  - 탭 작업(기존 탭 교체 · 탭 다시 만들기)은 없다 (모든 세션을 볼 때만) · `새 묶음`은 고른 세션들이 켜진 채 열린다 (저장하면 그 묶음을 보고 고르기는 끝난다)
+  - 묶음을 보면서 고르면 그 묶음 안에서만 · 고르는 중에는 `추가`를 숨긴다
+- 끝내기: `완료` · Esc · 앱의 뒤로 · 다른 화면으로 가면 — 고른 것은 비운다. 동작을 보낸 뒤에는 고른 채 남는다 (이어서 다른 동작)
+- 설정의 모델 (7.2): 고른 세션이 전부면 계기판의 모델 고르기와 같고, 일부면 그 세션들에 따로 정한다 (묶음과 같다)
+- 서버: 전체 동작 API 가 `ids: [슬롯 id]` 를 받으면 그 세션들만 (목록에 있는 것만 · 슬롯 순서대로 · 14.6). 로그의 머리는 `선택` (`선택 재시작 · a c`)
+
 ## 13. Fable 가용성 확인 (probe)
 - 명령 (실행 폴더는 비어 있는 전용 폴더 `data/probe/`):
   ```
@@ -917,11 +927,12 @@ wt1 ~ wt4 처럼 같이 움직이는 세션을 묶어 한꺼번에 다룬다. �
 | POST | `/api/push` | 폰 알림 (14.8): `{action: "app", id: "<12자리 16진수>", name?}` → `{ok, id}` (안드로이드 앱 기기 · 14.14) · `{action: "subscribe", subscription: {endpoint, keys: {p256dh, auth}}, name?}` → `{ok, id}` · `{action: "unsubscribe" \| "test", id}` (로컬 모드의 `test`는 `id` 없이 · 15.1) · `{action: "group", group: "ask" \| "mode" \| "usage" \| "warn", enabled}` · `{action: "quiet", enabled?, from?, to?, keep?: "ask" \| "none"}` (준 칸만 · 시는 0 ~ 23) — confirm 없이 · 기능이 없으면 503 `push` · `data/push.json`을 못 읽는 동안 503 `file` · 정해 둔 푸시 서버가 아닌 주소 · 틀린 열쇠는 400 |
 | POST | `/api/slots` | 슬롯 추가 `{dir, title?, position?, model?, effort?, autocompact?, ultracode?, launchNow?, newConversation?, create?}` (`launchNow` 기본 true · `newConversation: true` = 지난 대화를 잇지 않음 · 12.2 · `create: true` = 새 폴더 — `dir`의 마지막 마디만 새로 만든다 · 이름이 틀리면 400 `name` · 이미 있으면 409 `exists` · 12.5) |
 | POST | `/api/slots/order` | 순서 `{order: [슬롯 id …]}` — 모든 슬롯 id 를 새 차례로 · confirm 없이 · 틀리면 400 `order` (12.6) |
-| POST | `/api/slots/on` | 전체 켜기 `{confirm: true, group?}` (묶음 하나만 · 12.7) → `{ok, done: [슬롯 id], failed: [{id, error}]}` — 꺼진 세션 모두 (꺼 둔 것도 · 12.4) · confirm 없으면 428 (2026-12-02 · 전에는 받았다 · 14.4) |
-| POST | `/api/slots/off` | 전체 끄기 `{confirm: true, group?, idleSeen?}` → 같은 모양 — 보호 슬롯 · 기존 탭 · 이미 꺼 둔 것은 빼고 (12.4) · `idleSeen: true` = 모두 쉬는 줄 알고 연 창 — 한 번 더 점검해 대상 중 작업 중인 것이 있으면 아무것도 끄지 않고 409 `busy` (14.4) |
-| POST | `/api/slots/restart` | 전체 재시작 `{confirm: true, when?: "idle"\|"now", group?}` → `{ok, queued: [슬롯 id], waiting: [쉴 때를 기다리는 슬롯 id]}` — 떠 있는 관리 세션 모두 · `when`은 작업 중인 세션에만 쓰인다 (기본 `idle`) · 대상이 없으면 409 `none` (8) |
-| POST | `/api/slots/compact` | 전체 압축 `{confirm: true, when?: "idle"\|"now", group?}` → `{ok, queued: [슬롯 id], waiting: [쉴 때를 기다리는 슬롯 id]}` — 떠 있는 관리 세션 모두에 지금 압축 (압축 중 · 한도로 멈춘 세션은 빼고 · 모델이 바뀌기를 기다리는 세션은 지금 모델로 · 8.1) · `compactEnabled`가 꺼져 있으면 404 `disabled` · 대상이 없으면 409 `none` |
-| POST | `/api/slots/settings` | 전체 설정 `{model?, effort?, autocompact?, idle?, ultracode?, apply?: "idle"\|"now", group?, confirm: true}` → `{ok, changed: [슬롯 id], mode?}` — 준 칸만 바꾼다 (하나도 없으면 400 `empty`) · 바뀐 슬롯만 (14.4). 쉴 때 압축만 바꿀 때는 맨 위 칸 `idle` (`on` · `100k` · `off` — 여기에만 있다 · 자동 압축 · 기준은 세션마다 그대로 · 자동 압축이 꺼진 세션은 바뀐 것이 아니다 · 6.5) · `autocompact`를 같이 주면 그 안의 `idle`. 모든 세션이 대상이고 `model`이 `fable` · `opus` · `sonnet`이면 슬롯은 `자동`으로 두고 모드를 바꾼다 (`mode` = 바뀐 뒤의 모드 · 7.2) — Fable 이 막혀 있으면 409 `fable` (`probe`: `blocked` · `unknown`) |
+| POST | `/api/slots/on` | 전체 켜기 `{confirm: true, group?, ids?}` (묶음 하나만 · 12.7) → `{ok, done: [슬롯 id], failed: [{id, error}]}` — 꺼진 세션 모두 (꺼 둔 것도 · 12.4) · confirm 없으면 428 (2026-12-02 · 전에는 받았다 · 14.4) |
+| POST | `/api/slots/off` | 전체 끄기 `{confirm: true, group?, ids?, idleSeen?}` → 같은 모양 — 보호 슬롯 · 기존 탭 · 이미 꺼 둔 것은 빼고 (12.4) · `idleSeen: true` = 모두 쉬는 줄 알고 연 창 — 한 번 더 점검해 대상 중 작업 중인 것이 있으면 아무것도 끄지 않고 409 `busy` (14.4) |
+| POST | `/api/slots/restart` | 전체 재시작 `{confirm: true, when?: "idle"\|"now", group?, ids?}` → `{ok, queued: [슬롯 id], waiting: [쉴 때를 기다리는 슬롯 id]}` — 떠 있는 관리 세션 모두 · `when`은 작업 중인 세션에만 쓰인다 (기본 `idle`) · 대상이 없으면 409 `none` (8) |
+| POST | `/api/slots/compact` | 전체 압축 `{confirm: true, when?: "idle"\|"now", group?, ids?}` → `{ok, queued: [슬롯 id], waiting: [쉴 때를 기다리는 슬롯 id]}` — 떠 있는 관리 세션 모두에 지금 압축 (압축 중 · 한도로 멈춘 세션은 빼고 · 모델이 바뀌기를 기다리는 세션은 지금 모델로 · 8.1) · `compactEnabled`가 꺼져 있으면 404 `disabled` · 대상이 없으면 409 `none` |
+| POST | `/api/slots/settings` | 전체 설정 `{model?, effort?, autocompact?, idle?, ultracode?, apply?: "idle"\|"now", group?, ids?, confirm: true}` → `{ok, changed: [슬롯 id], mode?}` — 준 칸만 바꾼다 (하나도 없으면 400 `empty`) · 바뀐 슬롯만 (14.4). 쉴 때 압축만 바꿀 때는 맨 위 칸 `idle` (`on` · `100k` · `off` — 여기에만 있다 · 자동 압축 · 기준은 세션마다 그대로 · 자동 압축이 꺼진 세션은 바뀐 것이 아니다 · 6.5) · `autocompact`를 같이 주면 그 안의 `idle`. 모든 세션이 대상이고 `model`이 `fable` · `opus` · `sonnet`이면 슬롯은 `자동`으로 두고 모드를 바꾼다 (`mode` = 바뀐 뒤의 모드 · 7.2) — Fable 이 막혀 있으면 409 `fable` (`probe`: `blocked` · `unknown`) |
+| | | 범위 (전체 동작 모두 · `/api/command` 도): 없으면 전체 · `group` = 묶음 하나 (12.7 · 없는 묶음 404 `group`) · `ids: [슬롯 id]` = 고른 세션들 (12.8 · 모르는 세션뿐이면 404 `slots`) — 모양이 틀리거나 둘 다 주면 400 (`group` · `ids`) |
 | POST | `/api/groups` | 묶음 (12.7): `{name, slots: [슬롯 id], old?}` = 묶기 · 고치기 (old = 고치는 묶음) · `{name: null, slots: [], old}` = 풀기 — confirm 없이 · 이름이 틀리면 400 `name` · 겹치면 409 `exists` · 없는 묶음 404 `group` |
 | POST | `/api/slots/:id/settings` | 슬롯 설정 변경 `{model?, effort?, autocompact?: {enabled, window, idle?}, ultracode?, apply?: "idle"\|"now", confirm?}` (쉴 때 압축은 `autocompact.idle` · `ultracode` 는 true · false · 6.6 · 6.7 · `apply` 기본 `idle`). `now`이고 작업 중이면 `confirm: true` 필수 |
 | POST | `/api/slots/:id/restart` | `{now?: bool, confirm: true, idleSeen?}` → `{ok, queued, when}` · `idleSeen: true` = 쉬는 줄 알고 연 창 — 한 번 더 점검해 작업 중이면 409 `busy` (14.4) · 탭이 없으면 409 `no-tab` · 기존 탭 409 `legacy` |
