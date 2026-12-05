@@ -2,12 +2,12 @@
  * data-tab = 탭 · data-kind = 로그 종류 · data-theme = 테마 · data-rsr = 이어서 진행 · data-act = 동작 (창 안이면 창의 동작)
  * 메뉴(폰 아래 시트 · PC 펼침)의 줄은 본문의 같은 이름 동작으로 간다 — 세션 하나 · 전체 메뉴가 같은 이름을 쓴다 (screens/sessions.js)
  * 본문의 동작은 표 하나(ACTS · data-act → 함수) — 새 동작은 동작 모듈의 함수 + 표에 한 줄 (arch#7 2026-12-02 · 전에는 59갈래 switch) */
-import { ui, data, scopeSlots, slotOf, setResEvery, setPollEvery, webStale } from './state.js';
+import { ui, data, viewSlots, slotOf, setResEvery, setPollEvery, webStale } from './state.js';
 import { poll, pollFresh, loadFolders } from './api.js';
 import { setTab, route, openSetPage, closeSetPage, chartHover } from './nav.js';
 import { render, updateTop, openLayer, closeLayer, renderLayer, frameKind, resetFrame } from './frame.js';
 import { setLogKind, moreEvents, setTheme, setAutoSwitch, setResumeOnBoot, setResumeOnRestart, setFallbackModel, sendCmd, confirmBulkCmd, openRc, confirmShellKill, confirmMode, confirmRestart, confirmRestartAll, confirmCompactAll, confirmCompact, openAllDialog, saveAll, openSlotDialog, saveSlot, onTableSelect, pickSetting, checkUpdates, confirmUpdate, confirmRestartOutdated } from './actions.js';
-import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd, startOrdering, finishOrdering, dropOrder, keyMoveOrder, setGroupFilter, openGroupDialog, toggleMember, saveGroup, ungroup, confirmCutover, cancelCutover, confirmRecreate, cancelRecreate } from './actions-slots.js';
+import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd, setPicking, togglePick, startOrdering, finishOrdering, dropOrder, keyMoveOrder, setGroupFilter, openGroupDialog, toggleMember, saveGroup, ungroup, confirmCutover, cancelCutover, confirmRecreate, cancelRecreate } from './actions-slots.js';
 import { dragTarget, startDrag } from './reorder.js';
 import { togglePush, setPushGroup, setPushQuiet, testPush, removePushDevice, appAsk, appUpdate } from './push.js';
 
@@ -21,7 +21,7 @@ function selectSlot(id) {
 
 /** ↑ · ↓ 로 고른 세션을 옮긴다 (PC 세션 화면 · 보이는 세션 안에서 · 끝에서 멈춘다) */
 function moveSel(d) {
-  const ids = scopeSlots().map((v) => v.id);
+  const ids = viewSlots().map((v) => v.id);
   if (!ids.length) return;
   const i = ids.indexOf(ui.sel);
   selectSlot(ids[i < 0 ? (d > 0 ? 0 : ids.length - 1) : Math.max(0, Math.min(ids.length - 1, i + d))]);
@@ -91,6 +91,9 @@ export const ACTS = {
   // PC: 세션을 고른다 (오른쪽 열의 상세 · 같은 줄을 다시 누르면 풀림 — 이상 줄에서 오면 늘 고름) · 표에서 바로 고르기
   pick: (el, id) => selectSlot(el.dataset.on || ui.sel !== id ? id : null),
   unpick: () => selectSlot(null),
+  // 여러 개 고르기 (SPEC 12.8): 머리의 「선택」 · 「완료」 · 줄을 눌러 고르고 푼다
+  'pick-mode': () => setPicking(!ui.picking),
+  'pick-toggle': (el, id) => togglePick(id),
   set: (el, id) => {
     pickSetting(id, el.dataset.field, el.dataset.v);
     render(true);
@@ -229,7 +232,7 @@ function onInput(e) {
 }
 
 /** PC 의 세션 화면인가 (순서 편집 중이 아닐 때) */
-const pcSessions = () => frameKind() === 'pc' && ui.tab === 'sessions' && !ui.ordering;
+const pcSessions = () => frameKind() === 'pc' && ui.tab === 'sessions' && !ui.ordering && !ui.picking;
 
 function onKey(e) {
   const L = ui.layer;
@@ -241,6 +244,11 @@ function onKey(e) {
   }
   if (e.key === 'Escape' && ui.ordering && !L) {
     finishOrdering();
+    return;
+  }
+  // 여러 개 고르는 중: Esc = 완료 (열린 창 · 메뉴가 먼저 닫힌다)
+  if (e.key === 'Escape' && ui.picking && !L && !ui.menu) {
+    setPicking(false);
     return;
   }
   // 단추가 아닌 요소의 role=button (위 띠의 종합 등 · frame.js): Enter · Space 로 누른다 (2차 리뷰 — 마우스로만 눌렸다)
@@ -336,6 +344,10 @@ export function bindEvents() {
     }
     if (ui.ordering) {
       finishOrdering();
+      return true;
+    }
+    if (ui.picking) {
+      setPicking(false);
       return true;
     }
     return false;

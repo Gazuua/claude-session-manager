@@ -24,6 +24,8 @@ export function setTab(t, fromRoute = false) {
   ui.tab = t;
   ui.menu = null;
   ui.ordering = false; // 순서 편집은 그 화면에서만
+  ui.picking = false; // 여러 개 고르기도 (SPEC 12.8)
+  ui.picks = [];
   ui.focusGrip = null;
   if (t !== 'res') {
     data.res = null; // 자원 값은 그 화면에서만 (돌아오면 새로 읽는다)

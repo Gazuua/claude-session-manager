@@ -1,7 +1,7 @@
 /* 동작 (SPEC 14.4 · 18.1): 서버에 보내고 토스트 · 되돌리기 어려운 것은 먼저 확인 창
  * 확인 창의 경고만 문장 예외 (DESIGN 2.1) · 보내고 나면 바로 · 1초 · 3초 뒤에 다시 읽는다 (pollSoon)
  * 슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작 · 탭(교체 · 다시 만들기)은 actions-slots.js (파일 하나 500줄까지) · 실패 글자는 failText 한 길 */
-import { ui, data, MODELS, WIN, RESUME_RS, CMD_LABEL, modelName, policyName, slotOf, scopeName, scopeSlots, scopeWhole } from './state.js';
+import { ui, data, MODELS, WIN, RESUME_RS, CMD_LABEL, modelName, policyName, slotOf, scopeSlots, scopeWhole, scopeLabel, scopeBody } from './state.js';
 import { esc, tokens, runFor } from './fmt.js';
 import { postJson, poll, pollSoon, loadEvents } from './api.js';
 import { render, openLayer, closeLayer, renderLayer, toast } from './frame.js';
@@ -150,15 +150,15 @@ export function confirmBulkCmd(k) {
     toast('보낼 세션 없음');
     return;
   }
-  const g = scopeName(); // 묶음을 보고 있으면 그 묶음만 (SPEC 12.7)
-  const head = g || '전체';
+  const head = scopeLabel(); // 묶음을 보고 있으면 그 묶음만 (SPEC 12.7) · 여러 개 골랐으면 그 세션들만 (12.8)
+  const scope = scopeBody();
   openLayer({
     kind: 'confirm',
     title: `${head} ${CMD_LABEL[k]}`,
     detail: `${list.map((v) => esc(v.title)).join(' · ')}${k === 'stop' ? `<br>${STOP_WARN}` : ''}`,
     ok: k === 'resume' ? '재개' : '중단',
     danger: k === 'stop',
-    run: () => act(postJson('api/command', { cmd: k, confirm: true, ...(g ? { group: g } : {}) }), `${head} ${CMD_LABEL[k]}`, failText(`${head} ${CMD_LABEL[k]} 안 함`)),
+    run: () => act(postJson('api/command', { cmd: k, confirm: true, ...scope }), `${head} ${CMD_LABEL[k]}`, failText(`${head} ${CMD_LABEL[k]} 안 함`)),
   });
 }
 
@@ -291,8 +291,8 @@ function confirmBulkRun(compact) {
     toast('대상 없음');
     return;
   }
-  const g = scopeName();
-  const head = g || '전체';
+  const head = scopeLabel();
+  const scope = scopeBody();
   const name = compact ? '압축' : '재시작';
   const busy = list.filter((v) => v.busy).length;
   const n = `작업 중 <span class="num">${busy}</span>개`;
@@ -306,7 +306,7 @@ function confirmBulkRun(compact) {
     get danger() {
       return compact || (!!busy && this.seg.value === 'now');
     },
-    run: () => act(postJson(`api/slots/${compact ? 'compact' : 'restart'}`, { confirm: true, when: L.seg ? L.seg.value : 'idle', ...(g ? { group: g } : {}) }), `${head} ${name} · ${list.length}`, failText(`${head} ${name} 안 함`)),
+    run: () => act(postJson(`api/slots/${compact ? 'compact' : 'restart'}`, { confirm: true, when: L.seg ? L.seg.value : 'idle', ...scope }), `${head} ${name} · ${list.length}`, failText(`${head} ${name} 안 함`)),
   };
   openLayer(L);
 }
@@ -378,9 +378,8 @@ export function saveAll(L) {
   const f = L.form;
   const ch = allChanged(f);
   if (!ch.length) return;
-  const g = scopeName(); // 묶음을 보고 있으면 그 묶음만 (SPEC 12.7)
-  const head = g || '전체';
-  const body = { apply: f.apply, confirm: true, ...(g ? { group: g } : {}) };
+  const head = scopeLabel(); // 묶음을 보고 있으면 그 묶음만 (SPEC 12.7) · 여러 개 골랐으면 그 세션들만 (12.8)
+  const body = { apply: f.apply, confirm: true, ...scopeBody() };
   if (f.model !== KEEP) body.model = f.model;
   if (f.effort !== KEEP) body.effort = f.effort;
   if (f.ac !== KEEP) body.autocompact = acOf(f.ac, f.idle !== KEEP && f.ac !== 'off' ? f.idle : undefined);

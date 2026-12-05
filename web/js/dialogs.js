@@ -6,7 +6,7 @@
  * 창이 보여 줄 계산(전체 설정의 바뀌는 세션 수 등)은 여는 쪽(actions.js)이 함수로 넘긴다 — 여기는 그리기만
  * 낭독기 (2026-12-02 리뷰): 창마다 이름 (aria-labelledby → 제목 #ly-t · 확인 창의 영향 줄은 describedby #ly-d — 겹치는 것은 한 번에 하나라 id 가 겹치지 않는다)
  *   고른 값은 aria-pressed · 시트도 열면 포커스가 시트로 (data-autofocus — Tab 이 뒤 화면으로 새지 않게) */
-import { data, MODELS, EFFORTS, WINDOWS, WIN, policyName, slotOf, scopeName, scopeWhole } from './state.js';
+import { data, MODELS, EFFORTS, WINDOWS, WIN, policyName, slotOf, scopeLabel, scopeWhole } from './state.js';
 import { I, esc, runFor, sw, pressed } from './fmt.js';
 import { bulkMenuBody, ALL, IDLE_NAME } from './screens/menus.js';
 import { statusTime, subLine, stateOf } from './screens/slot.js';
@@ -32,7 +32,7 @@ export function layerHtml(L) {
     return `<div class="modal-bg" data-bg="1"><div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="ly-t"${detail ? ' aria-describedby="ly-d"' : ''} tabindex="-1"><h4 id="ly-t">${esc(L.title)}</h4>${seg}${detail ? `<p id="ly-d">${detail}</p>` : ''}<div class="mbtn"><button type="button" class="btn ghost" data-act="close"${danger ? ' data-autofocus' : ''}${dis}>취소</button>${okBtn}</div></div></div>`;
   }
   if (L.kind === 'sheet') {
-    if (L.id === ALL) return sheet(scopeName() ? `${scopeName()} 세션` : '전체 세션', bulkMenuBody());
+    if (L.id === ALL) return sheet(`${scopeLabel()} 세션`, bulkMenuBody());
     // 세션 하나 = 상세 (머리 · 상태 · 값 · 동작 — screens/detail.js)
     const v = slotOf(L.id);
     return v ? `<div class="sheet-bg" data-bg="1"><div class="sheet dsheet" role="dialog" aria-modal="true" aria-label="${esc(v.title)}" tabindex="-1" data-autofocus>${detailSheetBody(v)}</div></div>` : '';
@@ -122,7 +122,7 @@ function allDialog(L, dis) {
   const body = `${settingRows(f, true, scopeWhole() ? data.status.mode.models || ['fable', 'opus'] : MODELS)}
 <div class="fr"><span>적용</span>${applySeg('pick', f.apply)}</div>
 ${sum ? `<div class="kv edm-sum">${sum}</div>` : ''}`;
-  return editor({ icon: 'settings', title: `${esc(scopeName() || '전체')} 설정`, body, saveText: L.off && L.off(L) ? '' : '저장', dis });
+  return editor({ icon: 'settings', title: `${esc(scopeLabel())} 설정`, body, saveText: L.off && L.off(L) ? '' : '저장', dis });
 }
 
 /** 백그라운드 셸 목록 (SPEC 18): 무엇 · 얼마나 · 종료 — 실행 시간을 보고 사용자가 직접 끈다 */

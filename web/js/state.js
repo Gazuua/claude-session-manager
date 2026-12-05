@@ -128,7 +128,7 @@ const tabFromHash = () => routeFromHash()[0];
 // folderDir = 폴더 화면에서 보고 있는 폴더 (워크스페이스 기준 · '' = 워크스페이스)
 // push = 이 브라우저의 알림 (SPEC 14.8 · push.js 가 채운다): 되는지 · 권한 · 이 기기 번호 · 바꾸는 중
 // ordering = 순서 편집 중 (SPEC 12.6) · dragging = 줄을 끄는 중 · orderIds = 저장이 끝날 때까지 그릴 순서 · orderChanged = 이번 편집에서 바꿈 · focusGrip = 키로 옮기던 손잡이
-export const ui = { tab: tabFromHash(), logKind: 'all', layer: null, menu: null, lastFocus: null, folderDir: '', push: { supported: false, permission: 'default', id: null, busy: false, app: false, update: null }, ordering: false, dragging: false, pulling: false, orderIds: null, orderChanged: false, focusGrip: null, group: savedGroup(), sel: null, setPage: routeFromHash()[1], setPushed: false, subPushed: false, resSort: 'mem', resHover: null, resEvery: savedResEvery(), pollEvery: savedPollEvery(), pressAt: 0 }; // group = 세션 화면에서 보는 묶음 (SPEC 12.7 · null = 전체) · sel = PC 세션 화면에서 고른 세션 (오른쪽 열의 상세 · null = 로그) · setPage = 설정에서 보고 있는 항목 (null = 폰 첫 화면 · PC 는 첫 항목) · setPushed = 폰에서 눌러 들어왔다 (주소 기록에 첫 화면이 있다 → 나갈 때 뒤로)
+export const ui = { tab: tabFromHash(), logKind: 'all', layer: null, menu: null, lastFocus: null, folderDir: '', push: { supported: false, permission: 'default', id: null, busy: false, app: false, update: null }, ordering: false, dragging: false, pulling: false, orderIds: null, orderChanged: false, focusGrip: null, group: savedGroup(), sel: null, setPage: routeFromHash()[1], setPushed: false, subPushed: false, resSort: 'mem', resHover: null, resEvery: savedResEvery(), pollEvery: savedPollEvery(), pressAt: 0, picking: false, picks: [] }; // picking = 세션을 여러 개 고르는 중 · picks = 고른 세션 id (SPEC 12.8) // group = 세션 화면에서 보는 묶음 (SPEC 12.7 · null = 전체) · sel = PC 세션 화면에서 고른 세션 (오른쪽 열의 상세 · null = 로그) · setPage = 설정에서 보고 있는 항목 (null = 폰 첫 화면 · PC 는 첫 항목) · setPushed = 폰에서 눌러 들어왔다 (주소 기록에 첫 화면이 있다 → 나갈 때 뒤로)
 export const data = { status: null, events: null, eventsMore: [], eventsEnd: false, recent: null, folders: null, slotLog: null, res: null }; // slotLog = { id, events } 고른 세션의 로그 (PC 상세)
 // web = 이 화면이 받은 화면 파일의 버전 (첫 상태의 web) · shownAt = 다시 보인 때 (앱을 다시 열었다 · 뒤에 있던 탭) · again = 진행 중인 읽기가 끝나면 한 번 더
 export const net = { ok: 0, fail: 0, inflight: false, pollAt: 0, resBusy: false, resAt: 0, web: null, shownAt: 0, again: false }; // pollAt = 마지막으로 상태 읽기를 시작한 때
@@ -161,12 +161,20 @@ export const pushOn = () => !!(ui.push.id && data.status && data.status.push && 
 export const groupNames = () => [...new Set((data.status ? data.status.slots : []).map((v) => v.group).filter(Boolean))];
 /** 지금 보는 묶음 — 없어진 묶음이면 전체(null) */
 export const scopeName = () => (ui.group && groupNames().includes(ui.group) ? ui.group : null);
-/** 지금 보는 세션들 (묶음 하나 또는 전체) — 세션 목록 · 「전체」 메뉴가 이것을 대상으로 한다 */
-export const scopeSlots = () => {
+/** 지금 보는 세션들 (묶음 하나 또는 전체) — 세션 목록이 이것을 그린다 */
+export const viewSlots = () => {
   const g = scopeName();
   const all = data.status ? data.status.slots : [];
   return g ? all.filter((v) => v.group === g) : all;
 };
+/** 여러 개 고르기 (SPEC 12.8 · 사용자 요청 2026-12-04): 고른 세션들 (보이는 것 가운데 · 슬롯 순서대로) — 고르는 중이 아니면 null */
+export const pickedSlots = () => (ui.picking ? viewSlots().filter((v) => ui.picks.includes(v.id)) : null);
+/** 지금 다룰 세션들: 고르는 중이면 고른 것 · 아니면 보이는 것 — 「전체」 메뉴 · 그 확인 창 · 전체 설정이 이것을 대상으로 한다 */
+export const scopeSlots = () => pickedSlots() || viewSlots();
+/** 그 범위의 이름: 선택 n · 묶음 이름 · 전체 (메뉴 단추 · 창 제목 · 토스트) */
+export const scopeLabel = () => (ui.picking ? `선택 ${pickedSlots().length}` : scopeName() || '전체');
+/** 서버에 보낼 범위: 고른 세션들 { ids } · 묶음 { group } · 전체 {} (서버 server/api.js scopeOf) */
+export const scopeBody = () => (ui.picking ? { ids: pickedSlots().map((v) => v.id) } : scopeName() ? { group: scopeName() } : {});
 /** 지금 보는 범위가 모든 세션인가 (전체 · 또는 세션을 다 품은 묶음) — 이때 전체 설정의 모델은 계기판의 모델 고르기와 같은 것이다 (SPEC 7.2 · 서버 slot-actions.js updateAllSettings) */
 export const scopeWhole = () => !!data.status && scopeSlots().length === data.status.slots.length;
 /** 동작 단추를 보일지 (서버가 정한다 · SPEC 14 · DESIGN 2.1) */

@@ -3,8 +3,9 @@
  *   폰: 세션 줄은 높이가 같은 한 줄 (등 · 이름 · 상태 시간 / 문맥 막대와 크기 · 태그) — 누르면 상세 (아래 시트 · 전원 · 동작 · 설정)
  *   PC: 왼쪽에 계기판 · 이상 · 세션 표 (세션마다 한 줄) · 오른쪽 열에 고른 세션의 상세 (안 골랐으면 최근 로그)
  *        표의 모델 · 문맥 칸은 평소 글자 — 누르면 고르는 메뉴 (모델 · effort · 자동 압축)
- * 묶음 (SPEC 12.7): 걸러 보기(전체 · 묶음 이름들) — 고른 묶음의 세션만 보이고 「전체」 메뉴도 그 묶음만 (단추 이름 = 묶음 이름) */
-import { ui, data, ST, slotOf, can, groupNames, scopeName, scopeSlots } from '../state.js';
+ * 묶음 (SPEC 12.7): 걸러 보기(전체 · 묶음 이름들) — 고른 묶음의 세션만 보이고 「전체」 메뉴도 그 묶음만 (단추 이름 = 묶음 이름)
+ * 여러 개 고르기 (SPEC 12.8 · 사용자 요청 2026-12-04): 머리의 「선택」 → 줄을 눌러 고른다 (줄 앞에 고름 칸) → 「전체」 메뉴가 「선택 n」이 되어 고른 세션만 다룬다 → 「완료」 */
+import { ui, data, ST, slotOf, can, groupNames, scopeName, viewSlots } from '../state.js';
 import { I, esc, tokens, cardHead, pressed } from '../fmt.js';
 import { evRow } from './log.js';
 import { phoneDash, pcDash, alertsCard } from './dash.js';
@@ -24,7 +25,7 @@ const COUNT_ORDER = 'ask busy shell idle pending limit off'.split(' '); // 배�
 /** PC 카드 머리 글: 상태별 수 · 예약해 둔 탭 작업 (기존 탭 교체 · 탭 다시 만들기 — 취소는 전체 메뉴) */
 function countsMeta() {
   const s = data.status;
-  const c = scopeName() ? countsOf(scopeSlots()) : s.counts;
+  const c = scopeName() ? countsOf(viewSlots()) : s.counts;
   const parts = COUNT_ORDER.filter((k) => c[k]).map((k) => esc(`${ST[k][0]} ${c[k]}`));
   return parts.concat(reservations().map((r) => `<span class="st-pend">${r}</span>`)).join(' · ');
 }
@@ -44,6 +45,14 @@ function groupSeg() {
   return `<span class="seg grp-seg">${btn('', '전체')}${names.map((n) => btn(n, n)).join('')}</span>`;
 }
 
+/** 여러 개 고르기 (SPEC 12.8): 「선택」 → 고르는 중에는 「완료」 (순서 편집과 같은 모양) · 세션이 둘 이상일 때만 */
+const pickButton = () => (!can() || data.status.slots.length < 2 ? '' : ui.picking ? `<button type="button" class="btn sm" data-act="pick-mode">${I('check')}완료</button>` : `<button type="button" class="btn sm ghost" data-act="pick-mode">선택</button>`);
+/** 줄 앞의 고름 칸 (고르는 중에만 · 등 자리) */
+const pickBox = (v) => {
+  const on = ui.picks.includes(v.id);
+  return `<span class="pk${on ? ' on' : ''}">${on ? I('check') : ''}</span>`;
+};
+
 /** 세션 넣기 = 폴더 화면으로 (폴더를 골라 넣는다 · SPEC 12) */
 const addButton = (phone) => (can() ? (phone ? `<button type="button" class="ic" data-tab="folders" aria-label="추가">${I('plus')}</button>` : `<button type="button" class="btn sm ghost" data-tab="folders">${I('plus')}추가</button>`) : '');
 
@@ -52,11 +61,11 @@ const addButton = (phone) => (can() ? (phone ? `<button type="button" class="ic"
 /** 줄 머리: 묶음 걸러 보기 (묶음이 없으면 「세션 n」) · 예약해 둔 탭 작업 · 추가 · 전체 */
 function phoneHead() {
   const seg = groupSeg();
-  const left = seg ? `<div class="grp-row">${seg}</div>` : `<span class="shead-n">세션 <span class="num muted">${scopeSlots().length}</span></span>`;
+  const left = seg ? `<div class="grp-row">${seg}</div>` : `<span class="shead-n">세션 <span class="num muted">${viewSlots().length}</span></span>`;
   const res = reservations()
     .map((r) => `<span class="shead-m st-pend">${r}</span>`)
     .join('');
-  return `<div class="shead">${left}${res}<span class="shead-r">${addButton(true)}${bulkButton(true)}</span></div>`;
+  return `<div class="shead">${left}${res}<span class="shead-r">${pickButton()}${ui.picking ? '' : addButton(true)}${bulkButton(true)}</span></div>`;
 }
 
 /** 줄의 속성 태그 「고정」 · 「Ultracode」: 둘째 줄 끝 (상태 칸 밑까지 쓴다)
@@ -68,6 +77,8 @@ function rowTags(v) {
 
 /** 한 줄 (높이 46 · 두 단): 등 · 이름 · 상태 낱말과 시간 / 문맥 막대와 크기 · 속성 태그 */
 function sessionRow(v) {
+  // 고르는 중 (SPEC 12.8): 줄을 누르면 고르고 푼다 · 등 자리에 고름 칸
+  if (ui.picking) return `<button type="button" class="srow srow-pk${v.status === 'off' ? ' srow-off' : ''}" data-act="pick-toggle" data-id="${esc(v.id)}"${pressed(ui.picks.includes(v.id))}>${pickBox(v)}<span class="srow-t">${esc(v.title)}</span><span class="srow-st">${stateWord(v)}</span>${ctxMeter(v, rowTags(v))}</button>`;
   return `<button type="button" class="srow${v.status === 'off' ? ' srow-off' : ''}" data-act="sheet" data-id="${esc(v.id)}">${slotLamp(v)}<span class="srow-t">${esc(v.title)}</span><span class="srow-st">${stateWord(v)}</span>${ctxMeter(v, rowTags(v))}</button>`;
 }
 
@@ -91,16 +102,18 @@ function ctxCell(v, up) {
 
 function sessionsTable() {
   const actions = can();
-  const list = scopeSlots();
+  const list = viewSlots();
+  const picking = ui.picking;
   const rows = list
     .map((v, i) => {
       const up = list.length > 5 && i >= list.length - 3; // 아래쪽 줄의 고르기 메뉴는 위로 (화면 밖으로 안 나가게)
-      const cls = [v.id === ui.sel ? 'on' : '', v.status === 'off' ? 'off' : ''].filter(Boolean).join(' ');
-      return `<tr class="${cls}" data-act="pick" data-id="${esc(v.id)}"><td class="c-n">${slotLamp(v)}<b>${esc(v.title)}</b>${bgTag(v)}</td><td class="c-st">${stateWord(v)}</td><td class="c-md">${modelCell(v, up)}</td><td class="c-cx">${ctxCell(v, up)}</td><td class="c-git">${gitLine(v)}</td><td class="c-td">${todayWork(v)}</td>${actions ? `<td class="ops c-op"><span class="ops-in">${powerSwitch(v)}${rowMenu(v)}</span></td>` : ''}</tr>`;
+      // 고르는 중 (SPEC 12.8): 줄을 누르면 고르고 푼다 (상세는 그대로) · 이름 칸 앞에 고름 칸
+      const cls = [picking ? (ui.picks.includes(v.id) ? 'on' : '') : v.id === ui.sel ? 'on' : '', v.status === 'off' ? 'off' : ''].filter(Boolean).join(' ');
+      return `<tr class="${cls}" data-act="${picking ? 'pick-toggle' : 'pick'}" data-id="${esc(v.id)}"><td class="c-n">${picking ? pickBox(v) : slotLamp(v)}<b>${esc(v.title)}</b>${bgTag(v)}</td><td class="c-st">${stateWord(v)}</td><td class="c-md">${modelCell(v, up)}</td><td class="c-cx">${ctxCell(v, up)}</td><td class="c-git">${gitLine(v)}</td><td class="c-td">${todayWork(v)}</td>${actions ? `<td class="ops c-op"><span class="ops-in">${powerSwitch(v)}${rowMenu(v)}</span></td>` : ''}</tr>`;
     })
     .join('');
   const head = `<th class="c-n">세션</th><th class="c-st">상태</th><th class="c-md">모델</th><th class="c-cx">문맥</th><th class="c-git">git</th><th class="c-td">오늘</th>${actions ? '<th class="c-op">전원</th>' : ''}`;
-  const act = `${groupSeg()}${addButton(false)}${bulkButton(false)}`;
+  const act = `${groupSeg()}${pickButton()}${picking ? '' : addButton(false)}${bulkButton(false)}`;
   return `<section class="card ses-card">${cardHead('list', '세션', countsMeta(), act)}<table class="tbl con-t"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></section>`;
 }
 
@@ -111,7 +124,7 @@ function logCard() {
 }
 
 export function sessionsScreen(phone) {
-  const list = scopeSlots();
+  const list = viewSlots();
   if (phone) return `${phoneDash()}${alertsCard(false)}<section class="card scard">${phoneHead()}${list.length ? list.map(sessionRow).join('') : '<div class="empty">없음</div>'}</section>`;
   const sel = ui.sel ? slotOf(ui.sel) : null;
   return `<div class="con"><div class="con-2"><div class="con-main">${pcDash()}${alertsCard(true)}${sessionsTable()}</div><aside class="con-side">${sel ? detailCard(sel) : logCard()}</aside></div></div>`;

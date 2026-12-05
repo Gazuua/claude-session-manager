@@ -6,7 +6,7 @@
 const { newSessionId } = require('../claude/launchspec.js');
 const { verifyEnd } = require('../win/kill.js');
 const { slotState } = require('./state.js');
-const { saveSlots, withParked, scopeSlots } = require('../slots.js');
+const { saveSlots, withParked, scopeSlots, scopeLabel, scopeError } = require('../slots.js');
 
 const CLOSE_WAIT_MS = 15_000; // 끄기 · 빼기 뒤 탭이 닫히기를 기다리는 시간 — 그동안의 켜기는 받지 않는다 (닫히는 탭과 새 탭이 엇갈리지 않게)
 
@@ -134,14 +134,15 @@ class SlotPower {
     return { ok: true, stopped };
   }
 
-  /** 전체 끄기 (SPEC 12.4): 끌 수 있는 세션을 모두 끈다 — 보호 슬롯 · 기존 탭 · 이미 꺼 둔 것(닫을 탭도 없음)은 빼고 · 작업 중이어도 끈다 (확인 창이 알린다)
+  /** group = 범위 (없으면 전체 · 묶음 이름 · { ids } 고른 세션들 — slots.js scopeSlots · 전체 켜기도 같다)
+   *  전체 끄기 (SPEC 12.4): 끌 수 있는 세션을 모두 끈다 — 보호 슬롯 · 기존 탭 · 이미 꺼 둔 것(닫을 탭도 없음)은 빼고 · 작업 중이어도 끈다 (확인 창이 알린다)
    *  한꺼번에 한다 (대상 확인 · 끄기가 세션마다 1초쯤이라 하나씩 하면 오래 걸린다) · 로그는 한 줄 · 안 된 것은 슬롯마다 경고
    *  idleSeen: 모두 쉬는 줄 알고 연 확인 창 — 다시 보고 그새 일을 시작한 대상이 있으면 아무것도 끄지 않는다 (409 busy · ifStillIdle 과 같다) */
   async offAll({ group, idleSeen = false } = {}) {
     const m = this.m;
     if (idleSeen) await m.tick();
     const pool = scopeSlots(m.slots, group);
-    if (!pool) return { ok: false, status: 404, error: 'group' };
+    if (!pool) return { ok: false, status: 404, error: scopeError(group) };
     const targets = pool.filter((s) => {
       const v = m.viewById(s.id);
       return v && !s.protected && !(v.running && !v.wrapper) && (v.running || !s.parked); // 떠 있는 것 · 꺼졌는데 꺼 둔 것은 아닌 것 (오는 중인 탭 포함)
@@ -150,7 +151,7 @@ class SlotPower {
     const results = await Promise.all(targets.map((s) => this.off(s.id, { log: false }).catch((e) => ({ ok: false, error: String((e && e.code) || 'error') }))));
     const done = targets.filter((_, i) => results[i].ok);
     const failed = targets.map((s, i) => ({ id: s.id, error: results[i].error })).filter((_, i) => !results[i].ok);
-    if (done.length) m.events.append({ kind: 'restart', action: `${group || '전체'} 끄기`, text: `${done.map((s) => s.title).join(' ')}${m.cfg.dryRun ? ' · dry-run' : ''}` });
+    if (done.length) m.events.append({ kind: 'restart', action: `${scopeLabel(group)} 끄기`, text: `${done.map((s) => s.title).join(' ')}${m.cfg.dryRun ? ' · dry-run' : ''}` });
     for (const f of failed) m.events.append({ kind: 'restart', level: 'warn', action: '끄기 안 됨', slot: f.id, text: String(f.error || '').slice(0, 40) });
     return { ok: true, done: done.map((s) => s.id), failed };
   }
@@ -159,7 +160,7 @@ class SlotPower {
   onAll({ group } = {}) {
     const m = this.m;
     const pool = scopeSlots(m.slots, group);
-    if (!pool) return { ok: false, status: 404, error: 'group' };
+    if (!pool) return { ok: false, status: 404, error: scopeError(group) };
     const done = [];
     const failed = [];
     for (const s of pool) {
@@ -169,7 +170,7 @@ class SlotPower {
       if (r.ok) done.push(s);
       else failed.push({ id: s.id, error: r.error });
     }
-    if (done.length) m.events.append({ kind: 'restart', action: `${group || '전체'} 켜기`, text: done.map((s) => s.title).join(' ') });
+    if (done.length) m.events.append({ kind: 'restart', action: `${scopeLabel(group)} 켜기`, text: done.map((s) => s.title).join(' ') });
     for (const f of failed) m.events.append({ kind: 'restart', level: 'warn', action: '켜기 안 됨', slot: f.id, text: String(f.error || '').slice(0, 40) });
     return { ok: true, done: done.map((s) => s.id), failed };
   }

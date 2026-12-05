@@ -920,6 +920,36 @@ label.set-row {
   color: var(--ink3);
   font-weight: 500;
 }
+/* 여러 개 고르기 (SPEC 12.8): 고르는 중에는 등 자리에 고름 칸 — 고르면 강조색으로 채우고 ✓ */
+.pk {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--ink4);
+  border-radius: 5px;
+  color: var(--paper);
+  flex: none;
+}
+.pk.on {
+  border-color: var(--pen);
+  background: var(--pen);
+}
+.pk .hqi {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2;
+}
+.srow-pk {
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+}
+.srow-pk > .pk {
+  grid-row: span 2;
+}
+.con-t td.c-n .pk {
+  margin-right: 10px;
+  vertical-align: -4px;
+}
 .scard .empty {
   border-top: 1px solid var(--rule);
   padding: 12px 2px 8px;

@@ -1,7 +1,7 @@
 /* 슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작 (SPEC 12 · 14.4) — actions.js 에서 나눴다 (파일 하나 500줄까지)
  * 켜기 · 끄기 · 전체 켜기 · 끄기 (12.4) · 빼기 (12.3) · 순서 (12.6) · 묶음 (12.7) · 폴더 추가 (12.2) · 새 폴더 (12.5) · 탭 (기존 탭 교체 · 다시 만들기 · 11)
  * 보내고 알리는 일(act)은 actions.js 것을 쓴다 */
-import { ui, data, slotOf, scopeName } from './state.js';
+import { ui, data, slotOf, scopeName, scopeLabel, scopeBody, pickedSlots } from './state.js';
 import { esc } from './fmt.js';
 import { postJson, loadFolders, poll } from './api.js';
 import { moveAt } from './reorder.js';
@@ -70,8 +70,8 @@ export function confirmPowerAll(k) {
     return;
   }
   const name = k === 'on' ? '켜기' : '끄기';
-  const g = scopeName(); // 묶음을 보고 있으면 그 묶음만 (SPEC 12.7)
-  const head = g || '전체';
+  const head = scopeLabel(); // 묶음을 보고 있으면 그 묶음만 (SPEC 12.7) · 여러 개 골랐으면 그 세션들만 (12.8)
+  const scope = scopeBody();
   const names = list.map((v) => esc(v.title)).join(' · ');
   const working = () => (k === 'off' ? powerTargets().off.filter((v) => v.busy).length : 0);
   const warn = (x) => (x.working ? `<br><span class="st-bad">작업 중 <span class="num">${x.working}</span>개 · 지금 끊김</span>` : x.warned ? `<br>${CUT}` : '');
@@ -93,7 +93,7 @@ export function confirmPowerAll(k) {
         return ask();
       }
       const seen = k === 'off' && !L.working && !L.warned ? { idleSeen: true } : {};
-      return act(postJson(`api/slots/${k}`, { confirm: true, ...seen, ...(g ? { group: g } : {}) }), `${head} ${name}`, failText(`${head} ${name} 안 함`)).then((r) => {
+      return act(postJson(`api/slots/${k}`, { confirm: true, ...seen, ...scope }), `${head} ${name}`, failText(`${head} ${name} 안 함`)).then((r) => {
         if (!r.ok) return seen.idleSeen && r.body && r.body.error === 'busy' && ui.layer === L && ask();
         const b = r.body || {};
         const bad = (b.failed || []).length;
@@ -129,6 +129,22 @@ export function confirmRemove(id) {
     run: () => act(postJson(`api/slots/${encodeURIComponent(id)}/remove`, { confirm: true, stopSession: !!(L.seg && L.seg.value === 'stop') }), `빼기 · ${v.title}`, failText('빼기 안 함')),
   };
   openLayer(L);
+}
+
+/* ───── 여러 개 고르기 (SPEC 12.8 · 사용자 요청 2026-12-04 「선택 세션들만 조작」) — 머리의 「선택」 · 줄을 눌러 고른다 · 「전체」 메뉴가 고른 세션만 다룬다 ───── */
+
+/** 고르기 시작 · 완료 (고른 것은 비운다 · 열린 메뉴는 닫는다) */
+export function setPicking(on) {
+  ui.picking = !!on;
+  ui.picks = [];
+  ui.menu = null;
+  render(true);
+}
+/** 줄을 눌러 고르고 푼다 */
+export function togglePick(id) {
+  if (!ui.picking || !slotOf(id)) return;
+  ui.picks = ui.picks.includes(id) ? ui.picks.filter((x) => x !== id) : [...ui.picks, id];
+  render(true);
 }
 
 /* ───── 순서 (SPEC 12.6 · hyper_hq 편집 모드) — 관리 중 카드에서 끌어 옮김 · 놓을 때마다 바로 저장 · 떠 있는 탭은 다음 탭 다시 만들기 때 ───── */
@@ -195,7 +211,8 @@ export function setGroupFilter(name) {
 /** 새 묶음 (전체를 볼 때) · 고치기 (그 묶음을 볼 때) */
 export function openGroupDialog(edit) {
   const old = edit ? scopeName() : null;
-  const members = old ? data.status.slots.filter((v) => v.group === old).map((v) => v.id) : [];
+  // 고르는 중에 연 새 묶음은 고른 세션들로 (SPEC 12.8)
+  const members = old ? data.status.slots.filter((v) => v.group === old).map((v) => v.id) : (pickedSlots() || []).map((v) => v.id);
   openLayer({ kind: 'group', old, form: { name: old || '', members } });
 }
 
@@ -219,7 +236,11 @@ export function saveGroup(L) {
     return;
   }
   act(postJson('api/groups', { name, slots: L.form.members, ...(L.old ? { old: L.old } : {}) }), `묶음 · ${name}`, groupFail('묶음 안 함')).then((r) => {
-    if (r.ok) setGroupFilter(name);
+    if (r.ok) {
+      ui.picking = false; // 고른 세션들로 묶었으면 고르기는 끝 (그 묶음을 본다)
+      ui.picks = [];
+      setGroupFilter(name);
+    }
   });
 }
 

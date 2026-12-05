@@ -13,7 +13,7 @@ const { hasConversation } = require('../claude/projects.js');
 const { newSessionId } = require('../claude/launchspec.js');
 const { slotState } = require('./state.js');
 const { ifStillIdle, stopAndClose } = require('./slot-power.js');
-const { saveSlots, scopeSlots, validGroupName, addableDir, newSlot, validFolderName, createFolder, normAc } = require('../slots.js');
+const { saveSlots, scopeSlots, scopeLabel, scopeError, validGroupName, addableDir, newSlot, validFolderName, createFolder, normAc } = require('../slots.js');
 const { MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT } = require('../config.js');
 
 /** 탭 이름 기본값: 폴더의 마지막 마디 · 이미 있으면 「위 마디-마지막 마디」 (여러 단계 폴더에서 같은 이름이 흔하다 · 예: app) */
@@ -75,8 +75,8 @@ class SlotActions {
    *  Fable 로 갈 때는 계기판과 같이 먼저 확인한다 (probe) — 막혀 있으면 아무것도 바꾸지 않는다 (409 fable · 「그래도 복귀」는 계기판에서) */
   async updateAllSettings({ model, effort, autocompact, idle, ultracode, apply = 'idle', group } = {}) {
     const m = this.m;
-    const pool = scopeSlots(m.slots, group);
-    if (!pool) return { ok: false, status: 404, error: 'group' };
+    const pool = scopeSlots(m.slots, group); // group = 범위 (없으면 전체 · 묶음 이름 · { ids } 고른 세션들 · SPEC 12.8)
+    if (!pool) return { ok: false, status: 404, error: scopeError(group) };
     if (model !== undefined && !MODEL_POLICIES.includes(model)) return { ok: false, status: 400, error: 'model' };
     if (effort !== undefined && !EFFORT_POLICIES.includes(effort)) return { ok: false, status: 400, error: 'effort' };
     if (autocompact !== undefined && !(autocompact && typeof autocompact.enabled === 'boolean' && m.cfg.autocompactWindows.includes(autocompact.window || 'auto'))) return { ok: false, status: 400, error: 'autocompact' };
@@ -111,7 +111,7 @@ class SlotActions {
       const ac = autocompact ? normAc(autocompact) : null;
       const idleNew = idle ?? (autocompact && autocompact.idle);
       const what = [model !== undefined && `모델 ${POLICY_LABEL[toMode || model]}`, effort !== undefined && `effort ${effort === 'auto' ? '자동' : effort}`, ac && `자동 압축 ${acText(ac)}`, idleNew && `쉴 때 압축 ${IDLE_TEXT[idleNew]}`, ultracode !== undefined && `Ultracode ${ultracode ? '켬' : '끔'}`].filter(Boolean).join(' · ');
-      m.events.append({ kind: 'settings', action: `${group || '전체'} 설정`, text: `${what} · 세션 ${ids.length}개 · ${apply === 'now' ? '지금' : '쉴 때'}` });
+      m.events.append({ kind: 'settings', action: `${scopeLabel(group)} 설정`, text: `${what} · 세션 ${ids.length}개 · ${apply === 'now' ? '지금' : '쉴 때'}` });
       m.save();
     }
     // 모드는 슬롯을 「자동」으로 돌린 뒤에 바꾼다 — 따로 정해 둔 세션도 같은 전환으로 간다 (이유 · 이어서 진행 메시지가 다른 세션과 같다) · 사이에 점검이 끼지 않는다
@@ -140,7 +140,7 @@ class SlotActions {
   async restartAll({ when = 'idle', group, compact = false } = {}) {
     const m = this.m;
     const pool = scopeSlots(m.slots, group);
-    if (!pool) return { ok: false, status: 404, error: 'group' };
+    if (!pool) return { ok: false, status: 404, error: scopeError(group) };
     await m.tick(); // 작업 중 · 쉼이 그새 바뀌었을 수 있다 (마지막 점검은 몇 초 전 것 · commands.js 와 같다)
     const targets = pool.filter((s) => {
       const v = m.viewById(s.id);
@@ -149,7 +149,7 @@ class SlotActions {
     if (!targets.length) return { ok: false, status: 409, error: 'none' };
     const waiting = targets.filter((s) => when !== 'now' && m.viewById(s.id).busy).map((s) => s.id);
     for (const s of targets) m.restarter.enqueue({ slot: s.id, reason: compact ? '압축' : '수동 재시작', ...(compact ? m.restarter.compactJob(m.viewById(s.id)) : { bySetting: true, restart: true }), when: waiting.includes(s.id) ? 'idle' : 'now', user: true });
-    m.events.append({ kind: 'restart', action: `${group || '전체'} ${compact ? '압축' : '재시작'}`, text: `${targets.map((s) => s.title).join(' ')}${waiting.length ? ` · 쉴 때 ${waiting.length}` : ''}` });
+    m.events.append({ kind: 'restart', action: `${scopeLabel(group)} ${compact ? '압축' : '재시작'}`, text: `${targets.map((s) => s.title).join(' ')}${waiting.length ? ` · 쉴 때 ${waiting.length}` : ''}` });
     m.kick();
     return { ok: true, queued: targets.map((s) => s.id), waiting };
   }

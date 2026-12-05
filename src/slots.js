@@ -29,12 +29,18 @@ function withParked(slot, on) {
   return on ? { ...rest, parked: true } : rest;
 }
 
-/** 묶음 하나(group) 또는 전체(없으면)의 슬롯 — 없는 묶음이면 null (SPEC 12.7 · 대시보드 「전체」 메뉴) */
-function scopeSlots(slots, group) {
-  if (group === undefined || group === null) return slots;
-  const list = slots.filter((s) => s.group === group);
+/** 범위의 슬롯 (대시보드 「전체」 메뉴 · SPEC 12.7 · 12.8): 없으면 전체 · 글자 = 그 묶음 · { ids } = 화면에서 고른 세션들 (목록에 있는 것만 · 슬롯 순서대로)
+ *  없는 묶음 · 아는 세션이 하나도 없는 고름이면 null */
+function scopeSlots(slots, scope) {
+  if (scope === undefined || scope === null) return slots;
+  const ids = typeof scope === 'object' ? new Set(Array.isArray(scope.ids) ? scope.ids : []) : null;
+  const list = slots.filter((s) => (ids ? ids.has(s.id) : s.group === scope));
   return list.length ? list : null;
 }
+/** 범위의 이름 (로그의 머리): 전체 · 묶음 이름 · 선택 */
+const scopeLabel = (scope) => (scope === undefined || scope === null ? '전체' : typeof scope === 'object' ? '선택' : scope);
+/** 범위가 틀렸을 때의 오류 이름 (없는 묶음 · 모르는 세션) */
+const scopeError = (scope) => (scope && typeof scope === 'object' ? 'slots' : 'group');
 
 function initSlots(cfg, now = Date.now()) {
   return cfg.defaultSlots.map((s, i) => newSlot({ ...s, dir: normRel(s.dir) || s.dir, order: i + 1 }, now)); // 하위 폴더는 / 로 적어 둔다 (a\b → a/b)
@@ -205,4 +211,4 @@ function createFolder(cfg, dir) {
   return { ok: true };
 }
 
-module.exports = { normAc, validGroupName, newSlot, withParked, scopeSlots, initSlots, validateSlot, loadSlots, saveSlots, slotPath, realFolder, folderChildren, addableDir, validFolderName, createFolder };
+module.exports = { normAc, validGroupName, newSlot, withParked, scopeSlots, scopeLabel, scopeError, initSlots, validateSlot, loadSlots, saveSlots, slotPath, realFolder, folderChildren, addableDir, validFolderName, createFolder };

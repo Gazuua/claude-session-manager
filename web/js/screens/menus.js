@@ -4,7 +4,7 @@
  * 폰은 아래 시트(dialogs.js) · PC 는 펼침 메뉴 — 줄은 여기서 정한다
  * PC 표의 고르기 (모델 · effort · 자동 압축 · 쉴 때 압축): 칸은 평소 글자 · 누르면 같은 펼침 메뉴에 고를 값 (DESIGN 7)
  * 펼침 메뉴의 안은 열렸을 때만 그린다 (perf#4 2026-12-02 — 닫힌 메뉴가 표 HTML 의 63% 였다) */
-import { ui, data, MODELS, EFFORTS, WINDOWS, WIN, modelName, policyName, can, scopeName, scopeSlots } from '../state.js';
+import { ui, data, MODELS, EFFORTS, WINDOWS, WIN, modelName, policyName, can, scopeName, scopeSlots, scopeLabel, viewSlots } from '../state.js';
 import { I, esc, pressed } from '../fmt.js';
 import { canOn, managedRun, powerSwitch } from './slot.js';
 
@@ -80,12 +80,13 @@ function bulkMenuGroups() {
   const cut = s.cutover || {};
   const rec = s.recreate || {};
   const g = scopeName();
-  if (!g && s.caps.cutover && s.legacy > 0 && !cut.pending) tabs.push(['swap', '기존 탭 교체', 'cutover', false, s.legacy]);
-  if (!g && cut.pending) tabs.push(['x', '교체 취소', 'cutover-cancel']);
-  if (!g && s.caps.recreate && (!s.legacy || cut.pending) && !rec.pending && !rec.running && !cut.running && s.slots.some((v) => v.tab)) tabs.push(['refresh', '탭 다시 만들기', 'recreate']);
-  if (!g && rec.pending) tabs.push(['x', '다시 만들기 취소', 'recreate-cancel']);
-  // 묶음 (SPEC 12.7): 전체를 볼 때 새 묶음 · 묶음을 볼 때 그 묶음 고치기 · 풀기
-  const grp = g ? [['settings', '묶음 고치기', 'group-edit'], ['x', '묶음 풀기', 'group-del']] : s.slots.length > 1 ? [['plus', '새 묶음', 'group-new']] : [];
+  const all = !g && !ui.picking; // 탭 작업은 모든 세션을 볼 때만 (묶음 · 고른 세션들만 할 수 없다)
+  if (all && s.caps.cutover && s.legacy > 0 && !cut.pending) tabs.push(['swap', '기존 탭 교체', 'cutover', false, s.legacy]);
+  if (all && cut.pending) tabs.push(['x', '교체 취소', 'cutover-cancel']);
+  if (all && s.caps.recreate && (!s.legacy || cut.pending) && !rec.pending && !rec.running && !cut.running && s.slots.some((v) => v.tab)) tabs.push(['refresh', '탭 다시 만들기', 'recreate']);
+  if (all && rec.pending) tabs.push(['x', '다시 만들기 취소', 'recreate-cancel']);
+  // 묶음 (SPEC 12.7): 전체를 볼 때 새 묶음 · 묶음을 볼 때 그 묶음 고치기 · 풀기 · 고르는 중이면 고른 세션들로 새 묶음 (12.8)
+  const grp = ui.picking ? [['plus', '새 묶음', 'group-new']] : g ? [['settings', '묶음 고치기', 'group-edit'], ['x', '묶음 풀기', 'group-del']] : s.slots.length > 1 ? [['plus', '새 묶음', 'group-new']] : [];
   return [
     ['작업', work],
     ['세션', ses],
@@ -131,7 +132,7 @@ export function pcMenu(id, body, btn, left = false, up = false) {
 }
 /** 표의 아래쪽 세 줄은 메뉴를 위로 편다 (세션이 6개부터 · 화면 밖으로 안 나가게 — 모델 · 문맥 칸 · 줄 끝 ⋯ 이 같은 규칙 · uiux#8) */
 function menuUp(v) {
-  const list = scopeSlots();
+  const list = viewSlots();
   const i = list.findIndex((x) => x.id === v.id);
   return list.length > 5 && i >= list.length - 3;
 }
@@ -140,10 +141,11 @@ export const rowMenu = (v) =>
     ? pcMenu(v.id, () => menuBody(v, false), (open) => `<button type="button" class="ic" data-act="menu" data-id="${esc(v.id)}" aria-label="${esc(v.title)} 더보기" aria-haspopup="menu" aria-expanded="${open}">${I('more')}</button>`, false, menuUp(v))
     : '';
 
-/** 세션 카드 머리의 「전체」 — 폰은 아래 시트 · PC 는 펼침 메뉴 (세션이 있으면 「설정」이 늘 있어 비지 않는다) */
+/** 세션 카드 머리의 「전체」 — 폰은 아래 시트 · PC 는 펼침 메뉴 (세션이 있으면 「설정」이 늘 있어 비지 않는다)
+ *  묶음을 보면 그 이름 · 여러 개 고르는 중이면 「선택 n」 (고른 것이 없으면 숨긴다 · SPEC 12.8) */
 export function bulkButton(phone) {
-  if (!can() || !data.status.slots.length) return '';
-  const label = `${I('more')}${esc(scopeName() || '전체')}`;
+  if (!can() || !data.status.slots.length || (ui.picking && !scopeSlots().length)) return '';
+  const label = `${I('more')}${esc(scopeLabel())}`;
   if (phone) return `<button type="button" class="btn sm ghost" data-act="sheet" data-id="${ALL}">${label}</button>`;
   return pcMenu(ALL, bulkMenuBody, (open) => `<button type="button" class="btn sm ghost" data-act="menu" data-id="${ALL}" aria-haspopup="menu" aria-expanded="${open}">${label}</button>`);
 }

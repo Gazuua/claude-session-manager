@@ -4,6 +4,7 @@
  * 재개 = 쉬는 중(셸만 도는 것 포함) · 마치고 중단 = 응답 중 · 즉시 중단 = 응답 중 또는 답 대기(질문 창을 닫고 멈춤) */
 const { verifyTab } = require('../win/console-input.js');
 const { limitOver, acctOf } = require('../lib/limits.js');
+const { scopeSlots, scopeError } = require('../slots.js');
 
 const CMDS = {
   resume: { label: '작업 재개', ok: (v) => !v.busy || v.shell != null, input: (cfg) => ({ text: cfg.commandPrompts.resume, enter: true }) },
@@ -69,13 +70,15 @@ class Commands {
   }
 
   /** 전체 — 한 번 다시 보고, 지금 보낼 수 있는 세션에만 한꺼번에 (세션마다 1초쯤 걸려 차례로 하면 8개에 10초 · 2026-11-29) */
-  /** group = 묶음 하나만 (SPEC 12.7 · 없으면 전체) */
+  /** group = 범위 (없으면 전체 · 묶음 이름 · { ids } 고른 세션들 — slots.js scopeSlots · SPEC 12.7 · 12.8) */
   async sendAll(cmd, { group } = {}) {
     const m = this.m;
     if (!CMDS[cmd]) return { ok: false, status: 400, error: 'cmd' };
-    if (group !== undefined && group !== null && !m.slots.some((s) => s.group === group)) return { ok: false, status: 404, error: 'group' };
+    const pool = scopeSlots(m.slots, group);
+    if (!pool) return { ok: false, status: 404, error: scopeError(group) };
+    const inScope = new Set(pool.map((s) => s.id));
     await m.tick();
-    const targets = (m.snap ? m.snap.slots : []).filter((v) => (v.cmds || []).includes(cmd) && (group === undefined || group === null || v.group === group));
+    const targets = (m.snap ? m.snap.slots : []).filter((v) => (v.cmds || []).includes(cmd) && inScope.has(v.id));
     if (!targets.length) return { ok: false, status: 409, error: '보낼 세션 없음' };
     const res = await Promise.all(targets.map((v) => this.send(v.id, cmd, { fresh: false }).catch(() => ({ ok: false }))));
     const pick = (ok) => targets.filter((_, i) => !!res[i].ok === ok).map((v) => v.id);
