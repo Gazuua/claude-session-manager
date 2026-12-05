@@ -38,31 +38,63 @@ const fileOf = (dir) => path.join(dir, '.claude', 'settings.local.json');
 /** 데몬이 다루는 값만 (견주기용) */
 const managed = (o) => JSON.stringify([TOP_KEYS.map((k) => o[k] ?? null), ENV_KEYS.map((k) => (o.env && o.env[k]) ?? null)]);
 
-/** 데몬이 다루는 키를 want 로 맞춘다 → { changed } · 파일이 JSON 이 아니면 throw (건드리지 않는다) */
-function writeLocal(dir, want) {
-  const file = fileOf(dir);
-  let cur = null;
+/** 파일 글자 그대로 (없으면 null) */
+function readRaw(file) {
   try {
-    cur = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return fs.readFileSync(file, 'utf8');
   } catch (e) {
-    if (e.code !== 'ENOENT') throw Object.assign(new Error('settings.local.json'), { code: 'BAD_LOCAL' });
+    if (e.code === 'ENOENT') return null;
+    throw e;
   }
-  if (cur !== null && (typeof cur !== 'object' || Array.isArray(cur))) throw Object.assign(new Error('settings.local.json'), { code: 'BAD_LOCAL' });
-  const next = { ...(cur || {}) };
-  for (const k of TOP_KEYS) delete next[k];
-  const env = { ...(next.env && typeof next.env === 'object' ? next.env : {}) };
-  for (const k of ENV_KEYS) delete env[k];
-  for (const k of TOP_KEYS) if (k in want) next[k] = want[k];
-  Object.assign(env, want.env || {});
-  if (Object.keys(env).length) next.env = env;
-  else delete next.env;
-  if (cur === null && !Object.keys(next).length) return { changed: false }; // 기본값뿐 — 파일을 만들지 않는다
-  if (cur !== null && managed(cur) === managed(next)) return { changed: false }; // 다루는 값이 그대로면 쓰지 않는다 (쓰면 Claude Code 가 다시 읽는다)
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
-  fs.renameSync(tmp, file);
-  return { changed: true };
+}
+
+const SWAP_TRIES = 3; // 바꿔 넣기 직전에 파일이 바뀌어 있으면 다시 읽어 합치는 횟수
+
+/** 데몬이 다루는 키를 want 로 맞춘다 → { changed } · 파일이 JSON 이 아니면 throw (건드리지 않는다)
+ *  이 파일에는 Claude Code 도 쓴다 (권한 「다시 묻지 않기」 등) — 읽은 뒤 바꿔 넣기 전에 Claude Code 가 쓴 것을 덮으면 그 설정이 사라진다
+ *  → 바꿔 넣기 직전에 다시 읽어 처음 읽은 글자와 다르면 버리고 다시 읽어 합친다 (2026-12-04 · 리뷰)
+ *    잠금을 같이 쓰는 것이 아니라 틈을 다 없애지는 못한다 — 다시 읽기와 이름 바꾸기 사이만 남는다 (임시 파일 쓰기 · 합치기 동안은 막는다)
+ *  hooks.beforeSwap: 시험용 (바꿔 넣기 직전 — 그사이 남이 쓴 것을 흉내 낸다) */
+function writeLocal(dir, want, hooks = {}) {
+  const file = fileOf(dir);
+  for (let i = 0; i < SWAP_TRIES; i++) {
+    let raw;
+    let cur = null;
+    try {
+      raw = readRaw(file);
+      if (raw !== null) cur = JSON.parse(raw);
+    } catch {
+      throw Object.assign(new Error('settings.local.json'), { code: 'BAD_LOCAL' });
+    }
+    if (cur !== null && (typeof cur !== 'object' || Array.isArray(cur))) throw Object.assign(new Error('settings.local.json'), { code: 'BAD_LOCAL' });
+    const next = { ...(cur || {}) };
+    for (const k of TOP_KEYS) delete next[k];
+    const env = { ...(next.env && typeof next.env === 'object' ? next.env : {}) };
+    for (const k of ENV_KEYS) delete env[k];
+    for (const k of TOP_KEYS) if (k in want) next[k] = want[k];
+    Object.assign(env, want.env || {});
+    if (Object.keys(env).length) next.env = env;
+    else delete next.env;
+    if (cur === null && !Object.keys(next).length) return { changed: false }; // 기본값뿐 — 파일을 만들지 않는다
+    if (cur !== null && managed(cur) === managed(next)) return { changed: false }; // 다루는 값이 그대로면 쓰지 않는다 (쓰면 Claude Code 가 다시 읽는다)
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
+    if (typeof hooks.beforeSwap === 'function') hooks.beforeSwap(i);
+    let now;
+    try {
+      now = readRaw(file);
+    } catch {
+      now = undefined;
+    }
+    if (now !== raw) {
+      fs.rmSync(tmp, { force: true }); // 그새 누가 고쳤다 — 그 위에 다시 합친다
+      continue;
+    }
+    fs.renameSync(tmp, file);
+    return { changed: true };
+  }
+  throw Object.assign(new Error('settings.local.json'), { code: 'BUSY_LOCAL' }); // 계속 바뀐다 — 이번에는 쓰지 않는다 (부르는 쪽이 알린다 · 보류)
 }
 
 module.exports = { localOf, writeLocal, windowValue };

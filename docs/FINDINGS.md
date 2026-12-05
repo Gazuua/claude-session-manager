@@ -996,3 +996,4 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
 - 고친 뒤 (개발 데몬 + 실제 탭 · Sonnet · 점검 주기 5초 그대로): 탭에 `/effort high` → 1초마다 읽으니 Enter 뒤 **1.0초**에 보였다 (첫 읽기) · `/effort ultracode` · `/effort ultracode off` → 2초마다 읽으니 2.0초 (그 읽기의 값은 2 ~ 4ms 전 점검). 로그 `탭에서 effort · high` · `탭에서 Ultracode · 켬` · `끔`
 - `/effort ultracode` 의 결과 줄은 `Ultracode on (this session only): …` · `Ultracode off. Effort stays …` (user 줄 · 10.69) — 전에는 읽지 않아 탭에서 켜고 끈 것이 화면에 없었다 (모델 줄의 `Ultracode` 는 띄울 때 넘긴 것만)
 - 화면 시험의 구멍 하나: 세그먼트(고르기 단추 묶음)마다 고른 것이 하나인지 보는 시험이 단추 안의 `<span>` 에서 끊겨 첫 단추만 봤다 (기본값이 첫 단추일 때만 통과) → 마지막 단추까지 본다
+- 다른 쪽에서 올린 「넣은 명령의 결과 확인」(SPEC v0.74 · `engine/live-ack.js` — 실제 탭에서는 돌려 보지 못했다고 적혀 있었다)과 합친 뒤 실제 탭으로 확인 (개발 데몬 · Sonnet): 대시보드에서 effort 변경(쉴 때) → 3.4초 뒤 `적용 · Sonnet · high` (결과 줄을 본 뒤) · 모델 Sonnet → Opus → 9초 뒤 `적용 · Opus · high` (`/model` · 확인 Enter · `/effort` · 결과 줄 둘) — `적용 확인 안 됨`은 없었다. 넣은 Ultracode 도 넣은 값으로 남겨 탭에서 켜고 끈 것과 가른다 (`liveTyped.ultra`)

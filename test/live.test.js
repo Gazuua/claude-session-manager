@@ -9,6 +9,7 @@ const path = require('node:path');
 const { sessionFile, writeJsonl, appendJsonl, transcriptPath, uuid, L } = require('./helpers.js');
 const { makeMonitor } = require('./kit.js');
 const { livePlan } = require('../src/engine/live.js');
+const { daemonLine, ackState, typedState } = require('../src/engine/live-ack.js');
 const { localOf, writeLocal } = require('../src/claude/local-settings.js');
 const { classify } = require('../src/claude/transcript-lines.js');
 
@@ -19,6 +20,10 @@ const AC = { enabled: true, window: 'auto', idle: 'on' };
 const OPUS = { modelKey: 'opus', model: 'opus', effort: 'max', autocompact: AC, ultracode: false, live: 1 };
 const FABLE = { modelKey: 'fable', model: 'fable', effort: null, autocompact: AC, ultracode: false, live: 1 };
 const typed = (calls) => calls.inputs.map(([, o]) => (o.esc ? 'ESC' : o.text));
+/** 명령 결과 줄 (2.1.335 — user 줄의 <local-command-stdout> · FINDINGS 10.69) */
+const stdout = (ts, s) => ({ type: 'user', message: { role: 'user', content: `<local-command-stdout>${s}</local-command-stdout>` }, timestamp: new Date(ts).toISOString() });
+const setModel = (ts, label) => stdout(ts, `Set model to \`${label}\` and saved as your default for new sessions`);
+const setEffort = (ts, level) => stdout(ts, `Set effort level to ${level} (saved as your default for new sessions): x`);
 
 /** 슬롯 a: 래퍼 탭 · launched 로 떠 있음 · 쉰 지 1시간 · 문맥 ctx */
 function world(t, { ctx = 400_000, mode = 'opus', launched = OPUS, model = 'claude-opus-5-5', config = {} } = {}) {
@@ -83,7 +88,11 @@ test('Fable 복귀: 큰 문맥은 지금 모델로 /compact → 흔적 → /mode
   await x.mon.tick();
   assert.deepEqual(typed(x.calls), ['/compact', '/model fable', '', '/effort auto'], '② 모델 · 확인 창 Enter · effort (정하지 않음 = auto)');
   await x.mon.tick();
-  assert.deepEqual([x.calls.kills, x.st().launchedSpec.modelKey, x.st().launchedSpec.live, x.view().pending], [[], 'fable', 1, false]);
+  assert.deepEqual([x.st().launchedSpec.modelKey, x.view().pending, typed(x.calls).length], ['opus', false, 4], '③ 결과 줄 전 — 띄운 사양은 그대로 · 적용 대기도 아니다 (또 넣지 않는다)');
+  appendJsonl(x.file, [setModel(x.getNow(), 'Fable 5.2')]); // /effort auto 는 결과 형식을 몰라 기다리지 않는다
+  await x.mon.tick();
+  assert.deepEqual([x.calls.kills, x.st().launchedSpec.modelKey, x.st().launchedSpec.live, x.view().pending], [[], 'fable', 1, false], '④ 결과 줄을 보고 적용');
+  await x.mon.tick();
   assert.equal(x.st().preCompact, undefined, '전환이 끝나면 전환 전 압축 기록을 지운다');
   assert.match(x.evs().at(-1)[0], /^적용$/);
   assert.match(x.evs().at(-1)[1], /^Fable · /, '이어서 진행 메시지 없이');
@@ -100,6 +109,7 @@ test('Fable 한도로 멈춘 세션: 먼저 압축하지 않고 /model opus · /
   const got = typed(x.calls);
   assert.deepEqual(got.slice(0, 3), ['/model opus', '', '/effort max']);
   assert.match(got[3] || '', /^세션 매니저가/, '설정(모두) · 멈춘 세션 → 이어서 진행');
+  appendJsonl(x.file, [setModel(x.getNow(), 'Opus 5.5'), setEffort(x.getNow(), 'max')]);
   await x.mon.tick();
   assert.deepEqual([x.calls.kills, x.st().launchedSpec.modelKey], [[], 'opus']);
   assert.equal(x.view().stopped, null, '바꾼 뒤에는 Fable 한도로 멈춘 것으로 보지 않는다 (liveAt)');
@@ -118,18 +128,111 @@ test('설정 변경: effort · Ultracode · 자동 압축 → /effort · /effort
   await x.mon.tick();
   assert.deepEqual([typed(x.calls), x.calls.kills, x.view().pending], [['/effort high', '/effort ultracode'], [], false]);
   assert.deepEqual(JSON.parse(fs.readFileSync(local, 'utf8')), { permissions: { allow: ['Bash(ls)'] }, idleCompaction: false, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '500000' } }, '사용자의 설정은 그대로');
-  // 데몬이 넣은 /effort 의 결과(2.1.335 는 user 줄)는 「탭에서 바꿈」이 아니다 — 넣은 뒤 잠깐 안의 것
-  const out = (ts, s) => ({ type: 'user', message: { role: 'user', content: `<local-command-stdout>${s}</local-command-stdout>` }, timestamp: new Date(ts).toISOString() });
-  appendJsonl(x.file, [out(x.getNow() + 1000, 'Set effort level to high (saved as your default for new sessions): x')]);
+  // 데몬이 넣은 /effort 의 결과(2.1.335 는 user 줄)는 「탭에서 바꿈」이 아니다 — 넣은 값과 같고 넣은 뒤 기한 안의 것
+  appendJsonl(x.file, [setEffort(x.getNow() + 1000, 'high')]);
   x.advance(2000);
   await x.mon.tick();
-  assert.equal(x.view().manual, false);
+  assert.deepEqual([x.view().manual, x.st().launchedSpec.effort, x.st().launchedSpec.ultracode], [false, 'high', true], '결과 줄을 보고 적용');
   assert.ok(!x.evs().some(([a]) => a === '탭에서 effort'));
   // 그 뒤 사람이 친 것은 그대로 「탭에서」
   x.advance(60_000);
-  appendJsonl(x.file, [out(x.getNow(), 'Set effort level to low (saved as your default for new sessions): x')]);
+  appendJsonl(x.file, [setEffort(x.getNow(), 'low')]);
   await x.mon.tick();
-  assert.deepEqual([x.view().manual, x.evs().at(-1)], [true, ['탭에서 effort', 'low']]);
+  assert.deepEqual([x.view().manual, x.evs().at(-1), x.view().actual.effort], [true, ['탭에서 effort', 'low'], 'low'], '대시보드의 지금 effort 도 탭에서 친 값');
+  appendJsonl(x.file, [setModel(x.getNow() + 1000, 'Sonnet 5.5')]);
+  x.advance(2000);
+  await x.mon.tick();
+  assert.deepEqual([x.view().actual.model, x.view().actual.family, x.evs().at(-1)], ['Sonnet 5.5', 'sonnet', ['탭에서 모델', 'Sonnet 5.5']], '모델도 (응답 전이라도)');
+});
+
+test('결과 줄이 기한까지 안 오면: 적용 확인 안 됨 (경고) → 이 세션에는 더 넣지 않고 다시 띄운다 · 기다리는 동안 또 넣지 않는다', async (t) => {
+  // 확인 창이 늦게 떠 Enter 가 빈 입력으로 갔다 · 쳐 둔 글에 붙어 메시지로 갔다 — 키는 들어갔지만 먹었는지 모른다 (2026-12-04)
+  const x = world(t);
+  x.up(100);
+  await x.mon.tick();
+  x.mon.updateSlotSettings('a', { effort: 'high' });
+  await x.mon.tick();
+  assert.deepEqual(typed(x.calls), ['/effort high']);
+  for (let i = 0; i < 3; i++) {
+    x.advance(5000);
+    await x.mon.tick();
+  }
+  assert.deepEqual([typed(x.calls).length, x.calls.kills, x.view().pending, x.st().launchedSpec.effort], [1, [], false, 'max'], '기다리는 동안: 또 넣지 않고 · 띄운 사양도 그대로');
+  x.advance(10_000); // 넣은 뒤 25초
+  await x.mon.tick();
+  assert.ok(x.evs().some(([a, txt]) => a === '적용 확인 안 됨' && txt === 'effort · 다시 띄움'), JSON.stringify(x.evs().slice(-3)));
+  assert.equal(x.st().liveApply, undefined);
+  await x.mon.tick();
+  assert.deepEqual([typed(x.calls).length, x.calls.kills], [1, [100]], '명령을 또 넣지 않고 다시 띄운다 (믿는 사양과 실제가 어긋난 채 두지 않는다)');
+  assert.equal(x.st().restartIntent.reason, '적용 확인 안 됨');
+});
+
+test('넣은 값과 다른 결과 줄(사람이 그사이 탭에서 다른 값을 침)은 데몬 것이 아니다 — 「탭에서」 · 확인되지 않는다', async (t) => {
+  const x = world(t);
+  x.up(100);
+  await x.mon.tick();
+  x.mon.updateSlotSettings('a', { effort: 'high' });
+  await x.mon.tick();
+  appendJsonl(x.file, [setEffort(x.getNow() + 500, 'low')]);
+  x.advance(1000);
+  await x.mon.tick();
+  assert.deepEqual([x.evs().at(-1), x.view().manual, x.st().launchedSpec.effort, !!x.st().liveApply], [['탭에서 effort', 'low'], true, 'max', true]);
+});
+
+test('결과 줄을 기다리는 동안 설정을 또 바꾸면: 기다렸다가 확인된 사양에서 이어 넣는다', async (t) => {
+  const x = world(t);
+  x.up(100);
+  await x.mon.tick();
+  x.mon.updateSlotSettings('a', { effort: 'high' });
+  await x.mon.tick();
+  x.mon.updateSlotSettings('a', { effort: 'medium' });
+  await x.mon.tick();
+  assert.deepEqual([typed(x.calls), x.view().pending], [['/effort high'], true], '앞 명령의 결과 줄 전에는 넣지 않는다');
+  appendJsonl(x.file, [setEffort(x.getNow(), 'high')]);
+  x.advance(1000);
+  await x.mon.tick();
+  await x.mon.tick();
+  assert.deepEqual(typed(x.calls), ['/effort high', '/effort medium']);
+  appendJsonl(x.file, [setEffort(x.getNow(), 'medium')]);
+  x.advance(1000);
+  await x.mon.tick();
+  assert.deepEqual([x.st().launchedSpec.effort, x.view().pending, x.calls.kills], ['medium', false, []]);
+  assert.deepEqual(x.evs().filter(([a]) => a === '적용').length, 2);
+});
+
+test('결과 줄을 기다리는 세션을 끄면 확인을 거둔다 — 꺼 둔 세션을 「확인 안 됨」으로 다시 띄우지 않는다', async (t) => {
+  const x = world(t, { ctx: 100_000 });
+  x.up(100);
+  await x.mon.tick();
+  x.mon.updateSlotSettings('a', { effort: 'high' });
+  await x.mon.tick();
+  assert.equal(!!x.st().liveApply, true);
+  await x.mon.slotOff('a');
+  assert.deepEqual([x.calls.kills, x.st().liveApply], [[100], undefined]);
+  x.advance(60_000);
+  await x.mon.tick();
+  assert.ok(!x.evs().some(([a]) => a === '적용 확인 안 됨'));
+});
+
+test('live-ack: 넣은 값과 같고 · 넣은 뒤 · 기한 안이어야 데몬의 결과 줄 (모델은 계열로) · 확인은 기한 뒤에 온 줄도 받는다', () => {
+  const at = T0;
+  const st = { liveTyped: typedState(null, { model: 'opus', effort: 'max' }, at, at + 20_000) };
+  assert.equal(daemonLine(st, { k: 'model', t: at + 1000, label: 'Opus 5.5' }), true);
+  assert.equal(daemonLine(st, { k: 'model', t: at + 1000, label: 'Sonnet 5.5' }), false, '다른 모델');
+  assert.equal(daemonLine(st, { k: 'model', t: at - 1, label: 'Opus 5.5' }), false, '넣기 전');
+  assert.equal(daemonLine(st, { k: 'model', t: at + 30_000, label: 'Opus 5.5' }), false, '기한 뒤 — 사람이 같은 값을 친 것일 수 있다');
+  assert.equal(daemonLine(st, { k: 'effort', t: at + 1000, level: 'max' }), true);
+  assert.equal(daemonLine({}, { k: 'effort', t: at, level: 'max' }), false, '넣은 적 없음');
+  // effort 만 다시 넣어도 모델의 기록은 남는다 (모델 결과 줄을 「탭에서」로 다시 보지 않게)
+  const st2 = { liveTyped: typedState(st.liveTyped, { model: null, effort: 'high' }, at + 60_000, at + 80_000) };
+  assert.equal(daemonLine(st2, { k: 'model', t: at + 1000, label: 'Opus 5.5' }), true);
+  assert.equal(daemonLine(st2, { k: 'effort', t: at + 1000, level: 'max' }), false, '앞 effort 는 지금 넣은 값이 아니다');
+  const la = { at, deadline: at + 20_000, need: { model: 'opus', effort: 'max' } };
+  const sum = (mc, ec) => ({ lastModelCmd: mc, lastEffortCmd: ec });
+  assert.equal(ackState({ ...st, liveApply: la }, sum(null, null), at + 5000), 'wait');
+  assert.deepEqual(ackState({ ...st, liveApply: la }, sum({ t: at + 1000, label: 'Opus 5.5' }, null), at + 25_000), { missing: ['effort'] });
+  assert.equal(ackState({ ...st, liveApply: la }, sum({ t: at + 1000, label: 'Opus 5.5' }, { t: at + 21_000, level: 'max' }), at + 25_000), 'ok', '늦게 적힌 줄도 확인으로 받는다');
+  assert.equal(ackState(st, sum(null, null), at), null, '기다리는 것 없음');
 });
 
 test('이 방식 전에 띄운 세션(live 표시 없음)은 전처럼 다시 띄운다 — effort 환경 변수 · 자동 압축 옵션으로 떠 있어 명령이 안 먹는다', async (t) => {
@@ -188,13 +291,15 @@ test('끄기: 문맥이 크면 먼저 압축하고 끝나면 끈다 (꺼 둠은 
 test('livePlan: 모델 → effort → Ultracode 순 · 모델을 바꾸면 effort 를 다시 · 옛 방식은 null · 자동 압축은 파일로', () => {
   const env = {};
   assert.equal(livePlan({ ...OPUS, live: undefined }, FABLE, env), null);
-  assert.deepEqual(livePlan(OPUS, OPUS, env), { cmds: [], local: null });
+  assert.deepEqual(livePlan(OPUS, OPUS, env), { cmds: [], local: null, typed: { model: null, effort: null, ultra: null } });
+  assert.deepEqual(livePlan(OPUS, FABLE, env).typed, { model: 'fable', effort: 'auto', ultra: null }, '넣는 값 (결과 줄로 확인 · live-ack.js)');
+  assert.equal(livePlan(OPUS, { ...OPUS, ultracode: true }, env).typed.ultra, true, '넣은 Ultracode (탭에서 켠 것과 가른다)');
   assert.deepEqual(livePlan(OPUS, { ...FABLE, ultracode: true }, env).cmds.map((c) => c.text), ['/model fable', '/effort auto', '/effort ultracode']);
   assert.equal(livePlan(OPUS, FABLE, env).cmds[0].confirm, true, '모델은 확인 창 Enter');
   assert.deepEqual(livePlan(OPUS, { ...OPUS, ultracode: true }, env).cmds.map((c) => c.text), ['/effort ultracode']);
   assert.deepEqual(livePlan({ ...OPUS, ultracode: true }, OPUS, env).cmds.map((c) => c.text), ['/effort ultracode off']);
   assert.deepEqual(livePlan(FABLE, FABLE, { CLAUDE_CODE_EFFORT_LEVEL: 'max' }).cmds, [], '정하지 않은 effort 는 환경 변수 값끼리 견준다');
-  assert.deepEqual(livePlan(OPUS, { ...OPUS, autocompact: { enabled: false } }, env), { cmds: [], local: { autoCompactEnabled: false } });
+  assert.deepEqual(livePlan(OPUS, { ...OPUS, autocompact: { enabled: false } }, env), { cmds: [], local: { autoCompactEnabled: false }, typed: { model: null, effort: null, ultra: null } });
 });
 
 test('폴더 설정 파일: 다루는 키만 고친다 · 기본값이면 지운다 · 고칠 것 없으면 만들지 않는다 · JSON 이 아니면 건드리지 않는다', (t) => {
@@ -213,6 +318,28 @@ test('폴더 설정 파일: 다루는 키만 고친다 · 기본값이면 지운
   assert.equal(fs.readFileSync(file, 'utf8'), '{ 깨진');
 });
 
+test('폴더 설정 파일: 바꿔 넣기 직전에 Claude Code 가 쓴 것(권한 등)을 덮지 않는다 — 다시 읽어 합친다 · 계속 바뀌면 쓰지 않는다', (t) => {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'csm-local-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, '.claude', 'settings.local.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ permissions: { allow: ['Bash(ls)'] } }));
+  let n = 0;
+  const r = writeLocal(dir, { autoCompactEnabled: false }, {
+    beforeSwap: () => {
+      // 데몬이 읽은 뒤 · 바꿔 넣기 전에 Claude Code 가 권한을 저장했다 (한 번만)
+      if (n++ === 0) fs.writeFileSync(file, JSON.stringify({ permissions: { allow: ['Bash(ls)', 'Bash(git status)'] } }));
+    },
+  });
+  assert.deepEqual(r, { changed: true });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { permissions: { allow: ['Bash(ls)', 'Bash(git status)'] }, autoCompactEnabled: false }, '그새 저장된 권한이 남는다');
+  assert.equal(n, 2, '한 번 버리고 다시 합쳤다');
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['settings.local.json'], '버린 임시 파일이 남지 않는다');
+  let k = 0;
+  assert.throws(() => writeLocal(dir, { idleCompaction: false }, { beforeSwap: () => fs.writeFileSync(file, JSON.stringify({ v: k++ })) }), { code: 'BUSY_LOCAL' });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { v: 2 }, '계속 바뀌면 쓰지 않는다 (남이 쓴 마지막 것 그대로)');
+});
+
 test('기록: 2.1.335 의 /model · /effort 결과(user 줄)도 읽는다', () => {
   const ts = new Date(T0).toISOString();
   const u = (s) => ({ type: 'user', message: { role: 'user', content: `<local-command-stdout>${s}</local-command-stdout>` }, timestamp: ts });
@@ -222,42 +349,4 @@ test('기록: 2.1.335 의 /model · /effort 결과(user 줄)도 읽는다', () =
   assert.deepEqual(classify(u('Ultracode on (this session only): deeper work. Effort stays medium.')), { k: 'ultra', t: T0, on: true });
   assert.deepEqual(classify(u('Ultracode off. Effort stays high.')), { k: 'ultra', t: T0, on: false });
   assert.equal(classify(u('Ultracode is not available here')), null);
-});
-
-test('넣은 /model 이 먹었는지 확인한다 (2026-12-05): 결과 줄이 기록에 적히면 끝 · 30초 안에 없으면 경고하고 그 세션은 다시 띄워 맞춘다', async (t) => {
-  const setModel = (x, label) => appendJsonl(x.file, [{ type: 'user', message: { role: 'user', content: `<local-command-stdout>Set model to \`${label}\` and saved as your default for new sessions</local-command-stdout>` }, timestamp: new Date(x.getNow() + 1000).toISOString() }]);
-  // 먹었다: 결과 줄이 적힌다 → 확인 끝 · 다시 띄우지 않는다
-  const x = world(t, { ctx: 50_000 });
-  x.up(100);
-  await x.mon.tick();
-  x.mon.updateSlotSettings('a', { model: 'sonnet', apply: 'now' });
-  await x.mon.tick();
-  assert.ok(typed(x.calls).includes('/model sonnet'));
-  assert.ok(x.st().liveCheck, '결과 줄을 기다린다');
-  setModel(x, 'Sonnet 5.5');
-  x.advance(2000);
-  await x.mon.tick();
-  assert.equal(x.st().liveCheck, undefined);
-  x.advance(60_000);
-  await x.mon.tick();
-  await x.mon.tick();
-  assert.deepEqual([x.calls.kills, x.st().launchedSpec.live], [[], 1]);
-  // 안 먹었다 (Claude Code 의 창에 걸림 · 그 탭에서 치던 글과 섞임): 결과 줄이 없다 → 경고 · 다시 띄운다
-  const y = world(t, { ctx: 50_000 });
-  y.up(100);
-  await y.mon.tick();
-  y.mon.updateSlotSettings('a', { model: 'sonnet', apply: 'now' });
-  await y.mon.tick();
-  y.advance(29_000);
-  await y.mon.tick();
-  assert.ok(y.st().liveCheck, '아직 기다린다');
-  y.advance(2000);
-  await y.mon.tick();
-  assert.deepEqual(y.evs().slice(-1), [['적용 확인 안 됨', '모델 · 다시 띄움']]);
-  assert.deepEqual([y.st().liveCheck, y.st().launchedSpec.live, y.st().forceRelaunch], [undefined, 0, true]);
-  await y.mon.tick();
-  await y.mon.tick();
-  assert.deepEqual(y.calls.kills, [100], '명령을 넣지 않고 다시 띄운다');
-  assert.equal(typed(y.calls).filter((s) => s === '/model sonnet').length, 1, '또 넣지 않는다');
-  assert.ok(y.st().restartIntent);
 });

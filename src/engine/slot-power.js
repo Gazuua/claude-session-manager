@@ -6,6 +6,7 @@
 const { newSessionId } = require('../claude/launchspec.js');
 const { verifyEnd } = require('../win/kill.js');
 const { slotState } = require('./state.js');
+const { COMPACT_WATCH_MS } = require('./live.js');
 const { saveSlots, withParked, scopeSlots, scopeLabel, scopeError } = require('../slots.js');
 
 const CLOSE_WAIT_MS = 15_000; // 끄기 · 빼기 뒤 탭이 닫히기를 기다리는 시간 — 그동안의 켜기는 받지 않는다 (닫히는 탭과 새 탭이 엇갈리지 않게)
@@ -94,7 +95,7 @@ class SlotPower {
         r = { ok: false, why: String(e.code || 'error') };
       }
       if (r.ok) {
-        st.compactWatch = { since: m.now(), deadline: m.now() + 5 * 60_000 };
+        st.compactWatch = { since: m.now(), deadline: m.now() + COMPACT_WATCH_MS };
         st.offAfterCompact = { at: m.now() };
         if (!slot.parked) park(m, id, true);
         if (log) m.events.append({ kind: 'restart', action: '끄기 전 압축', slot: id, text: `문맥 ${Math.round(v.actual.ctx / 1000)}k` });
@@ -107,6 +108,7 @@ class SlotPower {
     // 예약해 둔 것은 끄기 전에 거둔다 (재시작 · 켜기 · 전환 전 압축 · 다시 뜨기 확인) — 끈 claude 를 래퍼가 다시 띄우지 않게 · 다음에 켤 때 그때의 목표로 뜬다
     m.restarter.drop(id);
     delete st.offAfterCompact;
+    delete st.liveApply; // 넣은 명령의 확인을 거둔다 — 끈 세션을 「확인 안 됨」으로 다시 띄우지 않게 (SPEC 8.3)
     delete st.restartIntent;
     delete st.preCompact;
     st.compactWatch = null;

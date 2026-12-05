@@ -6,6 +6,7 @@ const { computeSpec, sameSpec } = require('../claude/launchspec.js');
 const { dayKey } = require('../lib/schedule.js');
 const { FAMILY_LABEL } = require('../claude/models.js');
 const { limitKind } = require('../lib/limits.js');
+const { daemonLine } = require('./live-ack.js');
 
 /** 한도 오류로 멈춰 있는가: 기록의 마지막이 한도 오류다 (cur.stoppedByLimit)
  *  다만 Fable 한도는, 그 뒤에 래퍼가 다른 모델로 다시 띄웠으면 더는 멈춘 것이 아니다 —
@@ -91,14 +92,16 @@ function slotView({ slot, ent = null, tabEnt = ent, bg = null, live = null, entL
   // 적용 대기 (SPEC 6.5): 관리 탭의 세션이고, 띄울 때 쓴 실행 사양과 지금 목표가 다름 · 또는 데몬이 다시 띄우기로 한 것(Fable 풀림 등)
   //   래퍼 탭은 claude 가 꺼져 있어도 (래퍼가 「세션 종료됨」에서 묻는다) · 셸 탭의 꺼진 세션은 아니다 (사용자가 끝낸 탭에 스스로 띄우지 않는다 — 다음에 띄울 때 지금 목표로 뜬다)
   //   꺼 둔 세션(SPEC 12.4)은 아니다 — 켜기 전까지 안 뜬다 (래퍼 탭에서 전환 · 설정 변경이 꺼 둔 세션을 띄웠다 · 코드 리뷰 2026-12-02) · 켜면 그때의 목표로 뜬다
-  const pending = !slot.parked && !!((wrapper || (wrapperAlive && !shellAlive && !running)) && ((st.launchedSpec && !sameSpec(spec, st.launchedSpec)) || st.forceRelaunch));
+  //   떠 있는 세션에 넣고 결과 줄을 기다리는 중(liveApply · SPEC 8.3)이면 그 목표와 견준다 — 같으면 또 넣지 않는다 (확인 안 되면 live.js 가 다시 띄우게 한다)
+  const heading = (st.liveApply && st.liveApply.to) || st.launchedSpec;
+  const pending = !slot.parked && !!((wrapper || (wrapperAlive && !shellAlive && !running)) && ((heading && !sameSpec(spec, heading)) || st.forceRelaunch));
   // 탭에서 직접 바꿈 (SPEC 6.5): 이번에 띄운 뒤 탭에서 /model · /effort 를 쳤다 · 또는 손으로 띄웠다 — 되돌리지 않고 표시만
-  //   데몬이 넣은 /model · /effort (SPEC 8.3)는 빼고 본다 — 넣은 뒤 GRACE 안에 적힌 것 (liveUntil · engine/live.js)
-  const since = Math.max(st.claudeStartedAt || 0, st.liveUntil || 0);
-  const typed = (c) => !!(c && c.t > since);
-  const manual = !!(byHand || (wrapper && summary && (typed(summary.lastModelCmd) || typed(summary.lastEffortCmd) || typed(summary.lastUltraCmd))));
+  //   데몬이 넣은 /model · /effort · /effort ultracode 의 결과 줄(SPEC 8.3)은 빼고 본다 — 넣은 값과 같고 넣은 때부터 기한 안 (live-ack.js daemonLine)
+  const since = st.claudeStartedAt || 0;
+  const typedByHand = (c, k) => !!c && c.t > since && !daemonLine(st, { k, ...c });
+  const manual = !!(byHand || (wrapper && summary && (typedByHand(summary.lastModelCmd, 'model') || typedByHand(summary.lastEffortCmd, 'effort') || typedByHand(summary.lastUltraCmd, 'ultra'))));
   // Ultracode 가 지금 켜져 있나 (SPEC 6.7): 이번에 띄운 뒤 그 탭에서 켜고 끈 것이 있으면 그것 (/effort ultracode — 그 세션에만 · 기록) · 없으면 띄울 때 넘긴 것
-  const uc = summary && summary.lastUltraCmd && summary.lastUltraCmd.t > (st.claudeStartedAt || 0) ? !!summary.lastUltraCmd.on : null;
+  const uc = summary && summary.lastUltraCmd && summary.lastUltraCmd.t > since ? !!summary.lastUltraCmd.on : null;
   const stopped = stoppedOf(cur, st, wrapper);
   return {
     id: slot.id,

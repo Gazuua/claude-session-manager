@@ -233,6 +233,7 @@ class Monitor extends MonitorApi {
       this.fresh = false;
     }
     this.records.watchCompact(this.slots, t, bySlot);
+    this.live.watch(rows, t); // 떠 있는 세션에 넣은 /model · /effort 의 결과 줄 (SPEC 8.3 · live-ack.js)
 
     // 4. 모드: 막힘 → 한도 때 모델 · 복귀 시각이 지나면 probe (SPEC 7.2 · 7.3) · 업데이트 확인(기다리지 않음)
     this.guard('mode', 'switch', '모드 평가 오류', () => this.mode.tick(t));

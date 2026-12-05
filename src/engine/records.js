@@ -16,6 +16,7 @@ const { authError } = require('./login.js');
 const { fallbackModel } = require('./state.js');
 const { noteModel, seedModels } = require('./modelnames.js');
 const { limitKind, LIMIT_NAME, WINDOW } = require('../lib/limits.js');
+const { daemonLine } = require('./live-ack.js');
 
 const KEEP_TRANSCRIPT_STATE_MS = 14 * 24 * 3600 * 1000; // 끝난 세션의 읽은 자리를 기억해 두는 기간
 const COMPACT_CANCEL_MS = 10_000; // 시킨 압축: 작업 중이던 세션이 압축 흔적 없이 쉰 지 이만큼이면 탭에서 취소한 것 (끝난 압축은 쉴 즈음에 흔적이 적힌다 — 늦어도 0.25초 · FINDINGS 10.60)
@@ -211,9 +212,8 @@ class Records {
         m.events.append({ kind: 'switch', level: 'warn', action: LIMIT_NAME.fable, slot: slot.id, text: `복귀 ${fmtStamp(blockedUntil(lim, m.cfg.fableReset), tz)} · compact` });
         m.mode.onFableLimit(slot.id, lim);
       }
-    } else if ((r.k === 'model' || r.k === 'effort' || r.k === 'ultra') && r.t <= ((m.state.slots[slot.id] || {}).liveUntil || 0)) {
-      // 데몬이 떠 있는 세션에 넣은 /model · /effort (SPEC 8.3 · restarter.js runLive) — 「탭에서」가 아니다 · /model 의 결과 줄이면 넣은 것이 먹었다 (live.js checkLive)
-      if (r.k === 'model') delete m.state.slots[slot.id].liveCheck;
+    } else if ((r.k === 'model' || r.k === 'effort' || r.k === 'ultra') && daemonLine(m.state.slots[slot.id], r)) {
+      // 데몬이 떠 있는 세션에 넣은 /model · /effort · /effort ultracode 의 결과 (SPEC 8.3 · live.js runLive) — 「탭에서」가 아니다 (넣은 값과 같고 넣은 때부터 기한 안 · live-ack.js)
     } else if (r.k === 'ultra') {
       m.events.append({ kind: 'settings', action: '탭에서 Ultracode', slot: slot.id, text: r.on ? '켬' : '끔' });
     } else if (r.k === 'model') {

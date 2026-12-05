@@ -122,7 +122,7 @@ test('지금 값(ucNow)의 규칙: 이번에 띄우기 전에 친 것은 아니�
   // 데몬이 넣은 /effort ultracode (명령 넣기 · SPEC 8.3) 는 로그에 「탭에서」로 남기지 않는다
   const w = world(t);
   await w.mon.tick();
-  w.state.slots.a.liveUntil = T0 + 20_000;
+  w.state.slots.a.liveTyped = { ultra: { on: true, at: T0, until: T0 + 20_000 } }; // 데몬이 넣은 값 (live-ack.js)
   appendJsonl(w.file, [out(T0 + 1000, 'Ultracode on (this session only)')]);
   w.setNow(T0 + 2000);
   await w.mon.tick();
