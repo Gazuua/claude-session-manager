@@ -223,3 +223,41 @@ test('기록: 2.1.335 의 /model · /effort 결과(user 줄)도 읽는다', () =
   assert.deepEqual(classify(u('Ultracode off. Effort stays high.')), { k: 'ultra', t: T0, on: false });
   assert.equal(classify(u('Ultracode is not available here')), null);
 });
+
+test('넣은 /model 이 먹었는지 확인한다 (2026-12-05): 결과 줄이 기록에 적히면 끝 · 30초 안에 없으면 경고하고 그 세션은 다시 띄워 맞춘다', async (t) => {
+  const setModel = (x, label) => appendJsonl(x.file, [{ type: 'user', message: { role: 'user', content: `<local-command-stdout>Set model to \`${label}\` and saved as your default for new sessions</local-command-stdout>` }, timestamp: new Date(x.getNow() + 1000).toISOString() }]);
+  // 먹었다: 결과 줄이 적힌다 → 확인 끝 · 다시 띄우지 않는다
+  const x = world(t, { ctx: 50_000 });
+  x.up(100);
+  await x.mon.tick();
+  x.mon.updateSlotSettings('a', { model: 'sonnet', apply: 'now' });
+  await x.mon.tick();
+  assert.ok(typed(x.calls).includes('/model sonnet'));
+  assert.ok(x.st().liveCheck, '결과 줄을 기다린다');
+  setModel(x, 'Sonnet 5.5');
+  x.advance(2000);
+  await x.mon.tick();
+  assert.equal(x.st().liveCheck, undefined);
+  x.advance(60_000);
+  await x.mon.tick();
+  await x.mon.tick();
+  assert.deepEqual([x.calls.kills, x.st().launchedSpec.live], [[], 1]);
+  // 안 먹었다 (Claude Code 의 창에 걸림 · 그 탭에서 치던 글과 섞임): 결과 줄이 없다 → 경고 · 다시 띄운다
+  const y = world(t, { ctx: 50_000 });
+  y.up(100);
+  await y.mon.tick();
+  y.mon.updateSlotSettings('a', { model: 'sonnet', apply: 'now' });
+  await y.mon.tick();
+  y.advance(29_000);
+  await y.mon.tick();
+  assert.ok(y.st().liveCheck, '아직 기다린다');
+  y.advance(2000);
+  await y.mon.tick();
+  assert.deepEqual(y.evs().slice(-1), [['적용 확인 안 됨', '모델 · 다시 띄움']]);
+  assert.deepEqual([y.st().liveCheck, y.st().launchedSpec.live, y.st().forceRelaunch], [undefined, 0, true]);
+  await y.mon.tick();
+  await y.mon.tick();
+  assert.deepEqual(y.calls.kills, [100], '명령을 넣지 않고 다시 띄운다');
+  assert.equal(typed(y.calls).filter((s) => s === '/model sonnet').length, 1, '또 넣지 않는다');
+  assert.ok(y.st().restartIntent);
+});

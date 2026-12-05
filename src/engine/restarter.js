@@ -16,7 +16,7 @@ const { kTok } = require('../lib/format.js');
 const { resumeOnRestart, fableLimited, slotState } = require('./state.js');
 const { limitOver, acctOf } = require('../lib/limits.js');
 const { computeSpec } = require('../claude/launchspec.js');
-const { livePlan, runLive, COMPACT_WATCH_MS, LIVE_IDLE_MS } = require('./live.js');
+const { livePlan, runLive, checkLive, LIVE_IDLE_MS } = require('./live.js');
 
 const RELAUNCH_WAIT_MS = 120_000; // 다시 뜨기를 기다리는 시간 (SPEC 8 절차 5)
 const START_WAIT_MS = 60_000; // 켜기를 누른 뒤 「켜는 중」으로 보는 시간 — 그동안 또 누른 것은 받지 않는다 (탭이 둘이 되지 않게)
@@ -92,6 +92,7 @@ class Restarter {
   async tick(snap) {
     this.checkInflight(snap);
     const t = this.now();
+    checkLive(this, snap, t); // 넣은 /model 이 먹었는지 (SPEC 8.3)
     for (const [id, at] of this.starts) {
       const v = snap.slots.find((x) => x.id === id);
       if (!v || v.running || t - at >= START_WAIT_MS) this.starts.delete(id); // 떴다 · 목록에서 빠졌다 · 오래됐다

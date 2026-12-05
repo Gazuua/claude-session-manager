@@ -212,7 +212,8 @@ class Records {
         m.mode.onFableLimit(slot.id, lim);
       }
     } else if ((r.k === 'model' || r.k === 'effort' || r.k === 'ultra') && r.t <= ((m.state.slots[slot.id] || {}).liveUntil || 0)) {
-      // 데몬이 떠 있는 세션에 넣은 /model · /effort (SPEC 8.3 · restarter.js runLive) — 「탭에서」가 아니다
+      // 데몬이 떠 있는 세션에 넣은 /model · /effort (SPEC 8.3 · restarter.js runLive) — 「탭에서」가 아니다 · /model 의 결과 줄이면 넣은 것이 먹었다 (live.js checkLive)
+      if (r.k === 'model') delete m.state.slots[slot.id].liveCheck;
     } else if (r.k === 'ultra') {
       m.events.append({ kind: 'settings', action: '탭에서 Ultracode', slot: slot.id, text: r.on ? '켬' : '끔' });
     } else if (r.k === 'model') {

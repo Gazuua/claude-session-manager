@@ -19,6 +19,7 @@ const COMPACT_WATCH_MS = 5 * 60_000; // 시킨 압축의 기한 (wrappers.js 와
 const HOLD_RETRIES = 3; // 사용자가 누른 일이 탭 확인에서 보류되면 더 해 보는 횟수 (restarter.js 와 같다)
 const HOLD_RETRY_MS = 3000;
 const LIVE_IDLE_MS = 3000; // 사용자가 누른 일을 명령으로 넣을 때 「쉴 때」로 보는 시간 — 끊을 일이 없어 idleDebounceSec(45초)를 기다리지 않는다 (응답이 막 끝난 순간만 피한다)
+const CHECK_MS = 30_000; // 넣은 /model 의 결과 줄이 기록에 적히기를 기다리는 시간 (실제 1초 안) — 안 적히면 안 먹은 것이다
 const GRACE_MS = 20_000; // 데몬이 친 /model · /effort 가 기록에 적히는 데 걸리는 시간 — 이 안의 것은 「탭에서 바꿈」이 아니다 (views.js · records.js)
 
 /** 띄운 사양 → 바꿀 사양: 칠 명령 · 폴더 설정 파일에 쓸 값 — 이 방식으로 띄운 세션이 아니면 null (다시 띄운다)
@@ -129,6 +130,9 @@ async function runLive(r, job, v, slot, st, t, plan, { counted, label, ctxText }
     st.applyWhen = null;
     delete st.pendingResume;
     delete st.applyBy;
+    // 넣은 /model 이 먹었는지 기록으로 확인한다 (checkLive) — 기록이 있는 세션만 (첫 응답 전에는 볼 줄이 없다)
+    if (plan.cmds.some((c) => c.confirm) && v.actual && v.actual.lastAt) st.liveCheck = { until: r.now() + CHECK_MS, reason: job.reason || null };
+    else delete st.liveCheck;
     st.liveAt = t; // 이 뒤로는 바꾼 모델로 본다 (한도로 멈춘 Fable 세션 · 응답 전 표시 — views.js)
     st.liveUntil = r.now() + GRACE_MS; // 이때까지 기록에 적히는 /model · /effort 는 데몬이 친 것
     ev.append({ kind: 'restart', action: '적용', slot: slot.id, text: [launchText(plan.to, resume ? 'resume' : null) || '그대로', job.reason].filter(Boolean).join(' · ') });
@@ -136,5 +140,24 @@ async function runLive(r, job, v, slot, st, t, plan, { counted, label, ctxText }
   r.m.save();
 }
 
-module.exports = { Live, livePlan, runLive, GRACE_MS, COMPACT_WATCH_MS, LIVE_IDLE_MS };
+/** 넣은 명령이 먹었는지 (SPEC 8.3 · 2026-12-05): /model 을 넣었으면 기록에 그 결과 줄이 적힌다 (records.js 가 보면 liveCheck 를 지운다)
+ *  기한까지 안 적혔으면 안 먹은 것이다 (Claude Code 의 창에 걸림 · 그 탭에서 치던 글과 섞임) — 데몬은 바꾼 줄 알고 화면도 그렇게 보여 한도에 막힌 모델로 남는다
+ *  → 경고를 남기고 그 세션은 다시 띄워 맞춘다 (명령 넣기 표지를 지우고 적용 대기로 — 재시작기가 쉴 때 다시 띄운다 · 횟수 제한을 받는다)
+ *  r: 재시작기 (m) · 점검마다 부른다 */
+function checkLive(r, snap, t) {
+  for (const v of snap.slots) {
+    const st = r.m.state.slots[v.id];
+    const c = st && st.liveCheck;
+    if (!c || t <= c.until) continue;
+    delete st.liveCheck;
+    if (!v.running || !st.launchedSpec) continue;
+    st.launchedSpec = { ...st.launchedSpec, live: 0 };
+    st.forceRelaunch = true;
+    st.pendingReason = c.reason || '적용 확인';
+    r.m.events.append({ kind: 'restart', level: 'warn', action: '적용 확인 안 됨', slot: v.id, text: '모델 · 다시 띄움' });
+    r.m.save();
+  }
+}
+
+module.exports = { Live, livePlan, runLive, checkLive, GRACE_MS, COMPACT_WATCH_MS, LIVE_IDLE_MS };
 
