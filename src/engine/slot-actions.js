@@ -125,7 +125,8 @@ class SlotActions {
     const m = this.m;
     const v = m.viewById(id);
     if (!v) return { ok: false, status: 404, error: 'slot' };
-    if (!v.tab || (v.running && !v.wrapper)) return { ok: false, status: 409, error: v.running ? 'legacy' : 'no-tab' };
+    // 탭 없이 백그라운드에서만 도는 대화(bg only · SPEC 10.5)도 받는다 — 멈추고 새 탭에서 잇는다 (restarter.js)
+    if ((!v.tab && v.bg !== 'only') || (v.running && !v.wrapper)) return { ok: false, status: 409, error: v.running ? 'legacy' : 'no-tab' };
     // 이어서 진행 메시지는 설정(이어서 진행 · SPEC 9)을 따른다 — 끄는 순간에 정한다 (restarter.js bySetting)
     // 압축: 모델이 바뀌기를 기다리는 세션이면 지금 모델로 (전환 전 압축으로 삼는다 · restarter.js compactJob) · 재시작은 바꾼 설정을 적용한다
     const job = m.restarter.enqueue({ slot: id, reason: compact ? '압축' : '수동 재시작', ...(compact ? m.restarter.compactJob(v) : { bySetting: true, restart: true }), when: now ? 'now' : 'idle', user: true });
@@ -143,7 +144,7 @@ class SlotActions {
     await m.tick(); // 작업 중 · 쉼이 그새 바뀌었을 수 있다 (마지막 점검은 몇 초 전 것 · commands.js 와 같다)
     const targets = pool.filter((s) => {
       const v = m.viewById(s.id);
-      return v && v.tab && v.running && v.wrapper && !(compact && (v.compacting || v.stopped));
+      return v && (v.tab || v.bg === 'only') && v.running && v.wrapper && !(compact && (v.compacting || v.stopped));
     });
     if (!targets.length) return { ok: false, status: 409, error: 'none' };
     const waiting = targets.filter((s) => when !== 'now' && m.viewById(s.id).busy).map((s) => s.id);
@@ -228,7 +229,7 @@ class SlotActions {
     list.splice(pos - 1, 0, newSlot({ id, title: t, dir, order: pos, model, effort, autocompact, ultracode: !!ultracode, parked: !launchNow }, m.now()));
     m.slots = saveSlots(cfg, list.map((s, i) => ({ ...s, order: i + 1 })));
     const dirAbs = normDir(path.join(cfg.workspace, dir));
-    const already = readSessionFiles(cfg.claudeHome).entries.some((e) => e.entrypoint === 'cli' && normDir(e.cwd) === dirAbs && pidExists(e.pid));
+    const already = readSessionFiles(cfg.claudeHome).entries.some((e) => e.entrypoint === 'cli' && e.kind !== 'bg' && normDir(e.cwd) === dirAbs && pidExists(e.pid)); // 백그라운드 세션(· 미리 띄워 둔 빈 세션)은 탭의 세션이 아니다
     const fresh = (!!newConversation || create) && !already;
     // 아는 ID 인데 기록이 없으면 그 ID 로 --session-id (SPEC 6.4) — 폴더의 지난 대화를 찾지 않는다
     if (fresh) slotState(m.state, id).sessionId = newSessionId();

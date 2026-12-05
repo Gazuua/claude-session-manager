@@ -153,7 +153,7 @@ class Cutover {
     const done = new Set(targets.map((x) => x.slot.id));
     const liveDirs = new Set(
       readSessionFiles(m.cfg.claudeHome)
-        .entries.filter((e) => e.entrypoint === 'cli' && pidExists(e.pid))
+        .entries.filter((e) => e.entrypoint === 'cli' && e.kind !== 'bg' && pidExists(e.pid))
         .map((e) => normDir(e.cwd)),
     );
     const toLaunch = m.slots.filter((x) => {

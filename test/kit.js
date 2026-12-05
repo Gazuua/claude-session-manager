@@ -3,7 +3,7 @@
  * 끄기 · 종료 코드 0 · 콘솔 입력 · 탭 띄우기 · 프로세스 조회 · Fable 확인(probe) · 업데이트 — 시험이 실제 프로세스를 끄거나
  * 실제 탭에 입력하거나 wt.exe · claude 를 부르는 일이 구조적으로 없게 한다 (시험이 실제 세션을 건드리지 않게)
  * 시험 파일은 new Monitor( 를 직접 쓰지 않고 이것으로만 만든다 (test/safety.test.js 가 지킨다)
- * 부른 것은 calls 에 남는다: kills · zeros · inputs · launches · probes · saves */
+ * 부른 것은 calls 에 남는다: kills · zeros · inputs · launches · probes · stops(멈춘 백그라운드 작업) · saves */
 const path = require('node:path');
 const { buildConfig } = require('../src/config.js');
 const { initSlots } = require('../src/slots.js');
@@ -14,7 +14,7 @@ const { fakeHome, tmp } = require('./helpers.js');
 
 const T_DEFAULT = Date.parse('2026-11-12T00:00:00Z');
 // 바깥과 닿는 Monitor 인자 — 여기서 모두 가짜로 채운다 (safety.test.js 가 이 목록을 확인한다)
-const OUTWARD = ['kill', 'endZero', 'input', 'launch', 'procQuery', 'procTable', 'probe', 'updater', 'auth', 'pushSend', 'focus'];
+const OUTWARD = ['kill', 'endZero', 'input', 'launch', 'procQuery', 'procTable', 'probe', 'updater', 'auth', 'pushSend', 'focus', 'bgStop'];
 
 /**
  * @param t          node:test 의 t (임시 폴더 정리)
@@ -40,7 +40,7 @@ function makeMonitor(
   const clock = realClock ? Date.now : () => now;
   const events = new EventLog(path.join(cfg.dataDir, 'events.jsonl'), { now: clock });
   const state = Object.assign(initialState(clock()), st);
-  const calls = { kills: [], zeros: [], inputs: [], launches: [], probes: [], focuses: [], saves: 0 };
+  const calls = { kills: [], zeros: [], inputs: [], launches: [], probes: [], focuses: [], stops: [], saves: 0 };
   const mon = new Monitor({
     cfg,
     slots: slotList || initSlots(cfg),
@@ -75,6 +75,9 @@ function makeMonitor(
     auth: null,
     pushSend: null,
     focus: async (c, title) => (calls.focuses.push(title), 'ok'),
+    bgStop: async (job) => {
+      calls.stops.push(job);
+    },
     ...over,
   });
   mon.kick = () => {}; // 시험에서는 점검을 직접 부른다

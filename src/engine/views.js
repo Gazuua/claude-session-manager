@@ -60,8 +60,10 @@ function actualOf(cur, st, wrapper, manual, names) {
  * 슬롯 카드 하나
  * @param {object} o
  * @param o.slot         관리 슬롯
- * @param o.ent          세션 목록 항목 (안 떠 있으면 null)
- * @param o.live         그 claude 의 생존 확인 { alive, verified, ppid }
+ * @param o.ent          세션 목록 항목 (안 떠 있으면 null) — 상태를 볼 세션 · 그 대화가 백그라운드로 넘어갔으면 그쪽 (SPEC 10.5)
+ * @param o.tabEnt       탭에 떠 있는 claude 의 항목 (보통 ent 와 같다 · 탭 없이 백그라운드에서만 돌면 null)
+ * @param o.bg           백그라운드로 넘어갔는가: null · tab (탭의 claude 가 그 세션을 보여 준다) · only (탭 없이) · lost (맡겨 둔 작업이 없어졌다) — registry.js matchSlots
+ * @param o.live         탭의 claude 의 생존 확인 { alive, verified, ppid } · o.entLive = 상태를 볼 세션의 것
  * @param o.cur          기록에서 본 지금 상태 (TranscriptTracker.current())
  * @param o.summary      기록 요약 (탭에서 친 /model · /effort)
  * @param o.wrapperAlive 래퍼가 살아 있음 (래퍼 탭 · 또는 셸 탭에서 claude 를 띄우는 프로그램이 도는 중)
@@ -75,15 +77,17 @@ function actualOf(cur, st, wrapper, manual, names) {
  * @param o.conv         그 폴더에 지난 대화가 있음 (꺼져 있을 때만 본다 — 「새 대화로 켜기」를 보일지)
  * @param o.names        계열 → 최근에 본 모델 이름 (engine/modelnames.js)
  */
-function slotView({ slot, ent = null, live = null, cur = null, summary = null, wrapperAlive = false, shellAlive = false, st = {}, mode, cfg, shell = { shell: null, shells: null }, ask = null, queued = false, starting = false, conv = false, names = null }) {
+function slotView({ slot, ent = null, tabEnt = ent, bg = null, live = null, entLive = live, cur = null, summary = null, wrapperAlive = false, shellAlive = false, st = {}, mode, cfg, shell = { shell: null, shells: null }, ask = null, queued = false, starting = false, conv = false, names = null }) {
   const spec = computeSpec(slot, mode, cfg);
   const running = !!ent;
+  const how = running ? bg : null;
   // 관리 탭의 세션 (데몬이 다시 띄울 수 있다) — 둘 중 하나
   //   래퍼가 띄운 것: 래퍼가 등록한 claude pid = 세션 목록의 pid · 그 프로세스의 부모 = 래퍼 · 래퍼가 살아 있음
   //   손으로 띄운 것 (셸 탭 · SPEC 10): 그 프로세스의 부모 = 그 탭의 셸 · 셸이 살아 있음
-  const launched = !!(ent && wrapperAlive && st.claudePid === ent.pid && live && live.ppid === st.wrapperPid);
-  const byHand = !!(ent && !launched && shellAlive && Number.isInteger(st.shellPid) && live && live.ppid === st.shellPid);
-  const wrapper = launched || byHand;
+  //   백그라운드로 넘어간 대화 (SPEC 10.5): 탭의 claude 가 보여 주는 것은 그 claude 로 가린다 · 탭 없이 도는 것도 데몬이 다룬다 (멈추고 · 탭에서 잇는다)
+  const launched = !!(tabEnt && wrapperAlive && st.claudePid === tabEnt.pid && live && live.ppid === st.wrapperPid);
+  const byHand = !!(tabEnt && !launched && shellAlive && Number.isInteger(st.shellPid) && live && live.ppid === st.shellPid);
+  const wrapper = launched || byHand || how === 'only';
   // 적용 대기 (SPEC 6.5): 관리 탭의 세션이고, 띄울 때 쓴 실행 사양과 지금 목표가 다름 · 또는 데몬이 다시 띄우기로 한 것(Fable 풀림 등)
   //   래퍼 탭은 claude 가 꺼져 있어도 (래퍼가 「세션 종료됨」에서 묻는다) · 셸 탭의 꺼진 세션은 아니다 (사용자가 끝낸 탭에 스스로 띄우지 않는다 — 다음에 띄울 때 지금 목표로 뜬다)
   //   꺼 둔 세션(SPEC 12.4)은 아니다 — 켜기 전까지 안 뜬다 (래퍼 탭에서 전환 · 설정 변경이 꺼 둔 세션을 띄웠다 · 코드 리뷰 2026-12-02) · 켜면 그때의 목표로 뜬다
@@ -109,8 +113,9 @@ function slotView({ slot, ent = null, live = null, cur = null, summary = null, w
     group: slot.group || null, // 묶음 (SPEC 12.7)
     running,
     wrapper,
-    tab: running || wrapperAlive || shellAlive, // 탭이 있다 (claude 가 꺼져 있어도 래퍼가 「세션 종료됨」으로 기다리는 중 · 셸 탭은 평소 프롬프트)
+    tab: (running && how !== 'only') || wrapperAlive || shellAlive, // 탭이 있다 (claude 가 꺼져 있어도 래퍼가 「세션 종료됨」으로 기다리는 중 · 셸 탭은 평소 프롬프트)
     legacy: running && !wrapper,
+    bg: how, // 백그라운드로 넘어간 대화 (tab · only · lost) — 그 탭에는 글을 넣지 않는다 · 다시 띄우면 탭으로 돌아온다 (SPEC 10.5)
     status: statusOf({ st, ent, cur, pending, stopped }),
     busy: !!ent && ent.status === 'busy',
     version: ent && typeof ent.version === 'string' ? ent.version : null, // 이 세션이 뜬 Claude Code 버전
@@ -122,7 +127,7 @@ function slotView({ slot, ent = null, live = null, cur = null, summary = null, w
     rc: ent && ent.rc ? `https://claude.ai/code/${ent.rc}` : null, // Remote Control 로 그 세션 열기
     since: ent ? ent.statusUpdatedAt || ent.updatedAt || ent.startedAt || null : null,
     startedAt: ent ? ent.startedAt || null : null,
-    verified: live ? !!live.verified : false,
+    verified: entLive ? !!entLive.verified : false,
     actual: actualOf(cur, st, wrapper, manual, names),
     ctxMax: ctxMaxOf(wrapper && st.launchedSpec ? st.launchedSpec.autocompact : running ? null : spec.autocompact), // 문맥 막대의 100%
     stopped: stopped ? { fable: stopped.fable, t: stopped.t, kind: limitKind(stopped), resetsAt: stopped.resetsAt || null } : null, // 한도로 멈춤 — 어느 한도 · 언제 풀리나 (lib/limits.js)

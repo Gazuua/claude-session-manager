@@ -973,3 +973,18 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
   - 쉴 때 압축 기준(`CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`)은 압축할 때 환경 변수를 읽는다 (실행 파일) — 같은 `env`로 넣는다. 쉴 때 압축 끔(`idleCompaction`)은 자동 압축 끔과 같은 설정 읽기 함수다. 둘은 54분을 기다려야 해서 직접 보지는 못했다
   - 실행 옵션(`--settings` · `--autocompact`)은 이 파일보다 앞선다 → 띄울 때도 이 파일로만 준다
 - `.claude/settings.local.json`을 git 이 무시하는지는 저장소마다 다르다: 관리 폴더 둘은 무시 · 이 저장소는 안 해서 `.gitignore`에 넣었다. 데몬은 기본값과 다른 설정이 있을 때만 이 파일을 만든다
+
+### 10.70 백그라운드로 넘어간 세션 — `/bg` · `←` · 새 sessionId · `continued-in` (2026-12-05 · Claude Code 2.1.337 · 사용자 신고 12-04 · SPEC 10.5)
+신고: 「백그라운드 세션을 실수로 띄웠더니 전원 버튼도 사라지고 제어가 불가능 · 그 뒤 켜면 `claude --continue` 가 아니라 새 세션으로 시작」. 스크래치 폴더에 claude 하나를 띄우고(별도 WT 창 · Haiku · 짧은 질문) 콘솔 입력으로 눌러 봤다. 세션 목록 · Claude Code 의 작업 명부 · 기록의 줄 종류만 봤다.
+- **보내는 길 둘**: 입력창에 `/bg`(`/background` · 「Send this session to the background and free the terminal」) · 빈 입력창에서 `←` (세션 목록 화면으로 간다 — 「Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running」). `←` 는 실수로 누르기 쉽다
+- **대화가 갈라진다**: 새 sessionId 의 세션이 Claude Code 의 작업자 프로세스 아래에 뜬다 (명부 `~/.claude/daemon/roster.json` — `mode: resume` · `fork: true` · 띄울 때의 옵션을 그대로 받는다). 세션 목록의 그 항목은 `kind: "bg"` · `entrypoint: "cli"` · 같은 `cwd` · `jobId`(= sessionId 앞 8자리 · `claude stop` 이 받는 번호). 원래 기록 끝에는 `{"type":"continued-in","continuedInSessionId":…}` 줄이 남는다
+  - `/bg`: 탭의 claude 는 끝난다 (탭은 평소 프롬프트)
+  - `←`: 탭의 claude 는 살아서 목록 화면이 된다 — 세션 목록의 그 항목은 원래 sessionId 그대로에 `parkedJobId`(맡겨 둔 작업)가 붙는다. Enter · Esc 로 그 세션을 열어 계속 쓰면 탭은 전과 똑같아 보이지만 일은 넘어간 세션이 한다
+  - 미리 띄워 둔 빈 세션도 같은 폴더에 뜬다 (`kind: bg` · `spare: true` · 몇 분 산다 · 넘어간 세션보다 늦게 뜬다)
+- **데몬이 본 것 (고치기 전)**: 그 폴더의 `entrypoint: cli` 세션 가운데 가장 늦게 뜬 것을 그 슬롯의 세션으로 잡았다 → 빈 세션이나 넘어간 세션 → 래퍼의 자식이 아니라 「기존 탭」 → 전원 스위치를 숨기고 재시작 · 끄기를 거절 (`legacy`). 넘어간 세션이 살아 있는 동안 내내 그랬다
+- **넘어간 쪽의 기록**: 일을 하기 전에는 기록 파일이 없거나 이름표 줄 둘(`ai-title` · `agent-name` · 210바이트)뿐이다. 한 번이라도 일하면 대화 전체가 든 제 기록 파일이 생긴다 (405KB)
+- **무엇이 이어지나**: `claude --resume <원래 ID>` → 갈라지기 전의 대화 (넘어간 뒤에 한 일이 없다) · `claude --continue` → 넘어간 쪽 (가장 최근 대화). 데몬은 아는 ID 로 `--resume` 해서 옛 대화가 떴다 = 신고의 「새 세션」
+- `claude --resume <넘어간 ID>`: 그 세션이 백그라운드에 살아 있으면 바로 끝난다 (코드 1 · 0.8초) · `claude stop <번호>` 로 멈춘 뒤(0.6초 · 「stopped …」 · 대화는 남는다)에는 탭에서 전체 대화로 이어진다 (`kind: interactive` · 그 sessionId). 없는 번호는 코드 1
+- `claude agents --json [--all]` 로 목록을 읽을 수 있다 (`id` · `kind: background` · `state` — blocked · done · stopped). `claude rm <번호>` 는 목록에서만 지운다 (대화는 남는다)
+- 개발 데몬 + 실제 탭으로 확인 (샌드박스 슬롯 · Sonnet): `←` → 1초 안에 태그 `백그라운드` · 전원 스위치 그대로 · 넘어간 세션의 작업 중 → 대기 · 문맥이 보인다 → `재시작` 5초 뒤 같은 대화가 탭에서 보통 세션으로 · `/bg` → `백그라운드`(탭 없이) → `끄기` → `켜기` 로 같은 대화. 미리 띄워 둔 빈 세션은 내내 무시했다
+- 찾다가 하나 더: 프로세스 조회(`win/proc.js` `queryProcesses`)가 **마지막 pid 가 없는 프로세스면 조회 전체가 실패**했다 — PowerShell 이 마지막 `Get-Process` 의 실패를 끝 코드 1 로 돌려준다 (`[있는 pid, 없는 pid]` → 실패 · `[없는 pid, 있는 pid]` → 됨). 생존 확인은 있는 pid 만 넘겨 거의 안 걸렸지만 끄기 전 확인의 「프로세스 없음」이 「프로세스 확인 실패」로 나왔다 → 스크립트 끝에 `exit 0`

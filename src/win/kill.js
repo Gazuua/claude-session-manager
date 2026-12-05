@@ -4,12 +4,13 @@
  *   부모는 pid 만 보지 않는다: 자식보다 늦게 뜬 「부모」는 끝난 부모의 pid 를 다시 쓴 남이다 (startedBefore · 2026-12-02 리뷰)
  *   · verifyTarget       래퍼 탭의 claude (재시작 · 빼기)
  *   · verifyLegacyTarget 래퍼 없이 뜬 기존 탭 (교체 · SPEC 11)
+ *   · verifyEnd          재시작 · 끄기 · 빼기의 대상: 탭의 claude · 백그라운드로 넘어간 대화면 그 작업 (verifyBg — 끄지 않고 claude stop 으로 멈춘다 · SPEC 10.5)
  *   · verifyShell        세션의 백그라운드 셸 (대시보드 셸 종료 · SPEC 18)
  * - 끄는 방법: taskkill /PID <pid> /T /F (하위 프로세스도 같이 · 의도된 동작)
  *   예외 하나: 기존 탭 교체에서 「cmd /k claude」 탭의 cmd 는 종료 코드 0 으로 (exitZero · 탭이 닫히게 · FINDINGS 10.16) */
 const { execFile } = require('node:child_process');
 const { queryProcesses, runPowerShell, startUs, startedBefore, SHELL_NAME_RE } = require('./proc.js');
-const { readSessionFile } = require('../claude/registry.js');
+const { readSessionFile, JOB_RE } = require('../claude/registry.js');
 const { normDir } = require('../lib/paths.js');
 const { SHELL_RE } = require('../claude/shell-cmd.js');
 const { slotPath } = require('../slots.js');
@@ -49,6 +50,47 @@ async function verifyTarget({ cfg, slot, st, query = queryProcesses, readSession
     return { ok: true, pid, sessionId: sess.sessionId, byHand: true };
   }
   return { ok: false, why: '부모 다름' };
+}
+
+/** 백그라운드로 넘어간 대화(Claude Code 의 bg 세션 · FINDINGS 10.70)를 멈추기 전 확인 — 그 프로세스를 끄지 않고 작업 번호로 멈춘다 (claude/jobs.js stopJob)
+ *  세션 목록과 pid · 실제 시작 시각 · cwd = 슬롯 폴더 · kind bg · 작업 번호가 같아야 한다 (미리 띄워 둔 빈 세션 spare 는 아니다) · 이름 claude */
+async function verifyBg({ cfg, slot, entry, query = queryProcesses, readSession = readSessionFile }) {
+  if (!entry || !isPid(entry.pid) || entry.kind !== 'bg' || !JOB_RE.test(entry.jobId || '')) return { ok: false, why: '백그라운드 세션 없음' };
+  const sess = readSession(cfg.claudeHome, entry.pid);
+  if (!sess || sess.pid !== entry.pid || sess.procStart !== entry.procStart) return { ok: false, why: '세션 목록과 다름' };
+  if (sess.entrypoint !== 'cli' || sess.kind !== 'bg' || sess.spare === true || sess.jobId !== entry.jobId) return { ok: false, why: '백그라운드 세션 아님' };
+  if (normDir(sess.cwd) !== normDir(slotPath(cfg, slot))) return { ok: false, why: '폴더 다름' };
+  let real;
+  try {
+    real = (await query([entry.pid])).get(entry.pid);
+  } catch {
+    return { ok: false, why: '프로세스 확인 실패' };
+  }
+  if (!real) return { ok: false, why: '프로세스 없음' };
+  if (real.start !== sess.procStart) return { ok: false, why: '시작 시각 다름' };
+  if (!/^claude$/i.test(real.name)) return { ok: false, why: '이름 다름' };
+  return { ok: true, job: entry.jobId, sessionId: sess.sessionId };
+}
+
+/** 끝낼 대상 (재시작 · 끄기 · 빼기 — 하나라도 다르면 아무것도 하지 않는다) → { ok, pid: 끌 claude | null, job: 멈출 작업 번호 | null, sessionId: 이어 갈 대화 }
+ *  bg = 그 슬롯의 대화가 백그라운드로 넘어갔는가 (engine/views.js · registry.js matchSlots): 없으면 탭의 claude 하나 (verifyTarget 그대로)
+ *    tab  = 탭의 claude 가 그 작업을 보여 주는 중 → 작업을 멈추고 그 claude 도 끈다      only = 탭 없이 돈다 → 작업만 멈춘다
+ *    lost = 맡겨 둔 작업이 없어졌다 → 탭의 claude 만 끈다
+ *  이어 갈 대화는 슬롯이 아는 ID 다 (띄울 때 넘어간 쪽을 따라간다 · claude/launchplan.js sessionFor) */
+async function verifyEnd({ cfg, slot, st, bg = null, entry = null, query = queryProcesses, readSession = readSessionFile }) {
+  if (!bg) return verifyTarget({ cfg, slot, st, query, readSession });
+  const out = { ok: true, pid: null, job: null, sessionId: (st && st.sessionId) || null };
+  if (bg !== 'lost') {
+    const b = await verifyBg({ cfg, slot, entry, query, readSession });
+    if (!b.ok) return b;
+    out.job = b.job;
+  }
+  if (bg !== 'only') {
+    const t = await verifyTarget({ cfg, slot, st, query, readSession });
+    if (!t.ok) return t;
+    out.pid = t.pid;
+  }
+  return out;
 }
 
 /** 기존 탭(래퍼 없이 뜬 탭 · SPEC 11 기존 탭 교체)의 끌 대상 확인
@@ -174,4 +216,4 @@ function exitZero(pid, start, { run = runPowerShell } = {}) {
   });
 }
 
-module.exports = { verifyTarget, verifyLegacyTarget, verifyShell, killTree, exitZero, exitZeroScript };
+module.exports = { verifyTarget, verifyBg, verifyEnd, verifyLegacyTarget, verifyShell, killTree, exitZero, exitZeroScript };

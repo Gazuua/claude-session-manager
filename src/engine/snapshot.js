@@ -23,12 +23,15 @@ function convOf(m, dir) {
   return conv;
 }
 
-/** 슬롯 하나의 화면 값 — 점검이 모은 줄 { slot, ent, live, cur, summary, wrapperAlive, shellAlive } */
-function viewOf(m, { slot, ent, live, cur, summary, wrapperAlive, shellAlive }) {
+/** 슬롯 하나의 화면 값 — 점검이 모은 줄 { slot, ent, tabEnt, bg, live, entLive, cur, summary, wrapperAlive, shellAlive } (tabEnt · live = 탭의 claude · 안 주면 ent 와 같다) */
+function viewOf(m, { slot, ent, tabEnt = ent, bg = null, live, entLive = live, cur, summary, wrapperAlive, shellAlive }) {
   const v = slotView({
     slot,
     ent,
+    tabEnt,
+    bg,
     live,
+    entLive,
     cur,
     summary,
     wrapperAlive,

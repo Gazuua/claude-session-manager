@@ -25,7 +25,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 
 | 일 | 파일 | 지키는 시험 |
 |---|---|---|
-| 프로세스 끄기 (taskkill · 종료 코드 0) | `win/kill.js` — 끄기 직전 대상 확인(pid · 시작 시각 · cwd · 이름 · 부모)도 여기 | `test/safety.test.js` |
+| 프로세스 끄기 (taskkill · 종료 코드 0) | `win/kill.js` — 끄기 직전 대상 확인(pid · 시작 시각 · cwd · 이름 · 부모)도 여기 · 백그라운드로 넘어간 대화는 끄지 않고 Claude Code 에 멈추게 한다 (`claude/jobs.js` — 멈출 대상 확인은 여기) | `test/safety.test.js` · `test/background.test.js` |
 | 세션 탭 콘솔에 입력 (작업 명령 · 셸 탭 깨우는 키) | `win/console-input.js` — 대상 탭(셸 · 래퍼) 확인도 여기 | `test/safety.test.js` |
 | 외부 노출 | 없음. `server/http.js`는 127.0.0.1 에만 · tailscale serve 는 사람이 설정 | `test/safety.test.js` · `test/security.test.js` |
 | 밖으로 보내기 (폰 알림) | `lib/webpush.js` — 정해 둔 푸시 서버(FCM · Mozilla · WNS · Apple)로만 · 내용은 그 기기만 풀 수 있게 암호화 | `test/webpush.test.js` |
@@ -59,8 +59,8 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 ### claude/ — Claude Code 를 아는 곳
 | 파일 | 하는 일 |
 |---|---|
-| `claude/registry.js` | 세션 목록 `~/.claude/sessions/<pid>.json` 읽기 · 생존 확인 · 슬롯 짝짓기 · 그 폴더 지켜보기 (바뀌면 알림) · 못 읽은 파일은 이어질 때만 |
-| `claude/projects.js` | 기록 파일 찾기 `~/.claude/projects` (sessionId · 폴더의 최근 대화 — 기록 폴더 하나를 여러 폴더가 같이 쓸 수 있어 파일마다 앞부분의 cwd 를 견준다) |
+| `claude/registry.js` | 세션 목록 `~/.claude/sessions/<pid>.json` 읽기 · 생존 확인 · 슬롯 짝짓기 (탭의 세션 · 그 대화가 백그라운드로 넘어간 것 — 미리 띄워 둔 빈 세션 · 따로 시킨 작업은 아니다) · 그 폴더 지켜보기 (바뀌면 알림) · 못 읽은 파일은 이어질 때만 |
+| `claude/projects.js` | 기록 파일 찾기 `~/.claude/projects` (sessionId · 폴더의 최근 대화 — 기록 폴더 하나를 여러 폴더가 같이 쓸 수 있어 파일마다 앞부분의 cwd 를 견준다) · 이어 갈 대화 (백그라운드로 넘어가 이어진 쪽을 따라간다 — 기록 끝의 표지만 본다) |
 | `claude/transcript-lines.js` | 기록 한 줄 → 작은 기록 → 요약 · 한도 판정 (값만 · **기록 형식이 바뀌면 고칠 곳**) |
 | `claude/transcripts.js` | 기록(jsonl) 따라 읽기: 처음엔 끝에서 거꾸로 · 그다음엔 새 줄만 (대화 내용은 안 읽음) · 버전마다 형식 점검 수 (표지가 맞는 줄 없이 표지 없는 대화 줄이 2000줄 넘게 이어지면 못 읽은 응답 줄로 센다) · 오늘 한 일 처음 세기 |
 | `claude/models.js` | 모델 이름표 (`FAMILY_LABEL` · 화면 이름 · 계열) |
@@ -71,6 +71,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `claude/releases.js` | 최신 버전 확인 · `claude update` |
 | `claude/usage.js` | 사용량 파일 읽기 (statusline 이 남긴 rate_limits · 5시간 · 주간 사용률 · 초기화 시각 · 그 값을 가진 세션의 기록 시각만) |
 | `claude/auth.js` | 로그인 상태 `claude auth status` (로그인했는지 · 끝나는 시각만) |
+| `claude/jobs.js` | Claude Code 의 백그라운드 세션 멈추기 `claude stop <작업 번호>` (대화는 남는다 · 번호는 16진수 8자리만) |
 | `claude/exec.js` | 데몬이 claude 를 부르는 한 곳 (Fable 확인 · 로그인 · 버전 · 업데이트) · `claudePath` 가 스크립트(`.cmd` · `.bat` · `.ps1`)면 부르지 않고 `NOT_EXE` (셸 없이 못 띄운다 · 확장자 없는 값은 부른다) — 규칙은 설정 검사 · 탭(`bin/tab.js`)과 하나 (`config.js` `isScriptPath`) |
 | `claude/shell-cmd.js` | 백그라운드 셸 명령줄 읽기 · 비밀 가리기 |
 

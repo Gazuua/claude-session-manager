@@ -2,14 +2,17 @@
 /* 세션 목록 (~/.claude/sessions/<pid>.json · FINDINGS 3 · 10.2 · 10.4)
  * - <pid>.<hash>.key 파일은 열지 않는다 (이름이 숫자.json 인 것만)
  * - 필요한 필드만 꺼낸다: messagingSocketPath · pidDomain 은 버린다 (SPEC 15) · bridgeSessionId 는 형식이 맞을 때 rc 로만 (Remote Control 열기 링크)
- * - 살아 있는지는 pid 가 있고 실제 시작 시각이 procStart 와 같을 때만 (SPEC 18) */
+ * - 살아 있는지는 pid 가 있고 실제 시작 시각이 procStart 와 같을 때만 (SPEC 18)
+ * - 백그라운드 세션 (Claude Code 의 /bg · ← · claude --bg · FINDINGS 10.70): kind bg · jobId = 작업 번호 · spare = 미리 띄워 둔 빈 세션
+ *   · parkedJobId = 탭의 claude 가 제 대화를 맡겨 둔 작업 (그 탭은 그 작업을 보여 주기만 한다) */
 const fs = require('node:fs');
 const path = require('node:path');
 const { pidExists, queryProcesses } = require('../win/proc.js');
 const { normDir } = require('../lib/paths.js');
 
 // name · nameSource: 세션 이름과 누가 붙였나 (user = 사람 · derived = 아무도 안 붙임 — 폴더에서 딴 임시 이름) — 탭 제목으로 탭을 찾을 때 (SPEC 14.7)
-const FIELDS = ['pid', 'sessionId', 'cwd', 'startedAt', 'procStart', 'version', 'kind', 'entrypoint', 'name', 'nameSource', 'status', 'statusUpdatedAt', 'updatedAt', 'waitingFor'];
+const FIELDS = ['pid', 'sessionId', 'cwd', 'startedAt', 'procStart', 'version', 'kind', 'entrypoint', 'name', 'nameSource', 'status', 'statusUpdatedAt', 'updatedAt', 'waitingFor', 'jobId', 'parkedJobId', 'spare'];
+const JOB_RE = /^[0-9a-f]{8}$/; // 백그라운드 작업 번호 (claude stop 에 넘긴다 — 이 모양만 받는다)
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RC_RE = /^session_[A-Za-z0-9]{8,64}$/;
 
@@ -21,6 +24,9 @@ function pick(j) {
   else delete o.waitingFor;
   // Remote Control 로 그 세션 열기 (claude.ai/code/<id> · 사용자 요청 2026-11-12) — 형식이 맞을 때만 rc 로 남긴다
   if (typeof j.bridgeSessionId === 'string' && RC_RE.test(j.bridgeSessionId)) o.rc = j.bridgeSessionId;
+  // 백그라운드 세션의 값: 모양이 맞을 때만 남긴다
+  for (const k of ['jobId', 'parkedJobId']) if (typeof o[k] !== 'string' || !JOB_RE.test(o[k])) delete o[k];
+  if (o.spare !== true) delete o.spare;
   return o;
 }
 
@@ -160,24 +166,43 @@ class Liveness {
   }
 }
 
-/** 슬롯마다 그 폴더에서 도는 대화형 세션을 고른다. 같은 폴더에 여럿이면 가장 늦게 뜬 것 + 경고 */
-function matchSlots(slots, entries, live, workspace) {
+/** 슬롯마다 그 폴더의 세션을 고른다 (SPEC 5 · 10.5)
+ *  - 탭의 세션: 그 폴더에서 도는 대화형 세션 (백그라운드 세션이 아닌 것) — 여럿이면 가장 늦게 뜬 것 + 경고
+ *  - 백그라운드로 넘어간 대화 (FINDINGS 10.70): 그 폴더의 kind bg 세션 가운데 이 슬롯의 대화를 잇는 것만 —
+ *      탭의 세션이 맡겨 둔 작업(parkedJobId = jobId) · 탭의 세션이 없으면 그 슬롯의 대화에서 갈라져 나온 것 (chainOf(슬롯 id) → 이어진 sessionId 들 · 필요할 때만 부른다)
+ *    그 밖의 bg 세션(따로 시킨 백그라운드 작업 · 미리 띄워 둔 빈 세션 spare)은 슬롯의 세션으로 보지 않는다 — 전에는 폴더만 보고 잡아 「기존 탭」이 됐다
+ *  @returns bySlot = 상태 · 기록을 볼 세션 (백그라운드로 넘어갔으면 그쪽) · tabs = 탭에 떠 있는 claude
+ *           bg = 슬롯 → 'tab' (탭의 claude 가 그 세션을 보여 주는 중) · 'only' (탭 없이 돈다) · 'lost' (맡겨 둔 작업이 없어졌다 — 탭의 claude 는 빈 목록 화면) */
+function matchSlots(slots, entries, live, workspace, chainOf = null) {
   const bySlot = new Map();
+  const tabs = new Map();
+  const bg = new Map();
   const warnings = [];
   const claimed = new Set();
+  const late = (a, b) => (b.startedAt || 0) - (a.startedAt || 0);
   for (const s of slots) {
     const dir = normDir(path.join(workspace, s.dir));
-    const mine = entries
-      .filter((e) => e.entrypoint === 'cli' && normDir(e.cwd) === dir && live.get(e.pid)?.alive)
-      .sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
-    if (mine.length > 1) warnings.push({ slot: s.id, text: `같은 폴더 세션 ${mine.length}개` });
-    if (mine[0]) {
-      bySlot.set(s.id, mine[0]);
-      for (const e of mine) claimed.add(e.pid);
+    const mine = entries.filter((e) => e.entrypoint === 'cli' && !e.spare && normDir(e.cwd) === dir && live.get(e.pid)?.alive);
+    const front = mine.filter((e) => e.kind !== 'bg').sort(late);
+    const back = mine.filter((e) => e.kind === 'bg' && e.jobId).sort(late);
+    if (front.length > 1) warnings.push({ slot: s.id, text: `같은 폴더 세션 ${front.length}개` });
+    const tab = front[0] || null;
+    let job = null;
+    if (tab && tab.parkedJobId) {
+      job = back.find((e) => e.jobId === tab.parkedJobId) || null;
+      bg.set(s.id, job ? 'tab' : 'lost');
+    } else if (!tab && back.length && chainOf) {
+      const chain = chainOf(s.id) || [];
+      job = back.find((e) => chain.includes(e.sessionId)) || null;
+      if (job) bg.set(s.id, 'only');
     }
+    if (tab) tabs.set(s.id, tab);
+    if (job || tab) bySlot.set(s.id, job || tab);
+    for (const e of front) claimed.add(e.pid);
+    if (job) claimed.add(job.pid);
   }
   const others = entries.filter((e) => !claimed.has(e.pid) && live.get(e.pid)?.alive);
-  return { bySlot, others, warnings };
+  return { bySlot, tabs, bg, others, warnings };
 }
 
 /** 세션 목록 폴더를 지켜본다 — 파일이 생기거나 · 바뀌거나 · 없어지면 onChange (몰려 와도 debounceMs 에 한 번 · 파일은 열지 않는다)
@@ -231,4 +256,4 @@ function watchSessions(claudeHome, onChange, { debounceMs = 200, retryMs = 60_00
   };
 }
 
-module.exports = { UUID_RE, readSessionFiles, readSessionFile, lastingErrors, Liveness, matchSlots, watchSessions };
+module.exports = { UUID_RE, JOB_RE, readSessionFiles, readSessionFile, lastingErrors, Liveness, matchSlots, watchSessions };

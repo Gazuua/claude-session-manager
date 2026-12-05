@@ -9,7 +9,7 @@ import { I, esc, tokens, cardHead, pressed } from '../fmt.js';
 import { evRow } from './log.js';
 import { phoneDash, pcDash, alertsCard } from './dash.js';
 import { detailCard } from './detail.js';
-import { slotLamp, stateWord, ctxGauge, ctxMeter, powerSwitch, modelLine, pendingModel, fixedTag, ucOn, todayWork, gitLine } from './slot.js';
+import { slotLamp, stateWord, ctxGauge, ctxMeter, powerSwitch, modelLine, pendingModel, fixedTag, bgTag, ucOn, todayWork, gitLine } from './slot.js';
 import { pcMenu, rowMenu, bulkButton, modelMenuBody, acMenuBody } from './menus.js';
 
 /** 상태별 수 (묶음을 보면 그 묶음만 · 서버 counts 와 같은 셈) */
@@ -62,7 +62,7 @@ function phoneHead() {
 /** 줄의 속성 태그 「고정」 · 「Ultracode」: 둘째 줄 끝 (상태 칸 밑까지 쓴다)
  *  이름 옆에 두면 폭 360 에서 이름이 6~8자로 잘려 끝만 다른 세션(`*-wt1` · `*-wt2`)을 못 가른다 (2026-12-02 리뷰 · DESIGN 7 「이름 20자에서 잘리지 않게」) */
 function rowTags(v) {
-  const tags = `${fixedTag(v)}${ucOn(v) ? '<span class="tg">Ultracode</span>' : ''}`;
+  const tags = `${bgTag(v)}${fixedTag(v)}${ucOn(v) ? '<span class="tg">Ultracode</span>' : ''}`;
   return tags ? `<span class="srow-g">${tags}</span>` : '';
 }
 
@@ -96,7 +96,7 @@ function sessionsTable() {
     .map((v, i) => {
       const up = list.length > 5 && i >= list.length - 3; // 아래쪽 줄의 고르기 메뉴는 위로 (화면 밖으로 안 나가게)
       const cls = [v.id === ui.sel ? 'on' : '', v.status === 'off' ? 'off' : ''].filter(Boolean).join(' ');
-      return `<tr class="${cls}" data-act="pick" data-id="${esc(v.id)}"><td class="c-n">${slotLamp(v)}<b>${esc(v.title)}</b></td><td class="c-st">${stateWord(v)}</td><td class="c-md">${modelCell(v, up)}</td><td class="c-cx">${ctxCell(v, up)}</td><td class="c-git">${gitLine(v)}</td><td class="c-td">${todayWork(v)}</td>${actions ? `<td class="ops c-op"><span class="ops-in">${powerSwitch(v)}${rowMenu(v)}</span></td>` : ''}</tr>`;
+      return `<tr class="${cls}" data-act="pick" data-id="${esc(v.id)}"><td class="c-n">${slotLamp(v)}<b>${esc(v.title)}</b>${bgTag(v)}</td><td class="c-st">${stateWord(v)}</td><td class="c-md">${modelCell(v, up)}</td><td class="c-cx">${ctxCell(v, up)}</td><td class="c-git">${gitLine(v)}</td><td class="c-td">${todayWork(v)}</td>${actions ? `<td class="ops c-op"><span class="ops-in">${powerSwitch(v)}${rowMenu(v)}</span></td>` : ''}</tr>`;
     })
     .join('');
   const head = `<th class="c-n">세션</th><th class="c-st">상태</th><th class="c-md">모델</th><th class="c-cx">문맥</th><th class="c-git">git</th><th class="c-td">오늘</th>${actions ? '<th class="c-op">전원</th>' : ''}`;

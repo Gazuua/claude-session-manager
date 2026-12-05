@@ -66,8 +66,9 @@ class Recreate {
     const cut = m.cutover.view();
     if (cut.pending || cut.running) return; // 기존 탭 교체가 끝난 뒤에
     const tabs = snap.slots.filter((v) => v.tab);
-    if (!tabs.length || snap.slots.some((v) => v.legacy)) {
-      if (tabs.length) m.events.append({ kind: 'restart', level: 'warn', action: '다시 만들기 보류', text: '기존 탭 있음' });
+    // 백그라운드로 넘어간 대화(SPEC 10.5)가 있으면 하지 않는다 — 그 세션을 먼저 다시 띄워 탭으로 되돌린다 (탭만 닫으면 대화가 백그라운드에 남는다)
+    if (!tabs.length || snap.slots.some((v) => v.legacy || v.bg)) {
+      if (tabs.length) m.events.append({ kind: 'restart', level: 'warn', action: '다시 만들기 보류', text: snap.slots.some((v) => v.legacy) ? '기존 탭 있음' : '백그라운드 세션 있음' });
       st.recreatePending = null;
       m.save();
       return;
@@ -196,7 +197,7 @@ class Recreate {
     const was = new Set(targets.map((x) => x.slot.id));
     const liveDirs = new Set(
       readSessionFiles(m.cfg.claudeHome)
-        .entries.filter((e) => e.entrypoint === 'cli' && this.exists(e.pid))
+        .entries.filter((e) => e.entrypoint === 'cli' && e.kind !== 'bg' && this.exists(e.pid))
         .map((e) => normDir(e.cwd)),
     );
     const toLaunch = m.slots.filter((s) => {

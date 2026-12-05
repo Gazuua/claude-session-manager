@@ -273,7 +273,8 @@ export function confirmRestart(id) {
   const L = {
     kind: 'confirm',
     title: `${v.title} 세션 재시작`,
-    detail: (x) => `띄운 프로그램도 종료${v.busy || x.warned ? ` · ${CUT}` : ''}`,
+    // 백그라운드로 넘어간 대화 (SPEC 10.5): 그 세션을 멈추고 탭에서 같은 대화를 잇는다
+    detail: (x) => `${v.bg ? '백그라운드 세션 멈춤 · 탭에서 이어 감' : '띄운 프로그램도 종료'}${v.busy || x.warned ? ` · ${CUT}` : ''}`,
     ok: '재시작',
     run: () => idleRun(L, v, () => {}, (seen) => act(postJson(`api/slots/${encodeURIComponent(id)}/restart`, { confirm: true, now: true, ...seen }), `세션 재시작 · ${v.title}`, failText('세션 재시작 안 함'))),
   };

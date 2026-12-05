@@ -43,7 +43,7 @@ export function confirmOff(id) {
   const L = {
     kind: 'confirm',
     title: `${v.title} ${v.running ? '세션 끄기' : '꺼 두기'}`, // 이미 꺼진 세션은 꺼 두기 (재부팅 · 배치로도 안 뜨게)
-    detail: (x) => `${v.running ? '띄운 프로그램도 종료' : '재부팅해도 안 켜짐'}${v.busy || x.warned ? `<br>${CUT}` : ''}`,
+    detail: (x) => `${v.running ? (v.bg ? '백그라운드 세션 멈춤' : '띄운 프로그램도 종료') : '재부팅해도 안 켜짐'}${v.busy || x.warned ? `<br>${CUT}` : ''}`,
     ok: v.running ? '끄기' : '꺼 두기',
     danger: !!v.busy,
     run: () => (v.running ? idleRun(L, v, (x) => (x.danger = true), send) : send({})),

@@ -18,7 +18,8 @@ function pidExists(pid) {
 }
 
 /** PowerShell 한 번으로 여러 pid 의 실제 시작 시각(FILETIME) · 이름 · 부모 pid 를 읽는다.
- *  Get-Process 의 StartTime.ToFileTime() 은 세션 목록의 procStart 와 같은 값이다 (FINDINGS 10.2) */
+ *  Get-Process 의 StartTime.ToFileTime() 은 세션 목록의 procStart 와 같은 값이다 (FINDINGS 10.2)
+ *  없는 pid 는 답에 없다 (실패가 아니다 — 끝난 프로세스를 같이 물어도 나머지는 답한다) */
 function queryProcesses(pids, { timeoutMs = 20000, run = runPowerShell, cmdline = false } = {}) {
   const ids = [...new Set(pids)].filter((p) => Number.isInteger(p) && p > 0);
   if (!ids.length) return Promise.resolve(new Map());
@@ -37,6 +38,7 @@ function queryProcesses(pids, { timeoutMs = 20000, run = runPowerShell, cmdline 
       ? '  if ($p) { $c = if ($cmd[$id]) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($cmd[$id])) } else { "" }; "{0}`t{1}`t{2}`t{3}`t{4}" -f $p.Id, $p.StartTime.ToFileTime(), $p.ProcessName, $par[$id], $c }'
       : '  if ($p) { "{0}`t{1}`t{2}`t{3}" -f $p.Id, $p.StartTime.ToFileTime(), $p.ProcessName, $par[$id] }',
     '}',
+    'exit 0', // 없는 pid 가 마지막이면 Get-Process 의 실패가 끝 코드 1 로 남아 조회 전체가 실패로 돌아왔다 (2026-12-05 · 있는 것만 답하면 된다)
   ].join('\n');
   return run(script, timeoutMs).then(parseQuery);
 }

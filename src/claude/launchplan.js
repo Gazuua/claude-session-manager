@@ -6,16 +6,21 @@
 const crypto = require('node:crypto');
 const { LIVE, computeSpec, buildArgs, launchEnv, resumePrompt, newSessionId } = require('./launchspec.js');
 const { localOf } = require('./local-settings.js');
-const { findTranscript, latestSession } = require('./projects.js');
+const { findTranscript, latestSession, resolveSession } = require('./projects.js');
 const { slotPath } = require('../slots.js');
 
 /** 세션 지정 (SPEC 6.4 · FINDINGS 10.11)
  *  - 아는 ID 에 기록이 있으면 --resume <id>
  *  - 아는 ID 인데 기록이 없으면(메시지를 한 번도 안 주고받음) 같은 ID 로 --session-id — 이때 --resume 하면 claude 가 바로 끝난다
  *  - 모르면 그 폴더의 가장 최근 대화를 찾아 --resume (--continue 는 쓰지 않는다)
- *  - 대화가 없으면 새 ID 로 --session-id */
+ *  - 대화가 없으면 새 ID 로 --session-id
+ *  - 아는 대화가 백그라운드로 넘어가(/bg · ←) 거기서 일이 더 진행됐으면 넘어간 쪽을 잇는다 (projects.js resolveSession · FINDINGS 10.70)
+ *    — 원래 ID 로 이으면 갈라지기 전의 옛 대화가 떴다 (사용자 신고 2026-12-04 「--continue 가 아니라 새 세션으로 시작」) */
 function sessionFor(cfg, slot, st) {
-  if (st && st.sessionId) return findTranscript(cfg.claudeHome, st.sessionId) ? { resumeId: st.sessionId } : { newId: st.sessionId };
+  if (st && st.sessionId) {
+    const id = resolveSession(cfg.claudeHome, st.sessionId);
+    return findTranscript(cfg.claudeHome, id) ? { resumeId: id } : { newId: st.sessionId };
+  }
   const last = latestSession(cfg.claudeHome, slotPath(cfg, slot));
   if (last) return { resumeId: last.sessionId };
   return { newId: newSessionId() };

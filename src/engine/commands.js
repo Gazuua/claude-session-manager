@@ -12,7 +12,8 @@ const CMDS = {
 };
 /** 한도로 멈춘 세션: 그 한도가 걸려 있는 동안은 보내지 않는다 (또 한도 오류다) · 풀린 뒤에는 재개할 수 있다 (SPEC 7.7 · t = 지금 · acct = 계정의 지금 — lib/limits.js acctOf) */
 const held = (v, t, acct) => (v.stopped && v.stopped.kind ? !limitOver(v.stopped, t, acct) : v.status === 'limit' || v.status === 'glimit');
-const commandable = (v, t, acct) => v.running && v.wrapper && !['check', 'off'].includes(v.status) && !held(v, t, acct);
+/** 백그라운드로 넘어간 대화(v.bg · SPEC 10.5)에는 보내지 않는다 — 탭의 claude 가 세션 목록 화면일 수 있다 (거기 친 글은 새 백그라운드 세션이 된다 · FINDINGS 10.70) */
+const commandable = (v, t, acct) => v.running && v.wrapper && !v.bg && !['check', 'off'].includes(v.status) && !held(v, t, acct);
 /** 화면용: 지금 보낼 수 있는 명령 */
 const cmdsFor = (v, t = Date.now(), acct = {}) => (commandable(v, t, acct) ? Object.keys(CMDS).filter((k) => CMDS[k].ok(v)) : []);
 

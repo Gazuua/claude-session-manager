@@ -1,14 +1,22 @@
 'use strict';
 /* 켜기 · 끄기 (SPEC 12.4 · 2026-11-26 탭 순서): 세션 하나 · 전체(묶음) — 끄기는 claude 만 끄고 탭은 그 자리에 둔다
  * 꺼 둠 (slots.json 의 parked): 대시보드에서 끈 세션 — 켜기 전까지 재부팅 · 배치 · 빠진 세션 띄우기로도 claude 를 띄우지 않는다
- * 끄기 전 확인은 win/kill.js (verifyTarget) · 끄기는 감시가 받은 함수 (monitor.js killFn) · 띄우는 일은 재시작기가 다음 점검에서 (restarter.js start)
+ * 끄기 전 확인은 win/kill.js (verifyEnd) · 끄기는 감시가 받은 함수 (monitor.js killFn · 백그라운드로 넘어간 대화는 bgStopFn 으로 멈춘다 — SPEC 10.5) · 띄우는 일은 재시작기가 다음 점검에서 (restarter.js start)
  * slot-actions.js 에서 나눔 (파일 하나 500줄 · 리뷰 2026-12-02) — 빼기(세션도 종료)가 stopAndClose 를 · 재시작이 ifStillIdle 을 같이 쓴다 */
 const { newSessionId } = require('../claude/launchspec.js');
-const { verifyTarget } = require('../win/kill.js');
+const { verifyEnd } = require('../win/kill.js');
 const { slotState } = require('./state.js');
 const { saveSlots, withParked, scopeSlots } = require('../slots.js');
 
 const CLOSE_WAIT_MS = 15_000; // 끄기 · 빼기 뒤 탭이 닫히기를 기다리는 시간 — 그동안의 켜기는 받지 않는다 (닫히는 탭과 새 탭이 엇갈리지 않게)
+
+/** 끝낼 대상 확인 (win/kill.js verifyEnd): 탭의 claude · 백그라운드로 넘어간 대화면 그 작업 */
+const endTarget = (m, slot, st, v) => verifyEnd({ cfg: m.cfg, slot, st, bg: v.bg, entry: m.lastBySlot && m.lastBySlot.get(slot.id), query: m.procQuery, readSession: m.readSession });
+/** 끝낸다 — 작업을 먼저 멈추고 (대화가 기록에 남는다) 탭의 claude 를 끈다 */
+async function endNow(m, target) {
+  if (target.job) await m.bgStopFn(target.job);
+  if (target.pid) await m.killFn(target.pid);
+}
 
 /** 꺼 둠을 적거나 푼다 (slots.json) */
 const park = (m, id, on) => {
@@ -27,19 +35,19 @@ async function ifStillIdle(m, id, run) {
 /** 세션 끄고 탭 닫기 (빼기 · 세션도 종료): 종료 의도를 남기고 그 claude 만 끈다 (대상 확인 뒤 · win/kill.js) → 래퍼가 의도를 받아 탭이 닫힌다
  *  claude 가 꺼져 있으면 기다리던 래퍼가 묻다가 받는다 · 평소 프롬프트의 셸 탭은 부른 쪽이 깨운다 (nudger.poke)
  *  dry-run · 탭이 없으면 아무것도 하지 않는다 · 못 껐으면 종료 의도도 거둔다 (남겨 두면 나중에 그 탭이 엉뚱하게 닫힌다)
- *  m: 감시 — cfg · now · events · procQuery · readSession · killFn
+ *  m: 감시 — cfg · now · events · procQuery · readSession · killFn · bgStopFn · lastBySlot
  *  @returns {Promise<{ok: true, stopped: boolean} | {ok: false, status: number, error: string}>} */
 async function stopAndClose(m, slot, v, st, { kind, failAction }) {
   if (!v || !v.tab || m.cfg.dryRun) return { ok: true, stopped: false };
   st.stopIntent = { requestedAt: m.now() };
   if (v.running) {
-    const target = await verifyTarget({ cfg: m.cfg, slot, st, query: m.procQuery, readSession: m.readSession });
+    const target = await endTarget(m, slot, st, v);
     if (!target.ok) {
       delete st.stopIntent;
       return { ok: false, status: 409, error: target.why };
     }
     try {
-      await m.killFn(target.pid);
+      await endNow(m, target);
     } catch (e) {
       delete st.stopIntent;
       m.events.append({ kind, level: 'warn', action: failAction, slot: slot.id, text: String(e.code || 'error').slice(0, 40) });
@@ -50,7 +58,7 @@ async function stopAndClose(m, slot, v, st, { kind, failAction }) {
 }
 
 class SlotPower {
-  /** m: 감시(monitor) — cfg · slots(바꾸면 다시 넣는다) · state · events · now · save · kick · tick · viewById · procQuery · readSession · killFn · restarter · live(끄기 전 압축) */
+  /** m: 감시(monitor) — cfg · slots(바꾸면 다시 넣는다) · state · events · now · save · kick · tick · viewById · procQuery · readSession · killFn · bgStopFn · lastBySlot · restarter · live(끄기 전 압축) */
   constructor(m) {
     this.m = m;
   }
@@ -70,7 +78,7 @@ class SlotPower {
     const st = slotState(m.state, id);
     let target = null;
     if (v && v.running && !m.cfg.dryRun) {
-      target = await verifyTarget({ cfg: m.cfg, slot, st, query: m.procQuery, readSession: m.readSession });
+      target = await endTarget(m, slot, st, v);
       if (!target.ok) return { ok: false, status: 409, error: target.why };
     }
     // 문맥이 크면 먼저 압축하고 끈다 (SPEC 8.3 · 사용자 요청 2026-12-03 「세션 종료 전 압축」 — 다음에 켤 때 작은 문맥에서 시작한다 · 식은 캐시로 큰 문맥을 다시 읽지 않게)
@@ -110,7 +118,7 @@ class SlotPower {
     if (target) {
       st.offIntent = { requestedAt: m.now() }; // 끄기로 끈 것 — 「바로 끝남」이 아니다 (wrappers.js) · 의도는 남기지 않는다 → 래퍼는 평소 프롬프트(래퍼 탭은 「세션 종료됨」)
       try {
-        await m.killFn(target.pid);
+        await endNow(m, target);
         stopped = true;
       } catch (e) {
         delete st.offIntent;

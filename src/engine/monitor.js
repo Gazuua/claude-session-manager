@@ -1,6 +1,6 @@
 'use strict';
 /* 감시 (SPEC 5 · 7.5 · 14.2): 데몬의 중심 — 점검 한 번(tick)을 차례대로 돌리고 기능 모듈을 묶는다
- * 점검 한 번 = 세션 목록 → 생존 확인 → 슬롯 짝짓기 → 셸 · 답 대기 → 기록 새 줄 → 모드 · 사용량 → 화면용 묶음 · 알림
+ * 점검 한 번 = 세션 목록 → 생존 확인 → 슬롯 짝짓기 (탭의 세션 · 백그라운드로 넘어간 대화) → 셸 · 답 대기 → 기록 새 줄 → 모드 · 사용량 → 화면용 묶음 · 알림
  *            → 기존 탭 교체 → 탭 다시 만들기 → 재시작기 → 셸 탭 깨우기
  * 기능 모듈은 이 객체(m)의 cfg · slots · state · events 를 같이 쓴다 (데몬 하나 · 점검은 한 번에 하나 — 겹쳐 돌지 않는다)
  *   records.js       기록 따라가기 · 한도 감지       mode.js       자동 · 수동 전환
@@ -19,6 +19,8 @@ const { readSessionFiles, readSessionFile, lastingErrors, matchSlots } = require
 const { launchTabs } = require('../win/launcher.js');
 const { queryProcesses, processTable } = require('../win/proc.js');
 const { killTree, exitZero } = require('../win/kill.js');
+const { stopJob } = require('../claude/jobs.js');
+const { chainOf } = require('../claude/projects.js');
 const { sendInput } = require('../win/console-input.js');
 const { Live } = require('./live.js');
 const { focusTab } = require('../win/focus.js');
@@ -50,7 +52,7 @@ const PROC_FAIL_MS = 30_000; // 프로세스 확인이 이만큼 이어서 실�
 const WARN_HOLD_MS = 60_000; // 풀린 경고: 이만큼 다시 안 나면 지운다 (한두 점검 잠깐 안 보인 것은 이어진 것으로)
 
 class Monitor extends MonitorApi {
-  constructor({ cfg, slots, state, fresh, events, liveness, now = Date.now, persist = (st) => saveState(cfg, st), version = '0.0.0', launch = launchTabs, procQuery = queryProcesses, procTable = processTable, kill = killTree, endZero = exitZero, probe, readSession = readSessionFile, updater = null, auth = null, pushSend = null, input = sendInput, focus = focusTab }) {
+  constructor({ cfg, slots, state, fresh, events, liveness, now = Date.now, persist = (st) => saveState(cfg, st), version = '0.0.0', launch = launchTabs, procQuery = queryProcesses, procTable = processTable, kill = killTree, endZero = exitZero, probe, readSession = readSessionFile, updater = null, auth = null, pushSend = null, input = sendInput, focus = focusTab, bgStop = (job) => stopJob(cfg, job) }) {
     super();
     this.cfg = cfg;
     this.slots = slots;
@@ -90,6 +92,7 @@ class Monitor extends MonitorApi {
     // 끄기 (win/kill.js): 끌 대상 확인을 거친 pid 만 넘긴다 — 끄는 모듈(재시작기 · 켜고 끄기 · 다시 만들기 · 교체 · 셸 종료)이 모두 이것을 쓴다
     this.killFn = kill; // 그 프로세스와 그 아래 (taskkill /T /F)
     this.endZeroFn = endZero; // 기존 탭의 cmd 를 종료 코드 0 으로 (기존 탭 교체 · WT 가 탭을 닫는다)
+    this.bgStopFn = bgStop; // 백그라운드로 넘어간 대화 멈추기 (claude/jobs.js — claude stop · 멈출 대상 확인은 win/kill.js verifyEnd)
     this.sendInputFn = input; // 세션 탭에 입력 (win/console-input.js)
     this.focusFn = focus; // 세션 탭으로 가기 (win/focus.js · 입력 없음)
     this.startedAt = now();
@@ -188,7 +191,8 @@ class Monitor extends MonitorApi {
     const procWarn = procBad && !this.procBad;
     this.procBad = procBad;
     if (procWarn) this.events.append({ kind: 'system', level: 'warn', action: '프로세스 확인 실패', text: String(this.liveness.lastError).replace(/\s+/g, ' ').slice(0, 60) });
-    const { bySlot, warnings } = matchSlots(this.slots, reg.entries, live, cfg.workspace);
+    // 그 슬롯의 대화에서 갈라져 나온 백그라운드 세션을 알아보려고 이어진 ID 를 넘긴다 (탭의 세션이 없고 그 폴더에 bg 세션이 있을 때만 읽는다 · registry.js)
+    const { bySlot, tabs, bg, warnings } = matchSlots(this.slots, reg.entries, live, cfg.workspace, (id) => chainOf(cfg.claudeHome, (this.state.slots[id] || {}).sessionId));
     this.lastBySlot = bySlot;
     for (const w of warnings) this.warnOnce(`dup:${w.slot}`, { kind: 'system', action: '세션 겹침', slot: w.slot, text: w.text });
     this.clearWarns('dup:', WARN_HOLD_MS);
@@ -202,14 +206,22 @@ class Monitor extends MonitorApi {
     const seenSids = new Set();
     this.records.begin();
     for (const slot of this.slots) {
-      const ent = bySlot.get(slot.id) || null;
+      const ent = bySlot.get(slot.id) || null; // 상태 · 기록을 볼 세션 (백그라운드로 넘어갔으면 그쪽)
+      const tabEnt = tabs.get(slot.id) || null; // 탭에 떠 있는 claude (래퍼 · 셸과 견준다)
+      const how = (ent && bg.get(slot.id)) || null;
       let rec = { cur: null, summary: null };
       if (ent) {
         seenSids.add(ent.sessionId);
         rec = this.records.read(slot, ent, t, { initial: this.fresh });
+        // 백그라운드로 넘어간 대화가 아직 한 일이 없으면 제 기록이 없다 → 넘어가기 전 대화의 기록을 본다 (같은 내용 · FINDINGS 10.70)
+        const was = how && !rec.cur ? (this.state.slots[slot.id] || {}).sessionId : null;
+        if (was && was !== ent.sessionId) {
+          seenSids.add(was);
+          rec = this.records.read(slot, { ...ent, sessionId: was }, t, { initial: this.fresh });
+        }
       }
-      const tab = this.wrappers.observe(slot, ent, live);
-      rows.push({ slot, ent, live: ent ? live.get(ent.pid) : null, ...rec, wrapperAlive: tab.wrapperAlive, shellAlive: tab.shellAlive });
+      const tab = this.wrappers.observe(slot, tabEnt, live);
+      rows.push({ slot, ent, tabEnt, bg: how, live: tabEnt ? live.get(tabEnt.pid) : null, entLive: ent ? live.get(ent.pid) : null, ...rec, wrapperAlive: tab.wrapperAlive, shellAlive: tab.shellAlive });
     }
     this.records.apply();
     this.clearWarns('tr:', WARN_HOLD_MS); // 기록 읽기 실패 (records.js · 떠 있는 세션은 점검마다 읽는다)

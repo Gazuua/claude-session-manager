@@ -307,11 +307,11 @@ test('꺼진 세션의 메뉴: 「전원」 스위치 줄과 「꺼 두기」가
   }
 });
 
-test('폰 세션 줄은 한 줄 (DESIGN 7): 등 · 이름 · 상태 / 문맥 막대 · 태그 — 스위치 · ⋯ · 다른 태그 · git 은 상세에 (줄의 태그는 「고정」 · 「Ultracode」 · 사용자 요청 2026-11-30 · 12-02)', () => {
+test('폰 세션 줄은 한 줄 (DESIGN 7): 등 · 이름 · 상태 / 문맥 막대 · 태그 — 스위치 · ⋯ · 다른 태그 · git 은 상세에 (줄의 태그는 「백그라운드」 · 「고정」 · 「Ultracode」 · 사용자 요청 2026-11-30 · 12-02 · 12-04)', () => {
   const s = read('screens/sessions.js');
   const row = /function sessionRow\(v\) \{[\s\S]*?\n\}/.exec(s)[0];
   assert.match(row, /slotLamp\(v\)[\s\S]*srow-t[\s\S]*stateWord\(v\)[\s\S]*ctxMeter\(v, rowTags\(v\)\)/);
-  assert.match(s, /function rowTags\(v\) \{\s*const tags = `\$\{fixedTag\(v\)\}\$\{ucOn\(v\) \? '<span class="tg">Ultracode<\/span>' : ''\}`;/);
+  assert.match(s, /function rowTags\(v\) \{\s*const tags = `\$\{bgTag\(v\)\}\$\{fixedTag\(v\)\}\$\{ucOn\(v\) \? '<span class="tg">Ultracode<\/span>' : ''\}`;/);
   assert.ok(!/powerSwitch|tagsOf|gitLine|todayParts|rowMenu|I\('more'\)/.test(row), '줄에 무엇을 더했다 — 상세(screens/detail.js)에 넣는다');
   const d = read('screens/detail.js');
   for (const k of ['powerSwitch(v)', 'tagsOf(v)', 'gitLine(v)', 'todayParts(v)', 'menuBody(v, true)']) assert.ok(d.includes(k), `상세에 ${k}`);

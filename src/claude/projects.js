@@ -111,4 +111,80 @@ function latestSession(claudeHome, dir) {
   return files.find((f) => f.entrypoint === 'cli') || files.find((f) => f.entrypoint) || null;
 }
 
-module.exports = { findTranscript, hasConversation, latestSession };
+/* ───── 백그라운드로 넘어간 대화 (Claude Code 의 /bg · ← · FINDINGS 10.70) ─────
+ * 세션을 백그라운드로 보내면 대화가 새 sessionId 로 갈라지고, 원래 기록 끝에 {"type":"continued-in","continuedInSessionId":…} 줄이 남는다
+ * 넘어간 쪽은 일을 하기 전에는 기록 파일이 없거나 이름표 줄뿐이고, 한 번이라도 일하면 대화 전체가 든 제 기록 파일이 생긴다
+ * → 원래 ID 로 이으면 갈라지기 전의 옛 대화가 뜬다 (claude --continue 는 넘어간 쪽을 연다) — 이어 갈 대화를 여기서 따라가 찾는다 */
+const TAIL_MAX = 512 * 1024; // 끝에서 이만큼만 본다 (표지 뒤에는 짧은 줄 몇 개뿐이다 · 더 뒤에 있으면 그 뒤로 대화가 이어진 것)
+const CONT_MARK = Buffer.from('"type":"continued-in"');
+const TURN_RE = /^(user|assistant)$/;
+const conts = new Map(); // 기록 파일 → { size, mtime, next } (안 바뀐 파일은 다시 읽지 않는다)
+
+/** 그 기록의 대화가 넘어간 곳 (sessionId) — 표지 뒤로 이 대화에서 주고받은 말이 없을 때만 · 없으면 null
+ *  줄의 종류와 넘어간 ID 만 본다 (대화 내용은 꺼내지 않는다) */
+function continuedIn(file) {
+  let st;
+  try {
+    st = fs.statSync(file);
+  } catch {
+    return null;
+  }
+  const hit = conts.get(file);
+  if (hit && hit.size === st.size && hit.mtime === st.mtimeMs) return hit.next;
+  let next = null;
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const len = Math.min(st.size, TAIL_MAX);
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, st.size - len);
+    const at = buf.lastIndexOf(CONT_MARK);
+    if (at !== -1) {
+      const from = buf.lastIndexOf(10, at) + 1; // 그 줄의 처음
+      const lines = buf.toString('utf8', from).split('\n').filter(Boolean);
+      const mark = JSON.parse(lines[0]);
+      const id = mark && mark.type === 'continued-in' ? mark.continuedInSessionId : null;
+      const went = lines.slice(1).some((l) => {
+        try {
+          return TURN_RE.test(JSON.parse(l).type);
+        } catch {
+          return false; // 써지는 중인 마지막 줄
+        }
+      });
+      if (typeof id === 'string' && UUID_RE.test(id) && !went) next = id;
+    }
+  } catch {
+    next = null; // 못 읽으면 넘어가지 않은 것으로 (원래 대화를 잇는다)
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+  if (conts.size >= HEADS_KEEP) conts.clear();
+  conts.set(file, { size: st.size, mtime: st.mtimeMs, next });
+  return next;
+}
+
+/** 그 대화에서 이어진 sessionId 들 [그 ID, 넘어간 곳, 거기서 또 넘어간 곳 …] — 넘어간 쪽에 기록이 아직 없어도 넣는다 (떠 있는 백그라운드 세션을 알아볼 때) */
+function chainOf(claudeHome, sessionId) {
+  const chain = [];
+  let cur = sessionId;
+  while (typeof cur === 'string' && UUID_RE.test(cur) && !chain.includes(cur) && chain.length < 16) {
+    chain.push(cur);
+    const f = findTranscript(claudeHome, cur);
+    cur = f ? continuedIn(f) : null;
+  }
+  return chain;
+}
+
+/** 이어 갈 대화: 그 대화가 백그라운드로 넘어가 거기서 일이 더 진행됐으면 넘어간 쪽 (끝까지 따라간다) · 아니면 그 ID 그대로
+ *  넘어간 쪽에 대화가 든 기록이 없으면(일한 적 없음) 원래 것 — 그 ID 로 이으면 빈 대화가 뜬다 */
+function resolveSession(claudeHome, sessionId) {
+  let best = sessionId;
+  for (const id of chainOf(claudeHome, sessionId).slice(1)) {
+    const f = findTranscript(claudeHome, id);
+    if (!f || !headOf(f).cwd) break;
+    best = id;
+  }
+  return best;
+}
+
+module.exports = { findTranscript, hasConversation, latestSession, continuedIn, chainOf, resolveSession };

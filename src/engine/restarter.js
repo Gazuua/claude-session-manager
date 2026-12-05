@@ -8,10 +8,10 @@
  * - 이어서 진행 메시지 (SPEC 9): 슬롯에 정해 둔 것(Fable 복귀 · Fable 한도 풀림)이 없으면 설정(이어서 진행 · 모두 · 끊긴 세션 · 없음)을 따른다
  *   — 일에 bySetting 을 달아 두면 끄는 순간에 정한다 (적용 대기 · 수동 재시작 · 옛 버전 세션 재시작 모두 같다)
  * - 켜기 (SPEC 12.4): 꺼진 세션을 띄우는 일(start)도 여기서 한다 — 실행하는 점검의 탭 유무로 정한다 (탭이 없으면 작업 창에 새 탭 · 있으면 그 탭에서)
- * - 끄기 전 확인은 win/kill.js (verifyTarget) · 끄기는 감시가 받은 함수 (monitor.js killFn) — 여기는 언제 · 무엇을 다시 띄울지만
+ * - 끄기 전 확인은 win/kill.js (verifyEnd) · 끄기는 감시가 받은 함수 (monitor.js killFn · 백그라운드로 넘어간 대화는 bgStopFn — SPEC 10.5) — 여기는 언제 · 무엇을 다시 띄울지만
  * - dry-run 이면 의도도 쓰지 않고 끄지도 않는다. 할 일만 로그에 남긴다 */
 const crypto = require('node:crypto');
-const { verifyTarget } = require('../win/kill.js');
+const { verifyEnd } = require('../win/kill.js');
 const { kTok } = require('../lib/format.js');
 const { resumeOnRestart, fableLimited, slotState } = require('./state.js');
 const { limitOver, acctOf } = require('../lib/limits.js');
@@ -24,7 +24,7 @@ const HOLD_RETRIES = 3; // 사용자가 누른 일이 끌 대상 확인에서 �
 const HOLD_RETRY_MS = 3000; // 그 간격 (점검 주기를 기다리지 않는다)
 
 class Restarter {
-  /** monitor: 감시 — cfg · state · slots · events · now · save · launch · launchedAt(띄운 때 · monitor.js) · wake · live(명령 넣기) · power(끄기 전 압축 뒤 끄기)
+  /** monitor: 감시 — cfg · state · slots · events · now · save · launch · launchedAt(띄운 때 · monitor.js) · wake · live(명령 넣기) · power(끄기 전 압축 뒤 끄기) · lastBySlot · bgStopFn(백그라운드 세션 멈추기)
    *  kill · query · readSession: 감시가 받은 바깥 함수 (끄기 · 프로세스 조회 · 세션 파일 — 기본값이 없다: 시험은 가짜를 넘긴다) */
   constructor({ monitor, kill, query, readSession, now = () => monitor.now() }) {
     this.m = monitor;
@@ -310,7 +310,7 @@ class Restarter {
    *  - 압축(지금 압축 · 전체 압축 · 전환 전 압축) → /compact · 적용 대기(설정 · 모드 · Fable 풀림) → /model · /effort · 폴더 설정 파일 (live.js livePlan)
    *  - 아닌 것: 켜기 · 재시작 단추 · 업데이트 재시작(restart — 다시 띄우는 것이 목적) · 다시 시도 · 꺼져 있는 세션 */
   liveOf(job, v, st, slot) {
-    if (!this.cfg.liveInput || job.start || job.restart || job.retry || !v.running || !v.wrapper || !this.m.live || !st.launchedSpec || !st.launchedSpec.live) return null;
+    if (!this.cfg.liveInput || job.start || job.restart || job.retry || !v.running || !v.wrapper || v.bg || !this.m.live || !st.launchedSpec || !st.launchedSpec.live) return null; // 백그라운드로 넘어간 대화(v.bg)는 다시 띄워 탭으로 되돌린다 (SPEC 10.5)
     if (job.firstInput === 'compact') return { compact: true };
     const to = computeSpec(slot, this.m.state.mode, this.cfg);
     const plan = livePlan(st.launchedSpec, to);
@@ -322,7 +322,7 @@ class Restarter {
   compactFirst(v, t = this.now()) {
     const pc = this.cfg.preSwitchCompact;
     if (!pc || !pc.enabled || !this.cfg.compactEnabled || !this.cfg.liveInput || !this.m.live) return false;
-    if (!v || !v.running || !v.wrapper || v.busy || v.status === 'ask' || v.compacted || v.compacting) return false;
+    if (!v || !v.running || !v.wrapper || v.bg || v.busy || v.status === 'ask' || v.compacted || v.compacting) return false;
     if (this.held(v, t) || (v.launched && v.launched.model === 'fable' && fableLimited(this.m.state, t))) return false;
     return !!(v.actual && v.actual.ctx >= pc.minTokens);
   }
@@ -341,7 +341,8 @@ class Restarter {
     const st = slotState(this.m.state, slot.id);
     const t = this.now();
     // 켜기(start)는 pumpStarts 가 탭이 있는 꺼진 슬롯만 넘긴다 (셸 탭의 평소 프롬프트 · 「세션 종료됨」) → 아래에서 의도를 남기면 그 탭이 띄운다
-    if (!v.tab || (v.running && !v.wrapper)) {
+    const noTab = !v.tab && v.bg === 'only'; // 탭 없이 백그라운드에서만 도는 대화 (SPEC 10.5): 멈춘 뒤 새 탭에서 잇는다
+    if ((!v.tab && !noTab) || (v.running && !v.wrapper)) {
       this.hold(slot.id, '재시작 보류', v.running ? '기존 탭' : '탭 없음', t);
       return;
     }
@@ -370,7 +371,7 @@ class Restarter {
     if (job.restart && !job.afterCompact && this.compactFirst(v, t)) return this.runLive(job, v, slot, st, t, { compact: true, then: 'restart' }, { counted: false, label: '재시작 전 압축', ctxText });
     let target = null;
     if (v.running) {
-      target = await verifyTarget({ cfg, slot, st, query: this.query, readSession: this.readSession });
+      target = await verifyEnd({ cfg, slot, st, bg: v.bg, entry: this.m.lastBySlot && this.m.lastBySlot.get(slot.id), query: this.query, readSession: this.readSession });
       if (!target.ok) {
         this.hold(slot.id, `${label} 보류`, target.why, t);
         // 사용자가 누른 일(재시작 · 압축)은 잠깐의 실패로 사라지지 않게 몇 번 더 해 본다 — 적용 대기에서 나온 일은 다음 점검이 다시 넣는다
@@ -412,7 +413,9 @@ class Restarter {
     // 2. 끈다 (claude 가 꺼져 있으면 래퍼가 기다리며 묻다가 의도를 받는다)
     if (target) {
       try {
-        await this.kill(target.pid);
+        if (target.job) await this.m.bgStopFn(target.job); // 백그라운드로 넘어간 대화: 그 작업을 멈춘다 (대화는 남는다 — 탭에서 잇는다)
+        if (target.pid) await this.kill(target.pid);
+        if (noTab) await this.m.launch(cfg, [slot]); // 의도는 새 탭의 래퍼가 받는다
       } catch (e) {
         delete st.restartIntent;
         // 이 일이 만든 전환 전 압축 기록만 지운다 — 있던 것(이미 끝난 압축의 이유 · 이어서 진행 메시지)은 되돌린다 (지우면 전환이 「설정 변경」으로 간다 · 코드 리뷰 2026-12-02)
