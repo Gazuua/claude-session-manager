@@ -1,7 +1,7 @@
 'use strict';
 /* 여러 세션을 골라 그 세션들만 (SPEC 12.8 · 사용자 요청 2026-12-04 「세션 여러 개 선택해서 선택 세션들만 조작」)
  *   서버: 「전체」 동작(설정 · 재시작 · 압축 · 켜기 · 끄기 · 작업 명령)의 범위 = 전체 · 묶음 하나 · 고른 세션들 { ids } (slots.js scopeSlots · server/api.js scopeOf)
- *   화면: 머리의 「선택」 → 줄을 눌러 고른다 → 「전체」 메뉴가 「선택 n」 — 눌러 보는 것은 가짜 문서 위에서 (test/web-actions.test.js 와 같은 방식) */
+ *   화면: PC 는 머리의 「선택」 · 폰은 줄을 길게 누른다 (2026-12-05) → 줄을 눌러 고른다 → 「전체」 메뉴가 「선택 n」 — 눌러 보는 것은 가짜 문서 위에서 (test/web-actions.test.js 와 같은 방식) */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -127,7 +127,7 @@ test.before(async () => {
 });
 test.beforeEach(() => {
   if (!S) return;
-  Object.assign(S.ui, { layer: null, menu: null, group: null, picking: false, picks: [], tab: 'sessions' });
+  Object.assign(S.ui, { layer: null, menu: null, group: null, picking: false, picks: [], held: false, pulling: false, tab: 'sessions' });
   S.data.status = fx.status();
   posts.length = 0;
 });
@@ -135,36 +135,171 @@ const click = (dataset) => handlers.click.forEach((fn) => fn({ target: { dataset
 const inLayer = (dataset) => handlers.click.forEach((fn) => fn({ target: { dataset: {}, closest: (sel) => (sel.includes('[data-act]') ? { dataset, closest: (s) => (s === '#layer' ? {} : null) } : null) }, preventDefault() {} }));
 const tick = () => new Promise((r) => setImmediate(r));
 
-test('화면: 「선택」 → 줄을 눌러 고른다 (줄 앞에 고름 칸) → 「전체」 단추가 「선택 n」 → 「완료」 — 폰 · PC 같은 동작', () => {
-  for (const ph of [true, false]) {
-    phone = ph;
-    Object.assign(S.ui, { picking: false, picks: [] });
-    let html = SC.sessionsScreen(ph);
-    assert.match(html, /data-act="pick-mode">선택<\/button>/, '머리에 「선택」');
-    assert.ok(!/class="pk/.test(html), '평소에는 고름 칸이 없다');
-    click({ act: 'pick-mode' });
-    assert.equal(S.ui.picking, true);
-    html = SC.sessionsScreen(ph);
-    assert.match(html, /data-act="pick-mode"><i class="hqi i-check"><\/i>완료<\/button>/);
-    const n = S.data.status.slots.length;
-    assert.equal((html.match(/data-act="pick-toggle"/g) || []).length, n, '모든 줄이 고르는 줄');
-    assert.equal((html.match(/<span class="pk">/g) || []).length, n);
-    assert.ok(!/data-id="\*"/.test(html), '고른 것이 없으면 메뉴 단추를 숨긴다 (할 수 없는 동작)');
-    assert.ok(!/data-tab="folders"/.test(html), '고르는 중에는 추가를 숨긴다');
+test('화면 (PC): 「선택」 → 줄을 눌러 고른다 (줄 앞에 고름 칸) → 「전체」 단추가 「선택 n」 → 「완료」', () => {
+  phone = false;
+  let html = SC.sessionsScreen(false);
+  assert.match(html, /data-act="pick-mode">선택<\/button>/, '머리에 「선택」');
+  assert.ok(!/class="pk/.test(html), '평소에는 고름 칸이 없다');
+  click({ act: 'pick-mode' });
+  assert.equal(S.ui.picking, true);
+  html = SC.sessionsScreen(false);
+  assert.match(html, /data-act="pick-mode"><i class="hqi i-check"><\/i>완료<\/button>/);
+  const n = S.data.status.slots.length;
+  assert.equal((html.match(/data-act="pick-toggle"/g) || []).length, n, '모든 줄이 고르는 줄');
+  assert.equal((html.match(/<span class="pk">/g) || []).length, n);
+  assert.ok(!/data-id="\*"/.test(html), '고른 것이 없으면 메뉴 단추를 숨긴다 (할 수 없는 동작)');
+  assert.ok(!/data-tab="folders"/.test(html), '고르는 중에는 추가를 숨긴다');
+  const [x, y] = S.data.status.slots;
+  click({ act: 'pick-toggle', id: x.id });
+  click({ act: 'pick-toggle', id: y.id });
+  click({ act: 'pick-toggle', id: 'no-such' });
+  assert.deepEqual(S.ui.picks, [x.id, y.id]);
+  html = SC.sessionsScreen(false);
+  assert.equal((html.match(/<span class="pk on">/g) || []).length, 2);
+  assert.match(html, /data-id="\*"[^>]*>(<i[^>]*><\/i>)?선택 2</, '메뉴 단추 = 선택 2');
+  click({ act: 'pick-toggle', id: x.id });
+  assert.deepEqual(S.ui.picks, [y.id], '다시 누르면 푼다');
+  click({ act: 'pick-toggle', id: y.id });
+  assert.deepEqual([S.ui.picking, S.ui.picks], [true, []], 'PC 는 다 풀어도 고르는 중이다 (단추로 들어왔다)');
+  click({ act: 'pick-mode' });
+  assert.deepEqual([S.ui.picking, S.ui.picks], [false, []], '완료 — 고른 것을 비운다');
+});
+
+/* ───── 폰: 줄을 길게 눌러 고르기 (사용자 요청 2026-12-05 「폰은 선택 버튼 대신 길게 누르고 있으면 선택으로 변하게」) ───── */
+
+/** 폰의 세션 줄 (평소 = 상세를 여는 줄) */
+const rowEl = (id) => ({ dataset: { act: 'sheet', id }, closest: () => null });
+const onRow = (id) => ({ dataset: {}, closest: (sel) => (sel.includes('.srow') || sel.includes('[data-act]') ? rowEl(id) : null) });
+/** 손가락 · 마우스 (pointerdown · pointermove · pointerup · pointercancel · contextmenu · click) → 기본 동작을 막았나 */
+function fire(type, o = {}) {
+  let prevented = false;
+  const e = { pointerType: 'touch', isPrimary: true, button: 0, clientX: 100, clientY: 300, preventDefault: () => (prevented = true), ...o };
+  (handlers[type] || []).forEach((fn) => fn(e));
+  return prevented;
+}
+/** 시간은 가짜 시계로 보낸다 (길게 누름 0.45초를 실제로 기다리지 않는다) */
+const clock = (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  return (ms) => t.mock.timers.tick(ms);
+};
+
+test('폰: 머리에 「선택」이 없다 — 줄을 길게 누르면 그 줄을 고른 채 고르기 · 손을 뗄 때의 누름은 삼킨다 · 마지막 하나를 풀면 끝난다', (t) => {
+  const wait = clock(t);
+  phone = true;
+  try {
     const [x, y] = S.data.status.slots;
+    let html = SC.sessionsScreen(true);
+    assert.ok(!/data-act="pick-mode"/.test(html), '폰 머리에는 「선택」이 없다');
+    assert.match(html, /data-tab="folders"/);
+    // 누르고 있는다 → 0.45초 뒤 고르기 (그 전에는 아니다)
+    fire('pointerdown', { target: onRow(x.id) });
+    wait(200);
+    assert.equal(S.ui.picking, false, '아직 길게 누른 것이 아니다');
+    wait(330);
+    assert.deepEqual([S.ui.picking, S.ui.picks, S.ui.layer], [true, [x.id], null], '그 줄을 고른 채 · 상세는 안 열린다');
+    html = SC.sessionsScreen(true);
+    assert.match(html, /data-act="pick-mode"><i class="hqi i-check"><\/i>완료<\/button>/, '고르는 중의 머리 = 완료');
+    assert.match(html, /data-id="\*"[^>]*>(<i[^>]*><\/i>)?선택 1</, '+ 선택 1');
+    assert.ok(!/data-tab="folders"/.test(html), '고르는 중에는 추가를 숨긴다');
+    assert.equal((html.match(/<span class="pk on">/g) || []).length, 1);
+    // 손을 뗀다: 바로 뒤의 누름은 삼킨다 (방금 고른 줄이 도로 풀리지 않게)
+    fire('pointerup');
+    assert.equal(fire('contextmenu', { target: onRow(x.id) }), true, '그 손가락의 누름 메뉴도 막는다 (Windows 의 터치는 손을 뗄 때 온다)');
+    assert.equal(fire('click', { target: onRow(x.id) }), true);
+    assert.deepEqual([S.ui.picking, S.ui.picks], [true, [x.id]]);
+    // 그다음부터는 줄을 눌러 고르고 푼다
+    click({ act: 'pick-toggle', id: y.id });
+    assert.deepEqual(S.ui.picks, [x.id, y.id]);
     click({ act: 'pick-toggle', id: x.id });
     click({ act: 'pick-toggle', id: y.id });
-    click({ act: 'pick-toggle', id: 'no-such' });
-    assert.deepEqual(S.ui.picks, [x.id, y.id]);
-    html = SC.sessionsScreen(ph);
-    assert.equal((html.match(/<span class="pk on">/g) || []).length, 2);
-    assert.match(html, /data-id="\*"[^>]*>(<i[^>]*><\/i>)?선택 2</, '메뉴 단추 = 선택 2');
-    click({ act: 'pick-toggle', id: x.id });
-    assert.deepEqual(S.ui.picks, [y.id], '다시 누르면 푼다');
+    assert.deepEqual([S.ui.picking, S.ui.picks], [false, []], '폰은 마지막 하나를 풀면 고르기가 끝난다');
+    // 「완료」로도 끝낸다
+    fire('pointerdown', { target: onRow(y.id) });
+    assert.equal(fire('contextmenu', { target: onRow(y.id) }), true, '브라우저가 길게 누름을 먼저 알리면 그때 들어간다 · 누름 메뉴는 막는다');
+    assert.deepEqual([S.ui.picking, S.ui.picks], [true, [y.id]]);
+    fire('pointerup');
+    wait(330);
+    assert.equal(S.ui.held, false, '삼키는 것은 손을 뗀 바로 뒤뿐이다');
     click({ act: 'pick-mode' });
-    assert.deepEqual([S.ui.picking, S.ui.picks], [false, []], '완료 — 고른 것을 비운다');
+    assert.deepEqual([S.ui.picking, S.ui.picks], [false, []]);
+  } finally {
+    phone = false;
   }
-  phone = false;
+});
+
+test('폰: 길게 누름이 아닌 것 — 움직임(밀기) · 일찍 뗌 · 당겨서 새로 읽는 중 · 오른쪽 단추 · 창이 열림 · 세션 하나 · 조작 권한 없음 · PC', (t) => {
+  const wait = clock(t);
+  phone = true;
+  try {
+    const [x] = S.data.status.slots;
+    const held = (down = {}, between = () => {}) => {
+      Object.assign(S.ui, { picking: false, picks: [], held: false });
+      fire('pointerdown', { target: onRow(x.id), ...down });
+      between();
+      wait(500);
+      fire('pointerup');
+      return S.ui.picking;
+    };
+    assert.equal(held({}, () => fire('pointermove', { clientX: 100, clientY: 306 })), true, '손끝이 조금 떨리는 것은 괜찮다 (8px 까지)');
+    assert.equal(held({}, () => fire('pointermove', { clientX: 100, clientY: 312 })), false, '움직이면 밀기다');
+    assert.equal(held({}, () => fire('pointercancel')), false, '브라우저가 밀기로 가져갔다');
+    assert.equal(held({}, () => fire('pointerup')), false, '일찍 떼면 보통 누름이다');
+    assert.equal(fire('click', { target: onRow(x.id) }), false, '그 누름은 삼키지 않는다');
+    assert.equal(S.ui.layer && S.ui.layer.kind, 'sheet', '상세가 열린다');
+    assert.equal(held(), false, '창이 열려 있으면 아니다');
+    S.ui.layer = null;
+    assert.equal(held({}, () => (S.ui.pulling = true)), false, '당겨서 새로 읽는 중이면 당기기다');
+    S.ui.pulling = false;
+    assert.equal(held({ pointerType: 'mouse', button: 2 }), false, '오른쪽 단추');
+    assert.equal(fire('contextmenu', { target: onRow(x.id) }), false, '그때의 누름 메뉴는 막지 않는다');
+    assert.equal(held({ isPrimary: false }), false, '둘째 손가락');
+    assert.equal(held({ target: { dataset: {}, closest: () => null } }), false, '세션 줄이 아닌 곳');
+    const all = S.data.status.slots;
+    S.data.status.slots = all.slice(0, 1);
+    assert.equal(held(), false, '세션이 하나면 고를 것이 없다');
+    S.data.status.slots = all;
+    S.data.status.caps.actions = false;
+    assert.equal(held(), false, '조작할 수 없으면 아니다');
+    S.data.status.caps.actions = true;
+    S.ui.tab = 'log';
+    assert.equal(held(), false, '세션 화면에서만');
+    S.ui.tab = 'sessions';
+    phone = false;
+    assert.equal(held(), false, 'PC 는 머리의 「선택」으로');
+    phone = true;
+    assert.equal(held({ pointerType: 'mouse' }), true, '좁은 창의 마우스 왼쪽 단추도 된다 (폰 화면에는 단추가 없다)');
+  } finally {
+    phone = false;
+    S.ui.pulling = false;
+  }
+});
+
+test('폰: 길게 눌러 들어갈 때 손끝 알림 — 앱이 주면 부른다 (csmApp.haptic · 앱 v1.2.5 ~) · 없으면 그만 · 당기기는 그 손가락으로 안 한다', () => {
+  phone = true;
+  const fs = require('node:fs');
+  try {
+    const [x, y] = S.data.status.slots;
+    let n = 0;
+    globalThis.csmApp = { state: () => '{}', haptic: () => n++ };
+    fire('pointerdown', { target: onRow(x.id) });
+    fire('contextmenu', { target: onRow(x.id) });
+    assert.deepEqual([S.ui.picks, n], [[x.id], 1]);
+    fire('contextmenu', { target: onRow(x.id) });
+    assert.equal(n, 1, '한 번만');
+    Object.assign(S.ui, { picking: false, picks: [] });
+    globalThis.csmApp = { state: () => '{}' }; // 앱 v1.2.4 까지
+    fire('pointerdown', { target: onRow(y.id) });
+    fire('contextmenu', { target: onRow(y.id) });
+    assert.deepEqual(S.ui.picks, [y.id]);
+    // 다른 파일에 걸친 약속
+    assert.match(fs.readFileSync(path.join(WEB, 'pull.js'), 'utf8'), /if \(ui\.held\) return void \(y0 = null\);/, '길게 눌러 들어간 손가락으로는 당기지 않는다');
+    assert.match(fs.readFileSync(path.join(WEB, '..', 'app.css'), 'utf8'), /\.srow \{[^}]*user-select: none;[^}]*-webkit-touch-callout: none;/, '줄의 글자 고르기 · 누름 메뉴를 막는다');
+    const java = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'java', 'io', 'github', 'gazuua', 'csm', 'MainActivity.java'), 'utf8');
+    assert.match(java, /@JavascriptInterface\s+public void haptic\(\) \{\s+runOnUiThread\(\(\) -> web\.performHapticFeedback\(HapticFeedbackConstants\.LONG_PRESS\)\);/, '앱: 기기의 터치 진동 설정대로 (권한이 필요 없다)');
+  } finally {
+    delete globalThis.csmApp;
+    phone = false;
+  }
 });
 
 test('화면: 고르는 중의 「전체」 메뉴는 고른 세션만 다룬다 — 대상 수 · 보내는 범위 { ids } · 탭 작업(교체 · 다시 만들기)은 없다 · 고른 세션들로 새 묶음', async () => {

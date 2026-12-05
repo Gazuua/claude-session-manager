@@ -1,7 +1,7 @@
 /* 슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작 (SPEC 12 · 14.4) — actions.js 에서 나눴다 (파일 하나 500줄까지)
  * 켜기 · 끄기 · 전체 켜기 · 끄기 (12.4) · 빼기 (12.3) · 순서 (12.6) · 묶음 (12.7) · 폴더 추가 (12.2) · 새 폴더 (12.5) · 탭 (기존 탭 교체 · 다시 만들기 · 11)
  * 보내고 알리는 일(act)은 actions.js 것을 쓴다 */
-import { ui, data, slotOf, scopeName, scopeLabel, scopeBody, pickedSlots } from './state.js';
+import { ui, data, slotOf, scopeName, scopeLabel, scopeBody, pickedSlots, isPhone } from './state.js';
 import { esc } from './fmt.js';
 import { postJson, loadFolders, poll } from './api.js';
 import { moveAt } from './reorder.js';
@@ -132,7 +132,7 @@ export function confirmRemove(id) {
   openLayer(L);
 }
 
-/* ───── 여러 개 고르기 (SPEC 12.8 · 사용자 요청 2026-12-04 「선택 세션들만 조작」) — 머리의 「선택」 · 줄을 눌러 고른다 · 「전체」 메뉴가 고른 세션만 다룬다 ───── */
+/* ───── 여러 개 고르기 (SPEC 12.8 · 사용자 요청 2026-12-04 「선택 세션들만 조작」) — PC 는 머리의 「선택」 · 폰은 줄을 길게 누른다 · 줄을 눌러 고른다 · 「전체」 메뉴가 고른 세션만 다룬다 ───── */
 
 /** 고르기 시작 · 완료 (고른 것은 비운다 · 열린 메뉴는 닫는다) */
 export function setPicking(on) {
@@ -141,10 +141,20 @@ export function setPicking(on) {
   ui.menu = null;
   render(true);
 }
-/** 줄을 눌러 고르고 푼다 */
+/** 폰: 줄을 길게 눌러 고르기로 들어간다 — 그 줄을 고른 채 (사용자 요청 2026-12-05 「폰은 선택 버튼 대신 길게 누르고 있으면 선택으로」 · 누름은 events.js) → 들어갔나 */
+export function holdPick(id) {
+  if (ui.picking || !slotOf(id)) return false;
+  ui.picking = true;
+  ui.picks = [id];
+  ui.menu = null;
+  render(true);
+  return true;
+}
+/** 줄을 눌러 고르고 푼다 — 폰에서는 마지막 하나를 풀면 고르기가 끝난다 (하나를 고르며 들어왔다) */
 export function togglePick(id) {
   if (!ui.picking || !slotOf(id)) return;
   ui.picks = ui.picks.includes(id) ? ui.picks.filter((x) => x !== id) : [...ui.picks, id];
+  if (!ui.picks.length && isPhone()) ui.picking = false;
   render(true);
 }
 

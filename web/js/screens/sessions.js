@@ -45,7 +45,8 @@ function groupSeg() {
   return `<span class="seg grp-seg">${btn('', '전체')}${names.map((n) => btn(n, n)).join('')}</span>`;
 }
 
-/** 여러 개 고르기 (SPEC 12.8): 「선택」 → 고르는 중에는 「완료」 (순서 편집과 같은 모양) · 세션이 둘 이상일 때만 */
+/** 여러 개 고르기 (SPEC 12.8): 「선택」 → 고르는 중에는 「완료」 (순서 편집과 같은 모양) · 세션이 둘 이상일 때만
+ *  폰은 「선택」이 없다 — 줄을 길게 눌러 들어간다 (events.js hold*) · 머리에는 고르는 중의 「완료」만 */
 const pickButton = () => (!can() || data.status.slots.length < 2 ? '' : ui.picking ? `<button type="button" class="btn sm" data-act="pick-mode">${I('check')}완료</button>` : `<button type="button" class="btn sm ghost" data-act="pick-mode">선택</button>`);
 /** 줄 앞의 고름 칸 (고르는 중에만 · 등 자리) */
 const pickBox = (v) => {
@@ -58,14 +59,14 @@ const addButton = (phone) => (can() ? (phone ? `<button type="button" class="ic"
 
 /* ───── 폰: 세션 줄 ───── */
 
-/** 줄 머리: 묶음 걸러 보기 (묶음이 없으면 「세션 n」) · 예약해 둔 탭 작업 · 추가 · 전체 */
+/** 줄 머리: 묶음 걸러 보기 (묶음이 없으면 「세션 n」) · 예약해 둔 탭 작업 · 추가 (고르는 중에는 「완료」) · 전체 */
 function phoneHead() {
   const seg = groupSeg();
   const left = seg ? `<div class="grp-row">${seg}</div>` : `<span class="shead-n">세션 <span class="num muted">${viewSlots().length}</span></span>`;
   const res = reservations()
     .map((r) => `<span class="shead-m st-pend">${r}</span>`)
     .join('');
-  return `<div class="shead">${left}${res}<span class="shead-r">${pickButton()}${ui.picking ? '' : addButton(true)}${bulkButton(true)}</span></div>`;
+  return `<div class="shead">${left}${res}<span class="shead-r">${ui.picking ? pickButton() : addButton(true)}${bulkButton(true)}</span></div>`;
 }
 
 /** 줄의 속성 태그 「고정」 · 「Ultracode」: 둘째 줄 끝 (상태 칸 밑까지 쓴다)

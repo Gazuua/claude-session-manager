@@ -13,6 +13,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.view.HapticFeedbackConstants;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -399,6 +400,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void retry() {
             runOnUiThread(() -> open(getIntent()));
+        }
+
+        /** 손끝 알림 (v1.2.5 ~): 화면이 길게 누름을 받았다 (세션 줄을 길게 눌러 고르기 · SPEC 12.8) — 기기의 터치 진동 설정을 따른다 (권한이 필요 없다) */
+        @JavascriptInterface
+        public void haptic() {
+            runOnUiThread(() -> web.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS));
         }
     }
 }
