@@ -14,6 +14,7 @@
  *   notify.js        폰 알림 (Web Push)              usage.js      5시간 · 주간 한도
  *   stall.js         멈춘 세션                       git.js        세션 폴더의 git 상태
  *   outage.js        API 장애 묶기                   pace.js       점검 당기기 (지금 · 조금 뒤)
+ *   hooks.js         압축 중 알기 (Claude Code 훅)
  * 밖(server/api.js · daemon.js)에서 부르는 메서드는 monitor-api.js (Monitor 가 이어받는다) — 모드 · 알림은 API 가 monitor.mode · monitor.notify 를 바로 부른다 */
 const { readSessionFiles, readSessionFile, lastingErrors, matchSlots } = require('../claude/registry.js');
 const { launchTabs } = require('../win/launcher.js');
@@ -47,6 +48,7 @@ const { StallWatch } = require('./stall.js');
 const { GitWatch } = require('./git.js');
 const { OutageWatch } = require('./outage.js');
 const { Nudger } = require('./nudge.js');
+const { HookWatch } = require('./hooks.js');
 
 const PROC_FAIL_MS = 30_000; // 프로세스 확인이 이만큼 이어서 실패하면 경고
 const WARN_HOLD_MS = 60_000; // 풀린 경고: 이만큼 다시 안 나면 지운다 (한두 점검 잠깐 안 보인 것은 이어진 것으로)
@@ -129,6 +131,7 @@ class Monitor extends MonitorApi {
     this.stall = new StallWatch(this); // 작업 중인데 기록이 오래 안 늘어나는 세션 (SPEC 14.10)
     this.git = new GitWatch(this); // 세션 폴더의 git 상태 (SPEC 14.11 · 1분마다 · 기다리지 않음)
     this.outage = new OutageWatch(this); // 여러 세션이 한꺼번에 막힘 → 알림 하나 (SPEC 14.12)
+    this.hooks = new HookWatch(this); // 데몬이 시키지 않은 압축도 「압축 중」으로 (Claude Code 훅 · SPEC 8.4)
     this.notify = new Notifier(this, pushSend); // pushSend = lib/webpush.js 의 sendPush (데몬만 넘긴다 — 없으면 기능 꺼짐)
     if (events && typeof events.onAppend === 'function') events.onAppend((r) => this.notify.onEvent(r)); // 로그에 남는 일이 알림의 재료
   }
@@ -233,6 +236,7 @@ class Monitor extends MonitorApi {
       this.fresh = false;
     }
     this.records.watchCompact(this.slots, t, bySlot);
+    this.hooks.watch(bySlot, t); // 훅이 알린 압축이 끝났나 (SPEC 8.4)
     this.live.watch(rows, t); // 떠 있는 세션에 넣은 /model · /effort 의 결과 줄 (SPEC 8.3 · live-ack.js)
 
     // 4. 모드: 막힘 → 한도 때 모델 · 복귀 시각이 지나면 probe (SPEC 7.2 · 7.3) · 업데이트 확인(기다리지 않음)
@@ -240,6 +244,7 @@ class Monitor extends MonitorApi {
     if (this.updates.due(t)) this.updates.check().catch(() => {});
     if (this.login.due(t)) this.login.check().catch(() => {});
     this.git.tick(t);
+    this.hooks.tick(t); // 관리 폴더의 훅을 맞춘다 (1분마다 · 기다리지 않음)
     this.guard('us', 'system', '사용량 오류', () => this.usage.tick(t));
 
     // 5. 화면용 묶음 — 모드가 정해진 뒤에 (목표 실행 사양이 모드를 따른다 · snapshot.js)

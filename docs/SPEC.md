@@ -1,12 +1,12 @@
 # claude_session_manager 상세 기획사양
 
-- 버전: v0.77 (초안)
+- 버전: v0.78 (초안)
 - 작성: 2026-11-12, workspace 총괄 세션 · v0.4부터 구현 세션
 - 상태: 구현 세션이 검증하면서 고쳐 나가는 문서다. 근거 데이터는 `FINDINGS.md`에 있다.
 - 변경 이력: [`SPEC-HISTORY.md`](SPEC-HISTORY.md) — v0.1 부터 모두. 최근 셋:
+  - v0.78 (2026-12-06): 데몬이 시키지 않은 압축 — 탭에서 친 `/compact` · 폰에서 넣은 것 · 자동 압축 — 도 `압축 중`으로 보인다: 관리 폴더의 설정에 Claude Code 훅(PreCompact) 하나 (8.4 · 설정 `compactHook`)
   - v0.77 (2026-12-05): 폰은 길게 누른 손가락으로 끌어 여러 줄을 한꺼번에 고른다 — 끝에 닿으면 본문이 밀린다 · 고르는 중에도 다시 길게 눌러 끈다 (12.8)
   - v0.76 (2026-12-05): 폰은 머리의 `선택` 대신 세션 줄을 길게 눌러 고르기로 들어간다 · 마지막 하나를 풀면 끝난다 · 고르기를 끝내는 단추는 `취소` (12.8) · 앱 v1.2.5 — 길게 누를 때 손끝 알림 (14.14)
-  - v0.75 (2026-12-05): 백그라운드로 넘어간 대화를 그 슬롯의 세션으로 보고 다룬다 · 이어진 대화를 잇는다 (10.5 · 6.4) · 읽을 때 새 값 · 화면 갱신 주기 설정 · 탭에서 켠 Ultracode (14.5 · 6.7) · 여러 개 고르기 (12.8) · 「적용」 · 「다시 시작」을 가르고 물을 때만 묻는다 · 누른 적용은 3초 (8.3 · 14.4)
 
 ## 1. 배경
 
@@ -477,6 +477,23 @@ claude 를 끄고 다시 띄우면 프롬프트 캐시가 식어 다음 요청�
   - 하지 않는 때: 일하는 중 · 답 대기 · 이미 압축함 · 압축 중 · 지금 모델로 압축할 수 없음(걸린 한도 · 막힌 Fable) · 전환 전 압축이 꺼짐 · `liveInput` 꺼짐. 이 방식 전에 띄운 세션에도 한다 (`/compact`는 어느 세션에도 먹는다)
 - Claude Code 가 `/model` · `/effort`로 고른 값을 기본값(`~/.claude/settings.json`)에도 저장한다 (「… saved as your default for new sessions」 · FINDINGS 10.69). 데몬이 띄우는 세션은 늘 `--model` · `--effort`를 넘겨 영향이 없고, 손으로 띄운 claude 가 마지막에 고른 모델로 뜬다
 - 끄려면 설정 `liveInput: false` — 전처럼 다시 띄워서 바꾼다
+
+### 8.4 압축 중 알기 — 데몬이 시키지 않은 압축 (사용자 요청 2026-12-06 · `engine/hooks.js`)
+- 까닭 (사용자: 「직접 친 compact 가 압축 중이 아니라 작업 중으로 뜬다」): 데몬이 시킨 압축(8.1 · 8.2 · 8.3)은 시킨 때부터 `압축 중`이지만, 탭에서 친 `/compact` · 폰(Remote Control)에서 넣은 것 · 자동 압축은 끝날 때까지 기록에도 세션 목록에도 흔적이 없어 `작업 중`으로만 보였다 (FINDINGS 10.72)
+- 방법: Claude Code 의 훅. 관리 폴더마다 설정 파일(`<폴더>/.claude/settings.local.json` · 6.6 의 그 파일)에 PreCompact 훅 하나를 넣어 둔다 → 압축이 시작될 때 Claude Code 가 `bin/hook.js`를 부르고 → 그것이 데몬에 알린다 (`POST /internal/hook` · 14.6 · 내부 토큰)
+  - 떠 있는 세션도 설정 파일이 바뀌면 바로 읽는다 — 다시 띄우지 않아도 된다
+  - 훅 항목: 셸을 거치지 않는 실행 형식 (`command` = 데몬을 돌리는 node · `args` = `bin/hook.js` · 표시 `csm-hook` · 포트 · 데이터 폴더) · `async`(압축이 기다리지 않는다) · 5초 제한. 데몬은 표시로 제 것만 알아보고 남이 넣은 훅 · 다른 설정은 건드리지 않는다
+  - `bin/hook.js`는 사건 이름 · 세션 id · 종류(손으로 · 자동)만 보낸다 (기록 파일 경로 · 압축 지시문은 보내지 않는다) · 무슨 일이 있어도 아무것도 찍지 않고 0 으로 끝난다 — PreCompact 훅이 찍은 글은 압축 지시문에 붙고 끝 코드 2 는 압축을 막기 때문 · 데몬이 없으면 그냥 끝난다
+- 넣기: 데몬이 뜬 뒤 첫 점검 · 그 뒤 1분마다 (그대로면 쓰지 않는다) · 슬롯이 늘면 바로. 넣거나 뺀 바퀴는 로그 `압축 훅 · 넣음 n`
+  - 넣지 않는 때 (있던 것도 지운다): git 이 그 설정 파일을 무시하지 않는 폴더 — 훅에는 이 PC 의 경로가 들어 있어 커밋에 섞이면 안 된다 (경고 `압축 훅 안 넣음` · 저장소가 아닌 폴더는 넣는다 · Claude Code 는 이 파일을 전역 git 무시 목록에 넣어 둔다) · 2.1.335 보다 옛 Claude Code 로 떠 있는 세션의 폴더 (이 훅 형식을 확인한 가장 옛 버전 — 새 버전으로 다시 뜨면 넣는다)
+  - 손대지 않는 때: dry-run · 없는 폴더 (만들지 않는다) · JSON 이 아닌 설정 파일 (경고 `압축 훅 실패`)
+  - 빼기: 슬롯을 빼면 그 폴더의 훅을 지운다 · 설정 `compactHook: false` 면 넣어 둔 것을 모두 지운다 (그 압축들은 전처럼 `작업 중`)
+- 알림을 받으면: 그 세션이 지금 어느 슬롯의 세션이면 그 슬롯에 적고(`compactNow`) 바로 점검한다 → 화면 `압축 중` (14.5 의 읽기 주기 안). 관리하는 세션이 아니면 버린다
+  - `압축 중`인 동안은 시킨 압축과 같다: `지금 압축` · 전체 압축의 대상에서 빠지고 · 그 탭에 명령을 넣지 않고(8.3) · 탭 다시 만들기가 기다린다. 재시작 · 끄기의 차례는 바꾸지 않는다 (보이는 것과 「지금 넣어도 되나」만)
+  - 세션이 `작업 중`일 때만 `압축 중`으로 보인다 — 압축할 것이 없어 바로 끝난 압축(알림은 온다)은 안 보인다
+- 끝: 기록의 압축 줄 (성공 · 압축할 것 없음 · 실패 — 손으로 한 압축은 전처럼 로그 `압축 · n → m`) · 세션이 쉼 (탭에서 취소) · 알림 뒤로 세션 상태가 또 바뀜 (취소하고 바로 다음 일) · 다른 대화 · 꺼짐 · 20분
+  - 알림보다 먼저 시작한 점검은 판단하지 않는다 (그 점검이 읽은 세션 목록은 압축 전 것이다)
+- 탭에 보이는 것: 압축이 끝난 뒤 Claude Code 가 결과 아래에 훅 한 줄을 붙인다 (`PreCompact [command hook] completed successfully` — 없앨 수 없다 · FINDINGS 10.72)
 
 ## 9. 이어서 진행 메시지
 - 데몬이 세션을 재시작할 때 보낸다.
@@ -975,6 +992,7 @@ wt1 ~ wt4 처럼 같이 움직이는 세션을 묶어 한꺼번에 다룬다. �
 | GET | `/healthz?tray=1` | PC 트레이용 짧은 요약 `{ok, version, dryRun, mode, modeName, returnAt, slots, ask, busy, shell, login}` (14.7 · 이름 · 경로 · 세션 ID 없음 · 첫 점검 전에는 `{ok, starting}`) — Host 확인 뒤에만 (2026-12-02 · 15) |
 | POST | `/internal/launch` | 래퍼 전용: `{slot, phase, wrapperPid, shellPid?}` → 실행 계획 · 기다림 · 종료 · 관리 끝 (재시작 · 종료 의도를 여기서 넘기고 지운다 · `shellPid` = 셸 탭의 셸 — PowerShell일 때만 받아 둔다 · 10.4) |
 | POST | `/internal/report` | 래퍼 전용: `{slot, event, wrapperPid, claudePid?, code?, ms?, launchId}` — claude 시작 · 끝 · 래퍼 끝 |
+| POST | `/internal/hook` | Claude Code 훅(`bin/hook.js`) 전용: `{event: "PreCompact", sessionId, trigger}` → `{ok}` — 그 세션의 슬롯을 `압축 중`으로 (관리하는 세션이 아니면 `ok: false` · 8.4) |
 | POST | `/internal/launch-missing` | 탭 띄우기(`bin/open-tabs.js` · `claude-all.bat`): `{}` → 대시보드 `빠진 세션 띄우기`와 같다 · `{launched, legacy}` (기존 탭 수 — 그것은 `기존 탭 교체`로) |
 | POST | `/internal/notices` | PC 트레이 · 로컬 모드: `{since?}` → `{seq, notices: [{seq, title, body, tag, url, t}], asking}` — since 없으면 번호만 · `asking` = 지금 답 대기 (답한 알림 창을 닫는다 · 15.1) |
 | POST | `/internal/focus` | PC 트레이: 세션 탭으로 `{slot}` → `{ok, result: "ok" \| "notfound" \| "notab" \| "error"}` (모르는 슬롯 404 · 14.7) |
@@ -1329,6 +1347,7 @@ config 예시:
   - `tabHost`: 탭의 첫 프로세스 (10절). `shell`(기본 · 보통 PowerShell 7 안에서 claude) · `wrapper`(래퍼가 첫 프로세스). 새로 띄우는 탭부터 적용된다
   - `tabShell`: 셸 탭의 PowerShell 7(`pwsh.exe`) 절대경로. `null`(기본)이면 설치 자리(`%ProgramFiles%\PowerShell\7`)에서 찾고, 없으면 래퍼 탭으로 띄운다
   - `liveInput`: 떠 있는 세션에 명령 넣기 (8.3). 기본 `true` · `false`면 전처럼 다시 띄워서 바꾼다
+  - `compactHook`: 압축 중 알기 (8.4). 기본 `true` · `false`면 관리 폴더에 넣어 둔 훅을 지운다
   - `preSwitchCompact`: 전환 전 압축 (8.2) · 재시작 · 끄기 전 압축의 기준도 (8.3). `{ "enabled": true, "minTokens": 200000, "timeoutSec": 600 }`가 기본값이다. 일부만 적으면 나머지는 기본값. `compactEnabled`가 꺼져 있으면 하지 않는다
   - `extraClaudeArgs`: claude를 띄울 때 끝에 붙이는 옵션. **개발 설정 전용**(샌드박스 세션을 `--permission-mode plan`으로). 운영은 비워 둔다
   - `claudePrefixArgs`: `claudePath` 바로 뒤에 넣는 인자 (4개까지). **시험 전용** (`claudePath` = node · 가짜 claude 스크립트). 운영은 비워 둔다

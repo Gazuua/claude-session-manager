@@ -13,6 +13,10 @@ class MonitorApi {
   report(r) {
     return this.wrappers.report(r);
   }
+  // Claude Code 훅의 알림 (bin/hook.js · SPEC 8.4)
+  onHook(b) {
+    return this.hooks.onHook(b);
+  }
 
   // 슬롯 (SPEC 6.5 · 8 · 11 · 12)
   launchMissing(reason) {

@@ -1,7 +1,7 @@
 'use strict';
 /* 기록(transcript) 따라가기 (SPEC 7.4 · 7.5): 슬롯 세션마다 기록 파일 끝을 따라 읽고 새 줄에 반응한다
  * - Fable 한도 → 모드(mode.js)에 알림 · Fable 응답 → 마지막 Fable 성공 시각
- * - 압축 · 탭에서 친 /model · /effort → 로그 · 시킨 압축이 5분 안에 안 보이면 경고
+ * - 압축 · 탭에서 친 /model · /effort → 로그 · 시킨 압축이 5분 안에 안 보이면 경고 · 훅이 알린 압축(SPEC 8.4)은 끝 줄에서 거둔다 (hooks.js)
  * - 압축 실패(/compact 오류 줄) → 기한을 기다리지 않고 거둔다 (전환 전 압축이면 그대로 전환) · 이유가 Fable 한도면 Fable 한도로도 알린다 (FINDINGS 10.35)
  * - 시킨 압축이 흔적 없이 끝난 것도 기한을 기다리지 않는다: 압축할 것 없음(방금 압축함 · 기록의 한 줄) · 탭에서 취소(Esc · 기록에 없음 → 세션 상태로) (FINDINGS 10.60)
  * - 데몬이 처음 뜰 때: 기록만 보고 지금 Fable 이 막혀 있는지 정한다 (initialMode · 관찰만)
@@ -22,7 +22,7 @@ const KEEP_TRANSCRIPT_STATE_MS = 14 * 24 * 3600 * 1000; // 끝난 세션의 읽�
 const COMPACT_CANCEL_MS = 10_000; // 시킨 압축: 작업 중이던 세션이 압축 흔적 없이 쉰 지 이만큼이면 탭에서 취소한 것 (끝난 압축은 쉴 즈음에 흔적이 적힌다 — 늦어도 0.25초 · FINDINGS 10.60)
 
 class Records {
-  /** m: 감시(monitor) — cfg · state · events · now · warnOnce · wake · mode(Fable 한도) · outage(API 오류) · login(인증 오류) */
+  /** m: 감시(monitor) — cfg · state · events · now · warnOnce · wake · mode(Fable 한도) · outage(API 오류) · login(인증 오류) · hooks(훅이 알린 압축의 끝) */
   constructor(m) {
     this.m = m;
     this.trackers = new Map(); // sessionId → TranscriptTracker
@@ -170,6 +170,7 @@ class Records {
     const m = this.m;
     const tz = m.cfg.fableReset.tz;
     this.countDay(slot, r);
+    if ((r.k === 'compact' || r.k === 'compactNone' || r.k === 'compactErr') && m.hooks) m.hooks.ended(slot.id, r); // 훅이 알린 압축의 끝 (SPEC 8.4 · 탭에서 친 것 · 자동 압축도)
     if (r.k === 'a' && r.model && (!m.state.lastOkAt || r.t > m.state.lastOkAt)) m.state.lastOkAt = r.t; // 어느 모델로든 응답을 받았다 — 계정 한도가 풀렸는지 (lib/limits.js)
     if (r.k === 'limit' && r.fable) {
       const until = blockedUntil(r, m.cfg.fableReset);

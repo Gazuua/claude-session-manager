@@ -7,6 +7,7 @@
  *   → 필터가 바꾸는 파일은 실제보다 「바뀜」으로 셀 수 있다 (바뀐 파일 수는 대략이면 된다) · log 는 --no-show-signature (서명 확인 프로그램)
  * - 셸을 거치지 않는다 (execFile) · 정한 시간이 넘으면 버린다 · 묻는 창을 띄우지 않는다 (GIT_TERMINAL_PROMPT=0)
  * 파일 이름은 받지 않는다 (줄 첫 글자로 세기만)
+ * 무시 여부 (gitIgnores · SPEC 8.4): 데몬이 훅을 넣는 설정 파일이 커밋에 섞이지 않는지 — check-ignore 로 묻기만 한다
  * 오늘 커밋 수 (SPEC 14.13): 그 폴더(작업 트리)의 HEAD reflog 에서 오늘 0시 뒤의 「commit」 줄 — 그 폴더에서 만든 커밋만 (amend 는 빼고)
  *   reflog 제목은 앞 20칸만 받는다 (커밋 메시지를 읽지 않게 · 종류 이름만 본다 · 18칸이면 「commit (initial): 」가 잘렸다) */
 const { execFile } = require('node:child_process');
@@ -106,4 +107,17 @@ async function gitTodayCommits(dir, since, { run = execFileP, gitPath = 'git', t
   }
 }
 
-module.exports = { parseStatus, parseFilterNames, gitStatus, gitTodayCommits, countCommits, ARGS };
+/** git 이 그 파일을 무시하는가 (커밋에 섞일 일이 없는가) → true = 무시한다 · 저장소가 아니다 · git 이 없다 / false = 무시하지 않는다 (추적 중인 파일도) · 그 밖의 실패는 던진다
+ *  check-ignore 의 끝 코드: 0 = 무시 · 1 = 아님 · 128 = 저장소가 아님 */
+async function gitIgnores(dir, rel, { run = execFileP, gitPath = 'git', timeoutMs = 8000, env = process.env } = {}) {
+  try {
+    await run(gitPath, ['-C', dir, ...BASE, 'check-ignore', '-q', rel], runOpts(timeoutMs, env));
+    return true;
+  } catch (e) {
+    if (e && e.code === 1) return false;
+    if (e && (e.code === 128 || e.code === 'ENOENT' || /not a git repository/i.test(String(e.stderr || e.message || '')))) return true;
+    throw e;
+  }
+}
+
+module.exports = { parseStatus, parseFilterNames, gitStatus, gitTodayCommits, gitIgnores, countCommits, ARGS };

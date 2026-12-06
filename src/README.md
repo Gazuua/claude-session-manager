@@ -51,7 +51,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `lib/limits.js` | 계정 한도 (세션 · 주간 · Fable): 한도 오류가 어느 한도인지 · 풀렸는지 (초기화 시각 · 그 뒤의 응답) · 지금 걸려 있는 한도들 (값만 받아 값만 돌려줌 · SPEC 7.5) |
 | `lib/paths.js` | 경로 비교 `normDir` (같은 폴더인지) · 슬롯 폴더 값의 모양 검사 `dirParts` · `normRel` (워크스페이스 기준 상대 경로 · 6단계까지 — 설정 · 슬롯 목록 · 대시보드가 같이 쓴다) |
 | `lib/webpush.js` | Web Push 보내기: 내용 암호화(RFC 8291) · VAPID 서명(RFC 8292) · 정해 둔 푸시 서버 주소만 |
-| `lib/git.js` | git 상태 읽기 (브랜치 · 앞뒤 커밋 · 바뀐 파일 수) · 오늘 만든 커밋 수 (reflog · 제목 앞 20칸만 — 18칸이면 첫 커밋이 빠졌다) — 인덱스 잠금을 안 잡고 저장소 설정의 프로그램(fsmonitor · clean · smudge 필터 · 서명 확인)을 안 띄움 · 파일 이름은 안 받음 |
+| `lib/git.js` | git 상태 읽기 (브랜치 · 앞뒤 커밋 · 바뀐 파일 수) · 오늘 만든 커밋 수 (reflog · 제목 앞 20칸만 — 18칸이면 첫 커밋이 빠졌다) — 인덱스 잠금을 안 잡고 저장소 설정의 프로그램(fsmonitor · clean · smudge 필터 · 서명 확인)을 안 띄움 · 파일 이름은 안 받음 · 그 파일을 git 이 무시하는지 (`gitIgnores` — 압축 훅을 넣어도 되는 폴더인지) |
 | `lib/pcstat.js` | 이 PC 의 CPU · 메모리 · 디스크 (node 값만 · 1초마다 표본) · 지난 1시간 (30초 칸) · 메모리가 높은 채로 이어진 시각 — 계기판 · 자원 화면 |
 | `lib/proctree.js` | 프로세스 표 셈: 뿌리 아래 프로세스 모으기 · 두 표 사이의 CPU · 이름으로 묶기 (값만) |
 | `lib/woff2.js` | WOFF2 → TrueType (Brotli · glyf/loca 되돌리기) — PC 트레이 알림 창이 화면 글꼴을 쓰게 (`bin/tray-font.js`) |
@@ -65,7 +65,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `claude/transcripts.js` | 기록(jsonl) 따라 읽기: 처음엔 끝에서 거꾸로 · 그다음엔 새 줄만 (대화 내용은 안 읽음) · 버전마다 형식 점검 수 (표지가 맞는 줄 없이 표지 없는 대화 줄이 2000줄 넘게 이어지면 못 읽은 응답 줄로 센다) · 오늘 한 일 처음 세기 |
 | `claude/models.js` | 모델 이름표 (`FAMILY_LABEL` · 화면 이름 · 계열) |
 | `claude/launchspec.js` | 실행 사양(모델 · effort · 자동 압축 · Ultracode) → claude 인자 (`--settings` 하나로 · effort 는 `--effort` 로만) · 로그 글자 |
-| `claude/local-settings.js` | 세션 폴더의 `.claude/settings.local.json` — 자동 압축 · 쉴 때 압축 (Claude Code 가 바로 다시 읽어 떠 있는 동안 바뀐다 · 데몬이 다루는 키만) |
+| `claude/local-settings.js` | 세션 폴더의 `.claude/settings.local.json` — 자동 압축 · 쉴 때 압축 (Claude Code 가 바로 다시 읽어 떠 있는 동안 바뀐다 · 데몬이 다루는 키만) · 압축 훅 하나를 넣고 빼기 (`ensureHook` — 남의 훅은 그대로) |
 | `claude/launchplan.js` | 래퍼가 무엇을 실행할지 (이어서 · 새 대화 · 첫 입력) |
 | `claude/probe.js` | Fable 이 풀렸는지 확인 (`claude -p` · `data/probe/`) |
 | `claude/releases.js` | 최신 버전 확인 · `claude update` |
@@ -117,6 +117,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/git.js` | 세션 폴더의 git 상태: 1분마다 슬롯을 하나씩 (기다리지 않음) · 오늘 만든 커밋 수 (reflog) · 화면 값 |
 | `engine/outage.js` | API 장애 묶기: 10분 안에 세션 둘 이상이 API 오류 · 응답 없음 → 「API 장애 같음」 하나 · 끝나면 「API 장애 끝」 · 세션 화면 맨 위 카드 |
 | `engine/stall.js` | 멈춘 세션: 작업 중인데 기록(부속 에이전트 기록까지)이 오래 안 늘어남 · 응답 없음 15분 · 도구 실행 60분 · 카드 표시 + 경고 한 번 |
+| `engine/hooks.js` | 압축 중 알기 (SPEC 8.4): 관리 폴더의 설정에 PreCompact 훅을 넣어 두고 (1분마다 맞춤 · git 이 무시하지 않는 폴더는 뺌) · `../bin/hook.js` 의 알림을 받아 그 슬롯을 「압축 중」으로 · 끝은 기록의 압축 줄 · 세션이 쉼 · 기한 |
 | `engine/resources.js` | 자원: 누가 볼 때만 프로세스 표를 읽고 (자원 화면은 화면이 고른 주기 1 · 2 · 5초 · 그 밖 5초) 세션 · 이름마다 묶어 준다 — 데몬이 만들어 API 에 넘긴다 (점검 루프와 따로) |
 | `engine/views.js` | 화면용 슬롯 상태 · 상태 이름 우선순위 · 백그라운드로 넘어갔는가(`bg`) · 명령을 넣을 수 있는가(`live`) · 지금 Ultracode(`ucNow`) · 쉴 때 압축 예정 · 오늘 한 일 (값만 받아 값만 돌려줌) |
 | `engine/state.js` | 데몬 상태 파일 `data/state.json` · 언제 쓰는가 (바뀌었을 때만 · 점검마다 바뀌는 값은 15초에 한 번) |

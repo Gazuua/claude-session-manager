@@ -31,7 +31,7 @@ const IDLE_TEXT = { on: '20만부터', '100k': '10만부터', off: '끔' }; // �
 const idleOf = (ac) => normAc(ac).idle;
 
 class SlotActions {
-  /** m: 감시(monitor) — cfg · slots(바꾸면 다시 넣는다) · state · events · now · save · kick · tick · snap · viewById · launch · restarter · mode(전체 모델) · nudger(빼기)
+  /** m: 감시(monitor) — cfg · slots(바꾸면 다시 넣는다) · state · events · now · save · kick · tick · snap · viewById · launch · restarter · mode(전체 모델) · nudger(빼기) · hooks(빼기 — 넣어 둔 압축 훅)
    *  (빼기의 세션 끄기 · 쉬는지 다시 보기는 slot-power.js 함수에 m 을 넘긴다) */
   constructor(m) {
     this.m = m;
@@ -175,6 +175,7 @@ class SlotActions {
     const shell = st.stopIntent && Number.isInteger(st.shellPid) && st.shellStart ? { shellPid: st.shellPid, shellStart: st.shellStart, wrapperPid: st.wrapperPid || null } : {};
     m.state.slots[id] = st.stopIntent ? { stopIntent: st.stopIntent, ...shell } : {};
     m.slots = saveSlots(m.cfg, m.slots.filter((s) => s.id !== id));
+    if (m.hooks) m.hooks.forget(slot); // 그 폴더에 넣어 둔 압축 훅 (SPEC 8.4)
     m.events.append({ kind: 'settings', action: '빼기', slot: id, text: [stopSession ? '세션도 종료' : '목록에서만', m.cfg.dryRun && stopSession ? 'dry-run' : null].filter(Boolean).join(' · ') });
     m.save();
     if (stopped) await m.nudger.poke(id).catch(() => {}); // 평소 프롬프트에 있는 셸 탭이면 바로 전한다 (아니면 아무것도 안 한다)

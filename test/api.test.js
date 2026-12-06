@@ -393,6 +393,17 @@ test('내부 API 빠진 세션 띄우기 (bin/open-tabs.js): 토큰이 맞을 �
   assert.deepEqual(mon.calls, [['missing', 'missing']]);
 });
 
+test('내부 API 훅의 알림 (bin/hook.js · SPEC 8.4): 토큰이 맞을 때만 · 감시에 그대로 넘긴다', async (t) => {
+  const mon = await withServer(t);
+  const got = [];
+  mon.onHook = (b) => (got.push(b), { ok: true });
+  assert.equal((await call('/internal/hook', { event: 'PreCompact', sessionId: 's-1' })).status, 403, '토큰 없음');
+  assert.equal((await call('/internal/hook', { event: 'PreCompact', sessionId: 's-1' }, { 'x-csm-token': 'x'.repeat(64), 'tailscale-user-login': 'me@github' })).status, 403, '밖에서 온 요청');
+  assert.deepEqual(got, []);
+  const r = await call('/internal/hook', { event: 'PreCompact', sessionId: 's-1', trigger: 'manual' }, { 'x-csm-token': 'x'.repeat(64) });
+  assert.deepEqual([r.status, r.body, got], [200, { ok: true }, [{ event: 'PreCompact', sessionId: 's-1', trigger: 'manual' }]]);
+});
+
 test('탭 다시 만들기: 예약은 confirm 없으면 428 · 취소는 바로', async (t) => {
   const mon = await withServer(t);
   const got = [];

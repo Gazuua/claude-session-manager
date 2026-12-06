@@ -60,6 +60,7 @@ flowchart LR
 - 기록은 처음에 끝에서부터 거꾸로 읽고, 그다음부터는 새로 붙은 줄만 따라 읽습니다.
 - Fable 한도는 기록의 오류 줄로 알아봅니다(문구, rate limit 종류, API 오류, 압축 실패). Claude Code가 자동 업데이트로 형식을 바꾸면 그 기능만 멈추고 알립니다.
 - 한도가 풀렸는지는 따로 마련한 폴더에서 `claude -p --no-session-persistence`로 확인합니다. 세션 폴더에서 돌리면 나중에 엉뚱한 대화가 이어질 수 있어서입니다.
+- 읽기만으로 알 수 없는 것이 하나 있습니다. 탭에서 친 `/compact`나 자동 압축은 끝날 때까지 기록에 남지 않습니다. 그래서 관리 폴더의 `.claude/settings.local.json`에 Claude Code 훅(PreCompact) 하나를 넣어 두고, 압축이 시작될 때 알림을 받아 `압축 중`으로 보여 줍니다. 끄려면 설정 `compactHook: false`.
 
 ### 탭은 보통 터미널 그대로
 
@@ -114,6 +115,7 @@ node src/daemon.js                          # 예시 설정은 dry-run: 할 일�
 | `fableReset` | Fable 주간 한도가 풀리는 요일과 시각 (계정마다 다릅니다) |
 | `access` | `tailscale`(기본) · `local`(이 PC 브라우저만 · 폰 알림 없음 · 아래 「회사 PC」) |
 | `gitStatus` | 세션 폴더의 git 상태 (브랜치 · 변경 · 올리지 않은 커밋 · 1분마다 · 읽기만) — `false`면 안 봄 |
+| `compactHook` | 압축 중 알기 (SPEC 8.4): 관리 폴더의 `.claude/settings.local.json`에 PreCompact 훅 하나를 넣어 탭에서 친 `/compact` · 자동 압축도 `압축 중`으로 보인다 (압축 뒤 탭에 훅 한 줄이 붙는다) — `false`면 넣어 둔 훅을 지움 |
 | `stall` | 멈춘 세션 기준(분): `replyMinutes` 응답 없음 15 · `toolMinutes` 도구 실행 60 · 0 = 끔 |
 | `usageFile` | 사용량 파일. 비우면 `~/.claude/csm-rate-limits.json` (아래 「사용량」) |
 | `push` | 폰 알림. `askDelaySec`는 답 대기가 이만큼 이어지면 알림, `subject`는 푸시 서버에 보이는 연락처(VAPID) |
@@ -211,6 +213,7 @@ node tools/ui-compare/run.js <옛 web 폴더>        # 화면 코드를 크게 �
 - 탭은 뜰 때의 방식(셸 탭 · 래퍼 탭 · SPEC 10)과 그때의 `bin/tab.ps1`을 그대로 쥐고 있습니다. 방식을 바꾸거나 `bin/tab.ps1`을 고쳤으면 탭을 다시 만듭니다 (대시보드 세션 → 전체 → `탭 다시 만들기` · 또는 재부팅). `bin/tab.js`만 고친 것은 셸 탭이면 다음에 claude를 띄울 때부터 쓰입니다.
 - 손으로 탭 띄우기: `node bin/open-tabs.js`. 안 떠 있는 슬롯만 슬롯 순서대로 띄웁니다(데몬이 떠 있으면 데몬이, 꺼져 있으면 직접). 떠 있는 세션은 그대로 두고 아무것도 끄지 않습니다. `--dry-run`은 보여 주기만 합니다 (SPEC 17).
 - 화면 파일(`web/`)만 바꿨으면 다시 띄우지 않아도 됩니다. 떠 있는 화면(앱 · 브라우저 탭)은 다시 보일 때 화면 파일이 바뀐 것을 알고 새로 받습니다(열린 창 · 메뉴가 없을 때). 단 내보내는 파일 목록(`src/server/http.js` `STATIC`)을 바꿨으면 다시 띄웁니다 (새 화면 모듈은 `web/index.html`의 `modulepreload`에도 한 줄).
+- 데몬을 더 쓰지 않을 때는 설정 `compactHook: false`로 한 번 띄워 관리 폴더에 넣어 둔 훅을 지웁니다. 남아 있으면 압축할 때마다 탭에 훅 실패 한 줄이 보입니다(압축은 됩니다).
 - 로그: `<dataDir>/daemon.log` (기본 `data/` · 작업 등록도 설정의 `dataDir`를 따릅니다) · 이벤트: `<dataDir>/events.jsonl` (화면의 「로그」).
 
 ## 문서

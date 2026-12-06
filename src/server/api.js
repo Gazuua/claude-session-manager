@@ -355,6 +355,8 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
         setTimeout(() => quit('트레이'), 100);
         return undefined;
       }
+      // Claude Code 훅 (bin/hook.js · SPEC 8.4): 그 세션이 압축을 시작했다 — {event, sessionId, trigger}
+      if (url.pathname === '/internal/hook') return json(res, 200, monitor.onHook ? monitor.onHook(b) : { ok: false });
       if (url.pathname === '/internal/launch-missing') {
         const r = await monitor.launchMissing('missing');
         return json(res, 200, { ...r, legacy: (monitor.snap && monitor.snap.legacy) || 0 });

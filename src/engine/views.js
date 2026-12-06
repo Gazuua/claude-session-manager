@@ -130,7 +130,7 @@ function slotView({ slot, ent = null, tabEnt = ent, bg = null, live = null, entL
     shell: shell.shell, // 백그라운드 셸이 무엇을 돌리는지
     shells: shell.shells,
     ask, // 사용자 답 대기 이유 (이름표만)
-    compacting: running && !!(st.compactWatch || (st.preCompact && st.preCompact.phase === 'running')), // 시킨 압축이 도는 중 (지금 압축 · 전환 전 압축)
+    compacting: running && !!(st.compactWatch || (st.preCompact && st.preCompact.phase === 'running') || (st.compactNow && ent.status === 'busy')), // 압축이 도는 중 — 시킨 것 (지금 압축 · 전환 전 압축) · 훅이 알린 것 (탭에서 친 것 · 자동 압축 · 작업 중일 때만 — 할 것이 없어 바로 끝난 압축은 안 보인다 · SPEC 8.4)
     compacted: !!(cur && cur.compactAt && (!cur.lastAt || cur.compactAt > cur.lastAt)), // 마지막 응답 뒤에 이미 압축했다 (또 압축할 것이 없다 · SPEC 8.2)
     rc: ent && ent.rc ? `https://claude.ai/code/${ent.rc}` : null, // Remote Control 로 그 세션 열기
     since: ent ? ent.statusUpdatedAt || ent.updatedAt || ent.startedAt || null : null,

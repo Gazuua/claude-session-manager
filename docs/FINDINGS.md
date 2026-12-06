@@ -997,3 +997,22 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
 - `/effort ultracode` 의 결과 줄은 `Ultracode on (this session only): …` · `Ultracode off. Effort stays …` (user 줄 · 10.69) — 전에는 읽지 않아 탭에서 켜고 끈 것이 화면에 없었다 (모델 줄의 `Ultracode` 는 띄울 때 넘긴 것만)
 - 화면 시험의 구멍 하나: 세그먼트(고르기 단추 묶음)마다 고른 것이 하나인지 보는 시험이 단추 안의 `<span>` 에서 끊겨 첫 단추만 봤다 (기본값이 첫 단추일 때만 통과) → 마지막 단추까지 본다
 - 다른 쪽에서 올린 「넣은 명령의 결과 확인」(SPEC v0.74 · `engine/live-ack.js` — 실제 탭에서는 돌려 보지 못했다고 적혀 있었다)과 합친 뒤 실제 탭으로 확인 (개발 데몬 · Sonnet): 대시보드에서 effort 변경(쉴 때) → 3.4초 뒤 `적용 · Sonnet · high` (결과 줄을 본 뒤) · 모델 Sonnet → Opus → 9초 뒤 `적용 · Opus · high` (`/model` · 확인 Enter · `/effort` · 결과 줄 둘) — `적용 확인 안 됨`은 없었다. 넣은 Ultracode 도 넣은 값으로 남겨 탭에서 켜고 끈 것과 가른다 (`liveTyped.ultra`)
+
+### 10.72 데몬이 시키지 않은 압축은 끝날 때까지 흔적이 없다 → Claude Code 훅 (2026-12-06 · Claude Code 2.1.337 · 사용자 신고 「직접 친 compact 가 작업 중으로 뜬다」 · SPEC 8.4)
+- 본 것 (운영 세션 하나 · 사용자가 폰에서 `/compact` · 문맥 90만 · 124초): 압축하는 동안
+  - 세션 목록(`~/.claude/sessions/<pid>.json`)은 `status: busy` 뿐이다 — 압축을 가리키는 칸이 없다 (`waitingFor` · `detail` 없음 · 파일도 그동안 다시 쓰이지 않는다)
+  - 기록에는 시작할 때 `queue-operation`(enqueue · dequeue) 둘과 머리 줄들만 붙는다 (명령 이름 없음 · 탭에서 바로 친 지난 압축들에는 그것도 없다). `/compact` 명령 줄(시각은 시작한 때) · `compact_boundary` · 요약은 **끝날 때 한꺼번에** 적힌다
+  - 입력 기록(`~/.claude/history.jsonl`)에는 폰(Remote Control)에서 넣은 것이 안 남는다 (그날 마지막 줄이 3시간 전) → 쓸 수 없다
+  - → 기록 · 세션 목록만으로는 「작업 중인데 새 줄이 없다」는 것밖에 모른다 (긴 `!` 명령과 구분이 안 된다) — 추정으로 `압축 중`을 띄우지 않기로 했다
+- Claude Code 훅 (실행 파일의 설명 · 스키마 + 샌드박스 세션에서 실제로):
+  - 사건 `PreCompact` · `PostCompact` (matcher `manual` · `auto`). PreCompact 입력 = `session_id` · `transcript_path` · `cwd` · `hook_event_name` · `trigger` · `custom_instructions` (+ `scratchpad_dir` · `prompt_id`). PostCompact 에는 `compact_summary`(대화 요약)가 더 온다 → 쓰지 않는다
+  - PreCompact 의 끝 코드: 0 = **찍은 글이 압축 지시문에 붙는다** (`{"suppressOutput":true}` 를 찍었더니 그 글자가 그대로 붙었다) · 2 = **압축을 막는다** · 그 밖 = stderr 만 보이고 압축은 한다 → 훅 프로그램은 아무것도 찍지 않고 늘 0
+  - **떠 있는 세션에도 바로 먹는다**: 세션이 뜬 뒤에 `<폴더>/.claude/settings.local.json` 에 훅을 넣고 `/compact` → 불렸다 (묻는 창 없음). 세션이 `busy` 가 된 지 10 ~ 40ms 뒤 (실행 형식 10ms · 셸 형식 40ms)
+  - 실행 형식: `{"type":"command","command":"<node.exe>","args":[…]}` 는 셸 없이 바로 띄운다 (경로의 빈칸 그대로 · 2.1.335 · 2.1.336 · 2.1.337 실행 파일에 있다). `args` 가 없으면 셸로 (bash · Git Bash 가 없는 Windows 는 PowerShell). `async: true` 도 된다
+  - 화면: 압축 결과 아래에 `PreCompact [command hook] completed successfully` 한 줄이 붙는다 (훅마다 · `async` 여도 · 찍은 글이 있으면 `…successfully: <글>`) — 없애는 설정을 못 찾았다
+  - 압축할 것이 없을 때(「Not enough messages to compact.」)도 PreCompact 는 불린다 (그 뒤 30ms 안에 쉰다 · 화면에 훅 줄은 안 붙는다) · 방금 압축한 세션도 요약만으로 또 압축될 때가 있다
+  - 훅 종류에는 `http` 도 있다 (주소로 입력을 그대로 보낸다) — 토큰을 설정 파일에 적어야 해서 쓰지 않았다
+- 고침: 관리 폴더의 설정에 PreCompact 훅 하나 → `bin/hook.js` → `POST /internal/hook` → 그 슬롯 `압축 중` (SPEC 8.4 · `engine/hooks.js` · `claude/local-settings.js` ensureHook)
+  - 연습 데몬 + 실제 세션: `/compact` → 세션이 `busy` 로 읽힌 그 점검에 `compacting` · 끝나면(7초) 거둠 · 로그 `압축 · 47k → 11k` · 할 것 없는 압축은 0.15초 만에 거둠 (그 뒤 「작업 중일 때만 보인다」로 고쳐 아예 안 보인다)
+  - 이 PC 의 관리 폴더 8개는 모두 그 설정 파일을 git 이 무시한다 (Claude Code 가 전역 무시 목록 `~/.config/git/ignore` 에 `**/.claude/settings.local.json` 을 넣어 둔다 · 하나는 저장소가 아님)
+  - 못 본 것: 자동 압축(`trigger: auto`)에서 실제로 불리는 모습 (스키마에는 있다) · Esc 취소 (콘솔에 넣은 Esc 로는 압축이 안 멈췄다 — 끝 규칙은 시험으로만)

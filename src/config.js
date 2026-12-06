@@ -57,6 +57,9 @@ const DEFAULTS = {
   // 떠 있는 세션에 명령 넣기 (SPEC 8.3 · 사용자 요청 2026-12-03): 압축 · 모델 · effort · Ultracode · 자동 압축을 다시 띄우지 않고 그 탭에 친다 (캐시가 식지 않게)
   //   재시작 · 끄기 전에는 문맥이 크면 먼저 압축한다 (preSwitchCompact 의 켜짐 · minTokens) — 끄면 전처럼 다시 띄워서 바꾼다
   liveInput: true,
+  // 압축 중 알기 (SPEC 8.4 · 사용자 요청 2026-12-06): 관리 폴더의 설정(.claude/settings.local.json)에 PreCompact 훅 하나를 넣어 둔다 — 탭에서 친 /compact · 자동 압축도 「압축 중」으로
+  //   끄면 넣어 둔 훅을 지운다 (그 압축들은 전처럼 「작업 중」)
+  compactHook: true,
   // 폰 알림 (SPEC 14.8 · 사용자 승인 2026-11-28): askDelaySec = 답 대기가 이만큼 이어지면 알린다 (PC 에서 바로 답하는 것까지 울리지 않게)
   //   subject = VAPID 의 연락처 (푸시 서버가 보는 값 · mailto: 또는 https:) — 메일을 적고 싶지 않으면 그대로
   push: { askDelaySec: 30, subject: 'mailto:push@localhost' },
@@ -225,6 +228,7 @@ function validate(c) {
   need(typeof c.allowLocalUi === 'boolean', 'allowLocalUi: true/false');
   need(typeof c.compactEnabled === 'boolean', 'compactEnabled: true/false');
   need(typeof c.liveInput === 'boolean', 'liveInput: true/false');
+  need(typeof c.compactHook === 'boolean', 'compactHook: true/false');
   const pc = c.preSwitchCompact;
   need(isObj(pc) && typeof pc.enabled === 'boolean' && intIn(pc.minTokens, 0, 2_000_000) && intIn(pc.timeoutSec, 60, 3600), 'preSwitchCompact: enabled true/false · minTokens 0 ~ 2000000 · timeoutSec 60 ~ 3600');
   const pu = c.push;
