@@ -20,7 +20,7 @@ html,
 body {
   margin: 0;
 }
-/* 그 줄로 굴릴 때 붙는 화면 머리 밑으로 들어가지 않게 (PC) — --uiz-doc 은 배율 (이 프로젝트는 없음 → 1) */
+/* 그 줄로 굴릴 때 붙는 화면 머리 밑으로 들어가지 않게 (PC) — --uiz-doc 은 배율 (web/js/zoom.js · 폰 1) */
 html:not(.is-phone) {
   scroll-padding-top: calc(var(--ph-h) * var(--uiz-doc, 1) + 8px);
 }
@@ -127,7 +127,7 @@ textarea {
 .sd-st .sync-st.bad::before {
   background: var(--red);
 }
-/* 화면 높이 ÷ 배율 (이 프로젝트는 배율 없음 → --uiz 1) · --stick-top = 붙는 화면 머리 바로 아래 */
+/* 화면 높이 ÷ 배율 (--uiz = web/js/zoom.js · 폰 1) · --stick-top = 붙는 화면 머리 바로 아래 */
 .pc {
   background: var(--bg);
   min-height: calc(100vh / var(--uiz, 1));
@@ -260,6 +260,34 @@ textarea {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.uiz {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+}
+.uiz button {
+  height: var(--h-xs);
+  min-width: var(--h-xs);
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-s);
+  color: var(--ink3);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+.uiz button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.uiz #uizV {
+  min-width: 44px;
+  color: var(--ink2);
+}
+/* 이 화면만 다른 배율 = 강조색 숫자 (누르면 기본으로 · 디자인 6.2.2) — 이 프로젝트는 100% 가 아닐 때 (값이 하나 · zoom.js) */
+.uiz #uizV.uiz-own {
+  color: var(--pen);
+  font-weight: 600;
 }
 .main {
   min-width: 0;
@@ -1442,6 +1470,12 @@ html .edm .choice {
   }
   html .pc .app .side .sd-st .sync-st::before {
     margin-right: 0;
+  }
+  html .pc .app .side .uiz {
+    margin-left: 0;
+  }
+  html .pc .app .side .uiz button[data-uiz] {
+    display: none;
   }
   html .pc .app .side hr {
     margin: 8px 10px;

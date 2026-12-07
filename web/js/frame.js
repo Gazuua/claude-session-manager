@@ -13,6 +13,7 @@ import { resScreen } from './screens/res.js';
 import { logScreen } from './screens/log.js';
 import { settingsScreen } from './screens/settings.js';
 import { layerHtml } from './dialogs.js';
+import { setZoomFrame } from './zoom.js';
 
 let frame = null; // 'phone' | 'pc' | null (다시 만들기)
 let lastHtml = '';
@@ -43,7 +44,9 @@ function tabsHtml(phone) {
 /* 틀 (hyper_hq 디자인 v3 · 2026-12-07 · DESIGN 2.6)
  * - PC: 위 줄 없음 — 사이드바(머리 이름 · 메뉴 · 바닥에 종합 등과 「연결 · n초 전」)는 화면에 붙어 있고, 화면 머리(.ph)는 본문 맨 위에 붙는다
  *        굴리면 머리 아래 선 (.pc.ph-stuck · 문서 맨 위 감지점이 화면 밖이면)
+ * - PC 사이드바 바닥 둘째 줄: 배율 [− 100% +] (zoom.js · 원본은 상태와 한 줄이지만 「연결 · n초 전」까지 들어가지 않는다)
  * - 폰: 위 띠 [화면 이름] ··· [날짜 · 종합 등] [주 추가] · 본문 · 아래 탭 */
+const ZOOM_BOX = '<span class="uiz" id="uiz"><button type="button" data-uiz="-1" title="축소 · Ctrl −" aria-label="축소">−</button><button type="button" id="uizV"></button><button type="button" data-uiz="1" title="확대 · Ctrl +" aria-label="확대">+</button></span>';
 let stuckIo = null;
 function buildFrame(phone) {
   const app = document.getElementById('app');
@@ -51,7 +54,7 @@ function buildFrame(phone) {
   stuckIo = null;
   app.innerHTML = phone
     ? `<div class="phone"><div class="ph-top"><span class="ph-title" id="top-title"></span><span class="ph-date num" id="top-date"></span><span class="sync-st" id="sync"></span><span class="ph-more-slot" id="top-slot"></span></div><div class="ph-body" id="scr"></div><nav class="ph-tabs" id="tabs">${tabsHtml(true)}</nav><div id="layer"></div></div>`
-    : `<i class="stuck-probe" id="stuck-probe" aria-hidden="true"></i><div class="pc" id="pc"><div class="app"><aside class="side"><div class="sd-head"><span class="sd-brand"><b>세션 매니저</b></span></div><nav id="tabs">${tabsHtml(false)}</nav><div class="sd-foot"><div class="sd-st"><span class="sync-st" id="sync"></span><span class="sync-sub" id="sync-sub"></span></div></div></aside><section class="main"><main class="content" id="scr"></main></section></div><div id="layer"></div></div>`;
+    : `<i class="stuck-probe" id="stuck-probe" aria-hidden="true"></i><div class="pc" id="pc"><div class="app"><aside class="side"><div class="sd-head"><span class="sd-brand"><b>세션 매니저</b></span></div><nav id="tabs">${tabsHtml(false)}</nav><div class="sd-foot"><div class="sd-st"><span class="sync-st" id="sync"></span><span class="sync-sub" id="sync-sub"></span></div>${ZOOM_BOX}</div></aside><section class="main"><main class="content" id="scr"></main></section></div><div id="layer"></div></div>`;
   frame = phone ? 'phone' : 'pc';
   lastHtml = '';
   if (!phone && typeof IntersectionObserver !== 'undefined') {
@@ -59,6 +62,7 @@ function buildFrame(phone) {
     stuckIo = new IntersectionObserver(([e]) => pc.classList.toggle('ph-stuck', !!e && !e.isIntersecting));
     stuckIo.observe(document.getElementById('stuck-probe'));
   }
+  setZoomFrame(!phone);
   renderLayer();
 }
 

@@ -1279,6 +1279,13 @@ label.set-row {
     margin: 0;
   }
 }
+/* 더 좁으면 게이지를 두 줄로 (PC 배율을 올린 좁은 창 · 2026-12-07 — 한 칸에 「2시간 13분 남음 ┃ 지난 시간」이 들어가야 한다 · 넷이 한 줄이면 이름 · 값이 옆 칸과 겹쳤다) */
+@container pd (max-width: 760px) {
+  .pd-g {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 26px;
+  }
+}
 /* 세션 표: 세션마다 한 줄 · 열 너비 고정 (값이 바뀌어도 흔들리지 않게 · hyper_hq 5장) — 좁아지면 오늘 → git 순으로 숨긴다 (상세에는 늘 있다 · 칸 폭 기준 · hyper_hq 6.2.2) */
 .ses-card {
   container: ses / inline-size;

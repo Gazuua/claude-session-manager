@@ -42,8 +42,8 @@ const CHECK = `(() => {
     if (cs.textOverflow === 'ellipsis' && cs.overflowX !== 'visible' && !el.querySelector('.mm-open')) {
       const range = document.createRange();
       range.selectNodeContents(el);
-      const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-      if (el.scrollWidth > el.clientWidth + 1 || range.getBoundingClientRect().width > room + 1) out.clipped.push((String(el.className) || el.tagName) + ': ' + el.textContent.trim().slice(0, 24));
+      const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); // 배율 전 px — 글자 폭(보이는 px)은 배율로 나눠 맞춘다 (PC 배율 · web/js/zoom.js)
+      if (el.scrollWidth > el.clientWidth + 1 || range.getBoundingClientRect().width / (el.currentCSSZoom || 1) > room + 1) out.clipped.push((String(el.className) || el.tagName) + ': ' + el.textContent.trim().slice(0, 24));
     }
   }
   out.offscreen = [...new Set(out.offscreen)].slice(0, 10);

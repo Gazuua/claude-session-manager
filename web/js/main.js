@@ -17,6 +17,7 @@
  *   reorder.js 순서 끌기 (hyper_hq 편집 모드 · 놓을 자리 계산 · 자동 스크롤)
  *   pull.js    당겨서 새로 읽기 (폰 · 앱)
  *   hold.js    줄을 길게 눌러 고르기 · 끌어 더 고르기 (폰)
+ *   zoom.js    PC 화면 배율 (사이드바 바닥 · Ctrl + 휠 · 키 — 다른 모듈을 모른다)
  *   nav.js     화면 이동 (탭 · 설정 항목 · 주소 · 자원 화면의 선 올리기)
  *   events.js  누름 · 키           main.js     시작 */
 import { POLL_TICK, RES_TICK } from './state.js';
@@ -26,11 +27,13 @@ import { bindEvents } from './events.js';
 import { initPush, noteAppVersion } from './push.js';
 import { bindPull } from './pull.js';
 import { bindHold } from './hold.js';
+import { bindZoom } from './zoom.js';
 
 bindEvents();
 bindFrame();
 bindPull();
 bindHold();
+bindZoom();
 render();
 poll().then(noteAppVersion);
 pollRes(true); // 자원 화면으로 바로 열었을 때

@@ -81,12 +81,14 @@ export function startDrag(e, row, onDrop) {
   ui.focusGrip = null;
   ui.dragging = true; // 끄는 동안은 새로 읽어도 본문을 다시 그리지 않는다 (frame.js)
 
+  // 잰 값은 보이는 px (getBoundingClientRect · clientY) · style 에 넣는 값은 배율 전 px — PC 배율(zoom.js)이면 나눈다
+  const k = list.currentCSSZoom || 1;
   const paint = () => {
     rows.forEach((r, i) => {
-      r.style.transform = `translateY(${i === d.from ? d.top - s.tops[i] : shiftOf(s, d.from, d.to, i)}px)`;
+      r.style.transform = `translateY(${(i === d.from ? d.top - s.tops[i] : shiftOf(s, d.from, d.to, i)) / k}px)`;
     });
-    over.style.top = `${slotTop(s, d.from, d.to)}px`;
-    over.style.height = `${s.heights[d.from]}px`;
+    over.style.top = `${slotTop(s, d.from, d.to) / k}px`;
+    over.style.height = `${s.heights[d.from] / k}px`;
   };
   const follow = () => {
     d.top = clampTop(s, d.from, d.y - list.getBoundingClientRect().top - d.grab);
