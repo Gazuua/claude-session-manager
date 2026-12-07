@@ -324,6 +324,13 @@ public class MainActivity extends Activity {
             return BuildConfig.VERSION_NAME;
         }
 
+        /** 폰 설정의 글자 크기 (1.0 = 기본 · 2026-12-07 · hyper_hq 85574493 과 같은 길): WebView 확대는 위에서 100 으로 끄고,
+         *  화면이 이 배율을 글자 토큰에 곱한다 (web/theme.js → --fs-k) — 칸 폭 · 줄바꿈 기준이 커진 글자를 알고 그린다 */
+        @JavascriptInterface
+        public float fontScale() {
+            return getResources().getConfiguration().fontScale;
+        }
+
         /** 버전 번호 (versionCode = 1,000,000 + M×1000 + m) — 새 버전인지는 이것으로 견준다 */
         @JavascriptInterface
         public int code() {

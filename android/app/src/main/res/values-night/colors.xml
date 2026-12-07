@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 다크 (web/tokens.css 의 다크 값) -->
 <resources>
-    <color name="bg">#232220</color>
+    <color name="bg">#1a1917</color>
     <color name="pen">#e2895c</color>
     <bool name="light_bars">false</bool>
 </resources>

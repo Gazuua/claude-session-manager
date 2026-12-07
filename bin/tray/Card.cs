@@ -28,13 +28,13 @@ namespace CSMTray {
     public static Palette Of(bool dark) {
       Palette p = new Palette();
       if (dark) {
-        p.Float = H("#34322f"); p.Rule = H("#3b3a36"); p.Ink = H("#ecebe6"); p.Ink2 = H("#c4c2ba"); p.Ink4 = H("#77756e");
-        p.Pen = H("#e2895c"); p.PenSoft = H("#3e2c22"); p.Red = H("#f07466"); p.RedSoft = H("#3f2422"); p.Neutral = H("#3a3935");
-        p.Hover = H("#3a3935"); p.Bg = H("#232220"); p.Shadow = Color.FromArgb(0, 0, 0); p.Sh1 = 0.45f; p.Sh2 = 0.30f;
+        p.Float = H("#302e2b"); p.Rule = H("#34322e"); p.Ink = H("#edece7"); p.Ink2 = H("#c6c4bc"); p.Ink4 = H("#827f77");
+        p.Pen = H("#e2895c"); p.PenSoft = H("#3c2a20"); p.Red = H("#ff94a0"); p.RedSoft = H("#3e2328"); p.Neutral = H("#36342f");
+        p.Hover = H("#36342f"); p.Bg = H("#1a1917"); p.Shadow = Color.FromArgb(0, 0, 0); p.Sh1 = 0.45f; p.Sh2 = 0.30f;
       } else {
-        p.Float = H("#ffffff"); p.Rule = H("#e7e4dc"); p.Ink = H("#1f1e1c"); p.Ink2 = H("#55534d"); p.Ink4 = H("#918e86");
-        p.Pen = H("#a9532e"); p.PenSoft = H("#f7ebe4"); p.Red = H("#c4302b"); p.RedSoft = H("#fbe9e7"); p.Neutral = H("#ebe9e3");
-        p.Hover = H("#ebe9e3"); p.Bg = H("#faf9f6"); p.Shadow = Color.FromArgb(31, 30, 28); p.Sh1 = 0.12f; p.Sh2 = 0.06f;
+        p.Float = H("#ffffff"); p.Rule = H("#e8e5de"); p.Ink = H("#1c1b19"); p.Ink2 = H("#4f4d47"); p.Ink4 = H("#8b887f");
+        p.Pen = H("#a9532e"); p.PenSoft = H("#f8ede6"); p.Red = H("#a01c36"); p.RedSoft = H("#fbe8eb"); p.Neutral = H("#efede8");
+        p.Hover = H("#efede8"); p.Bg = H("#f3f1ec"); p.Shadow = Color.FromArgb(31, 30, 28); p.Sh1 = 0.12f; p.Sh2 = 0.06f;
       }
       return p;
     }

@@ -44,4 +44,21 @@
     if (mq.addEventListener) mq.addEventListener('change', on);
   }
   window.csmTheme = { pref: pref, set: set, apply: apply };
+
+  /* 폰 글자 크기 (2026-12-07 · hyper_hq 85574493 과 같은 길 · DESIGN 2.3): 앱(v1.2.6~)이 폰 설정의 글자 배율을 알려 주면 글자 토큰에 곱한다 (tokens.css --fs-k)
+   * 앱은 WebView 확대를 끄고(textZoom 100) 있어서 이렇게 해야 폰 설정을 따른다 · 칸 폭 · 줄바꿈 기준도 커진 글자로 그린다
+   * 첫 그림 전에 건다 · 앱이 다시 보일 때 다시 묻는다 (설정을 바꾸고 돌아옴) · 옛 앱 · 브라우저는 1 */
+  function fontScale() {
+    try {
+      if (!window.csmApp || !window.csmApp.fontScale) return;
+      var k = Number(window.csmApp.fontScale());
+      if (k >= 0.5 && k <= 3) document.documentElement.style.setProperty('--fs-k', String(Math.round(k * 100) / 100));
+    } catch (e) {
+      // 앱이 아니면 없다
+    }
+  }
+  fontScale();
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) fontScale();
+  });
 })();
