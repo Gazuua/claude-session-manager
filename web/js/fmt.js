@@ -73,7 +73,10 @@ export const pct1 = (n) => (n === null || n === undefined || !Number.isFinite(n)
 /** 백그라운드 셸이 얼마나 돌았나 (SPEC 18) */
 export const runFor = (since) => (!since ? '' : data.status.now - since < 60_000 ? '방금 시작' : `<span class="num">${ago(data.status.now - since)}</span>째`);
 
-export const pageHead = (icon, name, sub) => `<div class="ph"><h1>${I(icon)}${esc(name)}</h1>${sub !== undefined ? `<span class="sub num">${esc(sub)}</span>` : ''}</div>`;
+/** 화면 머리 (hyper_hq v3 PageHead · DESIGN 2.6): [앞(‹ 세션)] [아이콘 제목] [흐린 수] ··· [주 추가] — 한 줄 · PC 는 본문 맨 위에 붙는다
+ *  o = { sub, before, add } (add = 채운 단추 하나 · 화면에 하나) */
+export const pageHead = (icon, name, o = {}) =>
+  `<div class="ph">${o.before || ''}<h1>${I(icon)}${esc(name)}</h1>${o.sub !== undefined ? `<span class="sub num">${esc(o.sub)}</span>` : ''}${o.add || ''}</div>`;
 export const cardHead = (icon, title, meta, act) =>
   `<div class="ch">${I(icon)}<h3>${esc(title)}</h3>${meta !== undefined && meta !== '' ? `<span class="meta">${meta}</span>` : ''}${act ? `<span class="act">${act}</span>` : ''}</div>`;
 

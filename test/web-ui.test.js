@@ -89,11 +89,11 @@ test('토스트는 모든 막(창 · 시트 · 팝업 · 편집 창) 위 (2026-1
   assert.ok(layers.length >= 4, `막의 z-index ${layers}`);
   assert.ok(toast.at(-1) > Math.max(...layers), `토스트 ${toast.at(-1)} ≤ 막 ${Math.max(...layers)}`);
   // base.css 는 hyper_hq 원본을 그대로 옮긴 것 (머리 주석 · DESIGN 1) — 이 프로젝트만의 값은 app.css 가 덮는다 (같은 무게 · 뒤에 읽힌다)
-  assert.deepEqual(zOf(css('base.css'), '.toast'), [60], 'base.css 의 토스트는 원본 값 그대로');
+  assert.deepEqual(zOf(css('base.css'), '.toast'), [68], 'base.css 의 토스트는 원본 값 그대로 (v3 · 작은 팝업 위 · 확인 창 아래)');
   assert.deepEqual(zOf(css('app.css'), '.toast'), [toast.at(-1)]);
   assert.match(css('app.css'), /\n\.sheet:focus \{\s*outline: none;/, '시트의 포커스 테두리는 app.css 에서');
-  assert.ok(!/\.sheet:focus/.test(css('base.css')), 'base.css 에 원본에 없는 규칙');
-  assert.ok(!/2026-12|리뷰/.test(css('base.css')), 'base.css 를 이 프로젝트에서 고쳤다 — app.css 에 덮어쓰기로');
+  // v3 원본에는 .sheet:focus 가 있다 · 원본 주석에도 날짜가 있어 날짜로는 못 가린다 — 이 프로젝트의 리뷰 메모가 base.css 에 들어가지 않았는지만 (2026-12-07)
+  assert.ok(!/리뷰/.test(css('base.css')), 'base.css 를 이 프로젝트에서 고쳤다 — app.css 에 덮어쓰기로');
 });
 
 test('끊기면 본문을 흐리게 (frame.js #scr.stale · 2차 리뷰 — 클래스만 붙고 화면에 안 보였다): 오래된 값과 같은 정도 · 단추는 그대로', () => {
@@ -312,7 +312,7 @@ test('폰 세션 줄은 한 줄 (DESIGN 7): 등 · 이름 · 상태 / 문맥 막
   const s = read('screens/sessions.js');
   const row = /function sessionRow\(v\) \{[\s\S]*?\n\}/.exec(s)[0];
   assert.match(row, /slotLamp\(v\)[\s\S]*srow-t[\s\S]*stateWord\(v\)[\s\S]*ctxMeter\(v, rowTags\(v\)\)/);
-  assert.match(s, /function rowTags\(v\) \{\s*const tags = `\$\{bgTag\(v\)\}\$\{fixedTag\(v\)\}\$\{ucOn\(v\) \? '<span class="tg">Ultracode<\/span>' : ''\}`;/);
+  assert.match(s, /function rowTags\(v\) \{\s*const tags = `\$\{bgTag\(v\)\}\$\{fixedTag\(v\)\}\$\{ucOn\(v\) \? '<span class="tag">Ultracode<\/span>' : ''\}`;/);
   assert.ok(!/powerSwitch|tagsOf|gitLine|todayParts|rowMenu|I\('more'\)/.test(row), '줄에 무엇을 더했다 — 상세(screens/detail.js)에 넣는다');
   const d = read('screens/detail.js');
   for (const k of ['powerSwitch(v)', 'tagsOf(v)', 'gitLine(v)', 'todayParts(v)', 'menuBody(v, true)']) assert.ok(d.includes(k), `상세에 ${k}`);
@@ -326,8 +326,8 @@ test('폰 세션 줄: 태그가 이름을 자르지 않는다 (2026-12-02 리뷰
   for (const r of rows) {
     // 이름 단: 등 · 이름 · 상태뿐 — 태그는 둘째 단(문맥 막대 줄)의 끝
     assert.match(r, /^<button[^>]*><span class="lamp[^"]*"><\/span><span class="srow-t">[^<]*<\/span><span class="srow-st">/, r.slice(0, 200));
-    const tags = r.match(/<span class="tg">/g) || [];
-    if (tags.length) assert.match(r, /<span class="srow-c">[\s\S]*<span class="srow-g">(<span class="tg">[^<]+<\/span>)+<\/span><\/span><\/button>$/);
+    const tags = r.match(/<span class="tag">/g) || [];
+    if (tags.length) assert.match(r, /<span class="srow-c">[\s\S]*<span class="srow-g">(<span class="tag">[^<]+<\/span>)+<\/span><\/span><\/button>$/);
   }
   // 꾸민 데이터에 「끝만 다른 20자 이름 + 태그 둘 + 긴 상태」 줄이 있다 — tools/shot.js 의 clipped 가 폭 360 에서 이름이 잘리는지 본다
   const long = fx.status().slots.filter((v) => v.title.length === 20 && v.model !== 'auto' && v.launched && v.launched.ultracode);
@@ -396,7 +396,7 @@ test('모든 세션의 모델은 하나다 (SPEC 7.2 · 사용자 요청 2026-11
 test('자동 · 고정이 보인다 (사용자 지적 2026-11-30 「뭐가 자동이고 뭐가 수동인지 구분이 안 간다」): 모델을 따로 정한 세션은 태그 「고정」 — 폰 줄의 둘째 단 끝 · PC 표의 모델 칸 · 상세의 모델 줄 (자동은 상세에만 글자로)', () => {
   const slot = read('screens/slot.js');
   assert.match(slot, /export const fixedModel = \(v\) => v\.model !== 'auto';/);
-  assert.match(slot, /export const fixedTag = \(v\) => \(fixedModel\(v\) \? '<span class="tg">고정<\/span>' : ''\);/, '자동은 줄에 표시가 없다 (평소 것은 조용히)');
+  assert.match(slot, /export const fixedTag = \(v\) => \(fixedModel\(v\) \? '<span class="tag">고정<\/span>' : ''\);/, '자동은 줄에 표시가 없다 (평소 것은 조용히)');
   assert.match(read('screens/sessions.js'), /const text = `\$\{pend \|\| modelLine\(v\)\}\$\{fixedTag\(v\)\}`;/, 'PC 표의 모델 칸');
   assert.match(read('screens/detail.js'), /\['모델', `[^\n]*\$\{fixedTag\(v\) \|\| '<span class="muted">자동<\/span>'\}`\]/, '상세의 모델 줄: 고정 · 자동 둘 다 보인다');
   // 탭에서 직접 바꾼 세션의 태그는 「수동」이 아니다 — 「고정」(따로 정한 모델)과 헷갈린다
@@ -485,7 +485,7 @@ test('폴더 화면 (2026-12-02 리뷰): 추가하러 들어온 화면 — 추�
     assert.ok(add > 0 && managed > add, '추가 카드 → 관리 중 카드');
     assert.match(h, /data-act="add" data-dir="new-proj"/);
     assert.ok(!/data-act="remove"/.test(h), '빼기는 세션의 ⋯ (같은 일을 하는 단추를 두 곳에 두지 않는다)');
-    assert.match(h, /<span class="tg">보호<\/span>/, '보호 슬롯 표시는 그대로');
+    assert.match(h, /<span class="tag">보호<\/span>/, '보호 슬롯 표시는 그대로');
   }
   // 빼기는 세션 상세 · ⋯ 에 (보호 슬롯 말고)
   assert.match(read('screens/menus.js'), /const danger = v\.protected \? \[\] : \[\['x', '빼기', 'remove', true\]\];/);
@@ -500,12 +500,13 @@ test('탭은 넷 (SPEC 14.2 · 2026-11-29): 세션 · 자원 · 로그 · 설정
   assert.deepEqual([...st.match(/export const TABS = \[([\s\S]*?)\n\];/)[1].matchAll(/\['([a-z]+)', '[a-z]+', '([^']+)'\]/g)].map((m) => m[1] + ' ' + m[2]), ['sessions 세션', 'res 자원', 'log 로그', 'settings 설정']);
   assert.match(st, /export const SUB = \{ folders: 'sessions' \};/, '폴더 화면은 세션 탭 밑');
   // 들어가는 길 · 나오는 길 (둘 다 이름이 있는 단추)
-  assert.match(read('screens/sessions.js'), /data-tab="folders" aria-label="추가"/);
+  // 세션 화면의 주 추가 (hyper_hq v3 · 2026-12-07): PC 화면 머리 끝 · 폰 위 띠 끝 — 한 함수 (sessions.js topAdd · frame.js 가 위 띠에)
   assert.match(read('screens/sessions.js'), /data-tab="folders">\$\{I\('plus'\)\}추가</);
+  assert.match(read('screens/sessions.js'), /pageHead\('list', '세션', \{ add: topAdd\(false\) \}\)/);
   assert.equal((read('screens/folders.js').match(/data-tab="sessions">\$\{I\('right', 'flip'\)\}세션</g) || []).length, 1);
   // 탭 바 · 위 띠의 제목은 그 탭(세션)으로
   const fr = read('frame.js');
-  assert.match(fr, /navTab\(ui\.tab\) === k \? 'on' : ''/);
+  assert.match(fr, /const on = navTab\(ui\.tab\) === k;/);
   assert.match(fr, /TABS\.find\(\(x\) => x\[0\] === navTab\(ui\.tab\)\)/);
   // 눌러 들어간 화면은 주소 기록에 남는다 (폰의 뒤로 키로 나온다)
   assert.match(read('nav.js'), /if \(SUB\[t\] === from\) \{\s+history\.pushState/);

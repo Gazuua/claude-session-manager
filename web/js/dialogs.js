@@ -175,7 +175,7 @@ function groupDialog(L, dis) {
   const slots = data.status ? data.status.slots : [];
   const rows = slots
     .map((v) => {
-      const other = v.group && v.group !== L.old ? `<span class="tg">${esc(v.group)}</span>` : '';
+      const other = v.group && v.group !== L.old ? `<span class="tag">${esc(v.group)}</span>` : '';
       const on = L.form.members.includes(v.id);
       return `<div class="fr grp-m"><span>${esc(v.title)}${other}</span>${sw(on, `data-act="pick" data-name="member" data-v="${esc(v.id)}" aria-label="${esc(v.title)}"`)}</div>`;
     })

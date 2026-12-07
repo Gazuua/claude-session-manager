@@ -57,16 +57,16 @@ export function powerSwitch(v) {
 /** 모델을 따로 정해 둔 세션 (「자동」이 아니다 — 계기판의 모델 고르기 · 자동 전환을 따르지 않는다 · SPEC 6.1) */
 export const fixedModel = (v) => v.model !== 'auto';
 /** 그 표시: 속성 태그 「고정」 — 세션 줄(폰은 이름 옆 · PC 는 모델 칸) · 상세의 모델 줄. 「자동」은 줄에 표시가 없다 (평소 것은 조용히 · DESIGN 7) */
-export const fixedTag = (v) => (fixedModel(v) ? '<span class="tg">고정</span>' : '');
+export const fixedTag = (v) => (fixedModel(v) ? '<span class="tag">고정</span>' : '');
 
 /** 백그라운드로 넘어간 대화 (Claude Code 의 /bg · ← · SPEC 10.5): 세션 줄 · 상세의 태그 — 다시 띄우면 탭으로 돌아온다 */
-export const bgTag = (v) => (v.bg ? '<span class="tg">백그라운드</span>' : '');
+export const bgTag = (v) => (v.bg ? '<span class="tag">백그라운드</span>' : '');
 
 /** 속성 태그 (상세의 머리): 보호 · 기존 탭 · 백그라운드 · 탭에서 바꿈 (띄운 뒤 탭에서 /model · /effort 를 쳤거나 손으로 띄웠다 — 「고정」과 헷갈리지 않게 「수동」에서 바꿈 · 2026-11-30) */
 export function tagsOf(v) {
   return [v.protected && '보호', v.legacy && '기존 탭', v.bg && '백그라운드', v.manual && '탭에서 바꿈']
     .filter(Boolean)
-    .map((t) => `<span class="tg">${t}</span>`)
+    .map((t) => `<span class="tag">${t}</span>`)
     .join('');
 }
 

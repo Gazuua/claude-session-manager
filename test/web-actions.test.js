@@ -370,7 +370,7 @@ test('uiux#10 폰 상세 시트: 「열기」는 상태 줄 아래 주 단추 ·
   assert.equal(s.split('data-act="rc"').length - 1, 1, '메뉴에 같은 줄이 또 있다');
   assert.ok(!D.detailSheetBody(slot('ask2')).includes('data-act="rc"'), 'Remote Control 이 없으면 숨김');
   assert.match(M.menuBody(v, false), /data-act="rc"/, 'PC ⋯ 메뉴에는 그대로');
-  assert.match(D.detailCard(v), /<button type="button" class="btn sm" data-act="rc"/, 'PC 상세는 주 단추 그대로');
+  assert.match(D.detailCard(v), /<button type="button" class="btn sm ghost" data-act="rc"/, 'PC 상세는 보조 단추 (hyper_hq v3 — 화면의 채운 단추는 화면 머리의 주 추가 하나 · 2026-12-07)');
 });
 
 /* ───── perf#4: 닫힌 메뉴는 그리지 않는다 ───── */

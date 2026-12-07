@@ -4,10 +4,10 @@
  * - 겹치는 것(창 · 시트 · 팝업)은 한 번에 하나 (ui.layer) · 내용은 dialogs.js · 입력이 없는 것(시트 · 셸 목록)은 새 값으로 다시 그린다
  * - 끊기면 본문은 마지막으로 읽은 값 — 흐리게 (#scr.stale) · 위 띠에 언제 값인지
  * - 토스트: 동작 · 이름 한 줄 */
-import { ui, data, net, TABS, POLL_MS, isPhone, navTab, slotOf } from './state.js';
+import { ui, data, net, TABS, POLL_MS, isPhone, navTab, slotOf, can } from './state.js';
 import { alertsOf, masterOf } from './watch.js';
 import { I, day, ago } from './fmt.js';
-import { sessionsScreen } from './screens/sessions.js';
+import { sessionsScreen, topAdd } from './screens/sessions.js';
 import { foldersScreen } from './screens/folders.js';
 import { resScreen } from './screens/res.js';
 import { logScreen } from './screens/log.js';
@@ -33,20 +33,32 @@ export function toast(text) {
 }
 
 function tabsHtml(phone) {
-  return TABS.map(([k, ic, n]) =>
-    phone
-      ? `<button type="button" data-tab="${k}" class="${navTab(ui.tab) === k ? 'on' : ''}">${I(ic)}${n}</button>`
-      : `<a href="#${k}" data-tab="${k}" class="${navTab(ui.tab) === k ? 'on' : ''}">${I(ic)}<span>${n}</span></a>`,
-  ).join('');
+  return TABS.map(([k, ic, n]) => {
+    const on = navTab(ui.tab) === k;
+    const cur = on ? ' aria-current="page"' : '';
+    return phone ? `<button type="button" data-tab="${k}" class="${on ? 'on' : ''}"${cur}>${I(ic)}${n}</button>` : `<a href="#${k}" data-tab="${k}" class="${on ? 'on' : ''}"${cur}>${I(ic)}<span>${n}</span></a>`;
+  }).join('');
 }
 
+/* 틀 (hyper_hq 디자인 v3 · 2026-12-07 · DESIGN 2.6)
+ * - PC: 위 줄 없음 — 사이드바(머리 이름 · 메뉴 · 바닥에 종합 등과 「연결 · n초 전」)는 화면에 붙어 있고, 화면 머리(.ph)는 본문 맨 위에 붙는다
+ *        굴리면 머리 아래 선 (.pc.ph-stuck · 문서 맨 위 감지점이 화면 밖이면)
+ * - 폰: 위 띠 [화면 이름] ··· [날짜 · 종합 등] [주 추가] · 본문 · 아래 탭 */
+let stuckIo = null;
 function buildFrame(phone) {
   const app = document.getElementById('app');
+  if (stuckIo) stuckIo.disconnect();
+  stuckIo = null;
   app.innerHTML = phone
-    ? `<div class="phone"><div class="ph-top"><span class="num" id="top-date"></span><span class="ph-title" id="top-title"></span><span class="sync-st" id="sync"></span></div><div class="ph-body" id="scr"></div><nav class="ph-tabs" id="tabs">${tabsHtml(true)}</nav><div id="layer"></div></div>`
-    : `<div class="pc"><div class="proto"><span class="sync-st" id="sync"></span><span class="sync-sub" id="sync-sub"></span></div><div class="app"><aside class="side"><div class="brand">세션 매니저</div><nav id="tabs">${tabsHtml(false)}</nav></aside><div class="main"><main class="content" id="scr"></main></div></div><div id="layer"></div></div>`;
+    ? `<div class="phone"><div class="ph-top"><span class="ph-title" id="top-title"></span><span class="ph-date num" id="top-date"></span><span class="sync-st" id="sync"></span><span class="ph-more-slot" id="top-slot"></span></div><div class="ph-body" id="scr"></div><nav class="ph-tabs" id="tabs">${tabsHtml(true)}</nav><div id="layer"></div></div>`
+    : `<i class="stuck-probe" id="stuck-probe" aria-hidden="true"></i><div class="pc" id="pc"><div class="app"><aside class="side"><div class="sd-head"><span class="sd-brand"><b>세션 매니저</b></span></div><nav id="tabs">${tabsHtml(false)}</nav><div class="sd-foot"><div class="sd-st"><span class="sync-st" id="sync"></span><span class="sync-sub" id="sync-sub"></span></div></div></aside><section class="main"><main class="content" id="scr"></main></section></div><div id="layer"></div></div>`;
   frame = phone ? 'phone' : 'pc';
   lastHtml = '';
+  if (!phone && typeof IntersectionObserver !== 'undefined') {
+    const pc = document.getElementById('pc');
+    stuckIo = new IntersectionObserver(([e]) => pc.classList.toggle('ph-stuck', !!e && !e.isIntersecting));
+    stuckIo.observe(document.getElementById('stuck-probe'));
+  }
   renderLayer();
 }
 
@@ -74,7 +86,9 @@ export function updateTop() {
   const el = document.getElementById('sync');
   if (el) {
     el.className = `sync-st ${cls}`;
-    el.textContent = txt;
+    // 글자는 span 안 — 폰 위 띠가 모자라면 점만 남긴다 (fitTop · 이름표는 aria-label)
+    if (el.textContent !== txt) el.innerHTML = `<span>${txt}</span>`;
+    el.setAttribute('aria-label', txt);
     // 볼 일이 있으면 누를 수 있다 → 세션 화면 (이상 목록이 거기 있다) · 키로도 (role=button · Enter · Space — events.js · 2차 리뷰)
     if (cls === 'warn' || (cls === 'bad' && !off)) {
       el.dataset.tab = 'sessions';
@@ -94,7 +108,25 @@ export function updateTop() {
   const d = document.getElementById('top-date');
   if (d) d.textContent = day(data.status ? data.status.now : Date.now());
   const t = document.getElementById('top-title');
-  if (t) t.textContent = TABS.find((x) => x[0] === navTab(ui.tab))[2]; // 폴더 화면은 세션 탭 밑이다
+  if (t) t.textContent = TABS.find((x) => x[0] === navTab(ui.tab))[2]; // 폴더 화면은 세션 탭 밑이다 (화면 안 머리가 「‹ 세션 · 폴더」)
+  // 폰 · 탭 없는 화면의 주 추가는 위 띠 끝 작은 채운 단추 (hyper_hq v3 6.4 「폰」) — 세션 화면의 「추가」(폴더 화면으로)
+  const slot = document.getElementById('top-slot');
+  if (slot) {
+    const add = topAdd();
+    if (slot.innerHTML !== add) slot.innerHTML = add;
+  }
+  fitTop();
+}
+
+/** 폰 위 띠가 모자라면 (hyper_hq 1484cfa6 useTopFit · 사용자 폰 폭 384 · 글자 115%): 날짜를 먼저 뺀다 → 그래도 모자라면 종합 등은 점만 · 화면 이름은 지킨다 */
+function fitTop() {
+  const top = document.querySelector('.phone .ph-top');
+  if (!top) return;
+  const over = () => top.scrollWidth > top.clientWidth + 1;
+  top.removeAttribute('data-fit');
+  if (!over()) return;
+  top.setAttribute('data-fit', 'date');
+  if (over()) top.setAttribute('data-fit', 'dot');
 }
 
 /* ───── 다시 그려도 그 자리 ───── */
@@ -164,13 +196,21 @@ export function render(force = false) {
   document.documentElement.classList.toggle('is-phone', phone);
   if (frame !== (phone ? 'phone' : 'pc')) buildFrame(phone);
   const tabs = document.getElementById('tabs');
-  if (tabs) tabs.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === navTab(ui.tab)));
+  if (tabs)
+    tabs.querySelectorAll('[data-tab]').forEach((b) => {
+      const on = b.dataset.tab === navTab(ui.tab);
+      b.classList.toggle('on', on);
+      if (on) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    });
   updateTop();
   refreshLayer();
   if (!force && frozen()) return;
   const html = data.status ? screen(phone) : '';
   if (html !== lastHtml) {
     const scr = document.getElementById('scr');
+    // 읽는 폭 (원본 v3 「내용 폭」 · 로그 · 폴더): 화면 머리도 카드와 같은 폭
+    if (!phone) scr.classList.toggle('content-read', ui.tab === 'log' || ui.tab === 'folders');
     const k = focusKey(document.activeElement, scr);
     scr.innerHTML = html;
     lastHtml = html;
@@ -178,6 +218,31 @@ export function render(force = false) {
     const g = ui.focusGrip && [...document.querySelectorAll('[data-grip]')].find((x) => x.dataset.grip === ui.focusGrip);
     if (g) g.focus();
     else refocus(scr, k);
+  }
+  if (phone) fitNames(document.getElementById('scr')); // 다시 그리지 않아도 (폭 · 글자 배율이 바뀜) — 원래 이름으로 되돌리고 다시 잰다
+}
+
+/** 세션 이름이 칸을 넘치면 가운데를 줄인다 — 끝 세 글자는 남김 (`sample_app_s…-w2` · 2026-12-07)
+ *  끝만 다른 세션(*-wt1 · *-wt2)을 가르려고 (DESIGN 7 「잘리지 않게」 — 사용자 폰 384 · 글자 115% 에서 20자 이름 + 긴 상태가 끝 두 글자를 먹었다)
+ *  폰 세션 줄 (PC 표의 이름 칸은 20자가 들어가는 폭) · 전체 이름은 상세에 · 같은 task 안에서 되돌리고 줄여 깜빡이지 않는다 */
+const TAIL = 3;
+function fitNames(root) {
+  if (!root) return;
+  for (const el of root.querySelectorAll('.srow-t')) {
+    const full = el.dataset.full || el.textContent;
+    el.textContent = full;
+    const fits = () => el.scrollWidth <= el.clientWidth;
+    if (full.length <= TAIL + 2 || fits()) continue;
+    el.dataset.full = full;
+    let lo = 1;
+    let hi = full.length - TAIL - 1;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      el.textContent = `${full.slice(0, mid)}…${full.slice(-TAIL)}`;
+      if (fits()) lo = mid;
+      else hi = mid - 1;
+    }
+    el.textContent = `${full.slice(0, lo)}…${full.slice(-TAIL)}`;
   }
 }
 

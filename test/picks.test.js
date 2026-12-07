@@ -203,7 +203,9 @@ test('폰: 머리에 「선택」이 없다 — 줄을 길게 누르면 그 줄�
     const [x, y] = S.data.status.slots;
     let html = SC.sessionsScreen(true);
     assert.ok(!/data-act="pick-mode"/.test(html), '폰 머리에는 「선택」이 없다');
-    assert.match(html, /data-tab="folders"/);
+    // 추가는 카드 머리가 아니라 위 띠 끝 (hyper_hq v3 주 추가 · 2026-12-07)
+    assert.ok(!/data-tab="folders"/.test(html));
+    assert.match(SC.topAdd(true), /data-tab="folders"/);
     // 누르고 있는다 → 0.45초 뒤 고르기 (그 전에는 아니다)
     fire('pointerdown', { target: onRow(x.id) });
     wait(200);
@@ -213,7 +215,7 @@ test('폰: 머리에 「선택」이 없다 — 줄을 길게 누르면 그 줄�
     html = SC.sessionsScreen(true);
     assert.match(html, /data-act="pick-mode">취소<\/button>/, '고르는 중의 머리 = 취소');
     assert.match(html, /data-id="\*"[^>]*>(<i[^>]*><\/i>)?선택 1</, '+ 선택 1');
-    assert.ok(!/data-tab="folders"/.test(html), '고르는 중에는 추가를 숨긴다');
+    assert.equal(SC.topAdd(true), '', '고르는 중에는 추가를 숨긴다');
     assert.equal((html.match(/<span class="pk on">/g) || []).length, 1);
     // 손을 뗀다: 바로 뒤의 누름은 삼킨다 (방금 고른 줄이 도로 풀리지 않게)
     fire('pointerup');

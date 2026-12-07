@@ -6,7 +6,7 @@
  * 묶음 (SPEC 12.7): 걸러 보기(전체 · 묶음 이름들) — 고른 묶음의 세션만 보이고 「전체」 메뉴도 그 묶음만 (단추 이름 = 묶음 이름)
  * 여러 개 고르기 (SPEC 12.8 · 사용자 요청 2026-12-04): 머리의 「선택」 → 줄을 눌러 고른다 (줄 앞에 고름 칸) → 「전체」 메뉴가 「선택 n」이 되어 고른 세션만 다룬다 → 「취소」 */
 import { ui, data, ST, slotOf, can, groupNames, scopeName, viewSlots } from '../state.js';
-import { I, esc, tokens, cardHead, pressed } from '../fmt.js';
+import { I, esc, tokens, cardHead, pageHead, pressed } from '../fmt.js';
 import { evRow } from './log.js';
 import { phoneDash, pcDash, alertsCard } from './dash.js';
 import { detailCard } from './detail.js';
@@ -54,25 +54,29 @@ const pickBox = (v) => {
   return `<span class="pk${on ? ' on' : ''}">${on ? I('check') : ''}</span>`;
 };
 
-/** 세션 넣기 = 폴더 화면으로 (폴더를 골라 넣는다 · SPEC 12) */
-const addButton = (phone) => (can() ? (phone ? `<button type="button" class="ic" data-tab="folders" aria-label="추가">${I('plus')}</button>` : `<button type="button" class="btn sm ghost" data-tab="folders">${I('plus')}추가</button>`) : '');
+/** 세션 넣기 = 폴더 화면으로 (SPEC 12) — 화면의 주 추가 (hyper_hq v3 「주 추가 = 화면 머리 끝 한 자리」 · 화면에 하나뿐인 채운 단추)
+ *  PC 는 화면 머리 끝 · 폰은 위 띠 끝 (frame.js 가 그 자리에 그린다) · 고르는 중 · 보기만 하는 기기면 없음 */
+export function topAdd(phone = true) {
+  if (ui.tab !== 'sessions' || ui.picking || !can() || !data.status) return '';
+  return `<button type="button" class="btn ${phone ? 'sm ph-top-add' : 'ph-add'}" data-tab="folders">${I('plus')}추가</button>`;
+}
 
 /* ───── 폰: 세션 줄 ───── */
 
-/** 줄 머리: 묶음 걸러 보기 (묶음이 없으면 「세션 n」) · 예약해 둔 탭 작업 · 추가 (고르는 중에는 「취소」) · 전체 */
+/** 줄 머리: 묶음 걸러 보기 (묶음이 없으면 「세션 n」) · 예약해 둔 탭 작업 · 고르는 중에는 「취소」 · 전체 */
 function phoneHead() {
   const seg = groupSeg();
   const left = seg ? `<div class="grp-row">${seg}</div>` : `<span class="shead-n">세션 <span class="num muted">${viewSlots().length}</span></span>`;
   const res = reservations()
     .map((r) => `<span class="shead-m st-pend">${r}</span>`)
     .join('');
-  return `<div class="shead">${left}${res}<span class="shead-r">${ui.picking ? pickButton() : addButton(true)}${bulkButton(true)}</span></div>`;
+  return `<div class="shead">${left}${res}<span class="shead-r">${ui.picking ? pickButton() : ''}${bulkButton(true)}</span></div>`;
 }
 
 /** 줄의 속성 태그 「고정」 · 「Ultracode」: 둘째 줄 끝 (상태 칸 밑까지 쓴다)
  *  이름 옆에 두면 폭 360 에서 이름이 6~8자로 잘려 끝만 다른 세션(`*-wt1` · `*-wt2`)을 못 가른다 (2026-12-02 리뷰 · DESIGN 7 「이름 20자에서 잘리지 않게」) */
 function rowTags(v) {
-  const tags = `${bgTag(v)}${fixedTag(v)}${ucOn(v) ? '<span class="tg">Ultracode</span>' : ''}`;
+  const tags = `${bgTag(v)}${fixedTag(v)}${ucOn(v) ? '<span class="tag">Ultracode</span>' : ''}`;
   return tags ? `<span class="srow-g">${tags}</span>` : '';
 }
 
@@ -89,7 +93,7 @@ function sessionRow(v) {
 function modelCell(v, up) {
   const pend = pendingModel(v);
   const text = `${pend || modelLine(v)}${fixedTag(v)}`;
-  if (!can()) return `<span class="cellt${pend ? ' st-pend' : ''}">${text}</span>`;
+  if (!can()) return `<span class="cellt${pend ? ' pend' : ''}">${text}</span>`;
   return pcMenu(`m:${v.id}`, modelMenuBody(v), (open) => `<button type="button" class="cellb${pend ? ' pend' : ''}${open ? ' open' : ''}" data-act="menu" data-id="m:${esc(v.id)}" aria-label="${esc(v.title)} 모델" aria-haspopup="menu" aria-expanded="${open}">${text}</button>`, true, up);
 }
 
@@ -114,7 +118,7 @@ function sessionsTable() {
     })
     .join('');
   const head = `<th class="c-n">세션</th><th class="c-st">상태</th><th class="c-md">모델</th><th class="c-cx">문맥</th><th class="c-git">git</th><th class="c-td">오늘</th>${actions ? '<th class="c-op">전원</th>' : ''}`;
-  const act = `${groupSeg()}${pickButton()}${picking ? '' : addButton(false)}${bulkButton(false)}`;
+  const act = `${groupSeg()}${pickButton()}${bulkButton(false)}`;
   return `<section class="card ses-card">${cardHead('list', '세션', countsMeta(), act)}<table class="tbl con-t"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></section>`;
 }
 
@@ -128,5 +132,5 @@ export function sessionsScreen(phone) {
   const list = viewSlots();
   if (phone) return `${phoneDash()}${alertsCard(false)}<section class="card scard">${phoneHead()}${list.length ? list.map(sessionRow).join('') : '<div class="empty">없음</div>'}</section>`;
   const sel = ui.sel ? slotOf(ui.sel) : null;
-  return `<div class="con"><div class="con-2"><div class="con-main">${pcDash()}${alertsCard(true)}${sessionsTable()}</div><aside class="con-side">${sel ? detailCard(sel) : logCard()}</aside></div></div>`;
+  return `${pageHead('list', '세션', { add: topAdd(false) })}<div class="con"><div class="con-2"><div class="con-main">${pcDash()}${alertsCard(true)}${sessionsTable()}</div><aside class="con-side">${sel ? detailCard(sel) : logCard()}</aside></div></div>`;
 }

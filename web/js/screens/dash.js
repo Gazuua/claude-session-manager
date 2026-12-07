@@ -158,7 +158,7 @@ function alertParts(a, pc) {
       return ['로그인', [what, when, '<span class="num">claude auth login</span>'], '', ''];
     }
     case 'ask': {
-      const btn = a.rc && v ? `<button type="button" class="btn sm" data-act="rc" data-id="${esc(v.id)}">${I('right')}열기</button>` : '';
+      const btn = a.rc && v ? `<button type="button" class="btn ghost sm" data-act="rc" data-id="${esc(v.id)}">${I('right')}열기</button>` : '';
       return ['답 대기', [title, t(a.since), pc ? esc(a.reason) : ''], btn, open]; // 이유(선택 창 등)는 폰에서는 상세에
     }
     // 이 PC (SPEC 14.15) — 누르면 자원 화면

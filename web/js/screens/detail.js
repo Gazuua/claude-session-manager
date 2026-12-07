@@ -64,13 +64,13 @@ function idleSelect(v) {
 /** Ultracode 스위치 (SPEC 6.7): 누르면 「쉴 때 · 지금」 팝업 (다른 칸과 같다) */
 const ucSwitch = (v) => sw(!!v.ultracode, `data-act="set" data-id="${esc(v.id)}" data-field="uc" data-v="${v.ultracode ? 'off' : 'on'}" aria-label="${esc(v.title)} Ultracode"`);
 
-/** 동작 단추 (⋯ 메뉴와 같은 것 · 같은 이름): 열기는 주 단추 · 위험한 것은 빨강 */
+/** 동작 단추 (⋯ 메뉴와 같은 것 · 같은 이름): 열기가 맨 앞 · 위험한 것은 빨강 — 모두 보조 단추 (hyper_hq v3: 화면의 채운 단추는 화면 머리의 주 추가 하나) */
 function actionButtons(v) {
   const rows = slotMenuGroups(v).flatMap(([, list]) => list);
   return rows
     .filter((r) => r[2] === 'rc')
     .concat(rows.filter((r) => r[2] !== 'rc'))
-    .map(([ic, n, act, del]) => `<button type="button" class="btn sm${act === 'rc' ? '' : ' ghost'}${del ? ' danger' : ''}" data-act="${act}" data-id="${esc(v.id)}">${I(ic)}${n}</button>`)
+    .map(([ic, n, act, del]) => `<button type="button" class="btn sm ghost${del ? ' danger' : ''}" data-act="${act}" data-id="${esc(v.id)}">${I(ic)}${n}</button>`)
     .join('');
 }
 

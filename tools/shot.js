@@ -2,6 +2,7 @@
 /* 화면 점검 도구 (개발용 · 제품 코드 아님): Edge headless 로 기기 크기 · 테마별 캡처와 간단한 검사
  * - 사용: node tools/shot.js <출력 폴더> <기준 주소> [이름=경로@폭x높이[@배율][@dark] ...]
  *   예: node tools/shot.js out http://127.0.0.1:8767 phone=#sessions@390x844@2 pc=#sessions@1440x900@1.2@dark
+ *   폰 글자 크기: …@fs=1.15 (글자 토큰 × 배율 — 안드로이드 앱이 폰 설정을 알려 줄 때와 같은 길 · web/theme.js --fs-k · 사용자 폰 384 × 115%)
  *   누르기: …@click=<CSS 선택자> (여러 번 · 차례대로 · 0.4초 간격) · 기다리기: …@sleep=<ms> · 그 요소까지 내리기: …@scroll=<CSS 선택자> — 예: p-sheet=#sessions@390x844@2@click=[data-act=sheet]
  * - 검사: 가로 넘침(문서 폭 > 화면 폭) · 화면 밖으로 나간 요소 · 12px 보다 작은 글자 · 잘린 글자(… 로 줄인 칸 — clipped) · 콘솔 오류 */
 const fs = require('node:fs');
@@ -19,7 +20,7 @@ function parseShot(spec) {
   let wait = 1500;
   const clicks = [];
   for (const f of flags) {
-    if (f.startsWith('click=') || f.startsWith('sleep=') || f.startsWith('scroll=')) clicks.push(f);
+    if (f.startsWith('click=') || f.startsWith('sleep=') || f.startsWith('scroll=') || f.startsWith('fs=')) clicks.push(f);
     else if (f === 'dark') dark = true;
     else if (f.startsWith('wait')) wait = Number(f.slice(4));
     else scale = Number(f);
@@ -69,6 +70,12 @@ async function main() {
       for (const step of s.clicks) {
         if (step.startsWith('sleep=')) {
           await sleep(Number(step.slice(6)));
+          continue;
+        }
+        if (step.startsWith('fs=')) {
+          const k = Number(step.slice(3));
+          await page.send('Runtime.evaluate', { expression: `document.documentElement.style.setProperty('--fs-k', '${k}'); window.dispatchEvent(new Event('resize'));` });
+          await sleep(2500); // 다음 새로 읽기에 위 띠 맞춤(fitTop)도 다시 잰다
           continue;
         }
         if (step.startsWith('scroll=')) {

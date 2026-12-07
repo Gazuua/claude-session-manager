@@ -97,7 +97,7 @@ function pushPage(s) {
   // 조용한 시간 (SPEC 14.8): 스위치 · 켜져 있으면 시각(몇 시 ~ 몇 시)과 그동안 보낼 것 (답 대기만 · 모두 끔)
   const q = p.quiet;
   if (q) {
-    const rows = [[`<span class="row-k">조용한 시간${q.enabled && q.now ? '<span class="tg">지금</span>' : ''}</span>`, toggle('push-quiet', q.enabled), can()]];
+    const rows = [[`<span class="row-k">조용한 시간${q.enabled && q.now ? '<span class="tag">지금</span>' : ''}</span>`, toggle('push-quiet', q.enabled), can()]];
     if (q.enabled) {
       const hours = (name, cur) => `<select class="sel qt-sel" data-quiet="${name}" aria-label="조용한 시간 ${name === 'from' ? '시작' : '끝'}"${can() ? '' : ' disabled'}>${Array.from({ length: 24 }, (_, h) => `<option value="${h}"${h === cur ? ' selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('')}</select>`;
       rows.push(['시간', `<span class="set-v qt">${hours('from', q.from)}<span class="muted">~</span>${hours('to', q.to)}</span>`]);
@@ -241,7 +241,7 @@ export function settingsScreen(phone) {
   if (phone) {
     if (!cur) return `<div class="ph-list">${list.map((p) => navRow(p, false)).join('')}</div>`;
     const body = cur.groups.map(([h, rows]) => `${h ? `<div class="sub-g">${h}</div>` : ''}<div class="ph-list">${rows.map(rowHtml('row')).join('')}</div>`).join('');
-    return `<div class="sub-h"><button type="button" class="btn ghost sm" data-act="set-back">${I('right', 'flip')}설정</button><h2>${cur.name}</h2></div>${body}`;
+    return `<div class="sub-top"><button type="button" class="btn ghost sm" data-act="set-back">${I('right', 'flip')}설정</button><h2>${cur.name}</h2></div>${body}`;
   }
   // PC: 왼쪽 목록 + 오른쪽 내용 — 고른 것이 없으면 첫 항목
   const sel = cur || list[0];
