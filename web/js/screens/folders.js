@@ -31,18 +31,20 @@ export function foldersScreen(phone) {
   const managed = list
     .map((s, i) => {
       const op = ordering ? `<button type="button" class="nv-hd" data-grip="${esc(s.id)}" aria-label="${esc(s.title)} 옮기기">${I('grip')}</button>` : '';
-      return `<div class="row2${ordering ? ' nv-row' : ''}"><div class="row2-a"><div class="row2-t"><span class="ord num">${i + 1}</span>${esc(s.title)}${s.protected ? '<span class="tag">보호</span>' : ''}</div><div class="row2-s">${esc(shownDir(s.dir))}</div></div><div></div><div class="row2-ops">${op}</div></div>`;
+      return `<div class="row2${ordering ? ' nv-row' : ''}"><div class="row2-a"><div class="row2-t"><span class="ord num">${i + 1}</span><span class="nm">${esc(s.title)}</span>${s.protected ? '<span class="tag">보호</span>' : ''}</div><div class="row2-s">${esc(shownDir(s.dir))}</div></div><div></div><div class="row2-ops">${op}</div></div>`;
     })
     .join('');
   const kids = f.children || f.candidates || [];
+  // 들어가는 › 가 없는 줄도 그 자리를 비워 둔다 — 「추가」 단추가 한 줄로 서게 (폰 점검 2026-12-07 · 전엔 › 없는 줄만 단추가 오른쪽 끝으로 밀렸다)
+  const anySub = kids.some((c) => c.sub);
   const rows = kids.length
     ? kids
         .map((c) => {
           const add = can() && !full && !c.managed ? `<button type="button" class="btn ghost sm" data-act="add" data-dir="${esc(c.dir)}"${c.conversation ? ' data-conv="1"' : ''}>${I('plus')}추가</button>` : '';
           // 하위 폴더가 있는 줄은 누르면 들어간다 — 줄 끝 › 는 단추 (키보드로도 들어간다 · 2026-12-02 리뷰 · 전에는 줄만 눌렸다)
-          const into = c.sub ? `<button type="button" class="ic go" data-act="folder-go" data-dir="${esc(c.dir)}" aria-label="${esc(c.name)} 열기">${I('right')}</button>` : '';
+          const into = c.sub ? `<button type="button" class="ic go" data-act="folder-go" data-dir="${esc(c.dir)}" aria-label="${esc(c.name)} 열기">${I('right')}</button>` : anySub ? '<span class="ic go-gap" aria-hidden="true"></span>' : '';
           const go = c.sub ? ` row2-go" data-act="folder-go" data-dir="${esc(c.dir)}` : '';
-          return `<div class="row2${go}"><div class="row2-a"><div class="row2-t">${esc(c.name)}${c.managed ? '<span class="tag">관리 중</span>' : ''}</div></div><div></div><div class="row2-ops">${add}${into}</div></div>`;
+          return `<div class="row2${go}"><div class="row2-a"><div class="row2-t"><span class="nm">${esc(c.name)}</span>${c.managed ? '<span class="tag">관리 중</span>' : ''}</div></div><div></div><div class="row2-ops">${add}${into}</div></div>`;
         })
         .join('')
     : '<div class="empty">없음</div>';

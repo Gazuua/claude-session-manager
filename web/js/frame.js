@@ -224,11 +224,11 @@ export function render(force = false) {
 
 /** 세션 이름이 칸을 넘치면 가운데를 줄인다 — 끝 세 글자는 남김 (`sample_app_s…-w2` · 2026-12-07)
  *  끝만 다른 세션(*-wt1 · *-wt2)을 가르려고 (DESIGN 7 「잘리지 않게」 — 사용자 폰 384 · 글자 115% 에서 20자 이름 + 긴 상태가 끝 두 글자를 먹었다)
- *  폰 세션 줄 (PC 표의 이름 칸은 20자가 들어가는 폭) · 전체 이름은 상세에 · 같은 task 안에서 되돌리고 줄여 깜빡이지 않는다 */
+ *  폰 세션 줄 · 폴더 줄의 이름 (PC 표의 이름 칸은 20자가 들어가는 폭) · 전체 이름은 상세에 · 같은 task 안에서 되돌리고 줄여 깜빡이지 않는다 */
 const TAIL = 3;
 function fitNames(root) {
   if (!root) return;
-  for (const el of root.querySelectorAll('.srow-t')) {
+  for (const el of root.querySelectorAll('.srow-t, .row2-t > .nm')) {
     const full = el.dataset.full || el.textContent;
     el.textContent = full;
     const fits = () => el.scrollWidth <= el.clientWidth;

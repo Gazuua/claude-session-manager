@@ -31,7 +31,7 @@ function infoRows(v, pc) {
  *  열기(Remote Control)는 가장 잦은 일이라 상태 줄 아래 주 단추 (uiux#10 2026-12-02 · PC 상세 · 이상 줄과 같은 무게 — 메뉴에서는 뺀다) */
 export function detailSheetBody(v) {
   const menu = can() ? menuBody(v, true) : '';
-  const rc = can() && v.rc ? `<div class="ds-row"><button type="button" class="btn" data-act="rc" data-id="${esc(v.id)}">${I('right')}열기</button></div>` : '';
+  const rc = can() && v.rc ? `<div class="ds-row ds-rc"><button type="button" class="btn" data-act="rc" data-id="${esc(v.id)}">${I('right')}열기</button></div>` : '';
   return `<div class="ds-h">${slotLamp(v)}<b class="ds-n">${esc(v.title)}</b>${tagsOf(v)}</div><div class="ds-st">${stateLine(v)}</div>${rc}${infoRows(v, false)}${menu ? `<hr>${menu}` : ''}`;
 }
 

@@ -289,28 +289,28 @@ test('폰: 길게 누름이 아닌 것 — 움직임(밀기) · 일찍 뗌 · �
   }
 });
 
-test('폰: 길게 눌러 들어갈 때 손끝 알림 — 앱이 주면 부른다 (csmApp.haptic · 앱 v1.2.5 ~) · 없으면 그만 · 당기기는 그 손가락으로 안 한다', () => {
+test('폰: 길게 눌러 들어갈 때 손끝 알림은 WebView · 크롬이 스스로 한 번 — 화면은 앱에 따로 알리지 않는다 (둘 다 울려 두 번이었다 · 폰 점검 2026-12-07) · 당기기는 그 손가락으로 안 한다', (t) => {
   phone = true;
   const fs = require('node:fs');
+  const wait = clock(t);
   try {
     const [x, y] = S.data.status.slots;
     let n = 0;
     globalThis.csmApp = { state: () => '{}', haptic: () => n++ };
     fire('pointerdown', { target: onRow(x.id) });
-    fire('contextmenu', { target: onRow(x.id) });
-    assert.deepEqual([S.ui.picks, n], [[x.id], 1]);
-    fire('contextmenu', { target: onRow(x.id) });
-    assert.equal(n, 1, '한 번만');
-    Object.assign(S.ui, { picking: false, picks: [] });
-    globalThis.csmApp = { state: () => '{}' }; // 앱 v1.2.4 까지
+    wait(450);
+    assert.equal(fire('contextmenu', { target: onRow(x.id) }), true, '뒤에 오는 길게 누름의 메뉴는 막는다');
+    fire('pointerup', { target: onRow(x.id) });
+    Object.assign(S.ui, { picking: false, picks: [], held: false });
     fire('pointerdown', { target: onRow(y.id) });
-    fire('contextmenu', { target: onRow(y.id) });
-    assert.deepEqual(S.ui.picks, [y.id]);
+    assert.equal(fire('contextmenu', { target: onRow(y.id) }), true);
+    assert.deepEqual([S.ui.picks, n], [[y.id], 0], '앱에는 알리지 않는다');
+    fire('pointerup', { target: onRow(y.id) });
+    Object.assign(S.ui, { picking: false, picks: [], held: false });
+    assert.doesNotMatch(fs.readFileSync(path.join(WEB, 'hold.js'), 'utf8'), /\.haptic\(/);
     // 다른 파일에 걸친 약속
     assert.match(fs.readFileSync(path.join(WEB, 'pull.js'), 'utf8'), /if \(ui\.held\) return void \(y0 = null\);/, '길게 눌러 들어간 손가락으로는 당기지 않는다');
     assert.match(fs.readFileSync(path.join(WEB, '..', 'app.css'), 'utf8'), /\.srow \{[^}]*user-select: none;[^}]*-webkit-touch-callout: none;/, '줄의 글자 고르기 · 누름 메뉴를 막는다');
-    const java = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'java', 'io', 'github', 'gazuua', 'csm', 'MainActivity.java'), 'utf8');
-    assert.match(java, /@JavascriptInterface\s+public void haptic\(\) \{\s+runOnUiThread\(\(\) -> web\.performHapticFeedback\(HapticFeedbackConstants\.LONG_PRESS\)\);/, '앱: 기기의 터치 진동 설정대로 (권한이 필요 없다)');
   } finally {
     delete globalThis.csmApp;
     phone = false;

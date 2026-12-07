@@ -4,7 +4,7 @@
  * 끌어 고르기: 길게 누른 손가락을 떼지 않고 끌면 처음 누른 줄부터 손가락 밑의 줄까지 고른다 (되돌아오면 도로 풀린다) · 본문의 끝에 닿으면 본문이 밀린다
  *   고르는 중에도 다시 길게 눌러 끌 수 있다 (그때까지 고른 것은 그대로) · 짧게 누르는 것은 전처럼 하나씩 고르고 푼다
  *   터치의 움직임은 처음 누른 줄로만 온다 (고르면서 다시 그려 그 줄이 문서에서 빠져도) — 그래서 그 줄에 직접 듣고, 끄는 동안 본문이 손가락을 따라 밀리지 않게 거기서 막는다 */
-import { ui, data, isPhone, can, appBridge } from './state.js';
+import { ui, data, isPhone, can } from './state.js';
 import { holdPick, dragPick } from './actions-slots.js';
 
 const HOLD_MS = 450;
@@ -29,7 +29,9 @@ function holdTarget(e) {
   if (!can() || data.status.slots.length < 2) return null;
   return e.target && e.target.closest ? e.target.closest('.srow[data-act="sheet"], .srow[data-act="pick-toggle"]') : null;
 }
-/** 길게 눌렀다: 그 줄을 고른 채 고르기로 (고르는 중이면 그 줄을 더 고른다) · 이제 그 손가락으로 끌 수 있다 · 손끝 알림 (앱 v1.2.5 ~ csmApp.haptic — 기기의 터치 진동 설정을 따른다) */
+/** 길게 눌렀다: 그 줄을 고른 채 고르기로 (고르는 중이면 그 줄을 더 고른다) · 이제 그 손가락으로 끌 수 있다
+ *  손끝 알림은 따로 주지 않는다 — 안드로이드 WebView · 크롬이 길게 누름에서 스스로 한 번 울린다 (기기의 터치 진동 설정대로 · 길게 누르기 시간에).
+ *  전엔 앱에도 알려(csmApp.haptic · 앱 v1.2.5 ~) 두 번 울렸다 — 폰 진동 기록에 0.14초 간격 둘 · 누름 메뉴를 막든 안 막든 같았다 (폰 점검 2026-12-07) */
 function holdFire() {
   const h = hold;
   holdEnd();
@@ -38,8 +40,6 @@ function holdFire() {
   if (!holdPick(h.id)) return;
   ui.held = true;
   drag = { anchor: h.id, base, x: h.x, y: h.y, frame: 0 };
-  const app = appBridge();
-  if (app && typeof app.haptic === 'function') app.haptic();
 }
 /** 손가락이 본문의 끝에 가까운가 → 한 장에 밀 거리 (0 = 아니다 · 더 밀 데가 없어도 0) */
 function dragPush() {

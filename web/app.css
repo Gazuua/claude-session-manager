@@ -227,6 +227,14 @@ a.btn {
 .edm-b .fr > span:first-child {
   padding-top: 6px;
 }
+/* 칸 이름 폭은 글자를 따라 (원본 60px 은 두 글자 이름 기준 — 이 프로젝트의 「쉴 때 압축」 · 「Ultracode」 · 「바로 켜기」가
+ * 폰 글자 115% 에서 두 줄로 꺾이고 「Ultraco / de」 로 갈렸다 · 폰 점검 2026-12-07) */
+html .edm .fr {
+  grid-template-columns: 5.2em minmax(0, 1fr);
+}
+html .edm .fr:not(.grp-m) > span:first-child {
+  white-space: nowrap;
+}
 /* 셸 목록 창: 줄을 창 폭으로 · 긴 명령은 줄바꿈 */
 .edm-b.shells .row2 {
   align-self: stretch;
@@ -274,6 +282,25 @@ a.btn {
 /* 줄 끝의 단추들 (폴더 줄 · 셸 목록) */
 .row2-ops {
   align-items: center;
+}
+/* › 가 없는 폴더 줄의 빈자리 (단추가 한 줄로 서게) — 누를 것이 아니다 */
+.row2-ops .go-gap {
+  visibility: hidden;
+  pointer-events: none;
+}
+/* 폴더 줄 이름 + 태그(관리 중 · 보호): 이름만 줄이고 태그는 남긴다 (폰 점검 2026-12-07 — 글자 115% 에서 긴 이름이 「관리 중」을 덮어 안 보였다) */
+.row2-t:has(> .nm) {
+  display: flex;
+  align-items: center;
+}
+.row2-t > .nm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.row2-t > .tag,
+.row2-t > .ord {
+  flex: none;
 }
 /* 메뉴 줄의 대상 수 (전체 메뉴 · 「켜기 3」) */
 .mm-i .mm-n {
@@ -1046,6 +1073,10 @@ label.set-row {
 }
 .dsheet .ds-row + .ds-row {
   padding-bottom: 6px;
+}
+/* 「열기」 아래도 위(상태 줄 · 18)만큼 띄운다 — 값 줄에 붙어 보였다 (폰 점검 2026-12-07) */
+.dsheet .ds-rc {
+  padding-bottom: 8px;
 }
 /* 이름표 아래에 조작을 폭 가득 (모델 고르기 — 이름에 버전이 붙어 한 줄에 안 들어간다) */
 .dsheet .ds-row.ds-col {
