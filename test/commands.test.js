@@ -124,7 +124,7 @@ function world(t, { status = 'idle', extra = {}, dryRun = false, wrapper = wrapp
     procQuery: async (pids) => new Map(pids.filter((p) => p === 200 && wrapper).map((p) => [p, wrapper])),
     ...(input ? { input } : {}),
   });
-  sessionFile(w.home, { pid: 100, sessionId: uuid(), cwd: 'C:\\w\\a', status, extra });
+  sessionFile(w.home, { pid: 100, sessionId: uuid(), cwd: path.join(w.ws, 'a'), status, extra });
   return { mon: w.mon, events: w.events, sent: w.calls.inputs, cfg: w.cfg };
 }
 const acts = (ev) =>

@@ -19,7 +19,7 @@ const OUTWARD = ['kill', 'endZero', 'input', 'launch', 'procQuery', 'procTable',
 /**
  * @param t          node:test 의 t (임시 폴더 정리)
  * @param o.slots    defaultSlots (기본: a · b)
- * @param o.config   buildConfig 에 더 넣을 것 (dryRun · workspace 등 · 기본 workspace C:\w)
+ * @param o.config   buildConfig 에 더 넣을 것 (dryRun · workspace 등 · 기본 workspace 는 시험마다 새 임시 폴더 — 전에는 C:\w 하나라 동시에 도는 시험 파일들이 같은 폴더 설정 파일을 써서 가끔 깨졌다)
  * @param o.cfg      이미 만든 설정 (config 대신 · 래퍼 시험처럼 설정 파일이 필요할 때)
  * @param o.slotList 이미 만든 슬롯 목록 (없으면 initSlots(cfg))
  * @param o.home     가짜 ~/.claude (없으면 새로)
@@ -35,7 +35,7 @@ function makeMonitor(
   { slots = [{ id: 'a', title: 'a', dir: 'a' }, { id: 'b', title: 'b', dir: 'b' }], config = {}, cfg: given = null, slotList = null, home = null, now: t0 = T_DEFAULT, realClock = false, state: st = {}, ppid = () => 1, fresh = false, ...over } = {},
 ) {
   const h = home || (given ? given.claudeHome : fakeHome(t));
-  const cfg = given || buildConfig({ workspace: 'C:\\w', claudeHome: h, dataDir: tmp(t, 'csm-kit-'), defaultSlots: slots, liveInput: false, compactHook: false, ...config }); // 명령 넣기(SPEC 8.3)는 그 시험만 켠다 (test/live.test.js) — 나머지는 다시 띄우는 길을 본다
+  const cfg = given || buildConfig({ workspace: tmp(t, 'csm-ws-'),claudeHome: h, dataDir: tmp(t, 'csm-kit-'), defaultSlots: slots, liveInput: false, compactHook: false, ...config }); // 명령 넣기(SPEC 8.3)는 그 시험만 켠다 (test/live.test.js) — 나머지는 다시 띄우는 길을 본다
   let now = t0;
   const clock = realClock ? Date.now : () => now;
   const events = new EventLog(path.join(cfg.dataDir, 'events.jsonl'), { now: clock });
