@@ -312,16 +312,18 @@ class Notifier {
     }
   }
 
-  /** 이 PC 의 다른 프로그램이 부탁한 알림 (/internal/notify · SPEC 14.8): 같은 id 는 폰에서 새것으로 바뀐다 → { ok, sent } */
+  /** 이 PC 의 다른 프로그램이 부탁한 알림 (/internal/notify · SPEC 14.8): 같은 id 는 폰에서 새것으로 바뀐다 → { ok, sent, why? }
+   *  why: off = 알림이 꺼짐 · 기기 없음 · quiet = 조용한 시간 (부탁한 쪽이 끝난 뒤 다시 부탁할 수 있게 알려 준다) */
   external({ id, title, body }) {
     if (typeof id !== 'string' || !EXT_ID.test(id)) return { ok: false, status: 400, error: 'id' };
     const line = (s, max) => (typeof s === 'string' ? [...s.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim()].slice(0, max).join('') : '');
     const msg = { title: line(title, 60), body: line(body, 300), tag: `ext:${id}`, url: './#sessions' };
     if (!msg.title) return { ok: false, status: 400, error: 'title' };
-    if (!this.on) return { ok: true, sent: false };
+    if (!this.on) return { ok: true, sent: false, why: 'off' };
     const d = this.load();
-    if (!d.groups.ask || (this.channel === 'push' && !d.devices.length)) return { ok: true, sent: false };
+    if (!d.groups.ask || (this.channel === 'push' && !d.devices.length)) return { ok: true, sent: false, why: 'off' };
     const t = this.m.now();
+    if (this.quietNow(t) && d.quiet.keep !== 'ask') return { ok: true, sent: false, why: 'quiet' };
     this.extSent = (this.extSent || []).filter((x) => t - x < RATE.windowMs);
     if (this.extSent.length >= EXT_MAX) return { ok: false, status: 429, error: 'rate' };
     const sent = this.notify(msg, 'ask');

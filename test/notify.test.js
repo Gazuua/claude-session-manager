@@ -319,7 +319,7 @@ test('조용한 시간: 시 단위 · 밤을 넘기는 범위 · 그동안 답 �
 
 test('다른 프로그램이 부탁한 알림: 답 대기 묶음 · 다듬은 글 · 1분에 3개 · 묶음을 끄면 안 보냄', async (t) => {
   const w = world(t);
-  assert.deepEqual(w.n.external({ id: 'card:1', title: '카드' }), { ok: true, sent: false }, '기기 없음');
+  assert.deepEqual(w.n.external({ id: 'card:1', title: '카드' }), { ok: true, sent: false, why: 'off' }, '기기 없음');
   w.n.subscribe({ ...sub(), name: 'Android · Chrome' });
   assert.deepEqual(w.n.external({ id: 'card:1', title: ' 작업\n카드\u202e 1 ', body: 'x'.repeat(400) }), { ok: true, sent: true });
   await flush();
@@ -332,5 +332,10 @@ test('다른 프로그램이 부탁한 알림: 답 대기 묶음 · 다듬은 �
   const off = world(t);
   off.n.subscribe({ ...sub(2), name: 'Android · Chrome' });
   off.n.setGroup('ask', false);
-  assert.deepEqual(off.n.external({ id: 'card:1', title: 'x' }), { ok: true, sent: false });
+  assert.deepEqual(off.n.external({ id: 'card:1', title: 'x' }), { ok: true, sent: false, why: 'off' });
+  off.n.setGroup('ask', true);
+  off.n.setQuiet({ enabled: true, from: 0, to: 0, keep: 'none' }); // 하루 종일
+  assert.deepEqual(off.n.external({ id: 'card:1', title: 'x' }), { ok: true, sent: false, why: 'quiet' }, '조용한 시간은 따로 알려 준다');
+  off.n.setQuiet({ enabled: true, from: 0, to: 0, keep: 'ask' });
+  assert.deepEqual(off.n.external({ id: 'card:1', title: 'x' }), { ok: true, sent: true }, '답 대기는 보내는 조용한 시간');
 });
