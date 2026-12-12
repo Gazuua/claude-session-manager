@@ -12,6 +12,16 @@
  *   reflog 제목은 앞 20칸만 받는다 (커밋 메시지를 읽지 않게 · 종류 이름만 본다 · 18칸이면 「commit (initial): 」가 잘렸다) */
 const { execFile } = require('node:child_process');
 
+const TIMEOUT_MS = 8000; // 이보다 오래 걸리면 버린다
+
+/** 실패 → 로그에 적을 짧은 글: 시간이 넘어 버린 것(execFile 은 code 없이 killed 만 준다) · 오류 이름 · 끝 코드 — 명령줄(폴더 경로)은 적지 않는다 */
+function failText(e, timeoutMs = TIMEOUT_MS) {
+  if (e && (e.code === 'ETIMEDOUT' || (e.killed && !e.code))) return `응답 없음 ${Math.round(timeoutMs / 1000)}초`;
+  if (e && typeof e.code === 'string') return e.code.slice(0, 40);
+  if (e && Number.isInteger(e.code)) return `끝 코드 ${e.code}`;
+  return e && e.signal ? String(e.signal).slice(0, 40) : '오류';
+}
+
 /** git status --porcelain=v2 --branch 출력 → 값 */
 function parseStatus(out) {
   const r = { branch: null, detached: false, upstream: null, ahead: 0, behind: 0, changed: 0, untracked: 0, conflicts: 0 };
@@ -86,7 +96,7 @@ async function filterNames(dir, { run, gitPath, timeoutMs, env }) {
   }
 }
 
-async function gitStatus(dir, { run = execFileP, gitPath = 'git', timeoutMs = 8000, env = process.env } = {}) {
+async function gitStatus(dir, { run = execFileP, gitPath = 'git', timeoutMs = TIMEOUT_MS, env = process.env } = {}) {
   try {
     const names = await filterNames(dir, { run, gitPath, timeoutMs, env });
     const out = await run(gitPath, ['-C', dir, ...BASE, ...filtersOff(names), ...STATUS], runOpts(timeoutMs, env));
@@ -98,7 +108,7 @@ async function gitStatus(dir, { run = execFileP, gitPath = 'git', timeoutMs = 80
 }
 
 /** 폴더 하나 → 오늘(since 뒤) 만든 커밋 수 · reflog 가 없거나 저장소가 아니면 0 */
-async function gitTodayCommits(dir, since, { run = execFileP, gitPath = 'git', timeoutMs = 8000, env = process.env } = {}) {
+async function gitTodayCommits(dir, since, { run = execFileP, gitPath = 'git', timeoutMs = TIMEOUT_MS, env = process.env } = {}) {
   try {
     return countCommits(await run(gitPath, ['-C', dir, ...REFLOG_ARGS], runOpts(timeoutMs, env)), since);
   } catch (e) {
@@ -109,7 +119,7 @@ async function gitTodayCommits(dir, since, { run = execFileP, gitPath = 'git', t
 
 /** git 이 그 파일을 무시하는가 (커밋에 섞일 일이 없는가) → true = 무시한다 · 저장소가 아니다 · git 이 없다 / false = 무시하지 않는다 (추적 중인 파일도) · 그 밖의 실패는 던진다
  *  check-ignore 의 끝 코드: 0 = 무시 · 1 = 아님 · 128 = 저장소가 아님 */
-async function gitIgnores(dir, rel, { run = execFileP, gitPath = 'git', timeoutMs = 8000, env = process.env } = {}) {
+async function gitIgnores(dir, rel, { run = execFileP, gitPath = 'git', timeoutMs = TIMEOUT_MS, env = process.env } = {}) {
   try {
     await run(gitPath, ['-C', dir, ...BASE, 'check-ignore', '-q', rel], runOpts(timeoutMs, env));
     return true;
@@ -120,4 +130,4 @@ async function gitIgnores(dir, rel, { run = execFileP, gitPath = 'git', timeoutM
   }
 }
 
-module.exports = { parseStatus, parseFilterNames, gitStatus, gitTodayCommits, gitIgnores, countCommits, ARGS };
+module.exports = { failText, parseStatus, parseFilterNames, gitStatus, gitTodayCommits, gitIgnores, countCommits, ARGS };

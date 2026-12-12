@@ -291,6 +291,31 @@ test('끄기 실패: 의도를 지우고 경고 · 2분 안에 안 뜨면 다시
   assert.equal(y.state.slots.a.needsCheck, true);
 });
 
+test('끄기를 기다리는 사이에 래퍼가 의도를 받아 가도 던지지 않는다 · 다시 뜨기 확인을 건다 (2026-12-12 · FINDINGS 10.74)', async () => {
+  const x = rig();
+  const st = x.state.slots.a;
+  x.r.kill = async () => {
+    delete st.restartIntent; // claude 가 끝나자마자 래퍼가 물어서 받아 갔다 (launchplan.js consume) — 끄기가 돌아오기 전
+  };
+  x.r.enqueue({ slot: 'a', reason: 'Claude Code 업데이트', when: 'now', user: true, restart: true });
+  await x.r.tick({ slots: [x.view()] });
+  assert.deepEqual([x.r.inflight.get('a').sessionId, x.r.inflight.get('a').prevPid], ['sid-1', 200]);
+  // 새 claude 가 보이면 끝
+  st.claudePid = 201;
+  await x.r.tick({ slots: [x.view()] });
+  assert.equal(x.r.inflight.size, 0);
+  // 안 뜨면 2분 뒤 다시 시도 — 전에는 확인이 안 걸려 그대로 지나갔다
+  x.r.enqueue({ slot: 'a', reason: '수동 재시작', when: 'now', user: true });
+  x.r.readSession = () => ({ pid: 201, sessionId: 'sid-1', cwd: path.join(WS, 'proj-a'), procStart: '555', entrypoint: 'cli' });
+  x.r.query = async () => new Map([[201, { start: '555', name: 'claude', ppid: 100 }]]);
+  await x.r.tick({ slots: [x.view()] });
+  assert.equal(x.r.inflight.size, 1);
+  st.claudePid = null;
+  x.advance(121_000);
+  await x.r.tick({ slots: [x.view({ running: false, status: 'off' })] });
+  assert.ok(x.events.some((e) => e.action === '다시 시도'));
+});
+
 test('같은 슬롯은 큐에 하나 · 사용자 요청이 자동 요청을 이긴다', () => {
   const x = rig();
   x.r.enqueue({ slot: 'a', reason: '설정 변경' });

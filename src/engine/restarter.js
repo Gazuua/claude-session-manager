@@ -403,7 +403,9 @@ class Restarter {
     }
     // 1. 재시작 의도를 남긴다 (래퍼가 claude 종료를 보고 이것을 받아 같은 탭에서 다시 띄운다)
     //    keepSpec = 띄울 때 쓴 실행 사양 그대로 (전환 전 압축: 바뀌기 전 모델로 /compact)
-    st.restartIntent = { reason: job.reason, firstInput: job.firstInput, sessionId: (target && target.sessionId) || st.sessionId || null, requestedAt: t, jobId: job.id, ...(job.keepSpec ? { keepSpec: true } : {}) };
+    //    sessionId 는 따로 들고 있는다 — 끄기를 기다리는 사이에 래퍼가 의도를 받아 가면 지워진다 (2단계 뒤에 st.restartIntent 를 읽다가 던졌다 · FINDINGS 10.74)
+    const sessionId = (target && target.sessionId) || st.sessionId || null;
+    st.restartIntent = { reason: job.reason, firstInput: job.firstInput, sessionId, requestedAt: t, jobId: job.id, ...(job.keepSpec ? { keepSpec: true } : {}) };
     // 전환 전 압축을 이미 한 번 한 뒤면(전환이 쉴 때를 기다리는 중) 그때 적어 둔 것을 그대로 쓴다 — 슬롯의 이유는 그때 지워졌다 (끄기가 실패하면 그것으로 되돌린다)
     const was = (job.asPre && st.preCompact) || null;
     if (job.pre || job.asPre) {
@@ -431,7 +433,7 @@ class Restarter {
         return;
       }
     }
-    this.inflight.set(slot.id, { jobId: job.id, prevPid: target ? target.pid : null, sessionId: st.restartIntent.sessionId, at: t, deadline: t + RELAUNCH_WAIT_MS, retried: !!job.retry, job });
+    this.inflight.set(slot.id, { jobId: job.id, prevPid: target ? target.pid : null, sessionId, at: t, deadline: t + RELAUNCH_WAIT_MS, retried: !!job.retry, job });
   }
 
   /** 켜기 · 탭이 없는 슬롯들: 작업 창에 새 탭 — 한 번에 · 슬롯 순서대로 (이미 떠 있는 창이면 끝에 붙는다 · SPEC 11)

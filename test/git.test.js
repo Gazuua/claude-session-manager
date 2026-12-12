@@ -5,8 +5,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const { parseStatus, parseFilterNames, gitStatus, gitTodayCommits, ARGS } = require('../src/lib/git.js');
+const { execFile, execFileSync } = require('node:child_process');
+const { failText, parseStatus, parseFilterNames, gitStatus, gitTodayCommits, ARGS } = require('../src/lib/git.js');
 const { GitWatch } = require('../src/engine/git.js');
 
 const OUT = [
@@ -132,7 +132,7 @@ test('감시: 1분에 한 바퀴 · 하나씩 · 겹치지 않음 · 못 읽으�
     slots: [{ id: 'a', dir: 'a' }, { id: 'b', dir: 'b' }, { id: 'c', dir: 'none' }],
     now: () => t,
     warnOnce: (k, r) => {
-      if (!warned.has(k)) warns.push([k, r.action]);
+      if (!warned.has(k)) warns.push([k, r.action, r.text]);
       warned.add(k);
     },
     clearWarns: (p) => {
@@ -142,7 +142,7 @@ test('감시: 1분에 한 바퀴 · 하나씩 · 겹치지 않음 · 못 읽으�
   const w = new GitWatch(m, {
     status: async (d) => {
       calls++;
-      if (fail && d.endsWith('b')) throw Object.assign(new Error('x'), { code: 'ETIMEDOUT' });
+      if (fail && d.endsWith('b')) throw Object.assign(new Error('Command failed: git -C C:\\w\\b'), { code: null, killed: true, signal: 'SIGTERM' }); // execFile 이 시간을 넘겼을 때의 모양
       return d.endsWith('a') ? parseStatus(OUT) : null;
     },
     commits: async (d, since) => (assert.equal(since, Date.parse('1970-01-01T15:00:00Z') - 86_400_000, '오늘 0시 (서울)'), 3),
@@ -157,21 +157,44 @@ test('감시: 1분에 한 바퀴 · 하나씩 · 겹치지 않음 · 못 읽으�
     assert.equal(w.tick(t + 30_000), null, '1분 안');
     fail = true;
     m.slots = m.slots.filter((s) => s.id !== 'c');
-    await w.tick(t + 61_000);
-    assert.deepEqual(warns, [['git:b:ETIMEDOUT', 'git 상태 못 읽음']]);
+    const step = () => w.tick((t += 61_000));
+    await step();
     assert.equal(w.vals.has('c'), false);
-    await w.tick(t + 122_000);
+    await step();
+    // 한두 번 늦는 것은 알리지 않는다 (Windows 업데이트 중 · FINDINGS 10.74)
+    assert.deepEqual(warns, []);
+    fail = false;
+    await step();
+    fail = true;
+    await step();
+    await step();
+    assert.deepEqual(warns, [], '중간에 읽히면 다시 센다');
+    await step();
+    assert.deepEqual(warns, [['git:b:응답 없음 8초', 'git 상태 못 읽음', '응답 없음 8초']], '세 번 이어지면 · 명령줄(폴더 경로)은 안 적는다');
+    await step();
     assert.equal(warns.length, 1, '같은 실패가 이어지면 한 번');
     // 풀렸다가 다시 못 읽으면 다시 알린다 (리뷰 2026-12-02 · 전에는 데몬을 다시 띄울 때까지 없었다)
     fail = false;
-    await w.tick(t + 183_000);
+    await step();
     fail = true;
-    await w.tick(t + 244_000);
-    assert.deepEqual(warns.map((x) => x[0]), ['git:b:ETIMEDOUT', 'git:b:ETIMEDOUT']);
+    for (let i = 0; i < 3; i++) await step();
+    assert.equal(warns.length, 2);
+    m.slots = m.slots.filter((s) => s.id !== 'b');
+    await step();
+    assert.equal(w.fails.size, 0, '뺀 슬롯');
     m.cfg.gitStatus = false;
     assert.equal(w.view('a'), null);
     assert.equal(w.tick(t + 200_000), null);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('못 읽은 까닭 글: 시간 초과 · 오류 이름 · 끝 코드 — 명령줄은 적지 않는다', async () => {
+  assert.equal(failText({ code: 'ENOENT' }), 'ENOENT');
+  assert.equal(failText({ code: 1, message: 'Command failed: git -C C:\\w\\a' }), '끝 코드 1');
+  assert.equal(failText(new Error('Command failed: git -C C:\\w\\a')), '오류');
+  // 진짜 execFile 이 시간을 넘겼을 때
+  const e = await new Promise((resolve) => execFile(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { timeout: 200, windowsHide: true }, resolve));
+  assert.equal(failText(e), '응답 없음 8초');
 });
