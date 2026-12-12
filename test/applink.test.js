@@ -151,7 +151,7 @@ test('앱 소스: 닿으면 경고를 늘 지운다 · 화면을 켜면 바로 �
   has(link, /if \(poked\) \{\s*poked = false;\s*backoff = 0;/, '밖에서 깨웠으면 짧은 간격부터');
   has(link, /setState\(!ts \? "ts" : Net\.online\(this\) \? "pc" : "wait"\)/, '폰이 인터넷에 없으면 연결 중');
   has(src('Net.java'), /NET_CAPABILITY_NOT_VPN\)[^\n]*NET_CAPABILITY_VALIDATED\)/, 'VPN 이 아닌 네트워크의 확인된 인터넷');
-  has(src('Notices.java'), /"PC에 못 닿음"\)\.setContentText\("세션 매니저"\)\.setAutoCancel\(true\)\.setOnlyAlertOnce\(true\)/, '떠 있는 경고는 다시 울리지 않는다');
+  has(src('Notices.java'), /"PC에 못 닿음"\)\.setContentText\("Session Manager"\)\.setAutoCancel\(true\)\.setOnlyAlertOnce\(true\)/, '떠 있는 경고는 다시 울리지 않는다');
 });
 
 /** 못 닿을 때 화면(android assets/offline.html)의 스크립트를 가짜 앱 · 시계로 돌린다 — store = sessionStorage (화면이 다시 떠도 남는다) */
