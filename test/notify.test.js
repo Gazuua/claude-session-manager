@@ -316,3 +316,21 @@ test('조용한 시간: 시 단위 · 밤을 넘기는 범위 · 그동안 답 �
   const file = JSON.parse(fs.readFileSync(path.join(w.cfg.dataDir, 'push.json'), 'utf8'));
   assert.deepEqual(file.quiet, { enabled: true, from: 22, to: 7, keep: 'none' }, '저장');
 });
+
+test('다른 프로그램이 부탁한 알림: 답 대기 묶음 · 다듬은 글 · 1분에 3개 · 묶음을 끄면 안 보냄', async (t) => {
+  const w = world(t);
+  assert.deepEqual(w.n.external({ id: 'card:1', title: '카드' }), { ok: true, sent: false }, '기기 없음');
+  w.n.subscribe({ ...sub(), name: 'Android · Chrome' });
+  assert.deepEqual(w.n.external({ id: 'card:1', title: ' 작업\n카드\u202e 1 ', body: 'x'.repeat(400) }), { ok: true, sent: true });
+  await flush();
+  const { payload } = w.sent.at(-1);
+  assert.deepEqual([payload.title, payload.body.length, payload.tag, payload.url], ['작업 카드 1', 300, 'ext:card:1', './#sessions']);
+  assert.equal(w.n.external({ id: 'card:2', title: 'b' }).sent, true);
+  assert.equal(w.n.external({ id: 'card:3', title: 'c' }).sent, true);
+  assert.equal(w.n.external({ id: 'card:4', title: 'd' }).status, 429, '넷째');
+  for (const bad of [{ title: 'x' }, { id: 'A b', title: 'x' }, { id: 'ok', title: ' \u200b ' }, { id: 'ok' }]) assert.equal(w.n.external(bad).status, 400, JSON.stringify(bad));
+  const off = world(t);
+  off.n.subscribe({ ...sub(2), name: 'Android · Chrome' });
+  off.n.setGroup('ask', false);
+  assert.deepEqual(off.n.external({ id: 'card:1', title: 'x' }), { ok: true, sent: false });
+});

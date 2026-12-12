@@ -13,6 +13,7 @@
  *   지금 답 대기인 세션(asking)도 같이 넘긴다 — 트레이는 그새 답한 답 대기 창을 스스로 닫는다
  *   안드로이드 앱 (SPEC 14.14 · 2026-11-28): 앱이 tailnet 으로 걸어 둔 요청에 답한다 (engine/applink.js · 푸시 서버를 거치지 않는다)
  *     앱이 붙어 있으면 그 폰의 브라우저 구독(이름이 Android 로 시작)에는 보내지 않는다 — 예비 길: 앱이 끊겼거나 받았다는 답이 없을 때만
+ * 이 PC 의 다른 프로그램이 부탁한 알림 (/internal/notify · external): 사용자의 답을 기다리는 일 → `답 대기` 묶음 · 1분에 3개까지 (세션의 답 대기를 밀어내지 않게)
  * 데몬이 멈추면 데몬은 보낼 수 없다 — 「데몬 멈춤」은 트레이가 직접 (bin/push-send.js · bin/tray.ps1) */
 const crypto = require('node:crypto');
 const path = require('node:path');
@@ -27,12 +28,14 @@ const GROUP_LABEL = { ask: '답 대기', mode: '모델 전환', usage: '사용�
 const GROUPS = Object.keys(GROUP_LABEL);
 const MAX_DEVICES = 10;
 const RATE = { windowMs: 60_000, max: 6 };
+const EXT_MAX = 3; // 다른 프로그램이 부탁한 알림 (1분에)
 const COOLDOWN = { ask: 60_000, mode: 0, usage: 0, 'fable-limit': 30 * 60_000, warn: 30 * 60_000 }; // 한도는 계정 단위라 여러 세션이 몇 분 사이에 잇달아 걸린다
 const SEND = { ask: { ttl: 6 * 3600, urgency: 'high' }, mode: { ttl: 24 * 3600, urgency: 'high' }, usage: { ttl: 6 * 3600, urgency: 'high' }, warn: { ttl: 24 * 3600, urgency: 'normal' }, test: { ttl: 600, urgency: 'high' } };
 const RC_RE = /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+$/;
 const SELF_RE = /^알림/;
 const QUIET_KEEP = ['ask', 'none']; // 조용한 시간에 보낼 것: 답 대기만 · 아무것도
 const QUIET_DEFAULT = { enabled: false, from: 23, to: 8, keep: 'ask' };
+const EXT_ID = /^[a-z0-9][a-z0-9:_-]{0,39}$/;
 const APP_ID = /^[0-9a-f]{12}$/; // 앱 기기 번호 (앱이 만든다 · 브라우저 기기 번호와 같은 모양)
 const isApp = (d) => d.kind === 'app';
 const UNREAD = () => ({ ok: false, status: 503, error: 'file' }); // push.json 을 못 읽은 동안 (고치지 않는다 · 앱에 404 를 주지 않는다 — 앱이 스스로 끈다)
@@ -307,6 +310,23 @@ class Notifier {
       this.asks.delete(slot);
       this.notify({ title: `답 대기 · ${v.title}`, body: v.ask.reason || a.reason, tag: `ask:${slot}`, url: RC_RE.test(v.rc || '') ? v.rc : './#sessions', slot }, 'ask');
     }
+  }
+
+  /** 이 PC 의 다른 프로그램이 부탁한 알림 (/internal/notify · SPEC 14.8): 같은 id 는 폰에서 새것으로 바뀐다 → { ok, sent } */
+  external({ id, title, body }) {
+    if (typeof id !== 'string' || !EXT_ID.test(id)) return { ok: false, status: 400, error: 'id' };
+    const line = (s, max) => (typeof s === 'string' ? [...s.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim()].slice(0, max).join('') : '');
+    const msg = { title: line(title, 60), body: line(body, 300), tag: `ext:${id}`, url: './#sessions' };
+    if (!msg.title) return { ok: false, status: 400, error: 'title' };
+    if (!this.on) return { ok: true, sent: false };
+    const d = this.load();
+    if (!d.groups.ask || (this.channel === 'push' && !d.devices.length)) return { ok: true, sent: false };
+    const t = this.m.now();
+    this.extSent = (this.extSent || []).filter((x) => t - x < RATE.windowMs);
+    if (this.extSent.length >= EXT_MAX) return { ok: false, status: 429, error: 'rate' };
+    const sent = this.notify(msg, 'ask');
+    if (sent) this.extSent.push(t);
+    return { ok: true, sent };
   }
 
   /** 쉬는 시간 · 1분 한도를 보고 보낸다 (기다리지 않는다) → 보냈는지 */

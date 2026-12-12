@@ -404,6 +404,18 @@ test('내부 API 훅의 알림 (bin/hook.js · SPEC 8.4): 토큰이 맞을 때�
   assert.deepEqual([r.status, r.body, got], [200, { ok: true }, [{ event: 'PreCompact', sessionId: 's-1', trigger: 'manual' }]]);
 });
 
+test('내부 API 알림 부탁 (/internal/notify · SPEC 14.8): 토큰이 맞을 때만 · 알림에 그대로 넘기고 답의 status 를 따른다', async (t) => {
+  const mon = await withServer(t);
+  const got = [];
+  mon.notify = { external: (b) => (got.push(b), b.id ? { ok: true, sent: true } : { ok: false, status: 400, error: 'id' }) };
+  assert.equal((await call('/internal/notify', { id: 'a', title: 't' })).status, 403, '토큰 없음');
+  assert.deepEqual(got, []);
+  const tok = { 'x-csm-token': 'x'.repeat(64) };
+  const r = await call('/internal/notify', { id: 'a', title: 't' }, tok);
+  assert.deepEqual([r.status, r.body], [200, { ok: true, sent: true }]);
+  assert.equal((await call('/internal/notify', { title: 't' }, tok)).status, 400);
+});
+
 test('탭 다시 만들기: 예약은 confirm 없으면 428 · 취소는 바로', async (t) => {
   const mon = await withServer(t);
   const got = [];
