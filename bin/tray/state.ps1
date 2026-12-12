@@ -29,10 +29,10 @@ function Get-Model($st) {
   )
 }
 function Get-Tip($st) {
-  if (-not $st.up) { return '세션 매니저 · 멈춤' }
+  if (-not $st.up) { return 'Session Manager · 멈춤' }
   $other = Get-ModeName $st
-  if ($other) { return $(if ($st.backShort) { "세션 매니저 · $other · 복귀 $($st.backShort)" } else { "세션 매니저 · $other" }) }
-  "세션 매니저 · $(Get-FableName $st)"
+  if ($other) { return $(if ($st.backShort) { "Session Manager · $other · 복귀 $($st.backShort)" } else { "Session Manager · $other" }) }
+  "Session Manager · $(Get-FableName $st)"
 }
 function Get-Fake($name) {
   $base = @{ up = $true; dry = $false; mode = 'fable'; back = ''; backShort = ''; ses = '세션 8 · 답 대기 1 · 작업 중 2'; ts = $true; log = $true; task = $true; busy = $false }

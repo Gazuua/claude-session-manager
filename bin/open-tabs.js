@@ -131,7 +131,7 @@ async function run(argv, { cfg = null, out = (s) => console.log(s), ask = askDae
   const token = readToken(c.dataDir);
   const r = token ? await ask(c, token) : { down: true };
   if (r.error) {
-    out(`세션 매니저 응답 오류 · ${r.error} · 띄우지 않음`);
+    out(`Session Manager 응답 오류 · ${r.error} · 띄우지 않음`);
     return 1;
   }
   if (r.ok) {
@@ -144,12 +144,12 @@ async function run(argv, { cfg = null, out = (s) => console.log(s), ask = askDae
   // 데몬이 꺼져 있다 — 직접 띄운다
   const { up, missing } = await look();
   if (!missing.length) {
-    out('세션 매니저 꺼짐 · 모두 떠 있음');
+    out('Session Manager 꺼짐 · 모두 떠 있음');
     return 0;
   }
   try {
     const l = await launch(c, missing);
-    out(`세션 매니저 꺼짐 · ${l.dryRun ? 'dry-run · ' : ''}띄움 · ${names(missing)}`);
+    out(`Session Manager 꺼짐 · ${l.dryRun ? 'dry-run · ' : ''}띄움 · ${names(missing)}`);
   } catch (e) {
     out(`띄우기 실패 · ${e.code || e.message}`);
     return 1;

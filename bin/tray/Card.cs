@@ -71,7 +71,7 @@ namespace CSMTray {
       ShowInTaskbar = false;
       StartPosition = FormStartPosition.Manual;
       AutoScaleMode = AutoScaleMode.None;
-      Text = "세션 매니저";
+      Text = "Session Manager";
       Cursor = Cursors.Hand;
       Measure();
       Size = new Size(Box.Width + 2 * M, Box.Height + 2 * M);

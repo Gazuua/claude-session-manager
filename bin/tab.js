@@ -51,7 +51,7 @@ const EXIT_UNMANAGED = 89; // 목록에서 빠져 있음 (아무것도 띄우지
 const EXIT_REPORT_MS = 2000;
 const EXIT_ASK_MS = 5000;
 /** 탭에 남기는 한 줄: 래퍼 탭은 [csm] · 셸 탭은 풀어서 */
-const note = (s) => say(SHELL ? `세션 매니저 · ${s}` : `[csm] ${s}`);
+const note = (s) => say(SHELL ? `Session Manager · ${s}` : `[csm] ${s}`);
 /** 끝낼 때는 직접 끝낸다: Windows 에서는 한 번 읽은 stdin 이 pause 뒤에도 프로세스를 붙잡아 탭이 닫히지 않는다 (FINDINGS 10.11) */
 const quit = (code) => process.stdout.write('', () => process.exit(code));
 

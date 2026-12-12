@@ -1,7 +1,7 @@
-﻿# 세션 매니저 PC 트레이 (SPEC 14.7 · Phase 9 · 사용자 승인 2026-11-28) — 설치 없이 Windows PowerShell 5.1 WinForms · 창 없음 · 하나만 (뮤텍스)
+﻿# Session Manager PC 트레이 (SPEC 14.7 · Phase 9 · 사용자 승인 2026-11-28) — 설치 없이 Windows PowerShell 5.1 WinForms · 창 없음 · 하나만 (뮤텍스)
 #   원본: hyper_hq tools/tray.ps1 · main 5de5fcc9 (같은 방식 · 같은 디자인 규칙 — hyper_hq design-system 「PC 트레이」)
 #   알림 영역 아이콘: 데몬이 떠 있으면 강조색 · 멈췄으면 회색 (bin/tray/csm-tray.ico · csm-tray-off.ico — tools/make-icons.js)
-#     올리면 「세션 매니저 · Opus · 복귀 토 13:00」 / 「세션 매니저 · Fable」 / 「세션 매니저 · 멈춤」
+#     올리면 「Session Manager · Opus · 복귀 토 13:00」 / 「Session Manager · Fable」 / 「Session Manager · 멈춤」
 #   오른쪽 클릭 메뉴: 상태(못 누름 · 실행 · 모드 · 세션 · Tailscale) · 열기 · 로그 · 데몬 재시작 · 시작 · 종료 · 아이콘 두 번 누름 = 열기
 #     세션 줄에 올리면 세션 목록 (상태 점 · 이름 · 상태) — 누르면 그 세션 탭으로 (SPEC 14.7 · 데몬이 UI Automation 으로 · bin/focus-tab.ps1)
 #   알림 창의 답 대기 · 그 세션의 경고를 누르면 그 세션 탭으로 · 못 찾으면 대시보드

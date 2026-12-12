@@ -345,7 +345,7 @@ test('셸 탭 · 데몬 없음: 혼자 띄우되 남은 의도는 보지 않는�
   for (let i = 1; i <= 2; i++) {
     const tab = startTab(ctx, ['--shell', '--phase', 'manual']);
     assert.equal(await tab.exited, 0, '탭을 닫지 않는다 (남은 종료 의도를 보지 않는다)');
-    assert.match(tab.out(), /^세션 매니저 · s1 · 데몬 없음 · 혼자 띄움\r?\n$/);
+    assert.match(tab.out(), /^Session Manager · s1 · 데몬 없음 · 혼자 띄움\r?\n$/);
     assert.equal(runs(ctx).length, i);
     // 데몬이 없으면 래퍼가 정한다 — 부모의 effort 환경 변수(max)를 --effort 로 (claude 에는 환경 변수로 넘기지 않는다)
     assert.deepEqual(runs(ctx)[i - 1].argv, ['--resume', sid, '--model', 'fable', '--effort', 'max', '--settings', '{"enableWorkflows":true}'], '이어서 진행 메시지를 다시 넣지 않는다');
@@ -409,7 +409,7 @@ test('claudePath 가 .cmd 면 띄우지 않고 까닭을 남긴다 (전에는 �
   });
   const tab = startTab(ctx, ['--shell', '--phase', 'start']);
   assert.equal(await tab.exited, 0);
-  assert.match(tab.out(), /세션 매니저 · claude 실행 실패: claudePath 는 claude\.exe 경로 \(\.cmd · \.bat · \.ps1 안 됨\)/);
+  assert.match(tab.out(), /Session Manager · claude 실행 실패: claudePath 는 claude\.exe 경로 \(\.cmd · \.bat · \.ps1 안 됨\)/);
   assert.doesNotMatch(tab.out(), /EINVAL/);
   assert.ok(seen.some(([u, e]) => u === '/internal/report' && e === 'claude-exit'), '데몬에 끝남을 알린다');
   assert.ok(!seen.some(([, e]) => e === 'claude-start'), '띄우지 않았다');

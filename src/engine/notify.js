@@ -252,17 +252,17 @@ class Notifier {
   async test(id) {
     if (!this.on) return { ok: false, status: 503, error: 'push' };
     if (this.channel === 'tray') {
-      this.toTray({ title: '시험 알림', body: '세션 매니저', tag: 'test', url: './#settings', t: this.m.now() }, 'test');
+      this.toTray({ title: '시험 알림', body: 'Session Manager', tag: 'test', url: './#settings', t: this.m.now() }, 'test');
       return { ok: true, tray: true };
     }
     const dev = this.load().devices.find((x) => x.id === id);
     if (!dev) return { ok: false, status: 404, error: 'device' };
     if (isApp(dev)) {
       // 앱: 붙어 있을 때만 (예비 길로 넘기지 않는다 — 앱에 닿는지 보려는 것)
-      const n = this.app.push([dev.id], { title: '시험 알림', body: '세션 매니저', tag: 'test', url: './#settings/push', t: this.m.now() }, 'test', { backup: false });
+      const n = this.app.push([dev.id], { title: '시험 알림', body: 'Session Manager', tag: 'test', url: './#settings/push', t: this.m.now() }, 'test', { backup: false });
       return n ? { ok: true, app: true } : { ok: false, status: 409, error: 'offline' };
     }
-    const [r] = await this.deliver([dev], { title: '시험 알림', body: '세션 매니저', tag: 'test', url: './#settings/push', t: this.m.now() }, 'test');
+    const [r] = await this.deliver([dev], { title: '시험 알림', body: 'Session Manager', tag: 'test', url: './#settings/push', t: this.m.now() }, 'test');
     if (r.gone) return { ok: false, status: 410, error: 'gone' };
     if (r.error) return { ok: false, status: 502, error: r.error };
     return r.status >= 200 && r.status < 300 ? { ok: true, status: r.status } : { ok: false, status: 502, error: `http${r.status}` };

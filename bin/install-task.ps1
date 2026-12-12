@@ -39,7 +39,7 @@ function Install-Tray {
     return
   }
   & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'bin\tray.ps1') -Quit | Out-Null
-  Register-ScheduledTask -TaskName $trayName -Action $a -Trigger $tr -Principal $pr -Settings $se -Description '세션 매니저 PC 트레이 (claude_session_manager · 로그인할 때 · 창 없음)' -Force | Out-Null
+  Register-ScheduledTask -TaskName $trayName -Action $a -Trigger $tr -Principal $pr -Settings $se -Description 'Session Manager PC 트레이 (claude_session_manager · 로그인할 때 · 창 없음)' -Force | Out-Null
   Start-ScheduledTask -TaskName $trayName
   Write-Host "등록 · 시작: $trayName (로그인할 때 · 보통 권한) · 해제: -Tray -Remove"
 }

@@ -54,7 +54,7 @@ function buildFrame(phone) {
   stuckIo = null;
   app.innerHTML = phone
     ? `<div class="phone"><div class="ph-top"><span class="ph-title" id="top-title"></span><span class="ph-date num" id="top-date"></span><span class="sync-st" id="sync"></span><span class="ph-more-slot" id="top-slot"></span></div><div class="ph-body" id="scr"></div><nav class="ph-tabs" id="tabs">${tabsHtml(true)}</nav><div id="layer"></div></div>`
-    : `<i class="stuck-probe" id="stuck-probe" aria-hidden="true"></i><div class="pc" id="pc"><div class="app"><aside class="side"><div class="sd-head"><span class="sd-brand"><b>세션 매니저</b></span></div><nav id="tabs">${tabsHtml(false)}</nav><div class="sd-foot"><div class="sd-st"><span class="sync-st" id="sync"></span><span class="sync-sub" id="sync-sub"></span></div>${ZOOM_BOX}</div></aside><section class="main"><main class="content" id="scr"></main></section></div><div id="layer"></div></div>`;
+    : `<i class="stuck-probe" id="stuck-probe" aria-hidden="true"></i><div class="pc" id="pc"><div class="app"><aside class="side"><div class="sd-head"><span class="sd-brand"><b>Session Manager</b></span></div><nav id="tabs">${tabsHtml(false)}</nav><div class="sd-foot"><div class="sd-st"><span class="sync-st" id="sync"></span><span class="sync-sub" id="sync-sub"></span></div>${ZOOM_BOX}</div></aside><section class="main"><main class="content" id="scr"></main></section></div><div id="layer"></div></div>`;
   frame = phone ? 'phone' : 'pc';
   lastHtml = '';
   if (!phone && typeof IntersectionObserver !== 'undefined') {

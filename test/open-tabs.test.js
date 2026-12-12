@@ -64,7 +64,7 @@ test('데몬이 꺼져 있으면 직접 띄운다: 떠 있는 세션 · 살아 �
     ]);
   assert.equal(await run([], w.deps), 0);
   assert.deepEqual(w.calls.launch, [['c']]);
-  assert.deepEqual(w.lines, ['세션 매니저 꺼짐 · 띄움 · C', '떠 있음 · A B']);
+  assert.deepEqual(w.lines, ['Session Manager 꺼짐 · 띄움 · C', '떠 있음 · A B']);
 
   const none = world(t);
   assert.equal(await run([], none.deps), 0);
@@ -77,14 +77,14 @@ test('데몬이 꺼져 있으면 직접 띄운다: 떠 있는 세션 · 살아 �
   fs.writeFileSync(path.join(off.data, 'slots.json'), JSON.stringify(list));
   assert.equal(await run([], off.deps), 0);
   assert.deepEqual(off.calls.launch, [['a', 'b', 'c']]);
-  assert.deepEqual(off.lines, ['세션 매니저 꺼짐 · 띄움 · A B C']);
+  assert.deepEqual(off.lines, ['Session Manager 꺼짐 · 띄움 · A B C']);
 
   const busy = world(t);
   busy.deps.sessions = () => ['a', 'b', 'c'].map((d, i) => ({ pid: 20 + i, entrypoint: 'cli', cwd: path.join(busy.ws, d) }));
   busy.deps.exists = () => true;
   assert.equal(await run([], busy.deps), 0);
   assert.deepEqual(busy.calls.launch, []);
-  assert.deepEqual(busy.lines, ['세션 매니저 꺼짐 · 모두 떠 있음']);
+  assert.deepEqual(busy.lines, ['Session Manager 꺼짐 · 모두 떠 있음']);
 });
 
 test('조회가 안 되면 pid 가 있는 탭은 있는 것으로 본다 (두 번 띄우지 않게) · 토큰이 없으면 데몬에게 묻지 않고 직접', async (t) => {
@@ -104,7 +104,7 @@ test('데몬이 오류로 답하면 띄우지 않는다 (데몬은 있는데 직
   w.deps.ask = async () => ({ error: 'HTTP 403' });
   assert.equal(await run([], w.deps), 1);
   assert.deepEqual(w.calls.launch, []);
-  assert.deepEqual(w.lines, ['세션 매니저 응답 오류 · HTTP 403 · 띄우지 않음']);
+  assert.deepEqual(w.lines, ['Session Manager 응답 오류 · HTTP 403 · 띄우지 않음']);
 });
 
 test('--dry-run 은 데몬에게 묻지도 띄우지도 않고 보여 주기만 · 모르는 옵션(예전 --new)은 사용법', async (t) => {

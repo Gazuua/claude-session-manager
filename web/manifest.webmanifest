@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "세션 매니저",
-  "short_name": "세션 매니저",
+  "name": "Session Manager",
+  "short_name": "Session Manager",
   "lang": "ko",
   "start_url": "./#sessions",
   "scope": "./",

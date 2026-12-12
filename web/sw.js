@@ -18,7 +18,7 @@ self.addEventListener('push', function (e) {
   } catch (err) {
     d = {};
   }
-  var title = typeof d.title === 'string' && d.title ? d.title.slice(0, 80) : '세션 매니저';
+  var title = typeof d.title === 'string' && d.title ? d.title.slice(0, 80) : 'Session Manager';
   var tag = typeof d.tag === 'string' && d.tag ? d.tag.slice(0, 80) : undefined;
   e.waitUntil(
     self.registration.showNotification(title, {
