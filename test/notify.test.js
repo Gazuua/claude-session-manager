@@ -325,6 +325,7 @@ test('다른 프로그램이 부탁한 알림: 답 대기 묶음 · 다듬은 �
   await flush();
   const { payload } = w.sent.at(-1);
   assert.deepEqual([payload.title, payload.body.length, payload.tag, payload.url], ['작업 카드 1', 300, 'ext:card:1', './#sessions']);
+  assert.equal(w.n.external({ id: 'card:1', title: '또' }).status, 429, '같은 것을 바로 또 — 안 보냈다고 알려 준다');
   assert.equal(w.n.external({ id: 'card:2', title: 'b' }).sent, true);
   assert.equal(w.n.external({ id: 'card:3', title: 'c' }).sent, true);
   assert.equal(w.n.external({ id: 'card:4', title: 'd' }).status, 429, '넷째');

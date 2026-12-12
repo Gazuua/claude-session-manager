@@ -326,9 +326,9 @@ class Notifier {
     if (this.quietNow(t) && d.quiet.keep !== 'ask') return { ok: true, sent: false, why: 'quiet' };
     this.extSent = (this.extSent || []).filter((x) => t - x < RATE.windowMs);
     if (this.extSent.length >= EXT_MAX) return { ok: false, status: 429, error: 'rate' };
-    const sent = this.notify(msg, 'ask');
-    if (sent) this.extSent.push(t);
-    return { ok: true, sent };
+    if (!this.notify(msg, 'ask')) return { ok: false, status: 429, error: 'rate' }; // 같은 꼬리표의 쉬는 시간 · 전체 1분 한도 — 부탁한 쪽이 잠시 뒤 다시
+    this.extSent.push(t);
+    return { ok: true, sent: true };
   }
 
   /** 쉬는 시간 · 1분 한도를 보고 보낸다 (기다리지 않는다) → 보냈는지 */
