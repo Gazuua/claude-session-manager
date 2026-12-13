@@ -416,6 +416,24 @@ test('내부 API 알림 부탁 (/internal/notify · SPEC 14.8): 토큰이 맞을
   assert.equal((await call('/internal/notify', { title: 't' }, tok)).status, 400);
 });
 
+test('내부 API 번호 카드 (/internal/command · SPEC 18.2): 토큰 · cmd · 슬롯을 보고 번호만 넘긴다 · 409 는 why 그대로', async (t) => {
+  const mon = await withServer(t);
+  const got = [];
+  let reply = { ok: true };
+  mon.sendCard = async (...a) => (got.push(a), reply);
+  const tok = { 'x-csm-token': 'x'.repeat(64) };
+  const body = { slot: 'a', cmd: 'card', n: 3, text: '다른 글' };
+  assert.equal((await call('/internal/command', body)).status, 403, '토큰 없음');
+  assert.equal((await call('/internal/command', { ...body, cmd: 'resume' }, tok)).status, 400);
+  assert.equal((await call('/internal/command', { ...body, slot: 'a b' }, tok)).status, 400);
+  assert.deepEqual(got, []);
+  let r = await call('/internal/command', body, tok);
+  assert.deepEqual([r.status, r.body, got], [200, { ok: true }, [['a', 3]]], '글은 넘기지 않는다');
+  reply = { ok: false, status: 409, why: 'ask' };
+  r = await call('/internal/command', body, tok);
+  assert.deepEqual([r.status, r.body], [409, { ok: false, why: 'ask' }]);
+});
+
 test('탭 다시 만들기: 예약은 confirm 없으면 428 · 취소는 바로', async (t) => {
   const mon = await withServer(t);
   const got = [];

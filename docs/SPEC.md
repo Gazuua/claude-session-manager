@@ -1,12 +1,12 @@
 # claude_session_manager 상세 기획사양
 
-- 버전: v0.81 (초안)
+- 버전: v0.82 (초안)
 - 작성: 2026-11-12, workspace 총괄 세션 · v0.4부터 구현 세션
 - 상태: 구현 세션이 검증하면서 고쳐 나가는 문서다. 근거 데이터는 `FINDINGS.md`에 있다.
 - 변경 이력: [`SPEC-HISTORY.md`](SPEC-HISTORY.md) — v0.1 부터 모두. 최근 셋:
+  - v0.82 (2026-12-13): 이 PC 의 다른 프로그램이 정해 둔 세션 하나에 번호 카드를 시작시킬 수 있다 — `POST /internal/command` · 설정 `cardCommand` (기본 꺼짐 · 14.6 · 18.2)
   - v0.81 (2026-12-13): 이 PC 의 다른 프로그램이 폰 알림을 부탁할 수 있다 — `POST /internal/notify` · `답 대기` 묶음 (14.6 · 14.8)
   - v0.80 (2026-12-07): PC 화면 배율 — 사이드바 바닥 `− 100% +` · Ctrl + 휠 · Ctrl = / − / 0 · 기기마다 하나 (14.3) · 실폰 점검에서 고친 것 — 폴더 줄의 긴 이름이 `관리 중`을 덮음 · 편집 창 칸 이름이 두 줄로 꺾임 · 길게 누를 때 진동 두 번 (12.8 · 14.14)
-  - v0.79 (2026-12-07): 화면을 hyper_hq 디자인 시스템 v3 으로 (DESIGN 머리 · 사용자 요청) — PC 위 줄을 없애고 연결 상태는 사이드바 바닥 · 모든 화면에 붙는 화면 머리 · 세션 화면의 `+ 추가`는 화면에 하나뿐인 채운 단추 (PC 화면 머리 끝 · 폰 위 띠 끝) · 폰 위 띠는 화면 이름이 먼저 · 앱(v1.2.6)은 폰 설정의 글자 크기를 화면에 알린다 (14.2 · 14.3 · 14.14)
 
 ## 1. 배경
 
@@ -996,6 +996,7 @@ wt1 ~ wt4 처럼 같이 움직이는 세션을 묶어 한꺼번에 다룬다. �
 | POST | `/internal/report` | 래퍼 전용: `{slot, event, wrapperPid, claudePid?, code?, ms?, launchId}` — claude 시작 · 끝 · 래퍼 끝 |
 | POST | `/internal/hook` | Claude Code 훅(`bin/hook.js`) 전용: `{event: "PreCompact", sessionId, trigger}` → `{ok}` — 그 세션의 슬롯을 `압축 중`으로 (관리하는 세션이 아니면 `ok: false` · 8.4) |
 | POST | `/internal/notify` | 이 PC 의 다른 프로그램: `{id, title, body?}` → `{ok, sent, why?: "off" \| "quiet"}` — 폰 알림 하나 (`답 대기` 묶음 · 1분에 3개까지 · 넘으면 429 · 14.8) |
+| POST | `/internal/command` | 이 PC 의 다른 프로그램: `{slot, cmd: "card", n}` → `{ok: true}` · 409 `{ok: false, why: "busy" \| "ask" \| "limit" \| "off"}` — 번호 카드 시작 (설정 `cardCommand` 의 그 세션만 · 그 밖의 슬롯 · 설정이 없으면 404 · `n` 은 1 ~ 99999 정수 · 18.2) |
 | POST | `/internal/launch-missing` | 탭 띄우기(`bin/open-tabs.js` · `claude-all.bat`): `{}` → 대시보드 `빠진 세션 띄우기`와 같다 · `{launched, legacy}` (기존 탭 수 — 그것은 `기존 탭 교체`로) |
 | POST | `/internal/notices` | PC 트레이 · 로컬 모드: `{since?}` → `{seq, notices: [{seq, title, body, tag, url, t}], asking}` — since 없으면 번호만 · `asking` = 지금 답 대기 (답한 알림 창을 닫는다 · 15.1) |
 | POST | `/internal/focus` | PC 트레이: 세션 탭으로 `{slot}` → `{ok, result: "ok" \| "notfound" \| "notab" \| "error"}` (모르는 슬롯 404 · 14.7) |
@@ -1353,6 +1354,7 @@ config 예시:
   - `tabShell`: 셸 탭의 PowerShell 7(`pwsh.exe`) 절대경로. `null`(기본)이면 설치 자리(`%ProgramFiles%\PowerShell\7`)에서 찾고, 없으면 래퍼 탭으로 띄운다
   - `liveInput`: 떠 있는 세션에 명령 넣기 (8.3). 기본 `true` · `false`면 전처럼 다시 띄워서 바꾼다
   - `compactHook`: 압축 중 알기 (8.4). 기본 `true` · `false`면 관리 폴더에 넣어 둔 훅을 지운다
+  - `cardCommand`: 번호 카드 시작 (18.2). `null`(기본)이면 받지 않는다 · `{ "slot": "session_manager", "text": "카드 {n}번 진행해줘" }`처럼 세션 하나와 문장 하나 (한 줄 · 400자까지 · `{n}` 하나)
   - `preSwitchCompact`: 전환 전 압축 (8.2) · 재시작 · 끄기 전 압축의 기준도 (8.3). `{ "enabled": true, "minTokens": 200000, "timeoutSec": 600 }`가 기본값이다. 일부만 적으면 나머지는 기본값. `compactEnabled`가 꺼져 있으면 하지 않는다
   - `extraClaudeArgs`: claude를 띄울 때 끝에 붙이는 옵션. **개발 설정 전용**(샌드박스 세션을 `--permission-mode plan`으로). 운영은 비워 둔다
   - `claudePrefixArgs`: `claudePath` 바로 뒤에 넣는 인자 (4개까지). **시험 전용** (`claudePath` = node · 가짜 claude 스크립트). 운영은 비워 둔다
@@ -1446,6 +1448,17 @@ config 예시:
 - 보내는 글은 설정의 정해진 문장뿐이다 (대시보드에서 아무 글이나 보낼 수 없다). 한 줄 · base64로 넘겨 스크립트에 글이 끼어들지 않게
 - 로그: `작업 재개 · hyper_hq-wt3` · `작업 마치고 중단 · …` · `작업 즉시 중단 · …` (dry-run이면 `(dry-run)`)
 - 콘솔 입력 쓰기는 `src/win/console-input.js` 한 곳에만 둔다 (test/safety.test.js가 지킨다). 셸 탭을 깨우는 키(F24 · 10.2)도 여기서 넣는다
+
+### 18.2 번호 카드 시작 — 다른 프로그램의 부탁 (2026-12-13)
+이 PC 의 다른 프로그램이 제 화면에서 사용자의 승인을 받고, 그 번호의 일을 세션 하나에 시작시키는 길이다 (`POST /internal/command` · 14.6). 사용자가 그 탭에 「카드 3번 진행해줘」를 치는 것과 같다.
+
+- **기본은 꺼짐**: 설정 `cardCommand`(`slot` · `text`)를 적은 PC 에서만 받는다. 적힌 세션 하나에만 친다 (다른 슬롯은 404)
+- **글은 받지 않는다**: 요청에서 쓰는 것은 번호뿐이고(1 ~ 99999 정수), 치는 글은 설정의 문장에 번호를 끼운 것이다 → 바깥에서 온 글이 탭에 들어갈 길이 없다
+- 승인을 확인하는 것은 부르는 쪽의 일이다. 데몬이 보는 것은 내부 API 의 조건(127.0.0.1 · 내부 토큰 · 15)뿐이라, 토큰을 읽을 수 있는 이 PC 의 같은 사용자 프로세스는 번호를 보낼 수 있다
+- 쉬는 중(백그라운드 셸만 도는 `셸` 포함)일 때만 친다. 치기 직전에 한 번 더 점검하고 탭도 확인한다 (18.1). 아니면 치지 않고 409 와 까닭: `ask`(질문 · 선택 창 — 글이 답이 되면 안 된다) · `busy`(응답 중 · 압축 중 · 다시 뜨는 중 · 방금 친 뒤 5초) · `limit`(한도로 멈춤) · `off`(꺼짐 · 확인 필요 · 기존 탭 · 백그라운드로 넘어감 · 탭 확인 안 됨)
+- 줄을 세우지 않는다: 기다렸다 다시 묻는 것은 부르는 쪽이 한다
+- 로그: `카드 시작 · <슬롯> · 3번`. 409 는 남기지 않고, 탭 확인 안 됨 · 입력 실패는 같은 까닭이면 한 번만
+- 그 탭의 입력창에 치다 만 글이 있으면 그 뒤에 이어 붙어 같이 보내진다 (18.1 의 명령도 같다 · 입력창의 글은 데몬이 볼 수 없다)
 
 ## 19. 수용 기준
 | ID | 기준 |

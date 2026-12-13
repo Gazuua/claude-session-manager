@@ -116,16 +116,16 @@ test('실제: Esc 하나', { skip: !WIN, timeout: 60000 }, async (t) => {
 });
 
 /* ───── 모니터 ───── */
-function world(t, { status = 'idle', extra = {}, dryRun = false, wrapper = wrapperRow(), input } = {}) {
+function world(t, { status = 'idle', extra = {}, dryRun = false, wrapper = wrapperRow(), input, config = {} } = {}) {
   const w = makeMonitor(t, {
-    config: { dryRun },
+    config: { dryRun, ...config },
     state: { slots: { a: { wrapperPid: 200, wrapperStart: WSTART, claudePid: 100 } } }, // 래퍼가 등록한 claude
     ppid: (pid) => (pid === 100 ? 200 : 1),
     procQuery: async (pids) => new Map(pids.filter((p) => p === 200 && wrapper).map((p) => [p, wrapper])),
     ...(input ? { input } : {}),
   });
   sessionFile(w.home, { pid: 100, sessionId: uuid(), cwd: path.join(w.ws, 'a'), status, extra });
-  return { mon: w.mon, events: w.events, sent: w.calls.inputs, cfg: w.cfg };
+  return { mon: w.mon, events: w.events, sent: w.calls.inputs, cfg: w.cfg, home: w.home };
 }
 const acts = (ev) =>
   ev
@@ -205,4 +205,91 @@ test('자동 전환 · 재부팅 후 이어서 진행: 바꾸면 화면이 읽�
   w.mon.setResumeOnBoot(true);
   assert.equal(w.mon.snap.settings.resumePromptOnBoot, true);
   assert.ok(kicked >= 2, '한 번 더 점검도 한다');
+});
+
+/* ───── 번호 카드 시작 (SPEC 18.2 · 2026-12-13) ───── */
+const CARD = { slot: 'a', text: '카드 {n}번 진행해줘 (화면에서 승인)' };
+const cardWorld = (t, o = {}) => world(t, { ...o, config: { cardCommand: o.card === undefined ? CARD : o.card } });
+
+test('번호 카드: 쉬는 세션(셸만 도는 것 포함)의 탭에 정해 둔 문장에 번호만 끼워 친다 · 화면의 명령에는 없다', async (t) => {
+  for (const status of ['idle', 'shell']) {
+    const w = cardWorld(t, { status });
+    await w.mon.tick();
+    assert.deepEqual(await w.mon.sendCard('a', 3), { ok: true });
+    assert.deepEqual(w.sent, [[200, { text: '카드 3번 진행해줘 (화면에서 승인)', enter: true }]]);
+    assert.deepEqual(acts(w.events).at(-1), ['카드 시작', 'a', '3번']);
+    assert.deepEqual(w.mon.snap.slots.find((v) => v.id === 'a').cmds, ['resume']);
+    assert.equal((await w.mon.sendCommand('a', 'card')).status, 400, '대시보드 명령으로는 못 부른다');
+  }
+});
+
+test('번호 카드: 글은 어디에도 못 넣는다 — 1 ~ 99999 정수만 · 설정에 적힌 세션만 · 설정이 없으면 꺼짐', async (t) => {
+  const w = cardWorld(t);
+  await w.mon.tick();
+  for (const n of [0, -1, 100000, 1.5, '3', '3\r/clear', null, undefined, [3], { n: 3 }, NaN]) assert.deepEqual(await w.mon.sendCard('a', n), { ok: false, status: 400, error: 'n' }, String(n));
+  assert.equal((await w.mon.sendCard('b', 3)).status, 404, '다른 세션');
+  assert.equal((await w.mon.sendCard('없음', 3)).status, 404);
+  const off = cardWorld(t, { card: null });
+  await off.mon.tick();
+  assert.equal((await off.mon.sendCard('a', 3)).status, 404, '기본은 꺼짐');
+  assert.deepEqual([w.sent, off.sent], [[], []]);
+});
+
+test('번호 카드: 응답 중 · 답 대기 · 압축 중 · 한도 · 꺼짐이면 치지 않고 까닭을 준다 · 로그는 안 남긴다', async (t) => {
+  const why = async (w) => {
+    await w.mon.tick();
+    const before = acts(w.events).length;
+    const r = await w.mon.sendCard('a', 3);
+    await w.mon.sendCard('a', 3);
+    assert.deepEqual(w.sent, [], '아무것도 치지 않는다');
+    assert.equal(acts(w.events).length, before, '로그 없음');
+    assert.deepEqual([r.ok, r.status], [false, 409]);
+    return r.why;
+  };
+  assert.equal(await why(cardWorld(t, { status: 'busy' })), 'busy');
+  assert.equal(await why(cardWorld(t, { status: 'waiting', extra: { waitingFor: 'dialog open' } })), 'ask');
+  const compact = cardWorld(t);
+  compact.mon.state.slots.a.compactWatch = { since: Date.now(), deadline: Date.now() + 60_000 };
+  assert.equal(await why(compact), 'busy');
+  const off = cardWorld(t, { card: { ...CARD, slot: 'b' } }); // 안 떠 있는 슬롯
+  await off.mon.tick();
+  assert.deepEqual(await off.mon.sendCard('b', 3), { ok: false, status: 409, why: 'off' });
+  // 한도: 점검이 만든 화면 값에 한도로 멈춘 것을 얹어 본다 (걸려 있는 동안)
+  const lim = cardWorld(t);
+  await lim.mon.tick();
+  const view = lim.mon.viewById.bind(lim.mon);
+  lim.mon.viewById = (id) => ({ ...view(id), status: 'limit' });
+  assert.equal(await why(lim), 'limit');
+});
+
+test('번호 카드: 점검 뒤에 질문 창이 떴으면 치기 직전에 다시 보고 안 친다', async (t) => {
+  const w = cardWorld(t);
+  await w.mon.tick();
+  const f = path.join(w.home, 'sessions', '100.json');
+  fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), status: 'waiting', waitingFor: 'permission prompt' }));
+  assert.equal((await w.mon.sendCard('a', 3)).why, 'ask');
+  assert.deepEqual(w.sent, []);
+});
+
+test('번호 카드: 두 부탁이 겹치거나 친 직후(5초)면 busy — 한 번만 친다', async (t) => {
+  const w = cardWorld(t);
+  await w.mon.tick();
+  const [r1, r2] = await Promise.all([w.mon.sendCard('a', 3), w.mon.sendCard('a', 4)]);
+  assert.deepEqual([r1, r2], [{ ok: true }, { ok: false, status: 409, why: 'busy' }]);
+  assert.equal((await w.mon.sendCard('a', 4)).why, 'busy');
+  assert.equal(w.sent.length, 1);
+});
+
+test('번호 카드: 탭 확인이 안 되면 off · 로그는 같은 까닭이면 한 번만 · dry-run 은 로그만 · 입력 실패는 500', async (t) => {
+  const bad = cardWorld(t, { wrapper: wrapperRow({ cmdline: 'node other.js' }) });
+  await bad.mon.tick();
+  for (let i = 0; i < 3; i++) assert.deepEqual(await bad.mon.sendCard('a', 3), { ok: false, status: 409, why: 'off' });
+  assert.deepEqual(acts(bad.events).filter((e) => e[0].startsWith('카드')), [['카드 시작 안 함', 'a', '명령줄 다름']]);
+  const dry = cardWorld(t, { dryRun: true });
+  await dry.mon.tick();
+  assert.deepEqual(await dry.mon.sendCard('a', 3), { ok: true, dryRun: true });
+  const fail = cardWorld(t, { input: async () => Promise.reject(Object.assign(new Error('x'), { code: 'attach' })) });
+  await fail.mon.tick();
+  assert.deepEqual(await fail.mon.sendCard('a', 3), { ok: false, status: 500, error: 'input' });
+  assert.deepEqual([bad.sent, dry.sent], [[], []]);
 });

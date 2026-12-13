@@ -100,6 +100,9 @@ class MonitorApi {
   sendCommand(id, cmd, o) {
     return this.commands.send(id, cmd, o);
   }
+  sendCard(id, n) {
+    return this.commands.sendCard(id, n);
+  }
   sendCommandAll(cmd, o) {
     return this.commands.sendAll(cmd, o);
   }

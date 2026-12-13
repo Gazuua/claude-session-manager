@@ -107,7 +107,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/recreate.js` | 탭 다시 만들기 (모두 쉴 때 탭을 닫고 같은 대화로 새로 띄움 — 새 환경 · 고친 래퍼가 쓰이게) |
 | `engine/shells.js` | 백그라운드 셸 로그 · 셸 종료 |
 | `engine/asks.js` | 답 대기 (질문 · 선택 창) |
-| `engine/commands.js` | 작업 명령 (작업 재개 · 마치고 중단 · 즉시 중단) |
+| `engine/commands.js` | 작업 명령 (작업 재개 · 마치고 중단 · 즉시 중단) · 번호 카드 시작 (내부 API 만 · SPEC 18.2) |
 | `engine/updates.js` | Claude Code 업데이트 확인 · 설치 · 옛 버전 세션 재시작 |
 | `engine/notify.js` | 폰 알림: 로그에서 답 대기 · 모드 · 경고를 골라 알림을 켠 기기로 · 기기 구독 `data/push.json` · 쉬는 시간 · 1분 한도 · 안드로이드 앱이 붙어 있으면 앱으로 (그 폰의 브라우저 구독은 예비) |
 | `engine/applink.js` | 안드로이드 앱으로 가는 알림 길: 앱이 걸어 둔 요청에 답하기 · 받았다는 답(ack) · 답이 없으면 예비 길 · 지금 붙어 있나 (값만 · 기기 목록은 notify.js) · 받을 수 있는 앱 파일 읽기 |

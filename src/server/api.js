@@ -362,6 +362,13 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
         const r = monitor.notify ? monitor.notify.external(b) : { ok: true, sent: false };
         return json(res, r.status || 200, r);
       }
+      // 이 PC 의 다른 프로그램이 부탁한 번호 카드 시작 (SPEC 18.2): {slot, cmd: 'card', n} → {ok} · 409 {ok: false, why} — 글은 받지 않는다 · 설정이 없으면 404
+      if (url.pathname === '/internal/command') {
+        if (b.cmd !== 'card') return json(res, 400, { error: 'cmd' });
+        if (!isSlotId(b.slot)) return json(res, 400, { error: 'slot' });
+        const { status = 200, ...r } = await monitor.sendCard(b.slot, b.n);
+        return json(res, status, r);
+      }
       if (url.pathname === '/internal/launch-missing') {
         const r = await monitor.launchMissing('missing');
         return json(res, 200, { ...r, legacy: (monitor.snap && monitor.snap.legacy) || 0 });

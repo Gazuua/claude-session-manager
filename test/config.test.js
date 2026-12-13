@@ -174,3 +174,11 @@ test('경로 값의 ~ · %환경변수% 를 푼다 — 집 · 회사 PC 에서 �
   assert.equal(buildConfig({ claudeHome: '~/.claude' }).claudeHome, path.join(os.homedir(), '.claude'));
   assert.equal(expandPath('C:\\a~b'), 'C:\\a~b', '맨 앞의 ~ 만');
 });
+
+test('번호 카드 (SPEC 18.2): 기본은 꺼짐(null) · 켜면 슬롯 id 와 {n} 이 하나 든 한 줄', () => {
+  const base = { workspace: os.tmpdir(), defaultSlots: [{ id: 'a', title: 'a', dir: 'a' }] };
+  assert.equal(buildConfig(base).cardCommand, null);
+  assert.deepEqual(buildConfig({ ...base, cardCommand: { slot: 'a', text: '카드 {n}번' } }).cardCommand, { slot: 'a', text: '카드 {n}번' });
+  for (const cardCommand of [true, '카드 {n}', {}, { slot: 'a' }, { slot: 'a b', text: '{n}' }, { slot: 'a', text: '번호 없음' }, { slot: 'a', text: '{n} {n}' }, { slot: 'a', text: '{n}\r/clear' }, { slot: 'a', text: `{n}${'가'.repeat(400)}` }])
+    assert.throws(() => buildConfig({ ...base, cardCommand }), ConfigError, JSON.stringify(cardCommand));
+});

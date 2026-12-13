@@ -74,6 +74,9 @@ const DEFAULTS = {
     resume: '하던 작업을 이어서 진행해줘. 이미 끝났거나 사용자 확인을 기다리던 중이었다면 아무것도 하지 말고 대기해줘.',
     finish: '지금 하던 작업까지만 마무리하고 멈춰줘. 새 작업은 시작하지 말고, 무엇을 했고 무엇이 남았는지 짧게 남긴 뒤 대기해줘.',
   },
+  // 번호 카드 시작 (SPEC 18.2 · /internal/command): 이 PC 의 다른 프로그램이 번호만 주면 정해 둔 세션 하나의 탭에 정해 둔 한 문장을 친다 — null(기본) = 받지 않는다
+  //   { slot: 슬롯 id, text: '카드 {n}번 진행해줘' } · {n} 자리에 번호
+  cardCommand: null,
 };
 
 /** 모델 (SPEC 7 · models 의 키 · 모드로 고를 수 있는 모델 — 「자동」 슬롯이 쓸 모델 · 평소는 fable) */
@@ -238,6 +241,8 @@ function validate(c) {
   need(typeof c.resumePrompt === 'string' && c.resumePrompt.length > 0 && c.resumePrompt.length <= 2000, 'resumePrompt: 1 ~ 2000자');
   const cp = c.commandPrompts || {};
   for (const k of ['resume', 'finish']) need(typeof cp[k] === 'string' && cp[k].length > 0 && cp[k].length <= 400 && !/[\r\n]/.test(cp[k]), `commandPrompts.${k}: 한 줄 · 1 ~ 400자`);
+  const cc = c.cardCommand;
+  need(cc === null || (isObj(cc) && typeof cc.slot === 'string' && ID_RE.test(cc.slot) && typeof cc.text === 'string' && cc.text.length <= 400 && !/[\r\n]/.test(cc.text) && cc.text.split('{n}').length === 2), 'cardCommand: null 또는 { slot: 슬롯 id, text: 한 줄 · 400자까지 · {n} 하나 }');
   return p;
 }
 
