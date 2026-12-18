@@ -7,7 +7,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { verifyWrapper, verifyShellTab, verifyTab, inputScript, sendInput } = require('../src/win/console-input.js');
+const { verifyWrapper, verifyShellTab, verifyTab, inputScript, sendInput, resetScript, resetConsole } = require('../src/win/console-input.js');
+const { RESET } = require('../src/lib/term.js');
 const { processTable } = require('../src/win/proc.js');
 const { sessionFile, tmp, uuid } = require('./helpers.js');
 const { makeMonitor } = require('./kit.js');
@@ -15,6 +16,17 @@ const { makeMonitor } = require('./kit.js');
 const WIN = process.platform === 'win32';
 const WSTART = '134389000000000200';
 const wrapperRow = (over = {}) => ({ start: WSTART, name: 'node', ppid: 1, cmdline: '"C:\\Program Files\\nodejs\\node.exe" C:\\x\\bin\\tab.js --slot a --config C:\\x\\config.json', ...over });
+
+test('터미널 모드 되돌리기 스크립트: 고정 글(bin/tab.js 와 같은 RESET)만 base64 로 · pid 검사 · 콘솔 붙기 실패는 오류 코드까지 (FINDINGS 10.75)', () => {
+  assert.throws(() => resetScript(4));
+  assert.throws(() => resetScript('1234'));
+  const s = resetScript(1234);
+  assert.ok(s.includes(Buffer.from(RESET, 'utf8').toString('base64')));
+  assert.ok(s.trimEnd().endsWith('[CsmReset]::Run(1234, $s)'));
+  assert.ok(s.includes('"attach " + Marshal.GetLastWin32Error()'));
+  assert.ok(RESET.includes('\x1b[?1003l') && RESET.includes('\x1b[?1004l'), '마우스 추적 · 포커스 알림 해제');
+  assert.ok(inputScript(1234, { key: 'f24' }).includes('"attach " + Marshal.GetLastWin32Error()'), '입력도 붙기 실패의 오류 코드를 돌려준다');
+});
 
 test('입력 스크립트: pid · 한 줄 · 길이를 검사하고 글은 base64 로만 넣는다', () => {
   assert.throws(() => inputScript(4, { text: 'x' }));
@@ -113,6 +125,32 @@ test('실제: Esc 하나', { skip: !WIN, timeout: 60000 }, async (t) => {
   await sendInput(r.pid, { esc: true });
   await r.done;
   assert.equal(fs.readFileSync(r.out, 'utf8'), '\u001b');
+});
+
+test('실제: 터미널 모드 되돌리기 — 프로그램이 켜 둔 마우스 추적 · 붙여넣기 해제가 터미널 쪽 흐름까지 간다 (손으로 띄운 claude 를 끈 뒤 · FINDINGS 10.75)', { skip: !WIN, timeout: 60000 }, async (t) => {
+  const dir = tmp(t, 'csm-reset-');
+  const script = path.join(dir, 'tui.js');
+  // 강제로 끝난 claude 흉내: raw 입력 + 마우스 추적 · 붙여넣기 켬 (스스로 끄지 않는다)
+  fs.writeFileSync(script, "process.stdin.setRawMode(true); process.stdout.write('\\x1b[?1003h\\x1b[?1006h\\x1b[?2004h'); setTimeout(() => process.exit(0), 40000);");
+  const host = spawn('conhost.exe', ['--headless', process.execPath, script], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+  t.after(() => {
+    if (host.exitCode === null) host.kill();
+  });
+  let out = '';
+  host.stdout.on('data', (d) => (out += d.toString('latin1'))); // 터미널(WT)이 받는 흐름
+  let pid = null;
+  for (let i = 0; i < 40 && !pid; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    for (const [p, row] of await processTable()) if (row.ppid === host.pid && /^node(\.exe)?$/i.test(row.name)) pid = p;
+  }
+  assert.ok(pid, '프로그램이 떴다');
+  for (let i = 0; i < 40 && !out.includes('\x1b[?1003h'); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.ok(out.includes('\x1b[?1003h'), '마우스 추적이 터미널에 켜졌다');
+  const at = out.length;
+  await resetConsole(pid);
+  for (let i = 0; i < 40 && !out.slice(at).includes('\x1b[?2004l'); i++) await new Promise((r) => setTimeout(r, 100));
+  const after = out.slice(at);
+  for (const s of ['\x1b[?1003l', '\x1b[?1006l', '\x1b[?2004l']) assert.ok(after.includes(s), `${JSON.stringify(s)} 가 터미널에 간다`);
 });
 
 /* ───── 모니터 ───── */

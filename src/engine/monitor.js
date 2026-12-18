@@ -22,7 +22,7 @@ const { queryProcesses, processTable } = require('../win/proc.js');
 const { killTree, exitZero } = require('../win/kill.js');
 const { stopJob } = require('../claude/jobs.js');
 const { chainOf } = require('../claude/projects.js');
-const { sendInput } = require('../win/console-input.js');
+const { sendInput, resetConsole } = require('../win/console-input.js');
 const { Live } = require('./live.js');
 const { focusTab } = require('../win/focus.js');
 const { saveState, StateSaver, resumeOnRestart } = require('./state.js');
@@ -56,7 +56,7 @@ const FRESH_MS = 900; // 화면이 읽을 때: 마지막 점검이 이보다 오
 const FRESH_WAIT_MS = 300; // 그 점검을 기다리는 시간 — 넘으면 가진 것으로 답한다 (프로세스 조회가 낀 점검은 0.8초쯤)
 
 class Monitor extends MonitorApi {
-  constructor({ cfg, slots, state, fresh, events, liveness, now = Date.now, persist = (st) => saveState(cfg, st), version = '0.0.0', launch = launchTabs, procQuery = queryProcesses, procTable = processTable, kill = killTree, endZero = exitZero, probe, readSession = readSessionFile, updater = null, auth = null, pushSend = null, input = sendInput, focus = focusTab, bgStop = (job) => stopJob(cfg, job) }) {
+  constructor({ cfg, slots, state, fresh, events, liveness, now = Date.now, persist = (st) => saveState(cfg, st), version = '0.0.0', launch = launchTabs, procQuery = queryProcesses, procTable = processTable, kill = killTree, endZero = exitZero, probe, readSession = readSessionFile, updater = null, auth = null, pushSend = null, input = sendInput, reset = resetConsole, focus = focusTab, bgStop = (job) => stopJob(cfg, job) }) {
     super();
     this.cfg = cfg;
     this.slots = slots;
@@ -98,6 +98,7 @@ class Monitor extends MonitorApi {
     this.endZeroFn = endZero; // 기존 탭의 cmd 를 종료 코드 0 으로 (기존 탭 교체 · WT 가 탭을 닫는다)
     this.bgStopFn = bgStop; // 백그라운드로 넘어간 대화 멈추기 (claude/jobs.js — claude stop · 멈출 대상 확인은 win/kill.js verifyEnd)
     this.sendInputFn = input; // 세션 탭에 입력 (win/console-input.js)
+    this.resetFn = reset; // 손으로 띄운 claude 를 끈 탭의 터미널 모드 되돌리기 (win/console-input.js · nudge.js tidy)
     this.focusFn = focus; // 세션 탭으로 가기 (win/focus.js · 입력 없음)
     this.startedAt = now();
     this.lastTickAt = null;

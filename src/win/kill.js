@@ -89,6 +89,7 @@ async function verifyEnd({ cfg, slot, st, bg = null, entry = null, query = query
     const t = await verifyTarget({ cfg, slot, st, query, readSession });
     if (!t.ok) return t;
     out.pid = t.pid;
+    if (t.byHand) out.byHand = true; // 손으로 띄운 claude (끈 뒤 탭 정리 · nudge.js tidy)
   }
   return out;
 }
@@ -158,12 +159,30 @@ async function verifyShell({ cfg, slot, entry, pid, start, query = queryProcesse
   return { ok: true, pid, claudePid: entry.pid };
 }
 
-function killTree(pid) {
+/** taskkill 이 끈 프로세스들 (출력의 줄마다 「PID n (부모 PID m)」 — 말은 Windows 언어를 따르니 숫자만 읽는다) → [{ pid, ppid }] */
+function killedOf(stdout) {
+  const out = [];
+  for (const line of String(stdout || '').split(/\r?\n/)) {
+    const n = line.match(/\d+/g);
+    if (n && n.length >= 2) out.push({ pid: Number(n[0]), ppid: Number(n[1]) });
+  }
+  return out;
+}
+
+/** 그 프로세스와 그 아래 (taskkill /T /F) — 무엇을 껐는지 데몬 로그에 한 줄 (회사 PC 에서 끈 세션 말고 다른 탭이 같이 죽었는데 무엇이 꺼졌는지 남은 것이 없었다 · FINDINGS 10.75) */
+function killTree(pid, { log = (s) => console.log(s) } = {}) {
   return new Promise((resolve, reject) => {
     if (!Number.isInteger(pid) || pid <= 4) return reject(new Error(`잘못된 pid ${pid}`));
-    execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 20000 }, (err, stdout, stderr) =>
-      err ? reject(Object.assign(err, { stderr: String(stderr || '').slice(0, 200) })) : resolve(stdout),
-    );
+    execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 20000 }, (err, stdout, stderr) => {
+      if (err) return reject(Object.assign(err, { stderr: String(stderr || '').slice(0, 200) }));
+      const k = killedOf(stdout);
+      try {
+        log(`taskkill ${pid} · ${k.length}개 · ${k.map((x) => `${x.pid}←${x.ppid}`).join(' ')}`);
+      } catch {
+        // 로그를 못 남겨도 끈 것은 끈 것이다
+      }
+      resolve(stdout);
+    });
   });
 }
 
@@ -216,4 +235,4 @@ function exitZero(pid, start, { run = runPowerShell } = {}) {
   });
 }
 
-module.exports = { verifyTarget, verifyBg, verifyEnd, verifyLegacyTarget, verifyShell, killTree, exitZero, exitZeroScript };
+module.exports = { verifyTarget, verifyBg, verifyEnd, verifyLegacyTarget, verifyShell, killTree, killedOf, exitZero, exitZeroScript };

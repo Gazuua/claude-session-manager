@@ -21,20 +21,8 @@ const { withFreshPath } = require('../src/win/env-path.js');
 const { initialState } = require('../src/engine/state.js');
 const { initSlots } = require('../src/slots.js');
 
-const ESC = '\x1b';
-// 대체 화면 해제 · 커서 보임 · 글자 속성 · 마우스 추적 끔 · 붙여넣기 · 포커스 알림 · 키보드 확장 해제 · 스크롤 영역
-// 화면은 지우지 않는다: claude 가 바로 끝나면 그 오류 문구가 보여야 한다 (전엔 지워져서 원인을 볼 수 없었다 · FINDINGS 10.11)
-const RESET = [
-  `${ESC}[?1049l`,
-  `${ESC}[?25h`,
-  `${ESC}[0m`,
-  `${ESC}[?1000l${ESC}[?1002l${ESC}[?1003l${ESC}[?1005l${ESC}[?1006l${ESC}[?1015l`,
-  `${ESC}[?2004l`,
-  `${ESC}[?1004l`,
-  `${ESC}[<u`,
-  `${ESC}[>4;0m`,
-  `${ESC}[r`,
-].join('');
+// 터미널 모드 되돌리기 글 (src/lib/term.js — 데몬도 손으로 띄운 claude 를 끈 뒤 같은 글을 쓴다)
+const { ESC, RESET } = require('../src/lib/term.js');
 
 const arg = (name) => {
   const i = process.argv.indexOf(name);

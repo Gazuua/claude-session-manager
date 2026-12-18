@@ -129,7 +129,7 @@ class Recreate {
       const shell = Number.isInteger(sst.shellPid) && !!sst.shellStart;
       const tabPid = shell ? sst.shellPid : sst.wrapperPid;
       if (!Number.isInteger(tabPid)) return hold(v.id, '래퍼 없음');
-      targets.push({ slot, claudePid: claude ? claude.pid : null, sessionId: (claude && claude.sessionId) || sst.sessionId || null, tabPid, shell });
+      targets.push({ slot, claudePid: claude ? claude.pid : null, byHand: !!(claude && claude.byHand), sessionId: (claude && claude.sessionId) || sst.sessionId || null, tabPid, shell });
     }
     const names = targets.map((x) => x.slot.title).join(' ');
     if (m.cfg.dryRun) {
@@ -159,6 +159,7 @@ class Recreate {
           try {
             await m.killFn(x.claudePid);
             x.killed = true;
+            if (x.byHand && m.nudger) await m.nudger.tidy(x.slot, st.slots[x.slot.id]); // 손으로 띄운 claude: 깨우는 키가 먹게 (SPEC 10.3)
           } catch (e) {
             m.events.append({ kind: 'restart', level: 'warn', action: '다시 만들기 · 끄기 실패', slot: x.slot.id, text: e.code ? String(e.code) : '' });
           }

@@ -34,10 +34,10 @@ const preCompactFor = (v, fam) => {
   if (v.compacted) return false; // 마지막 응답 뒤에 이미 압축했다
   return !!(v.actual && v.actual.ctx >= pc.minTokens);
 };
-/** 다시 띄우기 · 끄기 전에 먼저 압축하는가 (SPEC 8.3 · 서버 재시작기 compactFirst 와 같다): 명령을 넣을 수 있는 세션이 쉬는 중이고 문맥이 크다 */
+/** 다시 띄우기 · 끄기 전에 먼저 압축하는가 (SPEC 8.3 · 서버 재시작기 compactFirst 와 같다): 관리 탭에 떠 있는 세션이 쉬는 중이고 문맥이 크다 (압축은 손으로 띄운 세션에도 친다) */
 const compactsFirst = (v) => {
   const pc = data.status.caps.preCompact;
-  if (!pc || !data.status.caps.live || !v.live || v.busy || v.status === 'ask' || v.compacted || v.compacting || v.stopped) return false;
+  if (!pc || !data.status.caps.live || !v.running || !v.wrapper || v.bg || v.busy || v.status === 'ask' || v.compacted || v.compacting || v.stopped) return false;
   return !!(v.actual && v.actual.ctx >= pc.minTokens);
 };
 /** 확인 창의 그 글자: 「 · 먼저 압축 434k」 · 아니면 '' */

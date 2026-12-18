@@ -13,10 +13,11 @@ const CLOSE_WAIT_MS = 15_000; // 끄기 · 빼기 뒤 탭이 닫히기를 기다
 
 /** 끝낼 대상 확인 (win/kill.js verifyEnd): 탭의 claude · 백그라운드로 넘어간 대화면 그 작업 */
 const endTarget = (m, slot, st, v) => verifyEnd({ cfg: m.cfg, slot, st, bg: v.bg, entry: m.lastBySlot && m.lastBySlot.get(slot.id), query: m.procQuery, readSession: m.readSession });
-/** 끝낸다 — 작업을 먼저 멈추고 (대화가 기록에 남는다) 탭의 claude 를 끈다 */
-async function endNow(m, target) {
+/** 끝낸다 — 작업을 먼저 멈추고 (대화가 기록에 남는다) 탭의 claude 를 끈다 · 손으로 띄운 claude 면 그 탭의 터미널 모드를 되돌린다 (SPEC 10.3) */
+async function endNow(m, target, slot, st) {
   if (target.job) await m.bgStopFn(target.job);
   if (target.pid) await m.killFn(target.pid);
+  if (target.pid && target.byHand && m.nudger) await m.nudger.tidy(slot, st);
 }
 
 /** 꺼 둠을 적거나 푼다 (slots.json) */
@@ -48,7 +49,7 @@ async function stopAndClose(m, slot, v, st, { kind, failAction }) {
       return { ok: false, status: 409, error: target.why };
     }
     try {
-      await endNow(m, target);
+      await endNow(m, target, slot, st);
     } catch (e) {
       delete st.stopIntent;
       m.events.append({ kind, level: 'warn', action: failAction, slot: slot.id, text: String(e.code || 'error').slice(0, 40) });
@@ -59,7 +60,7 @@ async function stopAndClose(m, slot, v, st, { kind, failAction }) {
 }
 
 class SlotPower {
-  /** m: 감시(monitor) — cfg · slots(바꾸면 다시 넣는다) · state · events · now · save · kick · tick · viewById · procQuery · readSession · killFn · bgStopFn · lastBySlot · restarter · live(끄기 전 압축) */
+  /** m: 감시(monitor) — cfg · slots(바꾸면 다시 넣는다) · state · events · now · save · kick · tick · viewById · procQuery · readSession · killFn · bgStopFn · lastBySlot · restarter · live(끄기 전 압축) · nudger(손으로 띄운 claude 를 끈 탭 정리) */
   constructor(m) {
     this.m = m;
   }
@@ -120,7 +121,7 @@ class SlotPower {
     if (target) {
       st.offIntent = { requestedAt: m.now() }; // 끄기로 끈 것 — 「바로 끝남」이 아니다 (wrappers.js) · 의도는 남기지 않는다 → 래퍼는 평소 프롬프트(래퍼 탭은 「세션 종료됨」)
       try {
-        await endNow(m, target);
+        await endNow(m, target, slot, st);
         stopped = true;
       } catch (e) {
         delete st.offIntent;

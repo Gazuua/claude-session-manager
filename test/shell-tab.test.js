@@ -22,7 +22,7 @@ const shellCmd = (id) => `"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -NoLogo -
 const F24 = { key: 'f24' };
 
 /** a = 셸 탭(300) 안에서 띄우는 프로그램(200)이 claude(100)를 돌리는 중 · b = 셸 탭(301)이 평소 프롬프트 (claude 꺼짐) */
-function world(t, { dryRun = false } = {}) {
+function world(t, { dryRun = false, config = {} } = {}) {
   const alive = new Set([100, 200, 300, 301]);
   const procs = new Map([
     [300, { start: start(300), name: 'pwsh', ppid: 1, cmdline: shellCmd('a') }],
@@ -36,7 +36,7 @@ function world(t, { dryRun = false } = {}) {
       { id: 'a', title: 'a', dir: 'a' },
       { id: 'b', title: 'b', dir: 'b' },
     ],
-    config: { dryRun, restartGapSec: 0, idleDebounceSec: 0 },
+    config: { dryRun, restartGapSec: 0, idleDebounceSec: 0, ...config },
     now: T0,
     procQuery: async (pids) => new Map(pids.filter((p) => procs.has(p) && alive.has(p)).map((p) => [p, procs.get(p)])),
     procTable: async () => rows(),
@@ -434,6 +434,64 @@ test('손으로 띄운 claude (부모 = 그 탭의 셸): 그 슬롯의 세션으
   y.advance(15e3);
   await y.mon.tick();
   assert.deepEqual([y.state.slots.b.claudePid, y.state.slots.b.byHand, y.view('b').status, y.view('b').tab], [null, false, 'off', true]);
+});
+
+test('손으로 띄운 claude 의 압축은 그 탭에 /compact — 끄지 않는다 (회사 PC 에서 전체 압축이 손으로 띄운 세션 6개를 강제로 껐다 · FINDINGS 10.75)', async (t) => {
+  const x = world(t, { config: { liveInput: true } });
+  x.mon.sleepFn = async () => {};
+  await x.mon.tick();
+  const cp = x.spawnProc('claude', 301);
+  x.session(cp, 'b');
+  x.advance(15e3);
+  await x.mon.tick();
+  assert.equal(x.state.slots.b.byHand, true);
+  assert.equal(x.view('b').live, false, '띄운 사양을 모른다 — 설정 적용은 여전히 다시 띄운다');
+  assert.equal(x.mon.requestRestart('b', { compact: true }).ok, true);
+  await x.mon.tick();
+  assert.deepEqual(x.calls.kills, [], '끄지 않는다');
+  assert.deepEqual(x.sent, [[301, { text: '/compact', enter: true }]], '그 탭의 셸 콘솔에 (claude 가 같은 콘솔을 읽는다)');
+  assert.equal(x.state.slots.b.restartIntent, undefined, '다시 띄울 의도를 남기지 않는다');
+  assert.ok(x.state.slots.b.compactWatch, '압축 흔적을 기다린다');
+});
+
+test('손으로 띄운 claude 를 끈 뒤: 그 탭의 터미널 모드를 되돌리고 깨운다 (정리해 줄 래퍼가 없다 · 남으면 마우스 보고가 프롬프트에 쳐져 깨우는 키가 안 먹는다 · FINDINGS 10.75)', async (t) => {
+  const x = world(t);
+  await x.mon.tick();
+  const cp = x.spawnProc('claude', 301);
+  x.session(cp, 'b');
+  x.advance(15e3);
+  await x.mon.tick();
+  x.mon.updateSlotSettings('b', { model: 'opus', apply: 'now' });
+  await x.mon.tick();
+  assert.deepEqual([x.calls.kills, x.calls.resets, x.sent], [[cp], [301], [[301, F24]]], '끄고 → 정리 → 깨움');
+  // 래퍼가 띄운 claude(a)는 래퍼가 정리한다 — 데몬은 건드리지 않는다
+  x.mon.updateSlotSettings('a', { model: 'opus', apply: 'now' });
+  await x.mon.tick();
+  assert.deepEqual([x.calls.kills, x.calls.resets], [[cp, 100], [301]]);
+  // 끄기 · 빼기도 같다 (endNow)
+  const y = world(t);
+  await y.mon.tick();
+  const c2 = y.spawnProc('claude', 301);
+  y.session(c2, 'b');
+  y.advance(15e3);
+  await y.mon.tick();
+  assert.equal((await y.mon.slotOff('b')).ok, true);
+  assert.deepEqual([y.calls.kills, y.calls.resets], [[c2], [301]]);
+});
+
+test('탭 정리가 안 되면 경고 하나 (끄기는 된 것이다) — 탭 확인 · 콘솔 붙기 실패는 오류 코드까지', async () => {
+  const events = [];
+  const shell = { start: start(301), name: 'pwsh', ppid: 1, cmdline: shellCmd('b') };
+  const m = (over) => ({ cfg: { dryRun: false }, events: { append: (e) => events.push([e.action, e.text]) }, procQuery: async () => new Map([[301, shell]]), resetFn: async () => {}, ...over });
+  const st = { shellPid: 301, shellStart: start(301) };
+  assert.equal(await new Nudger(m()).tidy({ id: 'b' }, st), 'ok');
+  assert.equal(await new Nudger(m({ resetFn: async () => Promise.reject(Object.assign(new Error('x'), { code: 'attach 5' })) })).tidy({ id: 'b' }, st), 'attach 5');
+  assert.equal(await new Nudger(m()).tidy({ id: 'b' }, { ...st, shellStart: start(302) }), '시작 시각 다름', '그 pid 가 다른 프로세스면 쓰지 않는다');
+  assert.equal(await new Nudger(m({ cfg: { dryRun: true } })).tidy({ id: 'b' }, st), 'off');
+  assert.deepEqual(events, [
+    ['탭 정리 안 됨', 'attach 5'],
+    ['탭 정리 안 됨', '시작 시각 다름'],
+  ]);
 });
 
 test('끌 대상 확인: 손으로 띄운 claude 는 부모가 등록된 셸일 때만 — 셸의 시작 시각 · 이름까지 다시 본다 (A8)', async () => {

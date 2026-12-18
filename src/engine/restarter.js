@@ -24,7 +24,7 @@ const HOLD_RETRIES = 3; // 사용자가 누른 일이 끌 대상 확인에서 �
 const HOLD_RETRY_MS = 3000; // 그 간격 (점검 주기를 기다리지 않는다)
 
 class Restarter {
-  /** monitor: 감시 — cfg · state · slots · events · now · save · launch · launchedAt(띄운 때 · monitor.js) · wake · live(명령 넣기) · power(끄기 전 압축 뒤 끄기) · lastBySlot · bgStopFn(백그라운드 세션 멈추기)
+  /** monitor: 감시 — cfg · state · slots · events · now · save · launch · launchedAt(띄운 때 · monitor.js) · wake · live(명령 넣기) · power(끄기 전 압축 뒤 끄기) · lastBySlot · bgStopFn(백그라운드 세션 멈추기) · nudger(손으로 띄운 claude 를 끈 탭 정리)
    *  kill · query · readSession: 감시가 받은 바깥 함수 (끄기 · 프로세스 조회 · 세션 파일 — 기본값이 없다: 시험은 가짜를 넘긴다) */
   constructor({ monitor, kill, query, readSession, now = () => monitor.now() }) {
     this.m = monitor;
@@ -310,13 +310,13 @@ class Restarter {
     if (typeof this.m.wake === 'function') this.m.wake(ms);
   }
 
-  /** 다시 띄우지 않고 명령을 넣을 일인가 (SPEC 8.3) → 넣을 것 | null (다시 띄운다)
-   *  명령을 넣을 수 있게 띄운 세션(launchedSpec.live — 이 방식 전에 띄운 세션 · 손으로 띄운 세션은 한 번 다시 떠야 된다)이 관리 탭에 떠 있을 때
-   *  - 압축(지금 압축 · 전체 압축 · 전환 전 압축) → /compact · 적용 대기(설정 · 모드 · Fable 풀림) → /model · /effort · 폴더 설정 파일 (live.js livePlan)
-   *  - 아닌 것: 켜기 · 재시작 단추 · 업데이트 재시작(restart — 다시 띄우는 것이 목적) · 다시 시도 · 꺼져 있는 세션 */
+  /** 다시 띄우지 않고 명령을 넣을 일인가 (SPEC 8.3) → 넣을 것 | null (다시 띄운다) — 관리 탭에 떠 있는 세션 · 압축(지금 · 전체 · 전환 전)은 어느 세션이든 /compact (손으로 띄운 세션을 재시작 + /compact 로 강제로 끈 적이 있다 · FINDINGS 10.75)
+   *  - 적용 대기 → /model · /effort · 폴더 설정 파일 (live.js livePlan): 명령을 넣을 수 있게 띄운 세션(launchedSpec.live)만 — 나머지는 띄운 사양을 몰라 다시 띄운다
+   *  아닌 것: 켜기 · 재시작 단추 · 업데이트 재시작(다시 띄우는 것이 목적) · 다시 시도 · 꺼져 있는 세션 */
   liveOf(job, v, st, slot) {
-    if (!this.cfg.liveInput || job.start || job.restart || job.retry || !v.running || !v.wrapper || v.bg || !this.m.live || !st.launchedSpec || !st.launchedSpec.live) return null; // 백그라운드로 넘어간 대화(v.bg)는 다시 띄워 탭으로 되돌린다 (SPEC 10.5)
+    if (!this.cfg.liveInput || job.start || job.restart || job.retry || !v.running || !v.wrapper || v.bg || !this.m.live) return null; // 백그라운드로 넘어간 대화(v.bg)는 다시 띄워 탭으로 되돌린다 (SPEC 10.5)
     if (job.firstInput === 'compact') return { compact: true };
+    if (!st.launchedSpec || !st.launchedSpec.live) return null;
     const to = computeSpec(slot, this.m.state.mode, this.cfg);
     const plan = livePlan(st.launchedSpec, to);
     return plan ? { to, ...plan } : null;
@@ -433,6 +433,7 @@ class Restarter {
         return;
       }
     }
+    if (target && target.pid && target.byHand) await this.m.nudger.tidy(slot, st); // 손으로 띄운 claude: 정리해 줄 래퍼가 없다 — 깨우는 키(F24)가 먹게 (SPEC 10.3 · 실패해도 끈 것은 끈 것)
     this.inflight.set(slot.id, { jobId: job.id, prevPid: target ? target.pid : null, sessionId, at: t, deadline: t + RELAUNCH_WAIT_MS, retried: !!job.retry, job });
   }
 

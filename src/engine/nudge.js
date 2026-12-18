@@ -21,7 +21,7 @@ const BUSY_WARN_MS = 30_000; // 그 탭에서 다른 프로그램이 이만큼 �
 const intentOf = (st) => (st && Number.isInteger(st.shellPid) && st.shellStart && (st.stopIntent || st.restartIntent)) || null;
 
 class Nudger {
-  /** m: 감시(monitor) — cfg · state · events · now · procQuery · procTable · sendInputFn */
+  /** m: 감시(monitor) — cfg · state · events · now · procQuery · procTable · sendInputFn · resetFn(끈 탭 정리 · tidy) */
   constructor(m, { exists = pidExists } = {}) {
     this.m = m;
     this.exists = exists; // 프로세스가 있는지 (시험은 가짜)
@@ -112,6 +112,28 @@ class Nudger {
       }),
     );
     return out;
+  }
+
+  /** 손으로 띄운 claude 를 끈 뒤 그 탭의 터미널 모드를 되돌린다 (SPEC 10.3 · FINDINGS 10.75) → 'ok' 또는 안 된 까닭
+   *  래퍼가 띄운 claude 는 래퍼가 정리한다 (bin/tab.js resetTerminal) — 손으로 띄운 것은 정리해 줄 프로그램이 없어
+   *  마우스 추적 · 포커스 알림이 켜진 채 남고 마우스를 움직일 때마다 프롬프트에 글이 쳐진다 → 깨우는 키(F24)가 「치는 중」으로 막힌다
+   *  끄기는 이미 된 것이다 — 안 되면 경고 하나만 남긴다 (탭 확인 · 콘솔 붙기 실패의 오류 코드) */
+  async tidy(slot, st) {
+    const m = this.m;
+    if (m.cfg.dryRun || typeof m.resetFn !== 'function') return 'off';
+    let why;
+    try {
+      const v = await verifyShellTab({ slot, st, query: m.procQuery });
+      if (v.ok) {
+        await m.resetFn(v.pid);
+        return 'ok';
+      }
+      why = v.why;
+    } catch (e) {
+      why = String(e.code || 'error').slice(0, 40);
+    }
+    m.events.append({ kind: 'restart', level: 'warn', action: '탭 정리 안 됨', slot: slot.id, text: why });
+    return why;
   }
 
   /** 그 슬롯을 지금 볼 차례인가 → { id, st, rec } 또는 안 볼 이유 */

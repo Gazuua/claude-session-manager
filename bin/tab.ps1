@@ -54,7 +54,12 @@ if (Get-Module PSReadLine) {
     $line = $null
     $cursor = $null
     [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$line, [ref]$cursor)
-    if ($line.Length -gt 0) { return }   # 사용자가 무언가 치는 중 → 건드리지 않는다
+    if ($line.Length -gt 0) {
+      # 사용자가 무언가 치는 중 → 건드리지 않는다
+      # 다만 터미널이 보낸 마우스 · 포커스 보고 조각뿐이면 지우고 띄운다 — 강제로 끝난 claude 가 켜 둔 모드가 남아 쳐진 글이다 (사람이 치지 않는다 · FINDINGS 10.75)
+      if ($line -notmatch '^(\e?\[<\d+;\d+;\d+[Mm]|\e?\[[IO])+$') { return }
+      [Microsoft.PowerShell.PSConsoleReadLine]::Delete(0, $line.Length)
+    }
     [Microsoft.PowerShell.PSConsoleReadLine]::Insert('claude')
     [Microsoft.PowerShell.PSConsoleReadLine]::AcceptLine()
   }

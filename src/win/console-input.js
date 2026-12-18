@@ -10,6 +10,7 @@
  * - 깨우는 키(F24)는 키보드에 없는 키다: 탭의 PowerShell 이 프롬프트가 비어 있을 때만 claude 를 실행한다 (bin/tab.ps1)
  *   다른 프로그램이 앞에서 돌고 있으면 그 프로그램에는 아무것도 들어가지 않는다 (FINDINGS 10.33) */
 const { queryProcesses, runPowerShell, SHELL_NAME_RE } = require('./proc.js');
+const { RESET } = require('../lib/term.js');
 
 const TAB_PS1_RE = /[\\/]bin[\\/]tab\.ps1\b/i;
 const slotArg = (flag, id) => new RegExp(`${flag}\\s+"?${id}"?(\\s|$)`, 'i');
@@ -97,14 +98,14 @@ function inputScript(pid, { text = '', enter = false, esc = false, key = null } 
     '  static bool Write(IntPtr h, INPUT_RECORD[] recs) { uint w; return WriteConsoleInputW(h, recs, (uint)recs.Length, out w) && w == recs.Length; }',
     '  public static string Send(uint pid, string text, bool enter, bool esc, ushort key) {',
     '    FreeConsole();',
-    '    if (!AttachConsole(pid)) return "attach";',
+    '    if (!AttachConsole(pid)) return "attach " + Marshal.GetLastWin32Error();',
     '    IntPtr h = CreateFileW("CONIN$", 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);',
-    '    if (h == new IntPtr(-1)) { FreeConsole(); return "conin"; }',
+    '    if (h == new IntPtr(-1)) { int e = Marshal.GetLastWin32Error(); FreeConsole(); return "conin " + e; }',
     '    try {',
-    '      if (esc && !Write(h, Keys("\\u001b", 0x1B))) return "write";',
-    '      if (text.Length > 0 && !Write(h, Keys(text, 0))) return "write";',
-    '      if (key != 0 && !Write(h, Bare(key))) return "write";',
-    '      if (enter) { Thread.Sleep(300); if (!Write(h, Keys("\\r", 0x0D))) return "write"; }',
+    '      if (esc && !Write(h, Keys("\\u001b", 0x1B))) return "write " + Marshal.GetLastWin32Error();',
+    '      if (text.Length > 0 && !Write(h, Keys(text, 0))) return "write " + Marshal.GetLastWin32Error();',
+    '      if (key != 0 && !Write(h, Bare(key))) return "write " + Marshal.GetLastWin32Error();',
+    '      if (enter) { Thread.Sleep(300); if (!Write(h, Keys("\\r", 0x0D))) return "write " + Marshal.GetLastWin32Error(); }',
     '      return "ok";',
     '    } finally { CloseHandle(h); FreeConsole(); }',
     '  }',
@@ -129,4 +130,64 @@ function sendInput(pid, opts, { run = runPowerShell } = {}) {
   });
 }
 
-module.exports = { verifyWrapper, verifyShellTab, verifyTab, isSlotShell, inputScript, sendInput };
+/** 터미널 모드 되돌리기 (SPEC 10.3): 손으로 띄운 claude 를 데몬이 끈 뒤 그 탭 콘솔에 붙어
+ *  - 화면 쪽: 정해진 글(lib/term.js RESET — bin/tab.js 와 같은 것)을 쓴다 → 마우스 추적 · 포커스 알림 · 키보드 확장이 풀린다
+ *  - 입력 쪽: claude 가 켜 둔 VT 입력 · 마우스 · 창 입력을 끄고 보통 입력(처리 · 줄 · 되울림)으로 (bin/tab.js 의 raw 켰다 끄기와 같다)
+ *  claude 가 래퍼 없이 강제로 끝나면 이것이 남아 마우스를 움직일 때마다 이스케이프 글이 프롬프트에 쳐진다 → 깨우는 키(F24)도 「치는 중」으로 보고 안 먹는다 (FINDINGS 10.75)
+ *  쓰는 글은 고정이다 (밖에서 받지 않는다) · 대상 확인은 부르는 쪽이 먼저 (verifyShellTab) */
+function resetScript(pid) {
+  if (!Number.isInteger(pid) || pid <= 4) throw new Error('pid');
+  const b64 = Buffer.from(RESET, 'utf8').toString('base64');
+  return [
+    '$ErrorActionPreference = "Stop"',
+    "Add-Type -TypeDefinition @'",
+    'using System; using System.Runtime.InteropServices;',
+    'public static class CsmReset {',
+    '  [DllImport("kernel32.dll", SetLastError = true)] static extern bool FreeConsole();',
+    '  [DllImport("kernel32.dll", SetLastError = true)] static extern bool AttachConsole(uint pid);',
+    '  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr sa, uint disp, uint flags, IntPtr tmpl);',
+    '  [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetConsoleMode(IntPtr h, out uint mode);',
+    '  [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetConsoleMode(IntPtr h, uint mode);',
+    '  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool WriteConsoleW(IntPtr h, string s, uint n, out uint written, IntPtr reserved);',
+    '  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);',
+    '  static readonly IntPtr BAD = new IntPtr(-1);',
+    '  public static string Run(uint pid, string seq) {',
+    '    FreeConsole();',
+    '    if (!AttachConsole(pid)) return "attach " + Marshal.GetLastWin32Error();',
+    '    try {',
+    '      IntPtr o = CreateFileW("CONOUT$", 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);',
+    '      if (o == BAD) return "conout " + Marshal.GetLastWin32Error();',
+    '      try {',
+    '        uint m; if (GetConsoleMode(o, out m)) SetConsoleMode(o, m | 0x1 | 0x4);', // 처리 출력 · VT 처리 (pwsh 가 켜 두는 값)
+    '        uint w; if (!WriteConsoleW(o, seq, (uint)seq.Length, out w, IntPtr.Zero)) return "write " + Marshal.GetLastWin32Error();',
+    '      } finally { CloseHandle(o); }',
+    '      IntPtr i = CreateFileW("CONIN$", 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);',
+    '      if (i == BAD) return "conin " + Marshal.GetLastWin32Error();',
+    '      try {',
+    '        uint m; if (GetConsoleMode(i, out m)) SetConsoleMode(i, (m & ~0x218u) | 0x7u);', // VT 입력(0x200) · 마우스(0x10) · 창(0x8) 끔 · 처리 · 줄 · 되울림 켬
+    '      } finally { CloseHandle(i); }',
+    '      return "ok";',
+    '    } finally { FreeConsole(); }',
+    '  }',
+    '}',
+    "'@",
+    `$s = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}'))`,
+    `[CsmReset]::Run(${pid}, $s)`,
+  ].join('\n');
+}
+
+/** 그 탭의 터미널 모드를 되돌린다 (확인은 부르는 쪽이 먼저 · verifyShellTab) */
+function resetConsole(pid, { run = runPowerShell } = {}) {
+  let script;
+  try {
+    script = resetScript(pid);
+  } catch (e) {
+    return Promise.reject(e);
+  }
+  return run(script, 30000).then((out) => {
+    const r = String(out).trim();
+    if (r !== 'ok') throw Object.assign(new Error(`reset ${r || 'none'}`), { code: r || 'none' });
+  });
+}
+
+module.exports = { verifyWrapper, verifyShellTab, verifyTab, isSlotShell, inputScript, sendInput, resetScript, resetConsole };

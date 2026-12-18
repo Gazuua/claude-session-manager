@@ -14,7 +14,7 @@ const { fakeHome, tmp } = require('./helpers.js');
 
 const T_DEFAULT = Date.parse('2026-11-12T00:00:00Z');
 // 바깥과 닿는 Monitor 인자 — 여기서 모두 가짜로 채운다 (safety.test.js 가 이 목록을 확인한다)
-const OUTWARD = ['kill', 'endZero', 'input', 'launch', 'procQuery', 'procTable', 'probe', 'updater', 'auth', 'pushSend', 'focus', 'bgStop'];
+const OUTWARD = ['kill', 'endZero', 'input', 'reset', 'launch', 'procQuery', 'procTable', 'probe', 'updater', 'auth', 'pushSend', 'focus', 'bgStop'];
 
 /**
  * @param t          node:test 의 t (임시 폴더 정리)
@@ -40,7 +40,7 @@ function makeMonitor(
   const clock = realClock ? Date.now : () => now;
   const events = new EventLog(path.join(cfg.dataDir, 'events.jsonl'), { now: clock });
   const state = Object.assign(initialState(clock()), st);
-  const calls = { kills: [], zeros: [], inputs: [], launches: [], probes: [], focuses: [], stops: [], saves: 0 };
+  const calls = { kills: [], zeros: [], inputs: [], resets: [], launches: [], probes: [], focuses: [], stops: [], saves: 0 };
   const mon = new Monitor({
     cfg,
     slots: slotList || initSlots(cfg),
@@ -60,6 +60,9 @@ function makeMonitor(
     },
     input: async (pid, opts) => {
       calls.inputs.push([pid, opts]);
+    },
+    reset: async (pid) => {
+      calls.resets.push(pid);
     },
     launch: async (c, list) => {
       calls.launches.push(list.map((s) => s.id));

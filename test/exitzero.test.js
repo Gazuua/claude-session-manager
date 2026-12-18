@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { endLegacy } = require('../src/engine/cutover.js');
-const { exitZero, exitZeroScript } = require('../src/win/kill.js');
+const { exitZero, exitZeroScript, killedOf } = require('../src/win/kill.js');
 const { queryProcesses } = require('../src/win/proc.js');
 
 const WIN = process.platform === 'win32';
@@ -91,4 +91,15 @@ test('실제: cmd.exe 가 아니면 끄지 않는다', { skip: !WIN, timeout: 60
   } finally {
     n.kill();
   }
+});
+
+test('taskkill 이 끈 것 읽기: 줄마다 PID · 부모 PID (Windows 언어와 상관없이 숫자만 · 데몬 로그 한 줄 · FINDINGS 10.75)', () => {
+  const ko = '성공: PID 10812인 프로세스(PID 36052의 자식 프로세스)가 종료되었습니다.\r\n성공: PID 36052인 프로세스(PID 23260의 자식 프로세스)가 종료되었습니다.\r\n';
+  assert.deepEqual(killedOf(ko), [
+    { pid: 10812, ppid: 36052 },
+    { pid: 36052, ppid: 23260 },
+  ]);
+  assert.deepEqual(killedOf('SUCCESS: The process with PID 5 (child process of PID 4) has been terminated.'), [{ pid: 5, ppid: 4 }]);
+  assert.deepEqual(killedOf(''), []);
+  assert.deepEqual(killedOf(undefined), []);
 });

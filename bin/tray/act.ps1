@@ -40,7 +40,16 @@ function Invoke-Start {
     [void][Diagnostics.Process]::Start($psi)
     return
   }
-  try { Start-ScheduledTask -TaskName $Task -ErrorAction Stop } catch { Write-Err "시작 실패: $_" }
+  # 안 되면 오류 코드를 남기고 schtasks 로 한 번 더 — 같은 작업 스케줄러인데 길이 다르다 (Start-ScheduledTask 는 CIM · schtasks 는 COM)
+  #   회사 PC 에서 Start-ScheduledTask 가 「지정된 파일을 찾을 수 없습니다」로 세 번 실패했고 작업 스케줄러 기록에는 요청조차 없었다 (FINDINGS 10.75)
+  try { Start-ScheduledTask -TaskName $Task -ErrorAction Stop; return } catch {
+    Write-Err ("시작 실패 (Start-ScheduledTask · 0x{0:X8}): {1}" -f $_.Exception.HResult, $_)
+  }
+  try {
+    $out = & schtasks.exe /run /tn $Task 2>&1
+    if ($LASTEXITCODE -eq 0) { Write-Err "schtasks 로 시작함"; return }
+    Write-Err ("시작 실패 (schtasks · 코드 {0}): {1}" -f $LASTEXITCODE, (($out | ForEach-Object { "$_".Trim() }) -join ' '))
+  } catch { Write-Err "시작 실패 (schtasks): $_" }
 }
 $script:act = $null
 $script:selfStop = $false # 트레이가 끈 것 — 「데몬 멈춤」 알림을 보내지 않는다
