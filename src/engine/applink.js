@@ -13,7 +13,7 @@ const ACK_MS = 15_000;
 const LIVE_MS = 10_000;
 const KEEP_MS = 120_000; // 못 가져간 알림을 줄에 두는 시간 (예비 길 없이 넣은 것 · 시험 알림)
 const MAX_Q = 50;
-const WAIT_SEC = { min: 1, max: 280, def: 240 };
+const WAIT_SEC = { min: 1, max: 600, def: 240 }; // 앱 v1.2.8 ~ 600 (깨우는 횟수 · 폰 배터리 · FINDINGS 10.76)
 
 class AppLink {
   /** now: 시계 · onMiss(payload, g, ids): 받았다는 답이 없는 알림 · timer: 시험에서 가짜로 (기본 setTimeout) */

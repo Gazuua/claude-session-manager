@@ -431,3 +431,15 @@ test('API: 앱 기기 넣기 (POST /api/push app) · 걸어 두는 요청 (GET /
   await new Promise((r2) => setTimeout(r2, 50));
   assert.equal(w.n.app.live(APP), false);
 });
+
+test('앱 길: 기다리는 시간은 1 ~ 600초 (앱 v1.2.8 은 600 · 옛 앱은 240 · 없으면 240)', async () => {
+  const asked = [];
+  const l = new AppLink({ now: () => T0, onMiss: () => {}, timer: (fn, ms) => (asked.push(ms), null) });
+  await l.poll(APP, NaN, 240); // 처음은 바로 답한다
+  for (const w of [600, 900, 240, 0, NaN]) {
+    l.poll(APP, 0, w); // 시계는 그대로 — 요청 사이가 짧아 다시 붙은 것이 아니다 → 기다린다
+    l.flush(APP);
+    await flush();
+  }
+  assert.deepEqual(asked, [600000, 600000, 240000, 1000, 240000]);
+});

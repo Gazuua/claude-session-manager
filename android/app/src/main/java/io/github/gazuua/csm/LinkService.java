@@ -44,7 +44,7 @@ public class LinkService extends Service implements Runnable {
     /** ok 연결됨 · ts Tailscale 꺼짐 · pc PC 에 못 닿음 · wait 연결 중 (처음 · 폰이 인터넷에 없음) · off 꺼짐 */
     static volatile String state = "off";
 
-    private static final int WAIT_SEC = 240;
+    private static final int WAIT_SEC = 600; // 깨우는 횟수를 줄인다 (v1.2.8 · 전에는 240 · 데몬 상한 600 · 옛 데몬은 280 에서 답한다)
     private static final long DOWN_MS = 5 * 60_000L;
     private static final long MAX_BACKOFF_MS = 300_000L;
     private static final long AWAKE_BACKOFF_MS = 16_000L; // 여기까지는 깨어 있는 채로 기다린다 (데몬을 다시 띄우는 몇 초)
@@ -257,13 +257,16 @@ public class LinkService extends Service implements Runnable {
             c.setReadTimeout((WAIT_SEC + 30) * 1000);
             c.setUseCaches(false);
             c.setRequestProperty("Accept", "application/json");
+            c.connect();
+            // 붙었으면 요청을 보낼 1초만 깨어 있는다 (앞 답 뒤의 5초를 줄인다 · 참조를 세지 않는 잠금이라 시한이 바뀐다 · v1.2.8)
+            if (wake.isHeld()) wake.acquire(1_000);
             int code = c.getResponseCode();
             if (code == 200) {
                 String body;
                 try (InputStream in = c.getInputStream()) {
                     body = read(in);
                 }
-                wake.acquire(5_000); // 알림을 띄우고 다음 요청을 걸 때까지 깨어 있게
+                wake.acquire(5_000); // 알림을 띄우고 다음 요청이 붙을 때까지 (상한 · 붙으면 위에서 1초로)
                 JSONObject j = new JSONObject(body);
                 setState("ok");
                 JSONArray ns = j.optJSONArray("notices");
