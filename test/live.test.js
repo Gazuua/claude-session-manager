@@ -350,3 +350,177 @@ test('기록: 2.1.335 의 /model · /effort 결과(user 줄)도 읽는다', () =
   assert.deepEqual(classify(u('Ultracode off. Effort stays high.')), { k: 'ultra', t: T0, on: false });
   assert.equal(classify(u('Ultracode is not available here')), null);
 });
+
+/* ───── 전체 리뷰 2026-12-22: 압축을 기다리는 사이 · 넣다가 실패 · 엇갈린 요청 ───── */
+
+/** 세션 목록의 상태를 바꾼다 (busy · idle · shell) */
+const setStatus = (x, pid, status, extra = {}) => sessionFile(x.home, { pid, sessionId: x.sid, cwd: x.cwd, status, startedAt: x.getNow() - 3600e3, procStart: pstart(pid), extra: { statusUpdatedAt: x.getNow(), ...extra } });
+
+test('재시작 전 압축이 끝났는데 그새 새 일을 시작했으면 끊지 않는다 — 쉬면 그때 다시 띄운다', async (t) => {
+  const x = world(t);
+  x.up(100);
+  await x.mon.tick();
+  await x.mon.restartAll({}); // 쉬는 세션이라 바로 · 문맥이 커서 먼저 압축
+  await x.mon.tick();
+  assert.deepEqual([typed(x.calls), x.calls.kills], [['/compact'], []]);
+  x.advance(120_000);
+  x.compacted();
+  setStatus(x, 100, 'busy'); // 압축하는 동안 사용자가 친 글을 이어서 하고 있다
+  await x.mon.tick();
+  assert.deepEqual(x.calls.kills, [], '작업 중인 세션을 끊지 않는다');
+  x.advance(60_000);
+  setStatus(x, 100, 'idle');
+  x.advance(4000);
+  await x.mon.tick();
+  assert.deepEqual(x.calls.kills, [100], '쉬면 다시 띄운다 (45초를 더 기다리지 않는다)');
+});
+
+test('끄기 전 압축이 끝났는데 그새 새 일을 시작했으면 쉴 때 끈다', async (t) => {
+  const x = world(t);
+  x.up(100);
+  await x.mon.tick();
+  await x.mon.slotOff('a');
+  x.advance(120_000);
+  x.compacted();
+  setStatus(x, 100, 'busy');
+  await x.mon.tick();
+  assert.deepEqual([x.calls.kills, !!x.st().offAfterCompact], [[], true]);
+  setStatus(x, 100, 'idle');
+  x.advance(4000);
+  await x.mon.tick();
+  assert.deepEqual([x.calls.kills, x.st().offAfterCompact], [[100], undefined]);
+});
+
+test('끄기 전 압축 뒤에 끌 대상 확인이 잠깐 실패해도 끄기가 사라지지 않는다 · 계속 안 되면 알리고 꺼 둠을 푼다', async (t) => {
+  let fail = false;
+  const x = world(t);
+  const q = x.mon.procQuery;
+  x.mon.procQuery = async (...a) => {
+    if (fail) throw new Error('busy');
+    return q(...a);
+  };
+  x.up(100);
+  await x.mon.tick();
+  await x.mon.slotOff('a');
+  x.compacted();
+  fail = true;
+  await x.mon.tick();
+  assert.deepEqual([x.calls.kills, x.mon.slots[0].parked], [[], true]);
+  fail = false;
+  x.advance(4000);
+  await x.mon.tick();
+  assert.deepEqual([x.calls.kills, x.mon.slots[0].parked], [[100], true], '다음에 다시 해서 끈다');
+
+  const y = world(t);
+  y.up(100);
+  await y.mon.tick();
+  await y.mon.slotOff('a');
+  y.compacted();
+  y.mon.procQuery = async () => {
+    throw new Error('busy');
+  };
+  for (let i = 0; i < 8; i++) {
+    y.advance(4000);
+    await y.mon.tick();
+  }
+  assert.deepEqual([y.calls.kills, !!y.mon.slots[0].parked, y.st().offAfterCompact], [[], false, undefined], '떠 있는 세션을 꺼 둠으로 두지 않는다');
+  assert.equal(y.evs().filter(([a]) => a === '끄기 안 됨').length, 1);
+});
+
+test('끄기 전 압축 중에 claude 가 스스로 끝났고 다시 켰으면 — 새로 뜬 세션을 끄지 않는다', async (t) => {
+  const x = world(t);
+  x.up(100);
+  await x.mon.tick();
+  await x.mon.slotOff('a');
+  x.mon.report({ slot: 'a', event: 'claude-exit', wrapperPid: 200, code: 0, ms: 3600e3 });
+  fs.rmSync(path.join(x.home, 'sessions', '100.json'));
+  await x.mon.tick();
+  assert.equal(x.st().compactWatch ?? null, null, '끝난 claude 의 압축은 기다리지 않는다');
+  x.mon.slotOn('a');
+  await x.mon.tick();
+  x.up(101);
+  x.advance(6 * 60_000);
+  await x.mon.tick();
+  await x.mon.tick();
+  assert.deepEqual([x.calls.kills, !!x.mon.slots[0].parked], [[], false]);
+});
+
+test('적용을 넣다가 계속 실패하면 — 같은 경고를 점검마다 쌓지 않고 · 몇 번 뒤에는 다시 띄워 맞춘다', async (t) => {
+  const x = world(t);
+  x.up(100);
+  await x.mon.tick();
+  x.mon.sendInputFn = async () => {
+    throw Object.assign(new Error('input'), { code: 'attach 5' });
+  };
+  x.mon.updateSlotSettings('a', { effort: 'high' });
+  for (let i = 0; i < 12; i++) {
+    x.advance(5000);
+    await x.mon.tick();
+  }
+  assert.equal(x.evs().filter(([a]) => a === '적용 실패').length, 1);
+  assert.deepEqual(x.calls.kills, [100], '넣을 수 없는 탭이면 다시 띄운다 (점검마다 끝없이 치지 않는다)');
+});
+
+test('백그라운드 셸만 도는 세션에 「지금」 적용: Esc 도 이어서 진행도 보내지 않는다 (끊긴 일이 없다)', async (t) => {
+  const x = world(t);
+  x.state.resumeOnRestart = 'cut';
+  x.up(100);
+  setStatus(x, 100, 'shell');
+  await x.mon.tick();
+  assert.equal(x.view().status, 'shell');
+  x.mon.updateSlotSettings('a', { effort: 'high', apply: 'now' });
+  await x.mon.tick();
+  assert.deepEqual(typed(x.calls), ['/effort high']);
+});
+
+test('쉴 때 재시작을 눌러 둔 세션의 설정을 바꿔도 재시작은 남는다 · 「지금」 적용이면 재시작도 지금', async (t) => {
+  const x = world(t, { ctx: 100_000 });
+  x.up(100);
+  setStatus(x, 100, 'busy');
+  await x.mon.tick();
+  x.mon.requestRestart('a', {});
+  x.mon.updateSlotSettings('a', { effort: 'high' });
+  await x.mon.tick();
+  assert.deepEqual([x.calls.kills, (x.mon.restarter.pendingOf('a') || {}).restart], [[], true]);
+  x.mon.updateSlotSettings('a', { effort: 'low', apply: 'now' });
+  await x.mon.tick();
+  assert.deepEqual([x.calls.kills, typed(x.calls)], [[100], []], '다시 띄우면 바꾼 설정으로 뜬다');
+});
+
+test('다시 띄우는 사이에 껐으면 2분 뒤 「다시 시도」로 꺼 둔 세션을 띄우지 않는다', async (t) => {
+  const x = world(t, { ctx: 100_000 });
+  x.up(100);
+  await x.mon.tick();
+  let off;
+  const kill = x.mon.killFn;
+  const slow = async (pid) => {
+    if (!off) off = x.mon.slotOff('a'); // 끄는 순간에 사용자가 끄기를 눌렀다
+    await off;
+    return kill(pid);
+  };
+  x.mon.killFn = kill;
+  x.mon.restarter.kill = slow;
+  x.mon.requestRestart('a', { now: true });
+  await x.mon.tick();
+  fs.rmSync(path.join(x.home, 'sessions', '100.json'));
+  x.mon.report({ slot: 'a', event: 'claude-exit', wrapperPid: 200, code: 1, ms: 3600e3 });
+  assert.equal(x.mon.slots[0].parked, true);
+  x.advance(3 * 60_000);
+  await x.mon.tick();
+  await x.mon.tick();
+  assert.deepEqual([x.st().restartIntent, x.evs().filter(([a]) => a === '다시 시도').length], [undefined, 0]);
+});
+
+test('적용을 넣은 직후 세션이 끝났으면 「적용 확인 안 됨」으로 알리지 않는다', async (t) => {
+  const x = world(t);
+  x.up(100);
+  await x.mon.tick();
+  x.mon.updateSlotSettings('a', { effort: 'high' });
+  await x.mon.tick();
+  assert.ok(x.st().liveApply);
+  x.mon.report({ slot: 'a', event: 'claude-exit', wrapperPid: 200, code: 0, ms: 3600e3 });
+  fs.rmSync(path.join(x.home, 'sessions', '100.json'));
+  x.advance(30_000);
+  await x.mon.tick();
+  assert.deepEqual([x.st().liveApply, x.evs().filter(([a]) => a === '적용 확인 안 됨').length], [undefined, 0]);
+});

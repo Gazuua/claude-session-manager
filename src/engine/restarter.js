@@ -56,9 +56,11 @@ class Restarter {
     return j;
   }
 
-  /** 그 슬롯의 대기 중인 재시작을 거둔다 — 켜기(start)는 남긴다 (설정을 바꿔도 누른 켜기가 사라지지 않게 · 코드 리뷰 2026-11-26) */
-  cancel(slotId) {
-    this.queue = this.queue.filter((q) => q.slot !== slotId || q.start);
+  /** 설정을 바꿨다: 그 슬롯의 대기 중인 적용 · 전환 전 압축을 거둔다 (다음 점검이 새 목표로 다시 넣는다) — 사람이 누른 것은 남긴다
+   *  켜기 (코드 리뷰 2026-11-26) · 재시작 (다시 뜨며 바꾼 설정을 받는다 · now = 「지금」 적용이면 재시작도 지금) · 지금 압축 (「지금」 적용이면 거둔다) (리뷰 2026-12-22) */
+  cancel(slotId, { now = false } = {}) {
+    this.queue = this.queue.filter((q) => q.slot !== slotId || q.start || q.restart || (!now && q.user && !q.pre && q.firstInput === 'compact'));
+    if (now) for (const q of this.queue) if (q.slot === slotId && q.restart) q.when = 'now';
   }
 
   /** 그 슬롯의 일을 모두 거둔다 (끄기 · 빼기): 대기 중인 것(켜기도) · 다시 뜨기를 기다리던 것(안 뜨면 「다시 시도」로 또 띄운다) · 켜기를 누른 기록
@@ -103,13 +105,7 @@ class Restarter {
     // 기다리는 전환 전 압축은 점검마다 다시 본다 — 넣은 뒤에 문맥이 줄었으면(그사이 손으로 압축) 거둔다 → 아래에서 바로 전환을 넣는다
     //   (넣을 때의 문맥으로 정한 것을 쉴 때까지 들고 있다가 또 압축했다 · FINDINGS 10.59) · 다시 시도는 그대로 둔다 (꺼져 있어 문맥을 볼 수 없다)
     this.queue = this.queue.filter((j) => !j.pre || j.retry || this.wantsPreCompact(snap.slots.find((x) => x.id === j.slot) || {}, t));
-    // 끄기 전 압축 (SPEC 8.3 · 12.4): 압축이 끝났으면(흔적 · 할 것 없음 · 실패 · 취소 · 기한 — 어느 것이든 compactWatch 가 지워진다) 이제 끈다
-    for (const v of snap.slots) {
-      const known = this.m.state.slots[v.id];
-      if (!known || !known.offAfterCompact || known.compactWatch) continue;
-      delete known.offAfterCompact;
-      if (this.m.power) await this.m.power.off(v.id, { afterCompact: true });
-    }
+    if (this.m.power) for (const v of snap.slots) await this.m.power.offAfter(v, t); // 끄기 전 압축이 끝난 세션을 끈다 (SPEC 8.3 · 12.4)
     for (const v of snap.slots) {
       if (this.m.state.slots[v.id] && this.m.state.slots[v.id].offAfterCompact) continue; // 끄기 전 압축 중 — 적용 대기를 넣지 않는다
       // 전환 전 압축 기록은 그 전환이 끝났거나(목표 모델로 뜸) 거둬졌을 때(목표가 떠 있는 모델로 돌아감) 지운다 — 띄운 사양으로 본다 (적용 대기 표시는 한 점검쯤 흔들릴 수 있다)
@@ -232,8 +228,15 @@ class Restarter {
     return { phase: 'running', at: t, deadline: t + this.cfg.preSwitchCompact.timeoutSec * 1000, reason: st.pendingReason || '설정 변경', when: st.applyWhen === 'now' ? 'now' : 'idle', ...(typeof st.pendingResume === 'boolean' ? { resume: st.pendingResume } : {}), ...(st.applyBy === 'user' ? { user: true } : {}), ...extra };
   }
 
-  idleEnough(v, t, need = this.cfg.idleDebounceSec * 1000) {
+  /** 데몬이 친 압축이 끝난 세션을 이제 끊어도 되나 (재시작 · 끄기 전 압축 뒤): 그새 새 일을 시작했으면 기다린다 · 쉬면 잠깐만 (45초를 또 기다리지 않는다) */
+  settled(v, t = this.now()) {
+    return !v.running || !!v.stopped || (!v.busy && v.status !== 'ask' && (!v.since || t - v.since >= LIVE_IDLE_MS));
+  }
+
+  /** shell = 백그라운드 셸만 도는 세션도 쉬는 것으로 (명령을 넣는 일 — 끊을 것이 없다 · 다시 띄우면 셸이 꺼지니 그때는 아니다) */
+  idleEnough(v, t, need = this.cfg.idleDebounceSec * 1000, shell = false) {
     if (v.stopped) return true; // 한도로 멈춘 세션은 기다리지 않는다
+    if (shell && v.shell != null) return !!v.since && t - v.since >= need;
     if (v.status !== 'idle' && v.status !== 'pending') return false;
     if (v.busy) return false;
     return !!v.since && t - v.since >= need;
@@ -256,11 +259,15 @@ class Restarter {
    *  켜기(start)는 pumpStarts 만 한다 — 여기서 집으면 탭이 없는 슬롯은 「재시작 보류 · 탭 없음」으로 사라진다 (코드 리뷰 2026-11-26) */
   runnable(j, snap, t) {
     if (j.start || this.inflight.has(j.slot)) return false;
-    if (j.afterCompact && this.m.state.slots[j.slot] && this.m.state.slots[j.slot].compactWatch) return false; // 재시작 전 압축이 끝나기를 (SPEC 8.3)
-    if (this.m.state.slots[j.slot] && this.m.state.slots[j.slot].liveApply) return false; // 넣은 /model · /effort 의 결과 줄을 기다린다 (SPEC 8.3 · live.js watch — 기한 20초)
+    const st = this.m.state.slots[j.slot] || {};
+    if (st.liveApply) return false; // 넣은 /model · /effort 의 결과 줄을 기다린다 (SPEC 8.3 · live.js watch — 기한 20초)
     const v = snap.slots.find((x) => x.id === j.slot);
-    return !!v && (j.when === 'now' || this.idleEnough(v, t, this.idleNeed(j, v)) || !v.running);
+    if (j.afterCompact) return !!v && !st.compactWatch && this.settled(v, t); // 재시작 전 압축이 끝나기를 (SPEC 8.3) · 그새 시작한 일은 끊지 않는다 (「지금」도 — 누를 때는 쉬던 세션이다)
+    return !!v && (j.when === 'now' || this.idleEnough(v, t, this.idleNeed(j, v), this.typesOnly(j, v)) || !v.running);
   }
+
+  /** 적용 대기에서 나온, 명령만 넣는 일인가 (다시 띄우지 않는다 · 압축은 아니다) */
+  typesOnly = (j, v) => !!v.live && !j.restart && !j.retry && j.firstInput !== 'compact';
 
   /** 실행할 수 있는 일을 모두 한꺼번에 한다 (쉴 때를 기다리는 것은 남긴다 · 2026-11-29 — 전에는 점검 한 번에 하나라 8개에 2분 · FINDINGS 10.53)
    *  restartGapSec 이 0 보다 크면 그 간격으로 하나씩 — 간격도 · 쉴 때를 기다리는 것도 점검 주기를 기다리지 않고 그때에 깨운다 (monitor.wake) */
@@ -296,19 +303,18 @@ class Restarter {
     const t = this.now();
     let due = Infinity;
     for (const j of this.queue) {
-      if (j.start || j.when === 'now' || this.inflight.has(j.slot)) continue;
+      if (j.start || (j.when === 'now' && !j.afterCompact) || this.inflight.has(j.slot)) continue;
       const v = snap.slots.find((x) => x.id === j.slot);
-      if (!v || !v.running || v.busy || !v.since || (v.status !== 'idle' && v.status !== 'pending')) continue;
-      const at = v.since + this.idleNeed(j, v);
+      if (!v || !v.running || !v.since) continue;
+      if (!(this.typesOnly(j, v) && v.shell != null) && (v.busy || (v.status !== 'idle' && v.status !== 'pending'))) continue;
+      const at = v.since + (j.afterCompact ? LIVE_IDLE_MS : this.idleNeed(j, v));
       if (at > t) due = Math.min(due, at);
     }
     if (due !== Infinity) this.wake(due - t);
   }
 
   /** ms 뒤에 한 번 더 점검 (시험의 가짜 감시에는 없다) */
-  wake(ms) {
-    if (typeof this.m.wake === 'function') this.m.wake(ms);
-  }
+  wake = (ms) => typeof this.m.wake === 'function' && this.m.wake(ms);
 
   /** 다시 띄우지 않고 명령을 넣을 일인가 (SPEC 8.3) → 넣을 것 | null (다시 띄운다) — 관리 탭에 떠 있는 세션 · 압축(지금 · 전체 · 전환 전)은 어느 세션이든 /compact (손으로 띄운 세션을 재시작 + /compact 로 강제로 끈 적이 있다 · FINDINGS 10.75)
    *  - 적용 대기 → /model · /effort · 폴더 설정 파일 (live.js livePlan): 명령을 넣을 수 있게 띄운 세션(launchedSpec.live)만 — 나머지는 띄운 사양을 몰라 다시 띄운다
@@ -330,11 +336,6 @@ class Restarter {
     if (!v || !v.running || !v.wrapper || v.bg || v.busy || v.status === 'ask' || v.compacted || v.compacting) return false;
     if (this.held(v, t) || (v.launched && v.launched.model === 'fable' && fableLimited(this.m.state, t))) return false;
     return !!(v.actual && v.actual.ctx >= pc.minTokens);
-  }
-
-  /** 떠 있는 세션에 넣는다 (SPEC 8.3 · live.js runLive) */
-  runLive(job, v, slot, st, t, plan, opts) {
-    return runLive(this, job, v, slot, st, t, plan, opts);
   }
 
   async runJob(job, snap) {
@@ -371,9 +372,9 @@ class Restarter {
     const ctxText = `문맥 ${kTok(v.actual && v.actual.ctx)}`;
     // 떠 있는 세션이면 다시 띄우지 않고 명령을 넣는다 (SPEC 8.3 · 2026-12-03 — 다시 띄우면 캐시가 식어 문맥 전체를 다시 읽는다)
     const live = this.liveOf(job, v, st, slot);
-    if (live) return this.runLive(job, v, slot, st, t, live, { counted, label, ctxText });
+    if (live) return runLive(this, job, v, slot, st, t, live, { counted, label: live.compact ? label : '적용', ctxText });
     // 다시 띄우는 재시작(재시작 단추 · 전체 재시작 · Claude Code 업데이트)은 문맥이 크면 먼저 압축한다 — 다시 뜬 claude 가 작은 문맥에서 시작하게
-    if (job.restart && !job.afterCompact && this.compactFirst(v, t)) return this.runLive(job, v, slot, st, t, { compact: true, then: 'restart' }, { counted: false, label: '재시작 전 압축', ctxText });
+    if (job.restart && !job.afterCompact && this.compactFirst(v, t)) return runLive(this, job, v, slot, st, t, { compact: true, then: 'restart' }, { counted: false, label: '재시작 전 압축', ctxText });
     let target = null;
     if (v.running) {
       target = await verifyEnd({ cfg, slot, st, bg: v.bg, entry: this.m.lastBySlot && this.m.lastBySlot.get(slot.id), query: this.query, readSession: this.readSession });
@@ -388,7 +389,6 @@ class Restarter {
         return;
       }
     }
-    this.holds.delete(slot.id);
     if (cfg.dryRun) {
       ev.append({ kind: 'restart', action: `${label} (dry-run)`, slot: slot.id, text: job.pre ? ctxText : job.reason || '' });
       return;
@@ -429,10 +429,11 @@ class Restarter {
         if (was) st.preCompact = was;
         else if (job.pre || job.asPre) delete st.preCompact;
         this.m.save();
-        ev.append({ kind: 'restart', level: 'warn', action: `${label} 실패`, slot: slot.id, text: e.code || 'error' });
+        this.hold(slot.id, `${label} 실패`, String(e.code || 'error').slice(0, 40), t); // 적용 대기는 점검마다 다시 해 본다 — 같은 것은 한 시간에 한 번만 남긴다
         return;
       }
     }
+    this.holds.delete(slot.id);
     if (target && target.pid && target.byHand) await this.m.nudger.tidy(slot, st); // 손으로 띄운 claude: 정리해 줄 래퍼가 없다 — 깨우는 키(F24)가 먹게 (SPEC 10.3 · 실패해도 끈 것은 끈 것)
     this.inflight.set(slot.id, { jobId: job.id, prevPid: target ? target.pid : null, sessionId, at: t, deadline: t + RELAUNCH_WAIT_MS, retried: !!job.retry, job });
   }
@@ -481,6 +482,7 @@ class Restarter {
       }
       if (t < f.deadline) continue;
       this.inflight.delete(id);
+      if (!v || v.parked) continue; // 다시 띄우는 사이에 끄거나 뺐다 — 또 띄우지 않는다 (리뷰 2026-12-22)
       if (!f.retried) {
         this.m.events.append({ kind: 'restart', level: 'warn', action: '다시 시도', slot: id, text: '응답 없음 2분' });
         this.enqueue({ ...f.job, when: 'now', user: true, retry: true });
@@ -491,9 +493,7 @@ class Restarter {
     }
   }
 
-  pendingOf(slotId) {
-    return this.queue.find((q) => q.slot === slotId) || null;
-  }
+  pendingOf = (slotId) => this.queue.find((q) => q.slot === slotId) || null;
 }
 
 module.exports = { Restarter };

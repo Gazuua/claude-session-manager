@@ -43,6 +43,7 @@ function initialState(now = Date.now()) {
     bootLogonId: null, // --boot 로 슬롯을 띄운 로그인 (SPEC 17 · 같은 로그인에서 두 번 띄우지 않음)
     slots: {}, // id → { launchedSpec, sessionId, wrapperPid, claudePid, procStart, restartIntent, stopIntent, pendingApply, lastRestartAt }
     transcripts: {}, // sessionId → { file, offset, summary }
+    asks: {}, // 슬롯 id → 지금 답 대기 { pid, reason, since } (engine/asks.js — 데몬이 다시 떠도 같은 질문을 또 알리지 않게)
     days: {}, // 슬롯 id → 오늘 한 일 { key: 현지 날짜, work: 「작업 중」 시간 ms, compacts } (engine/records.js · SPEC 14.13)
   };
 }
@@ -74,9 +75,10 @@ function loadState(cfg, { now = Date.now(), onWarn = () => {} } = {}) {
 const saveState = (cfg, state) => writeJsonAtomic(stateFile(cfg), state);
 
 const PERSIST_MS = 15_000; // 점검마다 바뀌는 값만 바뀌었을 때 쓰는 간격
-const coreOf = (state) => JSON.stringify({ ...state, transcripts: null, days: null });
+// 응답이 올 때마다 바뀌는 시각(lastOkAt · lastFableOkAt · modelSeen)도 (2026-12-22 리뷰 — 빠져 있어 일하는 세션이 있으면 점검마다 썼다)
+const coreOf = (state) => JSON.stringify({ ...state, transcripts: null, days: null, lastOkAt: null, lastFableOkAt: null, modelSeen: null });
 
-/** 상태 파일 쓰기 — 바뀌었을 때만 · 점검마다 바뀌는 값(기록을 읽은 위치 · 오늘 작업 시간)만 바뀌었으면 15초에 한 번
+/** 상태 파일 쓰기 — 바뀌었을 때만 · 점검마다 바뀌는 값(기록을 읽은 위치 · 오늘 작업 시간 · 마지막 응답 시각)만 바뀌었으면 15초에 한 번
  *  (점검 주기가 짧아져도 디스크에 쓰는 횟수는 그대로 · 의도 · 설정 같은 그 밖의 것은 바로) */
 class StateSaver {
   /** write(state): 실제로 쓰기 · onError(e): 못 썼을 때 */

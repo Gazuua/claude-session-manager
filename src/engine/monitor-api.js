@@ -4,6 +4,7 @@
  * 모드 · 알림 · 자동 전환 값은 API 가 그 모듈을 바로 부른다 (monitor.mode · monitor.notify · monitor.state)
  * monitor.js 에서 나눔 (파일 하나 500줄 · 2026-12-02) */
 const { RESUME_ON_RESTART, RESUME_LABEL, resumeOnRestart } = require('./state.js');
+const { cutsNow } = require('./slot-actions.js');
 
 class MonitorApi {
   // 래퍼 (SPEC 10)
@@ -21,6 +22,11 @@ class MonitorApi {
   // 슬롯 (SPEC 6.5 · 8 · 11 · 12)
   launchMissing(reason) {
     return this.actions.launchMissing(reason);
+  }
+  /** 그 세션에 「지금」 적용하면 하던 일이 끊기나 — 지금을 다시 보고 (server/api.js) */
+  async wouldCut(id) {
+    await this.look();
+    return cutsNow(this.viewById(id));
   }
   updateSlotSettings(id, o) {
     return this.actions.updateSettings(id, o);

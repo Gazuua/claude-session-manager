@@ -29,7 +29,7 @@ const makeTranscript = (ctx, sid) => writeJsonl(path.join(ctx.home, 'projects', 
 
 const TAB = path.join(__dirname, '..', 'bin', 'tab.js');
 const FAKE = path.join(__dirname, 'fixtures', 'fake-claude.js');
-let port = 18780;
+let port = Number(process.env.CSM_TEST_PORT) || 18780; // 나눠 돌릴 때 묶음마다 다른 자리에서
 
 function setup(t, { plan, withDaemon = true, real = false }) {
   const root = tmp(t, 'csm-tab-');

@@ -9,6 +9,8 @@ const { slotState } = require('./state.js');
 const { COMPACT_WATCH_MS } = require('./live.js');
 const { saveSlots, withParked, scopeSlots, scopeLabel, scopeError } = require('../slots.js');
 
+const OFF_TRIES = 3; // 끄기 전 압축 뒤의 끄기가 안 될 때 더 해 보는 횟수 (프로세스 조회 실패는 잠깐이다) · 간격
+const OFF_RETRY_MS = 3000;
 const CLOSE_WAIT_MS = 15_000; // 끄기 · 빼기 뒤 탭이 닫히기를 기다리는 시간 — 그동안의 켜기는 받지 않는다 (닫히는 탭과 새 탭이 엇갈리지 않게)
 
 /** 끝낼 대상 확인 (win/kill.js verifyEnd): 탭의 claude · 백그라운드로 넘어간 대화면 그 작업 */
@@ -28,7 +30,7 @@ const park = (m, id, on) => {
 /** 쉬는 줄 알고 연 확인 창에서 온 것 (idleSeen · 화면 actions.js idleRun · webcode#0): 한 번 더 점검해 그새 일을 시작했으면 하지 않는다
  *  → 409 busy (화면이 경고를 붙여 다시 묻는다) · 아니면 run() — 마지막 점검은 최대 tickSec 전이다 (commands.js 와 같다) */
 async function ifStillIdle(m, id, run) {
-  await m.tick();
+  await m.look();
   const v = m.viewById(id);
   if (v && v.busy) return { ok: false, status: 409, error: 'busy' };
   return run();
@@ -60,9 +62,36 @@ async function stopAndClose(m, slot, v, st, { kind, failAction }) {
 }
 
 class SlotPower {
-  /** m: 감시(monitor) — cfg · slots(바꾸면 다시 넣는다) · state · events · now · save · kick · tick · viewById · procQuery · readSession · killFn · bgStopFn · lastBySlot · restarter · live(끄기 전 압축) · nudger(손으로 띄운 claude 를 끈 탭 정리) */
+  /** m: 감시(monitor) — cfg · slots(바꾸면 다시 넣는다) · state · events · now · save · kick · wake · look · viewById · procQuery · readSession · killFn · bgStopFn · lastBySlot · restarter · live(끄기 전 압축) · nudger(손으로 띄운 claude 를 끈 탭 정리) */
   constructor(m) {
     this.m = m;
+  }
+
+  /** 끄기 전 압축이 끝난 세션을 끈다 (점검마다 · restarter.js tick · SPEC 8.3): 압축이 끝나면(흔적 · 할 것 없음 · 실패 · 취소 · 기한 — 어느 것이든 compactWatch 가 지워진다)
+   *  그새 새 일을 시작했으면 쉴 때까지 기다린다 (말없이 끊지 않는다 · 지금 끄려면 끄기를 또 누른다) · 끄기가 안 되면 몇 번 더 해 보고 꺼 둠을 푼다 — 떠 있는 세션을 꺼 둔 것으로 남기지 않게 (리뷰 2026-12-22) */
+  async offAfter(v, t) {
+    const m = this.m;
+    const st = m.state.slots[v.id];
+    const o = st && st.offAfterCompact;
+    if (!o || st.compactWatch) return;
+    if (!m.restarter.settled(v, t)) {
+      if (!v.busy) m.wake(OFF_RETRY_MS);
+      return;
+    }
+    if (o.next && t < o.next) return;
+    const r = await this.off(v.id, { afterCompact: true });
+    if (r.ok) return;
+    o.tries = (o.tries || 0) + 1;
+    if (o.tries <= OFF_TRIES) {
+      o.next = t + OFF_RETRY_MS;
+      st.offAfterCompact = o;
+      m.wake(OFF_RETRY_MS);
+      return;
+    }
+    delete st.offAfterCompact;
+    park(m, v.id, false);
+    m.events.append({ kind: 'restart', level: 'warn', action: '끄기 안 됨', slot: v.id, text: String(r.error || '').slice(0, 40) });
+    m.save();
   }
 
   /** 끄기 (SPEC 12.4 · 2026-11-26 탭 순서): claude 만 끈다 · 탭은 그 자리에 평소 프롬프트로 남는다 (닫으면 다시 켤 때 창 맨 끝에 붙는다)
@@ -126,9 +155,10 @@ class SlotPower {
       } catch (e) {
         delete st.offIntent;
         if (!wasParked) park(m, id, false);
-        m.events.append({ kind: 'restart', level: 'warn', action: '끄기 실패', slot: id, text: String(e.code || 'error').slice(0, 40) });
+        const why = String(e.code || 'error').slice(0, 40);
+        if (!afterCompact) m.events.append({ kind: 'restart', level: 'warn', action: '끄기 실패', slot: id, text: why }); // 압축 뒤의 끄기는 offAfter 가 더 해 보고 알린다
         m.save();
-        return { ok: false, status: 500, error: 'kill' };
+        return { ok: false, status: 500, error: afterCompact ? why : 'kill' };
       }
     }
     if (log) m.events.append({ kind: 'restart', action: '끄기', slot: id, text: m.cfg.dryRun && v && v.running ? 'dry-run' : '' });
@@ -143,7 +173,7 @@ class SlotPower {
    *  idleSeen: 모두 쉬는 줄 알고 연 확인 창 — 다시 보고 그새 일을 시작한 대상이 있으면 아무것도 끄지 않는다 (409 busy · ifStillIdle 과 같다) */
   async offAll({ group, idleSeen = false } = {}) {
     const m = this.m;
-    if (idleSeen) await m.tick();
+    if (idleSeen) await m.look();
     const pool = scopeSlots(m.slots, group);
     if (!pool) return { ok: false, status: 404, error: scopeError(group) };
     const targets = pool.filter((s) => {
@@ -208,6 +238,8 @@ class SlotPower {
       return { ok: true };
     }
     delete st.offIntent;
+    delete st.offAfterCompact; // 끄기 전 압축 중에 스스로 끝난 세션 — 남겨 두면 새로 뜬 것을 끈다
+    st.compactWatch = null;
     if (st.stopIntent) {
       // 닫는 중인 탭 (탭 다시 만들기 등): 조금 기다리게 한다 · 오래 남은 종료 의도는 닫히지 않은 탭이다 (그 탭에서 다른 프로그램이 도는 중) → 거두고 그 탭에서 띄운다
       if (v.tab && m.now() - st.stopIntent.requestedAt < CLOSE_WAIT_MS) return { ok: false, status: 409, error: 'closing' };

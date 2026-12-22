@@ -172,6 +172,17 @@ class Monitor extends MonitorApi {
     return this.ticking;
   }
 
+  /** 지금을 본 점검: 사람이 누른 순간의 상태로 정할 때 (명령 · 끄기 · 재시작 · 지금 적용이 「그새 일을 시작했나」를 볼 때)
+   *  tick() 만 부르면 돌고 있는 점검을 그대로 받는다 — 화면 묶음은 그 점검 앞쪽에서 만들고, 뒤쪽의 재시작 · 명령 넣기가 몇 초 걸려 옛 상태로 정하게 된다 (리뷰 2026-12-22) */
+  async look() {
+    for (let i = 0; i < 3; i++) {
+      if (this.ticking) await this.ticking.catch(() => {});
+      await this.tick();
+      if (this.now() - this.lastTickAt < FRESH_MS) break; // 그 점검이 오래 걸렸으면 (재시작 · 명령 넣기) 한 번 더 본다
+    }
+    return this.snap;
+  }
+
   async runTick() {
     const cfg = this.cfg;
     const t = this.now();

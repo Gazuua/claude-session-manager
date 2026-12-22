@@ -31,6 +31,7 @@ const RATE = { windowMs: 60_000, max: 6 };
 const EXT_MAX = 3; // 다른 프로그램이 부탁한 알림 (1분에)
 const COOLDOWN = { ask: 60_000, mode: 0, usage: 0, 'fable-limit': 30 * 60_000, warn: 30 * 60_000 }; // 한도는 계정 단위라 여러 세션이 몇 분 사이에 잇달아 걸린다
 const SEND = { ask: { ttl: 6 * 3600, urgency: 'high' }, mode: { ttl: 24 * 3600, urgency: 'high' }, usage: { ttl: 6 * 3600, urgency: 'high' }, warn: { ttl: 24 * 3600, urgency: 'normal' }, test: { ttl: 600, urgency: 'high' } };
+const holdMs = (g) => (SEND[g] || SEND.warn).ttl * 1000; // 앱이 끊긴 동안 줄에 두는 시간 — 웹 푸시가 폰을 기다려 주는 시간과 같게
 const RC_RE = /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+$/;
 const SELF_RE = /^알림/;
 const QUIET_KEEP = ['ask', 'none']; // 조용한 시간에 보낼 것: 답 대기만 · 아무것도
@@ -85,7 +86,7 @@ class Notifier {
     this.lastByTag = new Map(); // 꼬리표 → 마지막으로 보낸 때
     this.sent = []; // 최근 1분 동안 보낸 때
     this.failLogged = new Map(); // 기기 · 이유 → 마지막으로 남긴 때 (실패 로그는 한 시간에 한 번)
-    this.app = new AppLink({ now: () => m.now(), onMiss: (payload, g, ids) => this.missed(payload, g, ids) }); // 안드로이드 앱 (SPEC 14.14)
+    this.app = new AppLink({ now: () => m.now(), onMiss: (payload, g, ids) => this.missed(payload, g, ids), stale: (n) => this.stale(n) }); // 안드로이드 앱 (SPEC 14.14)
   }
 
   get on() {
@@ -194,12 +195,46 @@ class Notifier {
     return r && !known() ? { ok: false, status: 404, error: 'device' } : r; // 기다리는 사이에 뺀 기기
   }
 
-  /** 앱이 받았다는 답을 안 한 알림 → 예비 길 (그 폰의 브라우저 구독) · 로그는 기기마다 한 시간에 한 번 */
+  /** 앱이 받았다는 답을 안 한 알림 → 예비 길 (그 폰의 브라우저 구독) · 로그는 기기마다 한 시간에 한 번
+   *  → 예비 길이 없으면 줄에 둘 시간 (앱이 다시 붙으면 준다 · applink.js check) */
   missed(payload, g, ids) {
     const d = this.load();
     for (const dev of d.devices.filter((x) => isApp(x) && ids.includes(x.id))) this.failed(dev, '답 없음');
     const backups = d.devices.filter(isAndroidWeb);
-    if (backups.length) this.deliver(backups, payload, g).catch(() => {});
+    if (!backups.length) return holdMs(g);
+    this.viaBackup(backups, backups, payload, g, ids);
+    return 0;
+  }
+
+  /** 웹 푸시로 보내고, 폰(backups)에 하나도 못 갔으면 앱 줄에 둔다 */
+  viaBackup(to, backups, payload, g, appIds) {
+    this.deliver(to, payload, g)
+      .then((rs) => rs.some((r) => r.status >= 200 && r.status < 300 && backups.some((b) => b.id === r.id)) || this.hold(appIds, payload, g))
+      .catch(() => {});
+  }
+
+  /** 앱이 끊겼고 예비 길도 없다: 줄에 두고 다시 붙으면 준다 (전에는 보낸 것으로 치고 버렸다 · 2026-12-22 리뷰) — 로그는 기기마다 한 시간에 한 번 */
+  hold(appIds, payload, g) {
+    if (!appIds.length) return;
+    this.app.hold(appIds, payload, g, holdMs(g));
+    const t = this.m.now();
+    for (const dev of this.load().devices.filter((x) => appIds.includes(x.id))) {
+      const last = this.failLogged.get(`${dev.id}:hold`);
+      if (last !== undefined && t - last < 3_600_000) continue;
+      this.failLogged.set(`${dev.id}:hold`, t);
+      this.m.events.append({ kind: 'system', action: '알림 미룸', text: `${dev.name} 끊김 · 붙으면 보냄` });
+    }
+  }
+
+  /** 줄에 둔 알림을 이제 버리나: 그새 답한 답 대기 · 조용한 시간의 것 (몰아 보내지 않는다) */
+  stale(n) {
+    if (n.tag.startsWith('ask:') && !this.asking.includes(n.tag)) return true;
+    return this.muted(n.g);
+  }
+
+  /** 조용한 시간이라 보내지 않을 묶음인가 */
+  muted(g, t = this.m.now()) {
+    return this.quietNow(t) && !(g === 'ask' && this.load().quiet.keep === 'ask');
   }
 
   unsubscribe(id) {
@@ -307,8 +342,10 @@ class Notifier {
         continue;
       }
       if (t < a.due) continue;
+      const msg = { title: `답 대기 · ${v.title}`, body: v.ask.reason || a.reason, tag: `ask:${slot}`, url: RC_RE.test(v.rc || '') ? v.rc : './#sessions', slot };
+      if (this.tooSoon(msg.tag, 'ask', t)) continue; // 쉬는 시간 · 1분 한도 — 버리지 않고 다음 점검에 다시 (전에는 1분 안의 두 번째 질문을 끝까지 알리지 않았다 · 2026-12-22 리뷰)
       this.asks.delete(slot);
-      this.notify({ title: `답 대기 · ${v.title}`, body: v.ask.reason || a.reason, tag: `ask:${slot}`, url: RC_RE.test(v.rc || '') ? v.rc : './#sessions', slot }, 'ask');
+      this.notify(msg, 'ask');
     }
   }
 
@@ -326,20 +363,25 @@ class Notifier {
     if (this.quietNow(t) && d.quiet.keep !== 'ask') return { ok: true, sent: false, why: 'quiet' };
     this.extSent = (this.extSent || []).filter((x) => t - x < RATE.windowMs);
     if (this.extSent.length >= EXT_MAX) return { ok: false, status: 429, error: 'rate' };
-    if (!this.notify(msg, 'ask')) return { ok: false, status: 429, error: 'rate' }; // 같은 꼬리표의 쉬는 시간 · 전체 1분 한도 — 부탁한 쪽이 잠시 뒤 다시
+    const r = this.notify(msg, 'ask');
+    if (!r) return { ok: false, status: 429, error: 'rate' }; // 같은 꼬리표의 쉬는 시간 · 전체 1분 한도 — 부탁한 쪽이 잠시 뒤 다시
     this.extSent.push(t);
-    return { ok: true, sent: true };
+    return { ok: true, sent: true, ...(r === 'held' ? { held: true } : {}) }; // held = 앱이 끊겨 있어 다시 붙으면 간다
   }
 
-  /** 쉬는 시간 · 1분 한도를 보고 보낸다 (기다리지 않는다) → 보냈는지 */
+  /** 지금은 못 보내나: 같은 꼬리표의 쉬는 시간 · 1분 한도 */
+  tooSoon(tag, g, t) {
+    const cd = tag === 'fable-limit' ? COOLDOWN['fable-limit'] : COOLDOWN[g] || 0;
+    const last = this.lastByTag.get(tag);
+    this.sent = this.sent.filter((x) => t - x < RATE.windowMs);
+    return !!(cd && last !== undefined && t - last < cd) || this.sent.length >= RATE.max;
+  }
+
+  /** 쉬는 시간 · 1분 한도를 보고 보낸다 (기다리지 않는다) → 'sent' · 'held'(앱이 끊겨 줄에 둠) · false(안 보냄) */
   notify(msg, g) {
     const t = this.m.now();
-    if (this.quietNow(t) && !(g === 'ask' && this.load().quiet.keep === 'ask')) return false; // 조용한 시간 — 버린다
-    const cd = msg.tag === 'fable-limit' ? COOLDOWN['fable-limit'] : COOLDOWN[g] || 0;
-    const last = this.lastByTag.get(msg.tag);
-    if (cd && last !== undefined && t - last < cd) return false;
-    this.sent = this.sent.filter((x) => t - x < RATE.windowMs);
-    if (this.sent.length >= RATE.max) return false;
+    if (this.muted(g, t)) return false; // 조용한 시간 — 버린다
+    if (this.tooSoon(msg.tag, g, t)) return false;
     this.lastByTag.set(msg.tag, t);
     this.sent.push(t);
     if (this.channel === 'tray') this.toTray({ ...msg, t }, g);
@@ -349,11 +391,20 @@ class Notifier {
       const all = this.load().devices;
       const webs = all.filter((x) => !isApp(x));
       // 앱이 붙어 있으면 앱으로 — 그 폰의 브라우저 구독은 예비 (앱이 답이 없을 때 missed 가 보낸다) · 다른 기기(PC 브라우저 …)는 늘
-      const viaApp = this.app.push(all.filter(isApp).map((x) => x.id), payload, g) > 0;
+      const apps = all.filter(isApp).map((x) => x.id);
+      const viaApp = this.app.push(apps, payload, g) > 0;
+      const backups = webs.filter(isAndroidWeb);
       const to = viaApp ? webs.filter((x) => !isAndroidWeb(x)) : webs;
-      if (to.length) this.deliver(to, payload, g).catch(() => {});
+      if (!viaApp && apps.length && backups.length) this.viaBackup(to, backups, payload, g, apps);
+      else {
+        if (to.length) this.deliver(to, payload, g).catch(() => {});
+        if (!viaApp && apps.length) {
+          this.hold(apps, payload, g);
+          return 'held';
+        }
+      }
     }
-    return true;
+    return 'sent';
   }
 
   /** 트레이로 (로컬 모드): 쌓아 두면 트레이가 가져간다 — 화면을 열어 둔 Remote Control 링크는 넣지 않는다 (폰 연결 없음) */

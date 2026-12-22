@@ -29,6 +29,7 @@ function fakeMonitor() {
     calls,
     snap: { slots: [{ id: 'a', busy: true }] },
     state: { autoSwitch: true },
+    wouldCut: async (id) => id === 'a', // 작업 중인 세션 (지금 적용이 끊는다)
     viewById: (id) => ({ id, busy: id === 'a' }),
     updateSlotSettings: rec('settings'),
     requestRestart: rec('restart'),

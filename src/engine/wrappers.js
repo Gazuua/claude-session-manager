@@ -153,6 +153,7 @@ class Wrappers {
     if (st && st.byHand && (!ent || ent.pid !== st.claudePid)) {
       st.byHand = false; // 손으로 띄운 claude 가 끝났다 (알려 줄 래퍼가 없다)
       st.claudePid = null;
+      if (!st.pendingLaunch) st.compactWatch = null; // 끝난 claude 에 시킨 압축은 기다리지 않는다
     }
     // 셸 탭에서 손으로 띄운 claude: 세션 목록의 그 폴더 세션 · 부모가 그 탭의 셸 → 이 슬롯의 세션으로 받아들인다
     // 띄운 사양은 모른다 → 지금 목표와 같다고 본다 (바로 다시 띄우지 않는다 · 다음 전환 · 설정 변경 때 정한 대로 다시 띄운다)
@@ -206,6 +207,8 @@ class Wrappers {
       // 데몬이 끈 것(재시작 · 종료 의도가 있음)은 「바로 끝남」이 아니다
       const quick = Number.isFinite(ms) && ms < QUICK_EXIT_MS && code !== 0 && !st.restartIntent && !st.stopIntent && !st.offIntent;
       st.claudePid = null;
+      st.compactWatch = null; // 끝난 claude 에 시킨 압축은 기다리지 않는다 (다시 띄우며 첫 입력으로 넣는 /compact 는 이 뒤의 plan 이 적는다)
+      delete st.liveApply; // 넣은 명령의 확인도
       st.lastExit = { at: t, code: Number.isInteger(code) ? code : null, ms: Number.isFinite(ms) ? ms : null };
       if (quick) m.events.append({ kind: 'restart', level: 'warn', action: '바로 끝남', slot: slotId, text: `코드 ${code}` });
     } else if (event === 'wrapper-exit') {

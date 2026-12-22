@@ -64,6 +64,11 @@ function validateSlot(s, cfg) {
   return p;
 }
 
+/** 관리 목록 파일이 있으면 읽어서 검사만 한다 (만들지도 고치지도 않는다 · npm run check) — 틀리면 던진다 */
+function checkSlots(cfg) {
+  if (fs.existsSync(slotsFile(cfg))) loadSlots(cfg);
+}
+
 /** 읽기 (없으면 만든다). 깨졌거나 값이 틀리면 던진다 — 슬롯 목록을 추측으로 고치지 않는다 */
 function loadSlots(cfg, { now = Date.now() } = {}) {
   const file = slotsFile(cfg);
@@ -211,4 +216,4 @@ function createFolder(cfg, dir) {
   return { ok: true };
 }
 
-module.exports = { normAc, validGroupName, newSlot, withParked, scopeSlots, scopeLabel, scopeError, initSlots, validateSlot, loadSlots, saveSlots, slotPath, realFolder, folderChildren, addableDir, validFolderName, createFolder };
+module.exports = { normAc, validGroupName, newSlot, withParked, scopeSlots, scopeLabel, scopeError, checkSlots, initSlots, validateSlot, loadSlots, saveSlots, slotPath, realFolder, folderChildren, addableDir, validFolderName, createFolder };

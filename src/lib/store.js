@@ -34,10 +34,15 @@ function writeFileAtomic(file, data) {
   const tmp = path.join(dir, `.${path.basename(file)}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`);
   const fd = fs.openSync(tmp, 'w');
   try {
-    fs.writeSync(fd, data);
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
+    try {
+      fs.writeSync(fd, data);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch (e) {
+    fs.rmSync(tmp, { force: true }); // 못 쓴 임시 파일을 남기지 않는다 (디스크가 꽉 찬 동안 점검마다 하나씩 쌓였다 · 2026-12-22 리뷰)
+    throw e;
   }
   renameRetry(tmp, file);
 }

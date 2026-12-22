@@ -20,6 +20,7 @@ const CONFIRM_MS = 2500; // /model 뒤 확인 창이 뜨기를 기다렸다가 E
 const COMPACT_WATCH_MS = 5 * 60_000; // 시킨 압축의 기한 (wrappers.js · slot-power.js 와 같다 · records.js 가 본다)
 const HOLD_RETRIES = 3; // 사용자가 누른 일이 탭 확인에서 보류되면 더 해 보는 횟수 (restarter.js 와 같다)
 const HOLD_RETRY_MS = 3000;
+const FAIL_MAX = 3; // 콘솔에 넣기가 이만큼 이어서 실패하면 그 탭에는 넣을 수 없는 것 — 적용은 다시 띄워 맞춘다 (점검마다 끝없이 치지 않는다 · 리뷰 2026-12-22)
 const LIVE_IDLE_MS = 3000; // 사용자가 누른 일을 명령으로 넣을 때 「쉴 때」로 보는 시간 — 끊을 일이 없어 idleDebounceSec(45초)를 기다리지 않는다 (응답이 막 끝난 순간만 피한다)
 
 /** 띄운 사양 → 바꿀 사양: 칠 명령 · 폴더 설정 파일에 쓸 값 · 넣는 값(typed — 결과 줄로 확인 · live-ack.js) — 이 방식으로 띄운 세션이 아니면 null (다시 띄운다)
@@ -56,10 +57,19 @@ function commitLive(m, slotId, st, to, text) {
   m.events.append({ kind: 'restart', action: '적용', slot: slotId, text });
 }
 
+/** 이 세션에는 더 넣지 않고 다시 띄워 맞춘다 (restarter.js liveOf 가 live 0 을 본다) — 다시 뜨면 다시 이 방식 */
+function giveUp(st, spec, reason) {
+  delete st.liveApply;
+  st.launchedSpec = { ...spec, live: 0 };
+  st.forceRelaunch = true;
+  st.pendingReason = reason;
+}
+
 class Live {
   /** m: 감시(monitor) — procQuery · sendInputFn · sleepFn(시험은 바로) · state · events · save */
   constructor(m) {
     this.m = m;
+    this.fails = new Map(); // 슬롯 → 넣기가 이어서 실패한 횟수
   }
 
   /** 넣은 /model · /effort 확인 (점검마다 · 기록을 읽은 뒤 · SPEC 8.3) — rows: 그 점검의 슬롯 줄 (summary)
@@ -73,11 +83,9 @@ class Live {
       if (!a || a === 'wait') continue;
       const la = st.liveApply;
       if (a === 'ok') commitLive(m, row.slot.id, st, la.to, la.text);
+      else if (!row.ent) delete st.liveApply; // 넣은 직후 세션이 끝났다 — 확인할 것이 없다 (다음에 뜰 때 그때의 목표로)
       else {
-        delete st.liveApply;
-        st.launchedSpec = { ...(st.launchedSpec || la.to), live: 0 }; // 이 세션에는 더 넣지 않는다 (restarter.js liveOf) — 다시 뜨면 다시 이 방식
-        st.forceRelaunch = true;
-        st.pendingReason = '적용 확인 안 됨';
+        giveUp(st, st.launchedSpec || la.to, '적용 확인 안 됨');
         m.events.append({ kind: 'restart', level: 'warn', action: '적용 확인 안 됨', slot: row.slot.id, text: `${a.missing.join(' · ')} · 다시 띄움` });
       }
       m.save();
@@ -116,7 +124,7 @@ async function runLive(r, job, v, slot, st, t, plan, { counted, label, ctxText }
     ev.append({ kind: 'restart', action: `${label} (dry-run)`, slot: slot.id, text: '입력' });
     return;
   }
-  const cut = job.when === 'now' && (v.busy || v.status === 'ask');
+  const cut = job.when === 'now' && ((v.busy && v.shell == null) || v.status === 'ask'); // 백그라운드 셸만 도는 세션은 쉬는 중이다 — 끊을 일이 없다 (Esc · 이어서 진행 없이)
   const steps = cut ? [{ esc: true }] : [];
   let resume = false;
   if (plan.compact) steps.push({ text: '/compact' });
@@ -140,11 +148,20 @@ async function runLive(r, job, v, slot, st, t, plan, { counted, label, ctxText }
   try {
     res = steps.length ? await r.m.live.type(slot, st, steps) : { ok: true };
   } catch (e) {
-    ev.append({ kind: 'restart', level: 'warn', action: `${label} 실패`, slot: slot.id, text: String(e.code || 'error').slice(0, 40) });
-    return;
+    res = { ok: false, failed: true, why: String(e.code || 'error').slice(0, 40) };
   }
+  const { fails } = r.m.live;
   if (!res.ok) {
-    r.hold(slot.id, `${label} 보류`, res.why, t);
+    r.hold(slot.id, `${label} ${res.failed ? '실패' : '보류'}`, res.why, t);
+    fails.set(slot.id, res.failed ? (fails.get(slot.id) || 0) + 1 : 0);
+    if (fails.get(slot.id) >= FAIL_MAX) {
+      fails.delete(slot.id);
+      if (!plan.compact) giveUp(st, st.launchedSpec, '적용 실패');
+      else if (job.pre || job.asPre) st.preCompact = { ...r.preState(st, t), phase: 'failed' }; // 압축 없이 그대로 전환
+      else if (plan.then === 'restart') r.queue.push({ ...job, afterCompact: true }); // 압축 없이 다시 띄운다
+      r.m.save();
+      return;
+    }
     const tries = job.holds || 0;
     if (job.user && tries < HOLD_RETRIES && !r.queue.some((q) => q.slot === slot.id)) {
       r.queue.push({ ...job, holds: tries + 1 });
@@ -153,6 +170,7 @@ async function runLive(r, job, v, slot, st, t, plan, { counted, label, ctxText }
     return;
   }
   r.holds.delete(slot.id);
+  fails.delete(slot.id);
   if (counted) st.restartHistory = [...(st.restartHistory || []).filter((x) => t - x < 3600e3), t];
   if (plan.compact) {
     // 압축 흔적을 기다린다 (records.js 가 끝 · 할 것 없음 · 실패를 · watchCompact 가 취소 · 기한을 본다)

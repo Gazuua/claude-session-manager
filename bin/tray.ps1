@@ -273,7 +273,7 @@ function Step-Notices {
   try { $r = $text | ConvertFrom-Json } catch { return }
   $list = @($r.notices)
   # 데몬이 다시 떠서 번호가 처음부터면 지금 번호를 받는다
-  if ($null -ne $script:noteSeq -and [int]$r.seq -lt $script:noteSeq) { $script:noteSeq = [int]$r.seq; return }
+  if ($null -ne $script:noteSeq -and [int]$r.seq -lt $script:noteSeq) { $script:noteSeq = 0; return } # 데몬이 다시 떴다 (번호가 처음부터) → 그 데몬이 뜬 뒤의 것은 다음에 모두 받는다 (2026-12-22 리뷰 — 지금 번호로 맞추면 그사이 것을 놓친다)
   $script:noteSeq = [int]$r.seq
   if ($null -ne $r.asking) { [void][CSMTray.Stack]::Keep('ask:', [string[]]@($r.asking)) }
   foreach ($n in @($list | Select-Object -Last ([CSMTray.Stack]::Max))) { Show-Tip $n.title $n.body $n.url $n.tag $n.g $n.t $n.slot }

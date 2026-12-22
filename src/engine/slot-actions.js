@@ -30,8 +30,11 @@ const acText = (ac) => (ac.enabled ? `켜짐 · ${ac.window}` : '꺼짐');
 const IDLE_TEXT = { on: '20만부터', '100k': '10만부터', off: '끔' }; // 쉴 때 압축 (SPEC 6.6)
 const idleOf = (ac) => normAc(ac).idle;
 
+/** 「지금」 적용이 끊을 일이 있나: 작업 중 — 백그라운드 셸만 도는 세션에 명령만 넣는 것은 아니다 (SPEC 8.3) */
+const cutsNow = (v) => !!v && v.busy && !(v.live && v.shell != null);
+
 class SlotActions {
-  /** m: 감시(monitor) — cfg · slots(바꾸면 다시 넣는다) · state · events · now · save · kick · tick · snap · viewById · launch · restarter · mode(전체 모델) · nudger(빼기) · hooks(빼기 — 넣어 둔 압축 훅)
+  /** m: 감시(monitor) — cfg · slots(바꾸면 다시 넣는다) · state · events · now · save · kick · tick · look · snap · viewById · launch · restarter · mode(전체 모델) · nudger(빼기) · hooks(빼기 — 넣어 둔 압축 훅)
    *  (빼기의 세션 끄기 · 쉬는지 다시 보기는 slot-power.js 함수에 m 을 넘긴다) */
   constructor(m) {
     this.m = m;
@@ -60,7 +63,7 @@ class SlotActions {
     delete st.pendingResume; // 앞서 모드 전환이 정해 둔 것(복귀 때는 보내지 않음)은 새 이유에 맞지 않는다 → 설정(이어서 진행)을 따른다 (SPEC 9)
     st.applyWhen = apply === 'now' ? 'now' : 'idle';
     st.applyBy = 'user'; // 사용자가 바꾼 것 — 재시작 횟수 제한에서 뺀다 (쉴 때 적용도 · restarter.js)
-    m.restarter.cancel(id);
+    m.restarter.cancel(id, { now: apply === 'now' });
     if (log) m.events.append({ kind: 'settings', action: '설정', slot: id, text: `${parts.join(' · ')} · ${apply === 'now' ? '지금' : '쉴 때'}` });
     m.save();
     m.kick(); // 쉴 때 적용도 바로 본다 — 이미 충분히 쉰 세션은 다음 점검을 기다리지 않고 다시 뜬다
@@ -73,7 +76,7 @@ class SlotActions {
    *  모델 (SPEC 7.2 · 사용자 요청 2026-11-30): 모든 세션에 모델을 고르면 계기판의 모델 고르기와 같은 일이다 — 슬롯은 모두 「자동」으로 두고 모드를 그 모델로 바꾼다
    *  (세션마다 고정하면 계기판의 모델과 따로 놀고 · 고정 Fable 은 한도 때 자동 전환이 안 된다 · FINDINGS 10.35) · 묶음이 일부일 때만 세션마다 정한다
    *  Fable 로 갈 때는 계기판과 같이 먼저 확인한다 (probe) — 막혀 있으면 아무것도 바꾸지 않는다 (409 fable · 「그래도 복귀」는 계기판에서) */
-  async updateAllSettings({ model, effort, autocompact, idle, ultracode, apply = 'idle', group } = {}) {
+  async updateAllSettings({ model, effort, autocompact, idle, ultracode, apply = 'idle', group, idleSeen = false } = {}) {
     const m = this.m;
     const pool = scopeSlots(m.slots, group); // group = 범위 (없으면 전체 · 묶음 이름 · { ids } 고른 세션들 · SPEC 12.8)
     if (!pool) return { ok: false, status: 404, error: scopeError(group) };
@@ -103,6 +106,10 @@ class SlotActions {
     const acDiffers = (s, a = acFor(s)) => acText(s.autocompact) !== acText(a) || (a.enabled && idleOf(s.autocompact || {}) !== a.idle);
     const differs = (s) => (model !== undefined && s.model !== model) || (effort !== undefined && s.effort !== effort) || (touchAc && acDiffers(s)) || (ultracode !== undefined && !!s.ultracode !== ultracode);
     const ids = pool.filter(differs).map((s) => s.id);
+    if (idleSeen && apply === 'now') {
+      await m.look(); // 모두 쉬는 줄 알고 누른 「지금」 — 그새 일을 시작한 세션이 있으면 아무것도 바꾸지 않는다 (화면이 경고를 붙여 다시 묻는다)
+      if (ids.some((id) => cutsNow(m.viewById(id)))) return { ok: false, status: 409, error: 'busy' };
+    }
     for (const id of ids) {
       const s = pool.find((x) => x.id === id);
       this.updateSettings(id, { model, effort, autocompact: touchAc ? acFor(s) : undefined, ultracode, apply, log: false });
@@ -127,6 +134,7 @@ class SlotActions {
     if (!v) return { ok: false, status: 404, error: 'slot' };
     // 탭 없이 백그라운드에서만 도는 대화(bg only · SPEC 10.5)도 받는다 — 멈추고 새 탭에서 잇는다 (restarter.js)
     if ((!v.tab && v.bg !== 'only') || (v.running && !v.wrapper)) return { ok: false, status: 409, error: v.running ? 'legacy' : 'no-tab' };
+    if (compact && v.compacting) return { ok: true, already: true }; // 이미 압축 중 — 끊고 또 하지 않는다 (전체 압축이 빼는 것과 같다)
     // 이어서 진행 메시지는 설정(이어서 진행 · SPEC 9)을 따른다 — 끄는 순간에 정한다 (restarter.js bySetting)
     // 압축: 모델이 바뀌기를 기다리는 세션이면 지금 모델로 (전환 전 압축으로 삼는다 · restarter.js compactJob) · 재시작은 바꾼 설정을 적용한다
     const job = m.restarter.enqueue({ slot: id, reason: compact ? '압축' : '수동 재시작', ...(compact ? m.restarter.compactJob(v) : { bySetting: true, restart: true }), when: now ? 'now' : 'idle', user: true });
@@ -141,7 +149,7 @@ class SlotActions {
     const m = this.m;
     const pool = scopeSlots(m.slots, group);
     if (!pool) return { ok: false, status: 404, error: scopeError(group) };
-    await m.tick(); // 작업 중 · 쉼이 그새 바뀌었을 수 있다 (마지막 점검은 몇 초 전 것 · commands.js 와 같다)
+    await m.look(); // 작업 중 · 쉼이 그새 바뀌었을 수 있다 (마지막 점검은 몇 초 전 것 · commands.js 와 같다)
     const targets = pool.filter((s) => {
       const v = m.viewById(s.id);
       return v && (v.tab || v.bg === 'only') && v.running && v.wrapper && !(compact && (v.compacting || v.stopped));
@@ -317,4 +325,4 @@ class SlotActions {
   }
 }
 
-module.exports = { SlotActions };
+module.exports = { SlotActions, cutsNow };

@@ -32,7 +32,7 @@ function cardBlock(v, t, acct) {
 }
 
 class Commands {
-  /** m: 감시(monitor) — slots · state · cfg · events · now · procQuery · sendInputFn · tick · viewById · snap · kick */
+  /** m: 감시(monitor) — slots · state · cfg · events · now · procQuery · sendInputFn · look · viewById · snap · kick */
   constructor(m) {
     this.m = m;
     this.inflight = new Set(); // 보내는 중인 「슬롯|명령」 — 끝날 때까지 같은 것은 받지 않는다
@@ -60,7 +60,7 @@ class Commands {
     const slot = m.slots.find((s) => s.id === id);
     if (!slot) return { ok: false, status: 404, error: 'slot' };
     // 마지막 점검은 최대 tickSec 전이다 → 그 자리에서 다시 보고 정한다 (응답 중 · 쉼이 그새 바뀜 · FINDINGS 10.25)
-    if (fresh) await m.tick();
+    if (fresh) await m.look();
     const v = m.viewById(id);
     if (!v) return { ok: false, status: 404, error: 'slot' };
     if (!commandable(v, m.now(), acctOf(m.state)) || !c.ok(v)) return { ok: false, status: 409, error: '상태 바뀜' };
@@ -97,7 +97,7 @@ class Commands {
     if (this.inflight.has(key) || m.now() - this.cardAt < CARD_GAP_MS) return no('busy');
     this.inflight.add(key);
     try {
-      await m.tick(); // 마지막 점검은 최대 tickSec 전이다 (sendOne 과 같다)
+      await m.look(); // 마지막 점검은 최대 tickSec 전이다 (sendOne 과 같다)
       const v = m.viewById(id);
       const why = v ? cardBlock(v, m.now(), acctOf(m.state)) : 'off';
       if (why) return no(why);
@@ -140,7 +140,7 @@ class Commands {
     const pool = scopeSlots(m.slots, group);
     if (!pool) return { ok: false, status: 404, error: scopeError(group) };
     const inScope = new Set(pool.map((s) => s.id));
-    await m.tick();
+    await m.look();
     const targets = (m.snap ? m.snap.slots : []).filter((v) => (v.cmds || []).includes(cmd) && inScope.has(v.id));
     if (!targets.length) return { ok: false, status: 409, error: '보낼 세션 없음' };
     const res = await Promise.all(targets.map((v) => this.send(v.id, cmd, { fresh: false }).catch(() => ({ ok: false }))));

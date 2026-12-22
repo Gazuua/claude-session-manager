@@ -21,7 +21,7 @@ const APP = 'a1b2c3d4e5f6';
 function link() {
   let now = T0;
   const missed = [];
-  const l = new AppLink({ now: () => now, onMiss: (p, g, ids) => missed.push([p.tag, g, ids]), timer: () => null });
+  const l = new AppLink({ now: () => now, onMiss: (p, g, ids) => void missed.push([p.tag, g, ids]), timer: () => null });
   return { l, missed, at: (ms) => (now = T0 + ms) };
 }
 const msg = (tag, t = T0) => ({ title: tag, body: 'b', tag, url: './#log', t });
@@ -442,4 +442,19 @@ test('앱 길: 기다리는 시간은 1 ~ 600초 (앱 v1.2.8 은 600 · 옛 앱�
     await flush();
   }
   assert.deepEqual(asked, [600000, 600000, 240000, 1000, 240000]);
+});
+
+test('알림: 앱이 끊겼고 예비 길도 없으면 버리지 않고 두었다가 다시 붙으면 준다 · 그새 답한 답 대기는 뺀다 (리뷰 2026-12-22)', async (t) => {
+  const w = makeMonitor(t, { now: T0, pushSend: async () => ({ status: 201 }) });
+  const n = w.mon.notify;
+  n.appRegister({ id: APP, name: 'Android · 앱' });
+  assert.deepEqual(n.external({ id: 'card:1', title: '카드' }), { ok: true, sent: true, held: true });
+  n.notify({ title: '답 대기 · a', body: '', tag: 'ask:a', url: './' }, 'ask'); // 지금 답 대기 목록에 없다 = 그새 답했다
+  w.setNow(T0 + 3600_000);
+  n.app.check();
+  const r = await n.appPoll({ id: APP, ack: 0, wait: 1, onClose() {} });
+  assert.deepEqual(r.notices.map((x) => x.tag), ['ext:card:1']);
+  const again = n.appPoll({ id: APP, ack: r.seq, wait: 1, onClose() {} });
+  n.app.flush(APP);
+  assert.deepEqual((await again).notices, [], '받았다고 하면 지운다');
 });

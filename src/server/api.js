@@ -56,8 +56,7 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
       if (b.autocompact !== undefined && !validAc(b.autocompact)) return bad('autocompact');
       if (b.ultracode !== undefined && typeof b.ultracode !== 'boolean') return bad('ultracode');
       if (b.apply !== undefined && b.apply !== 'idle' && b.apply !== 'now') return bad('apply');
-      const v = monitor.viewById(id);
-      if (b.apply === 'now' && v && v.busy && !needConfirm(b)) return bad('confirm', 428); // 작업 중 · 지금 끊김
+      if (b.apply === 'now' && !needConfirm(b) && (await monitor.wouldCut(id))) return bad('confirm', 428); // 작업 중 · 지금 끊김 (누른 순간의 상태로 — 쉬는 줄 알고 눌렀는데 그새 시작했으면 화면이 다시 묻는다)
       return out(monitor.updateSlotSettings(id, { model: b.model, effort: b.effort, autocompact: b.autocompact, ultracode: b.ultracode, apply: b.apply || 'idle' }));
     },
     restart: async ({ id, body: b }) => {
@@ -318,7 +317,7 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
         if (b.model === undefined && b.effort === undefined && b.autocompact === undefined && b.idle === undefined && b.ultracode === undefined) return bad('empty');
         if (scopeOf(b) === false) return badScope(b);
         if (!needConfirm(b)) return bad('confirm', 428);
-        return out(await monitor.updateAllSettings({ model: b.model, effort: b.effort, autocompact: b.autocompact, idle: b.idle, ultracode: b.ultracode, apply: b.apply || 'idle', group: scopeOf(b) }));
+        return out(await monitor.updateAllSettings({ model: b.model, effort: b.effort, autocompact: b.autocompact, idle: b.idle, ultracode: b.ultracode, apply: b.apply || 'idle', group: scopeOf(b), ...seenOf(b) }));
       }),
     },
     /** /api/slots/:id/(settings|restart|compact|on|off|remove|shell-kill|command) */

@@ -8,7 +8,7 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { loadConfig, resolveConfigPath, ConfigError } = require('./config.js');
 const { EventLog, ensureToken } = require('./lib/store.js');
-const { loadSlots } = require('./slots.js');
+const { loadSlots, checkSlots } = require('./slots.js');
 const { loadState, saveState } = require('./engine/state.js');
 const { Liveness, watchSessions } = require('./claude/registry.js');
 const { queryProcesses, pidExists } = require('./win/proc.js');
@@ -203,7 +203,8 @@ async function start(cfg, { boot = false, sys: over = {} } = {}) {
     fs.mkdirSync(path.join(cfg.dataDir, 'probe'), { recursive: true }); // probe 전용 빈 폴더 (SPEC 13)
     events = new EventLog(path.join(cfg.dataDir, 'events.jsonl'));
     const { slots, created } = loadSlots(cfg);
-    const { state, fresh } = loadState(cfg, { onWarn: (m) => events.append({ kind: 'system', level: 'warn', action: '상태 파일', text: m }) });
+    const stateWarns = []; // 감시를 만든 뒤에 남긴다 — 그전에 남기면 듣는 쪽(폰 알림)이 아직 없다 (2026-12-22 리뷰)
+    const { state, fresh } = loadState(cfg, { onWarn: (m) => stateWarns.push(m) });
     events.append({ kind: 'system', action: '시작', text: `v${VERSION} · ${cfg.dryRun ? 'dry-run' : '실제'} · 슬롯 ${slots.length}${created ? ' · 새로 만듦' : ''}` });
     // 셸 탭으로 정했는데 PowerShell 7 이 없으면 새 탭은 래퍼 탭으로 뜬다 — 알려 둔다
     if (cfg.tabHost === 'shell' && !resolveTabShell(cfg)) events.append({ kind: 'system', level: 'warn', action: '탭 방식', text: 'PowerShell 7 없음 · 래퍼 탭으로 띄움' });
@@ -212,6 +213,7 @@ async function start(cfg, { boot = false, sys: over = {} } = {}) {
     focusServer = sys.makeFocus({ script: path.join(cfg.root, 'bin', 'focus-tab.ps1') });
     const mon = sys.makeMonitor({ cfg, slots, state, fresh, events, liveness: new Liveness(), version: VERSION, persist: (st) => saveState(cfg, st), updater, auth: authStatus, pushSend: cfg.access === 'local' ? null : sendPush, focus: (c, title, o) => focusTab(c, title, { ...o, server: focusServer }) }); // 로컬 모드는 폰 알림 없이 — 알림은 PC 트레이로 (SPEC 15.1)
     monitor = mon;
+    for (const m of stateWarns) events.append({ kind: 'system', level: 'warn', action: '상태 파일', text: m });
     pc = sys.makePc({ disks: [process.env.SystemDrive || 'C:', cfg.workspace] }); // 계기판 · 자원 화면의 CPU · 메모리 · 디스크 (1초마다 표본 · node 값만 · SPEC 14.2 · 14.15)
     // 자원 화면: 세션 · 프로세스마다 쓰는 양 — 화면이 열려 있는 동안만 PowerShell 하나에 물어본다 (읽기만 · SPEC 14.15)
     res = sys.makeResources({ cfg, pc, roots: () => mon.pids });
@@ -295,7 +297,11 @@ function openLog(file, { max = 1024 * 1024 } = {}) {
   return {
     write(text, cb) {
       if (size > max) roll();
-      if (!stream) stream = fs.createWriteStream(file, { flags: 'a' });
+      if (!stream) {
+        const s = fs.createWriteStream(file, { flags: 'a' });
+        s.on('error', () => stream === s && (stream = null)); // 못 쓰면 그 줄만 버리고 다음 줄에 새로 연다 — 안 받으면 로그 한 줄에 데몬이 죽는다 (디스크 꽉 참 · 백신 · 2026-12-22 리뷰)
+        stream = s;
+      }
       size += Buffer.byteLength(text);
       return stream.write(text, cb);
     },
@@ -331,6 +337,13 @@ async function main(argv = process.argv) {
     return;
   }
   if (argv.includes('--check')) {
+    try {
+      checkSlots(cfg); // 데몬은 이것이 틀려도 안 뜬다 — 옛 데몬을 끄기 전에 안다 (2026-12-22 리뷰)
+    } catch (e) {
+      console.error(e && e.message ? e.message : e);
+      process.exitCode = 2;
+      return;
+    }
     console.log(summary(cfg));
     return;
   }
