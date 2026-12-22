@@ -4,6 +4,7 @@
  *                     끝나는 코드로 셸에 알린다: 87 = 탭을 닫는다(종료 의도) · 88 = 목록에서 빠짐 · 89 = 빠져 있어 아무것도 안 띄움
  *   래퍼 탭:          WT 탭의 첫 프로세스 — 끝나면 「세션 종료됨 — Enter: 다시 시작 / q: 탭 닫기」에서 기다린다
  *   node bin/tab.js --slot <id> --config <설정 파일> [--shell [--phase start|manual]]
+ *   node bin/tab.js --tidy    터미널 모드만 되돌리고 끝난다 (손으로 띄운 claude 가 강제로 끝난 뒤 · bin/tab.ps1 이 부른다)
  * - Ctrl+C · Ctrl+Break 는 래퍼가 무시한다 (claude 만 받는다)
  * - 데몬이 없으면 state.json · slots.json 을 읽기만 해서 같은 규칙으로 정한다 (파일을 고치지 않고 의도도 쓰지 않음)
  * - claude 가 오류로 끝나도 스스로 다시 띄우지 않는다 (재시작 루프 방지) → 「세션 종료됨 — Enter: 다시 시작 / q: 탭 닫기」
@@ -18,6 +19,7 @@ const { launchText } = require('../src/claude/launchspec.js');
 const { cleanEnv } = require('../src/lib/env.js');
 const { writeLocal } = require('../src/claude/local-settings.js');
 const { withFreshPath } = require('../src/win/env-path.js');
+const { resetConsole } = require('../src/win/console-input.js');
 const { initialState } = require('../src/engine/state.js');
 const { initSlots } = require('../src/slots.js');
 
@@ -198,6 +200,12 @@ async function runClaude(plan, onSpawn) {
 }
 
 async function main() {
+  if (process.argv.includes('--tidy')) {
+    // 데몬이 쓰는 되돌리기와 같은 것 (셸 = 이 프로그램의 부모 · 같은 콘솔) — 여기서 stdin 의 raw 를 켰다 끄는 것으로는 안 된다: node 는 끝날 때 뜰 때의 모드(claude 가 남긴 것)를 되살린다
+    await resetConsole(process.ppid).catch(() => {});
+    process.exitCode = 0;
+    return;
+  }
   const slotId = arg('--slot');
   if (!slotId || !/^[A-Za-z0-9_-]{1,40}$/.test(slotId)) {
     say('사용: node bin/tab.js --slot <id> --config <설정 파일>');

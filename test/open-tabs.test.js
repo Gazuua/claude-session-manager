@@ -8,7 +8,7 @@ const path = require('node:path');
 const { buildConfig } = require('../src/config.js');
 const { newSlot } = require('../src/slots.js');
 const { tmp } = require('./helpers.js');
-const { run } = require('../bin/open-tabs.js');
+const { run, pickMissing } = require('../bin/open-tabs.js');
 
 const SHELL_START = '134389000000000300';
 
@@ -85,6 +85,14 @@ test('데몬이 꺼져 있으면 직접 띄운다: 떠 있는 세션 · 살아 �
   assert.equal(await run([], busy.deps), 0);
   assert.deepEqual(busy.calls.launch, []);
   assert.deepEqual(busy.lines, ['Session Manager 꺼짐 · 모두 떠 있음']);
+});
+
+test('백그라운드 세션 · 미리 띄워 둔 빈 세션은 탭이 아니다 — 그 슬롯의 탭을 연다 (데몬과 같게 · 리뷰 2026-12-22)', async () => {
+  const cfg = { workspace: 'C:\\w' };
+  const slots = ['a', 'b', 'c'].map((id) => ({ id, title: id, dir: id }));
+  const e = (dir, more) => ({ pid: 10, entrypoint: 'cli', cwd: `C:\\w\\${dir}`, ...more });
+  const r = await pickMissing(cfg, slots, {}, { sessions: () => [e('a', { kind: 'bg' }), e('b', { kind: 'interactive', spare: true }), e('c', { kind: 'interactive' })], query: async () => new Map(), exists: () => true });
+  assert.deepEqual([r.missing.map((s) => s.id), r.up.map((s) => s.id)], [['a', 'b'], ['c']]);
 });
 
 test('조회가 안 되면 pid 가 있는 탭은 있는 것으로 본다 (두 번 띄우지 않게) · 토큰이 없으면 데몬에게 묻지 않고 직접', async (t) => {

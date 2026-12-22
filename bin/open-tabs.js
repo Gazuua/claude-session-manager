@@ -77,7 +77,7 @@ async function liveTabs(slots, state, { query, exists }) {
 async function pickMissing(cfg, slots, state, { sessions, query, exists }) {
   const liveDirs = new Set(
     sessions()
-      .filter((e) => e.entrypoint === 'cli' && exists(e.pid))
+      .filter((e) => e.entrypoint === 'cli' && e.kind !== 'bg' && !e.spare && exists(e.pid)) // 백그라운드 세션 · 미리 띄워 둔 빈 세션은 탭이 아니다 (데몬과 같게 · 2026-12-22 리뷰)
       .map((e) => normDir(e.cwd)),
   );
   const tabs = await liveTabs(slots, state, { query, exists });

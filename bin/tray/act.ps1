@@ -43,12 +43,14 @@ function Invoke-Start {
   # 안 되면 오류 코드를 남기고 schtasks 로 한 번 더 — 같은 작업 스케줄러인데 길이 다르다 (Start-ScheduledTask 는 CIM · schtasks 는 COM)
   #   회사 PC 에서 Start-ScheduledTask 가 「지정된 파일을 찾을 수 없습니다」로 세 번 실패했고 작업 스케줄러 기록에는 요청조차 없었다 (FINDINGS 10.75)
   try { Start-ScheduledTask -TaskName $Task -ErrorAction Stop; return } catch {
-    Write-Err ("시작 실패 (Start-ScheduledTask · 0x{0:X8}): {1}" -f $_.Exception.HResult, $_)
+    # 진짜 코드는 FullyQualifiedErrorId 에 있다 (「HRESULT 0x80070002,…」) — Exception.HResult 는 없는 작업에도 늘 0x80131500 이다 (2026-12-22 리뷰)
+    Write-Err ("시작 실패 (Start-ScheduledTask · {0}): {1}" -f ([string]$_.FullyQualifiedErrorId -replace ',.*$', ''), $_)
   }
+  $ErrorActionPreference = 'Continue' # 이 함수 안에서만: Stop 이면 5.1 은 schtasks 가 오류 글을 한 줄 내는 순간 던져 끝 코드를 못 본다
   try {
     $out = & schtasks.exe /run /tn $Task 2>&1
     if ($LASTEXITCODE -eq 0) { Write-Err "schtasks 로 시작함"; return }
-    Write-Err ("시작 실패 (schtasks · 코드 {0}): {1}" -f $LASTEXITCODE, (($out | ForEach-Object { "$_".Trim() }) -join ' '))
+    Write-Err ("시작 실패 (schtasks · 코드 {0}): {1}" -f $LASTEXITCODE, ((@($out | ForEach-Object { "$_".Trim() } | Where-Object { $_ -and $_ -notlike 'System.Management.*' }) -join ' ')))
   } catch { Write-Err "시작 실패 (schtasks): $_" }
 }
 $script:act = $null

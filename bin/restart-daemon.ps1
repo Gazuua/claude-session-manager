@@ -26,10 +26,14 @@ function Test-Same($id, $start) {
 }
 
 # 1. 설정 (데몬과 같은 코드로 읽는다 — extends · 기본값 · 상대 경로)
-$js = "const c = require(process.argv[1]).loadConfig(process.argv[2]); console.log(JSON.stringify({ port: c.port, dataDir: c.dataDir, hosts: c.allowedHosts, access: c.access }))"
+#   글자는 ASCII 로 받는다 (콘솔 코드 페이지가 949 면 경로의 한글이 깨져 「잠금 파일의 pid 가 다름」으로 멈췄다 · install-task.ps1 과 같다 · 2026-12-22 리뷰)
+$js = "const c = require(process.argv[1]).loadConfig(process.argv[2]); console.log(JSON.stringify({ port: c.port, dataDir: c.dataDir, hosts: c.allowedHosts, access: c.access }).replace(/[^\x20-\x7e]/g, (ch) => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0')))"
 $raw = & node -e $js (Join-Path $root 'src\config.js') (Join-Path $root $Config)
 if ($LASTEXITCODE -ne 0 -or -not $raw) { Stop-Here "설정을 읽지 못함: $Config" }
 $cfg = $raw | ConvertFrom-Json
+# 새 코드로 뜰 수 있는가 (설정 · 관리 목록 검사) — 옛 데몬을 끈 뒤에 알면 늦다 (2026-12-22 리뷰)
+& node (Join-Path $root 'src\daemon.js') --config (Join-Path $root $Config) --check | Out-Null
+if ($LASTEXITCODE -ne 0) { Stop-Here '설정 · 관리 목록 검사 실패 — npm run check 로 까닭을 본다' }
 # 상태는 운영에서는 tailnet 주소로만 읽힌다 (127.0.0.1 의 /api 는 신원 헤더가 없어 거부) · 로컬 모드(access: local · SPEC 15.1)는 127.0.0.1 로
 if ($cfg.access -eq 'local') {
   $statusUrl = "http://127.0.0.1:$($cfg.port)/api/status"
