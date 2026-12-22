@@ -118,6 +118,7 @@ function slotView({ slot, ent = null, tabEnt = ent, bg = null, live = null, entL
     ultracode: !!slot.ultracode, // Claude Code 의 Ultracode (SPEC 6.7)
     ucNow: running ? (uc !== null ? uc : !!(wrapper && st.launchedSpec && st.launchedSpec.ultracode)) : null, // 지금 켜져 있나 (탭에서 켜고 끈 것까지 · 꺼진 세션은 null)
     group: slot.group || null, // 묶음 (SPEC 12.7)
+    offing: running && !!st.offAfterCompact, // 끄는 중 (끄기 전 압축이 끝나면 꺼진다 · SPEC 8.3) — 켜기를 누르면 거둔다
     running,
     wrapper,
     tab: (running && how !== 'only') || wrapperAlive || shellAlive, // 탭이 있다 (claude 가 꺼져 있어도 래퍼가 「세션 종료됨」으로 기다리는 중 · 셸 탭은 평소 프롬프트)

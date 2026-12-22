@@ -690,3 +690,62 @@ test('끊기면 본문을 흐리게 · 위 띠에 언제 값인지 (PC 「연결
   F.updateTop();
   assert.equal($('sync').textContent, '끊김');
 });
+
+/* ───── 전체 리뷰 2026-12-22 ───── */
+
+test('PC 상세 열은 값이 바뀌어 다시 그려도 보던 자리 그대로 · 다른 세션을 고르면 처음부터', () => {
+  fresh({ phone: false });
+  S.ui.sel = 'ask1';
+  F.render(true);
+  const side = () => $('scr').querySelector('.con-side');
+  side().scrollTop = 180;
+  changeTitle('ask1', 'proj-ask-새값');
+  F.render();
+  assert.equal(side().scrollTop, 180);
+  S.ui.sel = 'sm';
+  F.render(true);
+  assert.equal(side().scrollTop, 0);
+});
+
+test('폰 시트를 굴리는 중(손가락이 닿아 있거나 미끄러지는 중)에는 시트를 갈아 끼우지 않는다 — 멈추면 새 값', async () => {
+  fresh();
+  F.openLayer({ kind: 'sheet', id: 'ask1' });
+  const el = $('layer').querySelector('.sheet');
+  fire('touchstart', el, { touches: [{}] });
+  changeTitle('ask1', 'proj-ask-굴림');
+  F.render();
+  assert.doesNotMatch($('layer').innerHTML, /굴림/);
+  fire('touchend', el, { touches: [] });
+  fire('scroll', el);
+  F.render();
+  assert.doesNotMatch($('layer').innerHTML, /굴림/, '손을 뗀 뒤 미끄러지는 동안');
+  await sleep(350);
+  F.render();
+  assert.match($('layer').innerHTML, /굴림/);
+});
+
+test('폰 위 띠의 「추가」 단추는 바뀔 때만 새로 만든다 (읽을 때마다 새로 만들어 누름 · 포커스가 빠졌다)', () => {
+  fresh();
+  F.render(true);
+  const b = $('top-slot').querySelector('button');
+  Object.defineProperty($('top-slot'), 'innerHTML', { configurable: true, get: () => '브라우저가 고쳐 쓴 글자', set() { throw new Error('다시 만들었다'); } });
+  F.updateTop();
+  assert.equal($('top-slot').querySelector('button'), b);
+  delete $('top-slot').innerHTML;
+});
+
+test('고른 세션이 목록에서 빠지면 고름을 푼다 — 오른쪽 로그가 옛 세션의 것에 머물지 않는다', async () => {
+  fresh({ phone: false });
+  S.ui.sel = 'sm';
+  S.data.slotLog = { id: 'sm', events: [] };
+  A.poll();
+  await tick();
+  const s = status();
+  s.slots = s.slots.filter((v) => v.id !== 'sm');
+  gets('api/status')[0].ok(s);
+  await tick();
+  await tick();
+  assert.deepEqual([S.ui.sel, S.data.slotLog, gets('api/events').at(-1).url], [null, null, 'api/events?limit=8']);
+  gets('api/events').at(-1).ok({ events: [] });
+  await tick();
+});

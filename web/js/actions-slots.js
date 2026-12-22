@@ -17,8 +17,9 @@ const onFail = failText('켜기 안 함');
 /** 켜기: 누르는 즉시 「켜는 중」으로 그리고 보낸다 (실패하면 다음 새로 읽기가 되돌린다) */
 export function slotOn(id) {
   const v = slotOf(id);
-  if (!v || v.running || v.starting) return;
-  v.starting = true;
+  if (!v || (v.running && !v.offing) || v.starting) return;
+  if (v.running) v.offing = false; // 끄는 중(먼저 압축)에 다시 켬 → 끄기를 거둔다 (서버 slot-power.js on)
+  else v.starting = true;
   render(true);
   act(postJson(`api/slots/${encodeURIComponent(id)}/on`, {}), `켜기 · ${v.title}`, onFail);
 }
@@ -57,7 +58,7 @@ export function confirmOff(id) {
 export function togglePower(id) {
   const v = slotOf(id);
   if (!v || v.starting) return;
-  if (v.running) confirmOff(id);
+  if (v.running && !v.offing) confirmOff(id);
   else slotOn(id);
 }
 

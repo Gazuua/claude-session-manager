@@ -719,6 +719,8 @@ label.set-row {
   min-width: 0;
 }
 .dash-mode {
+  flex: none;
+  white-space: nowrap;
   font-size: var(--fs-title);
   font-weight: 700;
   letter-spacing: -0.015em;
@@ -727,7 +729,11 @@ label.set-row {
   font-size: var(--fs-small);
   white-space: nowrap;
 }
-.dash-m .dash-s:last-of-type {
+/* 좁으면 상태 글자가 줄어든다 (모델 이름은 늘 한 줄 · 뒤에 화살표 span 이 있어 :last-of-type 은 걸린 적이 없었다 · 2026-12-22 리뷰) */
+.dash-m .dash-s.w-bad {
+  flex: none;
+}
+.dash-m .dash-s {
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;

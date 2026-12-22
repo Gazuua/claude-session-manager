@@ -30,6 +30,9 @@ export function stateWord(v) {
   if (v.stall) {
     word = v.stall.kind === 'tool' ? '도구 실행' : '응답 없음';
     at = v.stall.at;
+  } else if (v.offing) {
+    word = '끄는 중'; // 시간은 붙이지 않는다 (끄기를 누른 때가 아니라 쉬기 시작한 때다)
+    at = null;
   } else if (v.compacting && kind === 'run') word = '압축 중';
   return `<span class="w-${kind}">${word}${at ? ` <span class="num">${ago(now - at)}</span>` : ''}</span>`;
 }
@@ -50,7 +53,7 @@ export function ctxMeter(v, tail = '') {
 /** 전원 스위치: 켜짐 = 떠 있음 · 켜는 중 (누를 수 없음) / 꺼짐 = 안 떠 있음 — 기존 탭은 숨김 (끄고 켤 수 없다) */
 export function powerSwitch(v) {
   if (!can() || (v.running && !v.wrapper)) return '';
-  const on = v.running || v.starting;
+  const on = (v.running && !v.offing) || v.starting; // 끄는 중(먼저 압축)은 꺼짐 — 켜면 끄기를 거둔다
   return sw(on, `data-act="power" data-id="${esc(v.id)}" aria-label="${esc(v.title)} 세션"${v.starting ? ' disabled' : ''}`);
 }
 

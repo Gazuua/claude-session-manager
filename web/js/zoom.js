@@ -131,6 +131,19 @@ function save(v) {
   apply();
 }
 const step = (d) => save(saved + d * 0.1);
+/** Ctrl + 휠: 마우스 한 눈금(50 넘게) = 한 단계 · 터치패드 벌리기는 작은 값이 여러 번 온다 → 모아서 한 눈금마다 (하나하나 세면 끝까지 튄다 · 2026-12-22 리뷰) */
+const NOTCH = 50;
+let turned = 0;
+let turnedAt = 0;
+export function turn(dy, mode = 0, t = Date.now()) {
+  if (t - turnedAt > 400 || dy * turned < 0) turned = 0;
+  turnedAt = t;
+  turned += mode ? Math.sign(dy) * NOTCH : dy;
+  if (Math.abs(turned) < NOTCH) return 0;
+  const d = turned < 0 ? 1 : -1;
+  turned = 0;
+  return d;
+}
 
 /** 틀이 바뀌었다 (frame.js buildFrame): PC 틀이면 기기의 배율 · 폰이면 1 · 배율 칸은 새로 그려졌으니 다시 채운다 */
 export function setZoomFrame(isPc) {
@@ -151,7 +164,8 @@ export function bindZoom() {
     (e) => {
       if (!pc || !e.ctrlKey) return;
       e.preventDefault();
-      step(e.deltaY < 0 ? 1 : -1);
+      const d = turn(e.deltaY, e.deltaMode);
+      if (d) step(d);
     },
     { passive: false },
   );

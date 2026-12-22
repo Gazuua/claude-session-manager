@@ -154,6 +154,7 @@ export const ACTS = {
   // 폴더 화면: 그 폴더로 들어가거나 위로 (서버가 준 경로만)
   'folder-go': (el) => {
     ui.folderDir = el.dataset.dir || '';
+    if (document.getElementById('scr')) document.getElementById('scr').scrollTop = 0; // 다른 폴더의 목록은 처음부터
     loadFolders()
       .then(() => render(true))
       .catch(() => {});
@@ -181,7 +182,8 @@ function onClick(e) {
   }
   const L = ui.layer;
   // 바깥(어두운 바탕)을 누르면 닫는다 (편집 창은 바뀐 게 없을 때만이지만, 이 화면의 창은 저장 전까지 아무것도 바꾸지 않는다)
-  if (L && e.target.dataset && e.target.dataset.bg && !L.busy) {
+  //   누르기 시작한 곳도 바탕일 때만 — 입력 칸의 글자를 끌어 고르다 창 밖에서 놓으면 창이 닫히고 쓴 것이 사라졌다 (2026-12-22 리뷰)
+  if (L && e.target.dataset && e.target.dataset.bg && !L.busy && ui.downBg !== false) {
     dismiss(L);
     return;
   }
@@ -325,8 +327,9 @@ export function bindEvents() {
   document.addEventListener('pointermove', chartHover);
   document.addEventListener('pointerdown', chartHover);
   // 누르고 있는 동안에는 본문을 다시 그리지 않는다 (frame.js frozen) — 자주 새로 그리는 화면에서 누른 것이 사라져 누름이 먹히지 않는 일을 막는다
-  document.addEventListener('pointerdown', () => {
+  document.addEventListener('pointerdown', (e) => {
     ui.pressAt = Date.now();
+    ui.downBg = !!(e.target && e.target.dataset && e.target.dataset.bg);
   });
   const released = () => {
     if (!ui.pressAt) return;

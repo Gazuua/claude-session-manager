@@ -23,7 +23,7 @@ export function slotMenuGroups(v) {
   if (v.rc) ses.push(['right', '열기', 'rc']); // Remote Control 로 그 세션 (claude.ai)
   if (managedRun(v)) {
     ses.push(['refresh', '재시작', 'restart']);
-    if (data.status.caps.compact) ses.push(['compact', '지금 압축', 'compact']);
+    if (data.status.caps.compact && !v.compacting) ses.push(['compact', '지금 압축', 'compact']); // 이미 압축 중이면 없다 (전체 압축과 같다)
   }
   if (canOn(v) && v.conv) ses.push(['plus', '새 대화로 켜기', 'on-new']); // 지난 대화를 잇지 않고 (SPEC 12.4)
   if (v.shells && v.shells.length) ses.push(['stop', '셸 종료', 'shells']); // 백그라운드 셸 (SPEC 18) · 아이콘 stop — 「전원」 줄(power)과 같은 그림이면 무엇이 다른지 모른다 · 「즉시 중단」(stop)은 셸이 없을 때만이라 한 메뉴에 같이 안 나온다
@@ -41,8 +41,8 @@ export function slotMenuGroups(v) {
 /** 전체 켜기 · 끄기의 대상 (SPEC 12.4 · 서버 slot-actions.js 의 onAll · offAll 과 같다)
  *  켜기 = 꺼져 있고 켜는 중이 아닌 것 (꺼 둔 것도) · 끄기 = 떠 있는 것 · 꺼졌는데 꺼 둔 것은 아닌 것 (보호 슬롯 · 기존 탭은 빼고) */
 export const powerTargets = () => ({
-  on: scopeSlots().filter(canOn),
-  off: scopeSlots().filter((v) => !v.protected && !(v.running && !v.wrapper) && (v.running || !v.parked)),
+  on: scopeSlots().filter((v) => canOn(v) || v.offing),
+  off: scopeSlots().filter((v) => !v.offing && !v.protected && !(v.running && !v.wrapper) && (v.running || !v.parked)),
 });
 
 /** 전체 재시작의 대상: 관리 탭으로 떠 있는 세션 (세션 하나의 「재시작」이 보이는 것과 같다 · 서버 slot-actions.js restartAll) */

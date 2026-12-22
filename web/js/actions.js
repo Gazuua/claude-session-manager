@@ -8,7 +8,7 @@ import { postJson, poll, pollSoon, loadEvents } from './api.js';
 import { render, openLayer, closeLayer, renderLayer, toast } from './frame.js';
 import { cmdTargets, restartTargets, compactTargets, IDLE_NAME } from './screens/menus.js';
 import { KEEP } from './dialogs.js';
-import { acKey, idleKey, acOf, modeDetail, allChanged, allSummary, afterOf, touches, firstCompactText, asksWhen } from './plan.js';
+import { acKey, idleKey, acOf, modeDetail, allChanged, allSummary, afterOf, touches, firstCompactText, asksWhen, cutsNow } from './plan.js';
 
 /** 서버 오류 코드 → 화면 글자 (arch#12 2026-12-02 · 영문 코드가 토스트에 그대로 나가지 않게 — 실패 글자는 이 길 하나) */
 const ERR = { none: '대상 없음', slot: '세션 없음', slots: '세션 없음', group: '묶음 없음', legacy: '기존 탭', 'no-legacy': '기존 탭 없음', 'no-tab': '탭 없음', busy: '작업 중', running: '이미 떠 있음', starting: '켜는 중', closing: '탭 닫는 중', kill: '못 끔', input: '입력 못 함', protected: '보호 세션', fable: 'Fable 아직 막힘', updating: '업데이트 중', order: '목록이 바뀜', exists: '이미 있는 이름', parent: '상위 폴더 없음', 'title-taken': '탭 이름 겹침', max: '가득 참', mkdir: '만들기 실패', 'dry-run': 'dry-run' };
@@ -327,11 +327,19 @@ export function saveAll(L) {
   if (f.uc !== KEEP) body.ultracode = f.uc === 'on';
   // Fable 로 가는데 아직 막혀 있으면 서버가 아무것도 바꾸지 않는다 (409 fable · 「그래도 복귀」는 계기판의 모델 고르기에서)
   // 세션 수는 서버가 바꾼 것으로 — 로그와 같은 수 (arch#1 · 화면의 셈 ch 는 미리 보기)
-  const send = () => act(postJson('api/slots/settings', body), `${head} 설정`, failText(`${head} 설정 안 함`)).then((r) => r.ok && toast(`${head} 설정 · 세션 ${(Array.isArray(r.body.changed) ? r.body.changed : ch).length}개`));
-  const busy = f.apply === 'now' ? ch.filter((v) => v.busy && touches(v, afterOf(v, f))).length : 0;
+  //   모드로 바꾼 것(응답의 mode)은 서버가 고친 슬롯이 없다 (모두 「자동」이면 0) → 화면의 셈
+  const done = (r) => toast(`${head} 설정 · 세션 ${(Array.isArray(r.body.changed) && !r.body.mode ? r.body.changed : ch).length}개`);
   // 확인 창에서 취소하면 이 창으로 돌아온다 (고른 값 그대로 · cancelTo — events.js · webcode#14) · 적용하면 닫는다
-  if (busy) return openLayer({ kind: 'confirm', title: `${head} 지금 적용`, detail: `<span class="st-bad">작업 중 <span class="num">${busy}</span>개 · 지금 끊김</span>`, ok: '적용', danger: true, run: send, cancelTo: L });
-  send();
+  const ask = (detail) => openLayer({ kind: 'confirm', title: `${head} 지금 적용`, detail, ok: '적용', danger: true, run: () => send(), cancelTo: L });
+  // 모두 쉬는 줄 알고 누른 「지금」은 idleSeen 을 보낸다 — 그새 일을 시작한 세션이 있으면 서버가 아무것도 안 바꾸고 409 busy → 경고를 붙여 다시 묻는다 (2026-12-22 리뷰)
+  const send = (seen = {}) =>
+    act(postJson('api/slots/settings', { ...body, ...seen }), `${head} 설정`, failText(`${head} 설정 안 함`)).then((r) => {
+      if (r.ok) done(r);
+      else if (seen.idleSeen && r.body && r.body.error === 'busy') ask(CUT);
+    });
+  const busy = f.apply === 'now' ? ch.filter((v) => cutsNow(v) && touches(v, afterOf(v, f))).length : 0;
+  if (busy) return ask(`<span class="st-bad">작업 중 <span class="num">${busy}</span>개 · 지금 끊김</span>`);
+  send(f.apply === 'now' ? { idleSeen: true } : {});
 }
 
 /** 세션 하나의 설정 창 · PC 에서 바로 고르기가 같이 쓰는 지금 값 */
@@ -348,14 +356,17 @@ export function saveSlot(id, form, cancelTo = null) {
   if (!v) return;
   const body = { model: form.model, effort: form.effort, autocompact: acOf(form.ac, form.ac === 'off' ? undefined : form.idle), ultracode: form.uc === 'on', apply: form.apply };
   const send = (confirm) => act(postJson(`api/slots/${encodeURIComponent(id)}/settings`, confirm ? { ...body, confirm: true } : body), `설정 · ${v.title}`, failText('설정 안 함'));
-  if (form.apply === 'now' && v.busy) return openLayer({ kind: 'confirm', title: `${v.title} 지금 적용`, detail: CUT, ok: '적용', danger: true, run: () => send(true), cancelTo });
-  send(false);
+  const ask = () => openLayer({ kind: 'confirm', title: `${v.title} 지금 적용`, detail: CUT, ok: '적용', danger: true, run: () => send(true), cancelTo });
+  if (form.apply === 'now' && cutsNow(v)) return ask();
+  send(false).then((r) => !r.ok && r.body && r.body.error === 'confirm' && ask()); // 쉬는 줄 알고 눌렀는데 그새 일을 시작했다 (서버 428)
 }
 
 /** PC 상세의 고르기 칸을 바꿈 → 작은 팝업으로 쉴 때 / 지금 */
 export function onTableSelect(sel) {
   sel.blur();
-  pickSetting(sel.dataset.id, sel.dataset.field, sel.value);
+  const { value } = sel;
+  for (const o of sel.options || []) o.selected = o.defaultSelected; // 팝업에서 취소하면 지금 값 그대로 보이게 (적용되면 다음 읽기가 새 값을 그린다)
+  pickSetting(sel.dataset.id, sel.dataset.field, value);
 }
 
 /** PC 에서 바로 고르기 (표의 모델 · 문맥 칸 메뉴 · 상세의 고르기 칸): 값 하나를 바꾼다 → 작은 팝업으로 쉴 때 / 지금 · 지금 값과 같으면 아무 일도 없다

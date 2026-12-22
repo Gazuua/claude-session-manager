@@ -68,7 +68,7 @@ class SlotPower {
   }
 
   /** 끄기 전 압축이 끝난 세션을 끈다 (점검마다 · restarter.js tick · SPEC 8.3): 압축이 끝나면(흔적 · 할 것 없음 · 실패 · 취소 · 기한 — 어느 것이든 compactWatch 가 지워진다)
-   *  그새 새 일을 시작했으면 쉴 때까지 기다린다 (말없이 끊지 않는다 · 지금 끄려면 끄기를 또 누른다) · 끄기가 안 되면 몇 번 더 해 보고 꺼 둠을 푼다 — 떠 있는 세션을 꺼 둔 것으로 남기지 않게 (리뷰 2026-12-22) */
+   *  그새 새 일을 시작했으면 쉴 때까지 기다린다 (말없이 끊지 않는다) · 끄기가 안 되면 몇 번 더 해 보고 꺼 둠을 푼다 — 떠 있는 세션을 꺼 둔 것으로 남기지 않게 (리뷰 2026-12-22) */
   async offAfter(v, t) {
     const m = this.m;
     const st = m.state.slots[v.id];
@@ -178,7 +178,7 @@ class SlotPower {
     if (!pool) return { ok: false, status: 404, error: scopeError(group) };
     const targets = pool.filter((s) => {
       const v = m.viewById(s.id);
-      return v && !s.protected && !(v.running && !v.wrapper) && (v.running || !s.parked); // 떠 있는 것 · 꺼졌는데 꺼 둔 것은 아닌 것 (오는 중인 탭 포함)
+      return v && !v.offing && !s.protected && !(v.running && !v.wrapper) && (v.running || !s.parked); // 끄는 중(먼저 압축)이면 그대로 둔다 (또 끄면 압축을 끊는다) · 떠 있는 것 · 꺼졌는데 꺼 둔 것은 아닌 것 (오는 중인 탭 포함)
     });
     if (idleSeen && targets.some((s) => m.viewById(s.id).busy)) return { ok: false, status: 409, error: 'busy' };
     const results = await Promise.all(targets.map((s) => this.off(s.id, { log: false }).catch((e) => ({ ok: false, error: String((e && e.code) || 'error') }))));
@@ -198,7 +198,7 @@ class SlotPower {
     const failed = [];
     for (const s of pool) {
       const v = m.viewById(s.id);
-      if (!v || v.running || m.restarter.startingOf(s.id)) continue;
+      if (!v || (v.running && !v.offing) || m.restarter.startingOf(s.id)) continue; // 끄는 중(먼저 압축)인 것은 끄기를 거둔다
       const r = this.on(s.id, { log: false });
       if (r.ok) done.push(s);
       else failed.push({ id: s.id, error: r.error });

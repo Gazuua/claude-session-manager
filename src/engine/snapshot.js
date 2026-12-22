@@ -48,6 +48,7 @@ function viewOf(m, { slot, ent, tabEnt = ent, bg = null, live, entLive = live, c
   });
   const t = m.now();
   v.cmds = cmdsFor(v, t, acctOf(m.state)); // 지금 보낼 수 있는 작업 명령 (한도로 멈춘 세션은 그 한도가 풀린 뒤에만)
+  v.held = m.restarter.held(v, t); // 그 한도가 지금도 걸려 있나 (풀린 뒤에도 「멈춤」은 새 응답 전까지 남는다) — 화면이 「먼저 압축」을 서버와 같게 센다
   v.git = m.git.view(slot.id); // 브랜치 · 올리지 않은 커밋 · 바뀐 파일 (SPEC 14.11)
   v.idleCompactAt = idleCompactAt(v, cur, m.state.slots[slot.id] || {}, t); // 쉴 때 압축 예정 (SPEC 6.6)
   v.today = todayOf(m.state.days && m.state.days[slot.id], v.git, m.cfg.fableReset.tz, t); // 오늘 한 일 (SPEC 14.13)

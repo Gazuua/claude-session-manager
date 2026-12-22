@@ -24,12 +24,17 @@ function applyText(list) {
   return live ? `세션 ${num(live)}개 적용 · ${num(re)}개 다시 시작` : `세션 ${num(re)}개 다시 시작`;
 }
 
+/** 「지금」 적용이 끊을 일이 있나 (서버 slot-actions.js cutsNow 와 같다): 작업 중 — 백그라운드 셸만 도는 세션에 명령만 넣는 것은 아니다 */
+export const cutsNow = (v) => !!v.busy && !(v.live && v.shell != null);
+/** 걸려 있는 한도로 멈췄나 (v.held · 풀린 한도의 「멈춤」은 압축할 수 있다) */
+const stuck = (v) => !!v.stopped && v.held !== false;
+
 const preText = (n) => (n ? ` · 먼저 압축 ${num(n)}개` : '');
 /** 지금 떠 있는 모델과 다른 모델(fam)로 바꿀 때 먼저 압축하는가 (SPEC 8.2 · 서버 재시작기 wantsPreCompact 와 같다) */
 const preCompactFor = (v, fam) => {
   const pc = data.status.caps.preCompact;
   if (!pc || !v.launched || !v.launched.model || v.launched.model === fam) return false;
-  if (!v.running || !v.wrapper || v.stopped) return false;
+  if (!v.running || !v.wrapper || stuck(v)) return false;
   if (v.launched.model === 'fable' && data.status.mode.limited) return false; // 한도로 막힌 Fable 로는 압축할 수 없다
   if (v.compacted) return false; // 마지막 응답 뒤에 이미 압축했다
   return !!(v.actual && v.actual.ctx >= pc.minTokens);
@@ -37,7 +42,8 @@ const preCompactFor = (v, fam) => {
 /** 다시 띄우기 · 끄기 전에 먼저 압축하는가 (SPEC 8.3 · 서버 재시작기 compactFirst 와 같다): 관리 탭에 떠 있는 세션이 쉬는 중이고 문맥이 크다 (압축은 손으로 띄운 세션에도 친다) */
 const compactsFirst = (v) => {
   const pc = data.status.caps.preCompact;
-  if (!pc || !data.status.caps.live || !v.running || !v.wrapper || v.bg || v.busy || v.status === 'ask' || v.compacted || v.compacting || v.stopped) return false;
+  if (!pc || !data.status.caps.live || !v.running || !v.wrapper || v.bg || v.busy || v.status === 'ask' || v.compacted || v.compacting || stuck(v)) return false;
+  if (v.launched && v.launched.model === 'fable' && data.status.mode.limited) return false; // 막혀 있는 Fable 로는 압축할 수 없다
   return !!(v.actual && v.actual.ctx >= pc.minTokens);
 };
 /** 확인 창의 그 글자: 「 · 먼저 압축 434k」 · 아니면 '' */
@@ -89,11 +95,11 @@ export function allSummary(f) {
   if (!ch.length) return '바뀌는 세션 없음';
   const re = ch.filter((v) => touches(v, afterOf(v, f)));
   const pre = re.filter((v) => preCompactFor(v, afterOf(v, f).fam)).length;
-  const busy = f.apply === 'now' ? re.filter((v) => v.busy).length : 0;
+  const busy = f.apply === 'now' ? re.filter(cutsNow).length : 0;
   const when = f.apply === 'now' ? '지금' : '쉴 때부터';
   return `${ch.map((v) => esc(v.title)).join(' · ')}<br>${re.length ? `${applyText(re)} · ${when}` : '켤 때부터'}${preText(pre)}${busy ? `<br><span class="st-bad">작업 중 ${num(busy)}개 · 지금 끊김</span>` : ''}`;
 }
 
 /** 「쉴 때 · 지금」을 물을 까닭이 있는가 (SPEC 8.3 · 14.4): 꺼진 세션은 켤 때 · 명령을 넣는 세션이 쉬고 있으면 바로 들어간다 — 그때는 묻지 않는다
  *  묻는 때 = 작업 중이라 끊을지 정해야 하거나 · 다시 띄워야 하는 세션 */
-export const asksWhen = (v) => !!v.running && !(v.live && !v.busy);
+export const asksWhen = (v) => !!v.running && !(v.live && !cutsNow(v));

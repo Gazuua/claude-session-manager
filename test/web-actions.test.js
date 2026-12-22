@@ -514,3 +514,98 @@ test('알림 끄기: 서버에서 이 기기를 빼는 보내기에 답이 없�
     Object.assign(S.ui.push, keep);
   }
 });
+
+/* ───── 전체 리뷰 2026-12-22 ───── */
+
+const settle = async () => {
+  for (let i = 0; i < 4; i++) await tick();
+};
+const lastPost = () => posts.at(-1);
+
+test('전체 설정 「지금」: 모두 쉬는 줄 알고 누르면 idleSeen 을 보낸다 → 그새 일을 시작했으면(409 busy) 경고를 붙여 다시 묻고 · 적용하면 그대로 보낸다', async () => {
+  allIdle();
+  reply = (u, b) => (b.idleSeen ? { status: 409, body: { ok: false, error: 'busy' } } : { status: 200, body: { ok: true, changed: ['sm'] } });
+  A.openAllDialog();
+  Object.assign(S.ui.layer.form, { effort: 'high', apply: 'now' });
+  const E = S.ui.layer;
+  A.saveAll(E);
+  await settle();
+  assert.deepEqual([lastPost().body.idleSeen, S.ui.layer.kind, /지금 끊김/.test(S.ui.layer.detail), S.ui.layer.cancelTo === E], [true, 'confirm', true, true]);
+  S.ui.layer.run();
+  await settle();
+  assert.deepEqual([lastPost().body.idleSeen, S.ui.layer], [undefined, null]);
+  // 쉴 때 적용은 다시 볼 까닭이 없다
+  A.openAllDialog();
+  Object.assign(S.ui.layer.form, { effort: 'low' });
+  A.saveAll(S.ui.layer);
+  await settle();
+  assert.equal(lastPost().body.idleSeen, undefined);
+});
+
+test('전체 설정으로 모델을 바꾸면 토스트의 세션 수는 화면의 셈 — 서버는 모드만 바꾸고 changed 를 비워 준다 (「세션 0개」)', async () => {
+  reply = () => ({ status: 200, body: { ok: true, changed: [], mode: 'sonnet' } });
+  A.openAllDialog();
+  Object.assign(S.ui.layer.form, { model: 'sonnet' });
+  A.saveAll(S.ui.layer);
+  await settle();
+  assert.match(toastText(), /^전체 설정 · 세션 [1-9]\d*개$/);
+});
+
+test('세션 설정 「지금」: 쉬는 줄 알고 눌렀는데 서버가 확인을 요구하면(428) 다시 묻는다 · 백그라운드 셸만 도는 세션에 명령만 넣는 것은 묻지 않는다', async () => {
+  allIdle();
+  reply = (u, b) => (b.confirm ? { status: 200, body: { ok: true } } : { status: 428, body: { error: 'confirm' } });
+  A.openSlotDialog('sm');
+  A.saveSlot('sm', { ...S.ui.layer.form, effort: 'high', apply: 'now' }, S.ui.layer);
+  await settle();
+  assert.deepEqual([S.ui.layer.kind, lastPost().body.confirm], ['confirm', undefined]);
+  S.ui.layer.run();
+  await settle();
+  assert.deepEqual([lastPost().body.confirm, S.ui.layer], [true, null]);
+  Object.assign(slot('sm'), { busy: true, status: 'shell', shell: 'node', live: true });
+  reply = () => ({ status: 200, body: { ok: true } });
+  A.openSlotDialog('sm');
+  A.saveSlot('sm', { ...S.ui.layer.form, effort: 'low', apply: 'now' }, S.ui.layer);
+  await settle();
+  assert.equal(S.ui.layer, null, '확인 창 없이');
+});
+
+test('끄는 중 (끄기 전 압축): 스위치는 꺼짐 · 상태는 「끄는 중」 · 켜면 끄기를 거둔다 (SPEC 12.4 — 전에는 켜짐으로 보여 화면에서 거둘 수 없었다)', async () => {
+  const { powerSwitch, stateWord } = await load('screens/slot.js');
+  const v = Object.assign(slot('sm'), { running: true, wrapper: true, parked: true, offing: true, compacting: true, busy: true, status: 'busy', stall: null, starting: false });
+  assert.match(powerSwitch(v), /aria-checked="false"/);
+  assert.match(stateWord(v), /끄는 중/);
+  assert.ok(M.powerTargets().on.some((x) => x.id === 'sm') && !M.powerTargets().off.some((x) => x.id === 'sm'));
+  AS.togglePower('sm');
+  await settle();
+  assert.deepEqual([posts.map((p) => p.url), S.ui.layer], [['api/slots/sm/on'], null]);
+});
+
+test('이미 압축 중인 세션의 메뉴에는 「지금 압축」이 없다 · 「먼저 압축」은 지금도 걸린 한도만 막는다 (서버와 같게)', async () => {
+  const P = await load('plan.js');
+  const v = Object.assign(slot('sm'), { running: true, wrapper: true, bg: null, busy: false, status: 'idle', compacted: false, compacting: false, stopped: null, launched: { ...slot('sm').launched, model: 'opus' } });
+  v.actual = { ...v.actual, ctx: 400_000 };
+  S.data.status.caps = { ...S.data.status.caps, live: true, compact: true, preCompact: { minTokens: 200_000 } };
+  assert.match(M.menuBody(v, false), /지금 압축/);
+  assert.match(P.firstCompactText(v), /먼저 압축/);
+  v.stopped = { fable: false };
+  v.held = true;
+  assert.equal(P.firstCompactText(v), '');
+  v.held = false; // 한도는 풀렸다 (새 응답 전이라 「멈춤」만 남았다)
+  assert.match(P.firstCompactText(v), /먼저 압축/);
+  v.launched.model = 'fable';
+  S.data.status.mode.limited = true;
+  assert.equal(P.firstCompactText(v), '', '막혀 있는 Fable 로는 압축할 수 없다');
+  v.compacting = true;
+  assert.doesNotMatch(M.menuBody(v, false), /지금 압축/);
+});
+
+test('창 바탕: 누르기 시작한 곳도 바탕일 때만 닫는다 (입력 칸의 글자를 끌어 고르다 밖에서 놓으면 쓴 것이 사라졌다)', () => {
+  const bg = { dataset: { bg: '1' }, closest: () => null };
+  A.openAllDialog();
+  fire('pointerdown', { target: { dataset: {}, closest: () => null } });
+  fire('click', { target: bg, preventDefault() {} });
+  assert.ok(S.ui.layer, '글자를 끌다 놓은 것');
+  fire('pointerdown', { target: bg });
+  fire('click', { target: bg, preventDefault() {} });
+  assert.equal(S.ui.layer, null);
+});

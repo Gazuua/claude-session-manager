@@ -127,3 +127,24 @@ test('부드럽게 (사용자: 「툭툭 끊기듯」): 맨 위에서 아래로 
   fire('touchend', 280);
   await settle();
 });
+
+test('당기는 중에 다른 손가락이 닿거나 · 누른 요소가 다시 그려져 사라져도 「당기는 중」으로 남지 않는다 (본문이 새 값을 안 그렸다 · 리뷰 2026-12-22)', async () => {
+  reads = 0;
+  fire('touchstart', 100);
+  fire('touchmove', 160);
+  assert.equal(S.ui.pulling, true);
+  const two = { touches: [{ clientY: 160, clientX: 100 }, { clientY: 400, clientX: 200 }], target: elOf('scr') };
+  for (const h of handlers.touchstart) h.fn(two);
+  assert.equal(S.ui.pulling, false);
+  fire('touchend', 160);
+  // 누른 요소가 떨어져 나가면 놓은 것이 문서까지 올라오지 않는다 — 그 요소에서 듣는다
+  const own = {};
+  const target = { addEventListener: (t, fn) => (own[t] = fn) };
+  for (const h of handlers.touchstart) h.fn({ touches: [{ clientY: 100, clientX: 100 }], target });
+  fire('touchmove', 160);
+  assert.equal(S.ui.pulling, true);
+  own.touchend({});
+  assert.equal(S.ui.pulling, false);
+  await settle();
+  assert.equal(reads, 0);
+});

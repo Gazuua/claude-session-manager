@@ -86,11 +86,27 @@ function refresh() {
   setTimeout(done, 100);
 }
 
+/** 당기던 것을 거둔다 (읽지 않는다) */
+function drop() {
+  pulling = false;
+  ui.pulling = false;
+  hide();
+}
+function end() {
+  if (y0 === null) return;
+  y0 = null;
+  if (!pulling) return;
+  const go = dist >= READY && can();
+  drop();
+  if (go) refresh();
+}
+
 export function bindPull() {
   document.addEventListener(
     'touchstart',
     (e) => {
       const s = scr();
+      if (pulling) drop(); // 당기는 중에 다른 손가락이 닿았다 — 거둔다 (안 거두면 본문이 「당기는 중」으로 남아 새 값을 안 그렸다 · 2026-12-22 리뷰)
       y0 = null;
       if (!s || !can() || e.touches.length !== 1 || !s.contains(e.target) || s.scrollTop > 0) return;
       y0 = e.touches[0].clientY;
@@ -98,6 +114,8 @@ export function bindPull() {
       pulling = false;
       dist = 0;
       top = s.getBoundingClientRect().top + 8; // 시작할 때 한 번만
+      // 놓은 것은 처음 닿은 요소에서도 듣는다 — 그 요소가 다시 그려져 사라지면 문서까지 올라오지 않는다 (hold.js 와 같다)
+      if (e.target.addEventListener) for (const t of ['touchend', 'touchcancel']) e.target.addEventListener(t, end, { passive: true, once: true });
     },
     { passive: true },
   );
@@ -127,15 +145,6 @@ export function bindPull() {
     },
     { passive: false },
   );
-  const end = () => {
-    if (y0 === null) return;
-    y0 = null;
-    if (!pulling) return;
-    pulling = false;
-    ui.pulling = false;
-    if (dist >= READY && can()) refresh();
-    else hide();
-  };
   document.addEventListener('touchend', end, { passive: true });
   document.addEventListener('touchcancel', end, { passive: true });
 }

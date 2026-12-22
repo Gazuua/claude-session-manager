@@ -85,7 +85,7 @@ export function closeSetPage() {
 
 /** 자원 화면의 선 (SPEC 14.15): 올리거나 누른 자리의 값 — 그림 밖이면 지운다 */
 export function chartHover(e) {
-  if (ui.tab !== 'res') return;
+  if (ui.tab !== 'res' || ui.pulling) return; // 당겨서 새로 읽는 중에는 다시 그리지 않는다
   const plot = e.target && e.target.closest ? e.target.closest('.rs-plot') : null;
   let i = null;
   if (plot) {

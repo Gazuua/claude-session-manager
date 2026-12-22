@@ -107,6 +107,10 @@ export async function poll() {
     if (t0 < postAt) net.again = true;
     else {
       data.status = st;
+      if (ui.sel && !st.slots.some((v) => v.id === ui.sel)) {
+        ui.sel = null; // 고른 세션이 목록에서 빠졌다 — 오른쪽 로그가 옛것에 머물지 않게
+        data.slotLog = null;
+      }
       fresh = true;
       if (net.web === null) net.web = data.status.web || '';
       await loadSide();

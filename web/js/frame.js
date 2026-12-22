@@ -16,6 +16,8 @@ import { layerHtml } from './dialogs.js';
 import { setZoomFrame } from './zoom.js';
 
 let frame = null; // 'phone' | 'pc' | null (다시 만들기)
+let addIn = null; // 위 띠의 「추가」를 넣은 자리 · 넣은 글자
+let addHtml = '';
 let lastHtml = '';
 let toastTimer = null;
 
@@ -117,7 +119,12 @@ export function updateTop() {
   const slot = document.getElementById('top-slot');
   if (slot) {
     const add = topAdd();
-    if (slot.innerHTML !== add) slot.innerHTML = add;
+    // 넣은 글자와 견준다 — innerHTML 로 되읽으면 브라우저가 고쳐 쓴 글자라 늘 달라서 읽을 때마다 단추를 새로 만들었다 (포커스가 빠지고 누름이 가끔 안 먹었다 · 2026-12-22 리뷰)
+    if (addIn !== slot || addHtml !== add) {
+      slot.innerHTML = add;
+      addIn = slot;
+      addHtml = add;
+    }
   }
   fitTop();
 }
@@ -182,7 +189,17 @@ export function bindFrame() {
   document.addEventListener('keydown', touch, true);
   document.addEventListener('change', done, true);
   document.addEventListener('focusout', done, true);
+  // 손가락이 닿아 있거나 무엇이 구르는 중 (굴리기 시작하면 pointercancel 이 와서 pressing 이 풀린다)
+  const on = () => (ui.touchAt = Date.now());
+  const off = (e) => {
+    if (!e.touches || !e.touches.length) ui.touchAt = 0;
+  };
+  for (const t of ['touchstart', 'touchmove']) document.addEventListener(t, on, { capture: true, passive: true });
+  for (const t of ['touchend', 'touchcancel']) document.addEventListener(t, off, { capture: true, passive: true });
+  document.addEventListener('scroll', () => (ui.scrollAt = Date.now()), { capture: true, passive: true });
 }
+/** 시트를 굴리는 중인가 (손을 뗀 뒤 미끄러지는 동안도) — 그때 시트를 갈아 끼우면 스크롤이 거기서 멈춘다 (2026-12-22 리뷰) */
+const rolling = () => Date.now() - (ui.touchAt || 0) < 3000 || Date.now() - (ui.scrollAt || 0) < 300;
 
 /** 무엇을 누르고 있는 중 (1.5초까지 — 뗀 것을 놓쳐도 멈춰 있지 않게) */
 const pressing = () => !!ui.pressAt && Date.now() - ui.pressAt < 1500;
@@ -193,6 +210,33 @@ function frozen() {
   if (ui.layer || ui.dragging || ui.pulling || pressing()) return true; // pulling = 당겨서 새로 읽는 중 (pull.js · 다시 그리면 끌기가 끊긴다)
   const a = document.activeElement;
   return !!(a && a.tagName === 'SELECT' && a.closest('#scr') && Date.now() - selectAt < SELECT_HOLD_MS);
+}
+
+/** 본문 안에서 따로 구르는 곳 (PC 상세 열 · 떠 있는 상세 · 묶음 줄 · 긴 메뉴): 다시 그려도 보던 자리 그대로 — 값이 바뀔 때마다 맨 위로 튀었다 (2026-12-22 리뷰)
+ *  다른 세션을 고르면 처음부터 */
+const SPOTS = ['.con-side', '.dcard', '.grp-row', '.mmenu'];
+let lastSel = null;
+const spotsOf = (root) =>
+  SPOTS.map((s) => {
+    const x = root.querySelector(s);
+    return x ? [x.scrollTop, x.scrollLeft] : null;
+  });
+function putSpots(root, was) {
+  was.forEach((p, i) => {
+    const x = p && (p[0] || p[1]) && root.querySelector(SPOTS[i]);
+    if (!x) return;
+    x.scrollTop = p[0];
+    x.scrollLeft = p[1];
+  });
+}
+/** 위로 편 메뉴(표의 아래쪽 줄)가 화면 위로 넘치면 그만큼 줄여 안에서 구르게 — 위로 넘친 것은 스크롤로도 못 본다 */
+function fitMenu(root) {
+  const m = root.querySelector('.mm-up .mmenu');
+  if (!m) return;
+  const r = m.getBoundingClientRect();
+  if (r.top >= 8 || !m.offsetHeight) return;
+  m.style.maxHeight = `${Math.max(160, (r.height + r.top - 8) / (r.height / m.offsetHeight))}px`; // 화면 배율(zoom)만큼 되돌린 값
+  m.style.overflowY = 'auto';
 }
 
 export function render(force = false) {
@@ -216,8 +260,12 @@ export function render(force = false) {
     // 읽는 폭 (원본 v3 「내용 폭」 · 로그 · 폴더): 화면 머리도 카드와 같은 폭
     if (!phone) scr.classList.toggle('content-read', ui.tab === 'log' || ui.tab === 'folders');
     const k = focusKey(document.activeElement, scr);
+    const was = lastSel === ui.sel ? spotsOf(scr) : [];
+    lastSel = ui.sel;
     scr.innerHTML = html;
     lastHtml = html;
+    if (ui.menu) fitMenu(scr);
+    putSpots(scr, was);
     // 순서 편집에서 키로 옮기던 손잡이 · 그 밖에는 포커스가 있던 요소(같은 열쇠)에 머문다
     const g = ui.focusGrip && [...document.querySelectorAll('[data-grip]')].find((x) => x.dataset.grip === ui.focusGrip);
     if (g) g.focus();
@@ -356,7 +404,7 @@ export function renderLayer(first = false) {
 /** 새 값으로 다시 그리는 창 (LIVE): 바뀌었을 때만 · 누르는 중 · 보내는 중이 아닐 때 — 그 세션이 없어졌으면 닫는다 */
 function refreshLayer() {
   const L = ui.layer;
-  if (!L || !LIVE.includes(L.kind) || L.busy || pressing()) return;
+  if (!L || !LIVE.includes(L.kind) || L.busy || pressing() || rolling()) return;
   const html = layerHtml(L);
   if (!html) closeLayer();
   else if (html !== layerNow) renderLayer();

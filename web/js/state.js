@@ -125,6 +125,7 @@ export function routeFromHash() {
 }
 const tabFromHash = () => routeFromHash()[0];
 
+// touchAt · scrollAt = 손가락이 닿아 있는 마지막 때 · 무엇이든 구른 마지막 때 (frame.js — 구르는 시트를 갈아 끼우지 않게) · downBg = 누르기 시작한 곳이 창의 바탕인가 (events.js)
 // folderDir = 폴더 화면에서 보고 있는 폴더 (워크스페이스 기준 · '' = 워크스페이스)
 // push = 이 브라우저의 알림 (SPEC 14.8 · push.js 가 채운다): 되는지 · 권한 · 이 기기 번호 · 바꾸는 중
 // ordering = 순서 편집 중 (SPEC 12.6) · dragging = 줄을 끄는 중 · orderIds = 저장이 끝날 때까지 그릴 순서 · orderChanged = 이번 편집에서 바꿈 · focusGrip = 키로 옮기던 손잡이

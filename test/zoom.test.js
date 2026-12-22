@@ -109,3 +109,14 @@ test('자리: PC 사이드바 바닥 둘째 줄 · 좁은 사이드바는 숫자
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'http.js'), 'utf8'), /\['\/js\/zoom\.js', \['js\/zoom\.js', T\.js\]\]/);
   assert.match(read('js/reorder.js'), /const k = list\.currentCSSZoom \|\| 1;[\s\S]*?\/ k\}px/);
 });
+
+test('Ctrl + 휠: 마우스 한 눈금 = 한 단계 · 터치패드 벌리기(작은 값 여러 번)는 모아서 한 눈금마다 (리뷰 2026-12-22)', () => {
+  let t = 10_000;
+  const go = (dy, mode) => Z.turn(dy, mode, (t += 20));
+  assert.deepEqual([go(-100), go(120), go(-3, 1)], [1, -1, 1], '마우스 (줄 단위로 주는 것도)');
+  const pinch = Array.from({ length: 20 }, () => go(-6));
+  assert.equal(pinch.filter((d) => d === 1).length, 2, '120 만큼 벌림 = 두 단계');
+  assert.equal(go(6), 0, '방향을 바꾸면 처음부터');
+  t += 1000;
+  assert.deepEqual([go(-40), (t += 1000) && go(-40)], [0, 0], '한참 뒤의 것은 잇지 않는다');
+});
