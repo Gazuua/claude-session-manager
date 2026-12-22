@@ -47,6 +47,7 @@ public class LinkService extends Service implements Runnable {
     private static final int WAIT_SEC = 600; // 깨우는 횟수를 줄인다 (v1.2.8 · 전에는 240 · 데몬 상한 600 · 옛 데몬은 280 에서 답한다)
     private static final long DOWN_MS = 5 * 60_000L;
     private static final long MAX_BACKOFF_MS = 300_000L;
+    private static final long FAR_AFTER_MS = 60 * 60_000L, FAR_BACKOFF_MS = 900_000L; // 한 시간 넘게 못 닿으면 (밤에 PC 를 껐다) 더 뜸하게 — 화면을 켜거나 네트워크가 바뀌면 바로 다시 붙는다
     private static final long AWAKE_BACKOFF_MS = 16_000L; // 여기까지는 깨어 있는 채로 기다린다 (데몬을 다시 띄우는 몇 초)
     private static final String ACT_RETRY = "retry", ACT_WATCH = "watch";
 
@@ -309,7 +310,7 @@ public class LinkService extends Service implements Runnable {
     @Override
     public void run() {
         String id = Prefs.id(this);
-        long backoff = 0;
+        long backoff = 0, failAt = 0;
         while (run) {
             boolean ok = false;
             try {
@@ -321,6 +322,7 @@ public class LinkService extends Service implements Runnable {
             if (ok) {
                 if (backoff != 0) cancelAlarm(ACT_RETRY);
                 backoff = 0;
+                failAt = 0;
                 continue;
             }
             boolean ts = Net.tailscaleOn(this);
@@ -330,11 +332,17 @@ public class LinkService extends Service implements Runnable {
                 poked = false;
                 backoff = 0;
             }
-            backoff = backoff == 0 ? 2_000 : Math.min(backoff * 2, MAX_BACKOFF_MS);
+            long now = SystemClock.elapsedRealtime();
+            if (failAt == 0) failAt = now;
+            backoff = backoff == 0 ? 2_000 : Math.min(backoff * 2, now - failAt > FAR_AFTER_MS ? FAR_BACKOFF_MS : MAX_BACKOFF_MS);
             // 폰이 자면 아래의 기다림이 멈춘다 → 짧은 것은 깨어 있는 채로 · 긴 것은 알람으로
-            // Tailscale 이 꺼져 있으면 깨우지 않는다 (켜는 순간 네트워크 알림이 깨운다)
-            if (backoff <= AWAKE_BACKOFF_MS) wake.acquire(backoff + 3_000);
-            else if (ts) alarm(ACT_RETRY, backoff);
+            // Tailscale 이 꺼져 있으면 깨어 있지도 · 깨우지도 않는다 (켜는 순간 네트워크 알림이 깨운다)
+            // 길게 기다리기 전에는 잠금을 놓는다 — 알람이 잡은 20초를 다 채우면 못 닿는 밤 내내 5분마다 20초씩 깨어 있었다 (2026-12-22 리뷰 · v1.2.9)
+            if (ts && backoff <= AWAKE_BACKOFF_MS) wake.acquire(backoff + 3_000);
+            else {
+                if (ts) alarm(ACT_RETRY, backoff);
+                if (wake.isHeld()) wake.release();
+            }
             synchronized (lock) {
                 try {
                     if (!poked) lock.wait(backoff); // 그새 깨웠으면 기다리지 않는다 (놓친 notify)

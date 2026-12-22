@@ -18,6 +18,7 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -47,15 +48,15 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     private WebView web;
     private boolean night; // 시스템 다크 모드 (마지막으로 본 값)
+    private boolean visible; // 보이는 중 (onStart ~ onStop)
+    private boolean reopen; // 화면을 그리는 프로세스가 죽어 새 WebView 로 바꿨다 — 보일 때 다시 연다
 
-    @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         getWindow().setDecorFitsSystemWindows(false);
         root = new FrameLayout(this);
-        web = new WebView(this);
-        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        makeWeb();
         setContentView(root);
         // 상태 표시줄 · 아래 줄 · 자판만큼 안으로 (그 뒤는 바탕색)
         root.setOnApplyWindowInsetsListener((v, in) -> {
@@ -66,6 +67,16 @@ public class MainActivity extends Activity {
         night = nightOf(getResources().getConfiguration());
         applyTheme(night);
 
+        if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+        if (Prefs.enabled(this)) LinkService.start(this);
+        if (saved == null || web.restoreState(saved) == null) open(getIntent());
+    }
+
+    /** 화면(WebView)을 만들어 붙인다 — 처음 · 그리는 프로세스가 죽은 뒤 */
+    @SuppressLint("SetJavaScriptEnabled")
+    private void makeWeb() {
+        web = new WebView(this);
+        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -77,10 +88,6 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new Client());
         // 내려받기(앱 새 버전 · /apk)는 브라우저에 맡긴다
         web.setDownloadListener((url, ua, cd, mime, len) -> external(Uri.parse(url)));
-
-        if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
-        if (Prefs.enabled(this)) LinkService.start(this);
-        if (saved == null || web.restoreState(saved) == null) open(getIntent());
     }
 
     @Override
@@ -100,10 +107,16 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         wake();
+        visible = true;
+        if (reopen) {
+            reopen = false;
+            open(getIntent());
+        }
     }
 
     @Override
     protected void onStop() {
+        visible = false;
         web.onPause();
         web.pauseTimers();
         super.onStop();
@@ -282,6 +295,23 @@ public class MainActivity extends Activity {
 
     private final class Client extends WebViewClient {
         private boolean wasOffline;
+
+        /**
+         * 화면을 그리는 프로세스가 죽었다 (메모리 부족 · 오류) — 받지 않으면 안드로이드가 앱째 끝낸다: 상시 연결 서비스도 같은 프로세스라 알림까지 끊긴다 (2026-12-22 리뷰 · v1.2.9)
+         * 죽은 WebView 는 다시 못 쓴다 → 버리고 새로 만든다 · 보이는 중이면 바로 · 아니면 다시 보일 때 연다
+         */
+        @Override
+        public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+            if (v == web) {
+                root.removeView(v);
+                makeWeb();
+                applyTheme(night);
+                if (visible) open(getIntent());
+                else reopen = true;
+            }
+            v.destroy();
+            return true;
+        }
 
         @Override
         public void onPageFinished(WebView v, String url) {

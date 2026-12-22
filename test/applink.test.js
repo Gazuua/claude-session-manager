@@ -458,3 +458,13 @@ test('알림: 앱이 끊겼고 예비 길도 없으면 버리지 않고 두었�
   n.app.flush(APP);
   assert.deepEqual((await again).notices, [], '받았다고 하면 지운다');
 });
+
+test('앱 소스: 못 닿는 동안 폰을 깨워 두지 않는다 (긴 기다림 전에 잠금을 놓는다 · Tailscale 이 꺼졌으면 짧은 것도 · 한 시간 넘으면 더 뜸하게) · 화면을 그리는 프로세스가 죽어도 앱은 산다 (리뷰 2026-12-22)', () => {
+  const src = (f) => fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'java', 'io', 'github', 'gazuua', 'csm', f), 'utf8');
+  const link = src('LinkService.java');
+  assert.match(link, /if \(ts && backoff <= AWAKE_BACKOFF_MS\) wake\.acquire\(backoff \+ 3_000\);\s*else \{\s*if \(ts\) alarm\(ACT_RETRY, backoff\);\s*if \(wake\.isHeld\(\)\) wake\.release\(\);/);
+  assert.match(link, /now - failAt > FAR_AFTER_MS \? FAR_BACKOFF_MS : MAX_BACKOFF_MS/);
+  assert.match(link, /if \(ok\) \{[\s\S]{0,120}failAt = 0;/, '닿으면 처음부터');
+  const main = src('MainActivity.java');
+  assert.match(main, /public boolean onRenderProcessGone\([\s\S]{0,300}makeWeb\(\);[\s\S]{0,200}return true;/);
+});

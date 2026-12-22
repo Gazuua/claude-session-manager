@@ -62,7 +62,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 |---|---|
 | `claude/registry.js` | 세션 목록 `~/.claude/sessions/<pid>.json` 읽기 · 생존 확인 · 슬롯 짝짓기 (탭의 세션 · 그 대화가 백그라운드로 넘어간 것 — 미리 띄워 둔 빈 세션 · 따로 시킨 작업은 아니다) · 그 폴더 지켜보기 (바뀌면 알림) · 못 읽은 파일은 이어질 때만 |
 | `claude/projects.js` | 기록 파일 찾기 `~/.claude/projects` (sessionId · 폴더의 최근 대화 — 기록 폴더 하나를 여러 폴더가 같이 쓸 수 있어 파일마다 앞부분의 cwd 를 견준다) · 이어 갈 대화 (백그라운드로 넘어가 이어진 쪽을 따라간다 — 기록 끝의 표지만 본다) |
-| `claude/transcript-lines.js` | 기록 한 줄 → 작은 기록 → 요약 · 한도 판정 (값만 · **기록 형식이 바뀌면 고칠 곳**) |
+| `claude/transcript-lines.js` | 기록 한 줄 → 작은 기록 → 요약 · 한도 판정 (값만 · **기록 형식이 바뀌면 고칠 곳**) · 모델에 요청을 보낸 줄인가(`isRequest` — 파싱하지 않는다) |
 | `claude/transcripts.js` | 기록(jsonl) 따라 읽기: 처음엔 끝에서 거꾸로 · 그다음엔 새 줄만 (대화 내용은 안 읽음) · 버전마다 형식 점검 수 (표지가 맞는 줄 없이 표지 없는 대화 줄이 2000줄 넘게 이어지면 못 읽은 응답 줄로 센다) · 오늘 한 일 처음 세기 |
 | `claude/models.js` | 모델 이름표 (`FAMILY_LABEL` · 화면 이름 · 계열) |
 | `claude/launchspec.js` | 실행 사양(모델 · effort · 자동 압축 · Ultracode) → claude 인자 (`--settings` 하나로 · effort 는 `--effort` 로만) · 로그 글자 |
@@ -70,7 +70,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `claude/launchplan.js` | 래퍼가 무엇을 실행할지 (이어서 · 새 대화 · 첫 입력) |
 | `claude/probe.js` | Fable 이 풀렸는지 확인 (`claude -p` · `data/probe/`) |
 | `claude/releases.js` | 최신 버전 확인 · `claude update` |
-| `claude/usage.js` | 사용량 파일 읽기 (statusline 이 남긴 rate_limits · 5시간 · 주간 사용률 · 초기화 시각 · 그 값을 가진 세션의 기록 시각만) |
+| `claude/usage.js` | 사용량 파일 읽기 (statusline 이 남긴 rate_limits · 5시간 · 주간 사용률 · 초기화 시각 · 그 값을 가진 세션 · 그 기록 시각만) |
 | `claude/auth.js` | 로그인 상태 `claude auth status` (로그인했는지 · 끝나는 시각만) |
 | `claude/jobs.js` | Claude Code 의 백그라운드 세션 멈추기 `claude stop <작업 번호>` (대화는 남는다 · 번호는 16진수 8자리만) |
 | `claude/exec.js` | 데몬이 claude 를 부르는 한 곳 (Fable 확인 · 로그인 · 버전 · 업데이트) · `claudePath` 가 스크립트(`.cmd` · `.bat` · `.ps1`)면 부르지 않고 `NOT_EXE` (셸 없이 못 띄운다 · 확장자 없는 값은 부른다) — 규칙은 설정 검사 · 탭(`bin/tab.js`)과 하나 (`config.js` `isScriptPath`) |
@@ -91,7 +91,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 `engine/monitor.js`가 점검 한 번을 차례대로 돌리고 기능 모듈을 묶는다. 기능 모듈은 monitor 객체(`m`)의 `cfg · slots · state · events`를 같이 쓴다 (점검은 한 번에 하나 — 겹쳐 돌지 않는다). 끄기 · 프로세스 조회 · 세션 파일 읽기는 감시가 받은 바깥 함수(`killFn · endZeroFn · procQuery · procTable · readSession` — 시험은 `test/kit.js` 의 가짜)를 바로 쓴다. 모듈마다 `m` 의 무엇을 쓰는지는 생성자 주석에 (`test/engine-deps.test.js` 가 코드와 맞춰 본다). 모듈 사이 호출(`m.restarter` · `m.mode` …)에 고리는 없다 — 기록 → 모드 → 사용량 · 멈춤 → 기록 · 장애는 한 방향이다.
 | 파일 | 하는 일 |
 |---|---|
-| `engine/monitor.js` | 점검 한 번을 차례대로 (단계마다 `guard` — 던지면 경고 한 번 · 점검은 이어 간다) · 기능 모듈 묶기 · 화면이 읽을 때 오래된 점검이면 지금 한 번 (`freshen` · SPEC 14.5) · 경고 한 번(`warnOnce`) — 풀린 것이 보이는 것(세션 겹침 · 세션 목록 · 기록 읽기 · 상태 저장 · 셸 확인 · git 상태 · 알림 읽기 · 저장)은 풀리면 지워(`clearWarns`) 다시 생기면 다시 남긴다 · 형식 경고 · 오류 글자는 데몬이 뜬 동안 한 번 |
+| `engine/monitor.js` | 점검 한 번을 차례대로 (단계마다 `guard` — 던지면 경고 한 번 · 점검은 이어 간다) · 기능 모듈 묶기 · 화면이 읽을 때 오래된 점검이면 지금 한 번 (`freshen` · SPEC 14.5) · 누른 순간의 상태로 정할 때는 그 뒤에 시작한 점검을 기다린다 (`look` · 14.4) · 경고 한 번(`warnOnce`) — 풀린 것이 보이는 것(세션 겹침 · 세션 목록 · 기록 읽기 · 상태 저장 · 셸 확인 · git 상태 · 알림 읽기 · 저장)은 풀리면 지워(`clearWarns`) 다시 생기면 다시 남긴다 · 형식 경고 · 오류 글자는 데몬이 뜬 동안 한 번 |
 | `engine/monitor-api.js` | 밖(API · 데몬)에서 부르는 메서드 — 대부분 기능 모듈로 넘기기만 (`Monitor` 가 이어받아 이름 그대로 · 모드 · 알림 · 자동 전환 값은 API 가 `monitor.mode` · `monitor.notify` · `monitor.state` 를 바로 쓴다) |
 | `engine/snapshot.js` | 화면용 묶음(snap · `/api/status`): 슬롯마다 `views.js` 값에 감시만 아는 것(셸 · 답 대기 · 재시작 대기열 · 작업 명령 · git · 쉴 때 압축 · 오늘 한 일)을 더하고 · 묶음 전체를 만든다 |
 | `engine/pace.js` | 점검 당기기: 지금 한 번 더 (사용자 동작 · 래퍼의 알림 · 세션 목록이 바뀜 — 몰려 와도 한 번 · 돌고 있는 점검이 끝난 뒤에) · 조금 뒤에 (재시작기가 기다리는 때) |
@@ -103,15 +103,15 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/wrappers.js` | `bin/tab.js` 와 주고받기 (plan · report · 래퍼 · 셸 등록 · 손으로 띄운 claude 받아들이기) |
 | `engine/nudge.js` | 셸 탭 깨우기: 평소 프롬프트에 있는 탭에 재시작 · 종료 의도를 키(F24)로 전한다 · 여러 탭은 한꺼번에 (셸 확인 한 번 · 프로세스 표 한 번 · 키 함께 — 「명령 뒤 5초 안에」) |
 | `engine/slot-actions.js` | 슬롯 설정 · 재시작 · 압축 · 빼기 · 추가 · 새 폴더 · 묶음 · 순서 · 빠진 세션 띄우기 |
-| `engine/slot-power.js` | 켜기 · 끄기(꺼 둠) · 전체 켜기 · 끄기 · 쉬는 줄 알고 연 창 다시 보기(`ifStillIdle`) · 빼기의 세션 끄기(`stopAndClose`) |
+| `engine/slot-power.js` | 켜기 · 끄기(꺼 둠) · 전체 켜기 · 끄기 · 끄기 전 압축이 끝난 뒤의 끄기(`offAfter`) · 쉬는 줄 알고 연 창 다시 보기(`ifStillIdle`) · 빼기의 세션 끄기(`stopAndClose`) |
 | `engine/cutover.js` | 기존 탭 교체 · 기존 탭 끝내기 (`endLegacy` — cmd 탭은 종료 코드 0) |
 | `engine/recreate.js` | 탭 다시 만들기 (모두 쉴 때 탭을 닫고 같은 대화로 새로 띄움 — 새 환경 · 고친 래퍼가 쓰이게) |
 | `engine/shells.js` | 백그라운드 셸 로그 · 셸 종료 |
-| `engine/asks.js` | 답 대기 (질문 · 선택 창) |
+| `engine/asks.js` | 답 대기 (질문 · 선택 창) · 본 질문은 상태 파일에 (데몬이 다시 떠도 또 알리지 않게) |
 | `engine/commands.js` | 작업 명령 (작업 재개 · 마치고 중단 · 즉시 중단) · 번호 카드 시작 (내부 API 만 · SPEC 18.2) |
 | `engine/updates.js` | Claude Code 업데이트 확인 · 설치 · 옛 버전 세션 재시작 |
 | `engine/notify.js` | 폰 알림: 로그에서 답 대기 · 모드 · 경고를 골라 알림을 켠 기기로 · 기기 구독 `data/push.json` · 쉬는 시간 · 1분 한도 · 안드로이드 앱이 붙어 있으면 앱으로 (그 폰의 브라우저 구독은 예비) |
-| `engine/applink.js` | 안드로이드 앱으로 가는 알림 길: 앱이 걸어 둔 요청에 답하기 · 받았다는 답(ack) · 답이 없으면 예비 길 · 지금 붙어 있나 (값만 · 기기 목록은 notify.js) · 받을 수 있는 앱 파일 읽기 |
+| `engine/applink.js` | 안드로이드 앱으로 가는 알림 길: 앱이 걸어 둔 요청에 답하기 · 받았다는 답(ack) · 답이 없으면 예비 길 · 그것도 없으면 두었다가 다시 붙으면 준다(`hold`) · 지금 붙어 있나 (값만 · 기기 목록은 notify.js) · 받을 수 있는 앱 파일 읽기 |
 | `engine/modelnames.js` | 모델 이름: 계열마다 최근에 본 실제 버전 이름 (`Fable 5.2`) — 기록에서 적어 두고 화면 · 트레이에 준다 |
 | `engine/usage.js` | 사용량: 파일이 바뀌면 다시 읽기 · 옛 값 거르기 (그 세션의 기록 시각 · 초기화권) · 화면 값 · 세션 한도 90% · 주간 80% 를 넘으면 한 주기에 한 번 로그 (→ 폰 알림) |
 | `engine/login.js` | 로그인 만료: 한 시간마다 확인 · 7일 전부터 알림 · 로그는 단계가 바뀔 때 한 번 |

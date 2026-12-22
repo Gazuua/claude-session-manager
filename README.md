@@ -144,7 +144,7 @@ Claude Code는 5시간 · 주간 한도 사용률을 statusline 스크립트에�
 ```python
 LIMITS_FILE = os.path.join(os.path.expanduser("~"), ".claude", "csm-rate-limits.json")
 
-def save_limits(limits, transcript):
+def save_limits(limits, transcript, session=None):
     if not limits:
         return
     body = {"rate_limits": limits, "at": time.time()}
@@ -152,6 +152,8 @@ def save_limits(limits, transcript):
         body["transcript_at"] = os.path.getmtime(transcript)
     except (OSError, TypeError, ValueError):
         pass
+    if session:
+        body["session_id"] = session
     tmp = f"{LIMITS_FILE}.{os.getpid()}.tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as f:
@@ -163,10 +165,10 @@ def save_limits(limits, transcript):
         except OSError:
             pass
 
-# main() 안에서: save_limits(data.get("rate_limits") or {}, data.get("transcript_path"))
+# main() 안에서: save_limits(data.get("rate_limits") or {}, data.get("transcript_path"), data.get("session_id"))
 ```
 
-`transcript_at`(그 세션의 기록이 마지막으로 바뀐 때)이 있어야 쉬던 세션이 덮어쓴 옛 값과 초기화권으로 내려간 값을 가릅니다. 없으면 같은 주기 안에서는 큰 값을 믿어서, 초기화권을 쓴 뒤에도 그 전 값이 남습니다. 100%였던 값만 다른 세션이 응답을 받으면 다시 읽습니다.
+`session_id`(그 값을 가진 세션 — 데몬이 그 세션의 마지막 응답 시각으로 봅니다)와 `transcript_at`(그 세션의 기록이 마지막으로 바뀐 때)이 있어야 쉬던 세션이 덮어쓴 옛 값과 초기화권으로 내려간 값을 가릅니다. 없으면 같은 주기 안에서는 큰 값을 믿어서, 초기화권을 쓴 뒤에도 그 전 값이 남습니다. 100%였던 값만 다른 세션이 응답을 받으면 다시 읽습니다.
 
 ### 안드로이드 앱
 
