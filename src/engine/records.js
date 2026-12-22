@@ -47,13 +47,15 @@ class Records {
     const days = this.m.state.days || (this.m.state.days = {});
     if (!days[slot.id] && !first) this.fillDay(slot, tr, t); // 읽은 자리까지 · 그 뒤 새 줄은 onRecord 가 센다
     let recs = [];
+    const scan = tr.lastScan;
     try {
       recs = tr.update();
     } catch (e) {
       this.m.warnOnce(`tr:${slot.id}:${e.code || e.message}`, { kind: 'system', action: '기록 읽기 실패', slot: slot.id, text: e.code || '' });
     }
+    const rescan = !first && tr.lastScan !== scan; // 데몬이 꺼진 동안 많이 뒤처졌거나 파일이 줄어 처음부터 다시 읽었다 — 새 줄이 비어 있으니 그 안의 한도를 처음 읽은 것처럼 본다 (놓치면 자동 전환이 안 된다 · 2026-12-22 리뷰)
     if (!first) for (const r of recs) this.fresh.push([slot, r]);
-    else if (!initial) this.catchInitialLimit(slot, tr, t);
+    if (rescan || (first && !initial)) this.catchInitialLimit(slot, tr, t);
     if (!days[slot.id] && first) this.fillDay(slot, tr, t); // 처음 읽은 파일 (새 줄로 넘기지 않았다)
     this.checkFormat(slot, tr);
     if (tr.parseFails > 20 && tr.parseFails > tr.seen) this.m.warnOnce(`fmt:${slot.id}`, { kind: 'system', action: '기록 형식', slot: slot.id });
@@ -172,8 +174,10 @@ class Records {
     this.countDay(slot, r);
     if ((r.k === 'compact' || r.k === 'compactNone' || r.k === 'compactErr') && m.hooks) m.hooks.ended(slot.id, r); // 훅이 알린 압축의 끝 (SPEC 8.4 · 탭에서 친 것 · 자동 압축도)
     if (r.k === 'a' && r.model && (!m.state.lastOkAt || r.t > m.state.lastOkAt)) m.state.lastOkAt = r.t; // 어느 모델로든 응답을 받았다 — 계정 한도가 풀렸는지 (lib/limits.js)
+    if (r.k === 'a' && m.hooks) m.hooks.answered(slot.id, r); // 압축 알림 뒤에 응답이 왔다 = 압축하는 중이 아니다 (SPEC 8.4)
     if (r.k === 'limit' && r.fable) {
       const until = blockedUntil(r, m.cfg.fableReset);
+      if (until <= m.now()) return; // 데몬이 꺼진 동안 걸렸다가 이미 풀린 한도 — 지금 전환할 일이 아니다 (2026-12-22 리뷰)
       // 어느 규칙으로 잡았는지 남긴다 (형식이 바뀌면 알아채려고 · SPEC 7.4)
       m.events.append({ kind: 'switch', level: 'warn', action: LIMIT_NAME.fable, slot: slot.id, text: `복귀 ${fmtStamp(until, tz)} · ${r.rule}` });
       m.mode.onFableLimit(slot.id, r); // 자동 전환이 켜져 있으면 Opus 로 (SPEC 7.2)
@@ -207,9 +211,9 @@ class Records {
         if (pre) st.preCompact.phase = 'failed'; // 재시작기가 다음 점검에서 그대로 전환한다 (SPEC 8.2)
       }
       m.events.append({ kind: 'restart', level: 'warn', action: pre ? '전환 전 압축 실패' : '압축 실패', slot: slot.id, text: `${r.fable ? LIMIT_NAME.fable : '압축 오류'}${pre ? ' · 그대로 전환' : ''}` });
-      if (r.fable) {
+      const lim = { k: 'limit', t: r.t, fable: true, rule: 'compact', resetsAt: null, rateLimitType: null };
+      if (r.fable && blockedUntil(lim, m.cfg.fableReset) > m.now()) {
         // Fable 이 막혀 있다 — 한도 오류와 같이 알린다 (자동 전환 · 다음 세션은 Fable 로 먼저 압축하지 않는다 · fableLimited)
-        const lim = { k: 'limit', t: r.t, fable: true, rule: 'compact', resetsAt: null, rateLimitType: null };
         m.events.append({ kind: 'switch', level: 'warn', action: LIMIT_NAME.fable, slot: slot.id, text: `복귀 ${fmtStamp(blockedUntil(lim, m.cfg.fableReset), tz)} · compact` });
         m.mode.onFableLimit(slot.id, lim);
       }
@@ -238,7 +242,7 @@ class Records {
       const st = this.m.state.slots[slot.id];
       const w = st && st.compactWatch;
       const ent = w && bySlot.get(slot.id);
-      if (ent && ent.status === 'busy') w.busy = true; // 압축이 돌기 시작했다
+      if (ent && ent.status === 'busy' && ent.statusRaw !== 'shell') w.busy = true; // 압축이 돌기 시작했다 (백그라운드 셸만 도는 것은 쉬는 것이다 — 취소를 5분 동안 못 알아봤다 · 2026-12-22 리뷰)
       else if (ent && w.busy) {
         const left = (ent.statusUpdatedAt || ent.updatedAt || ent.startedAt || t) + COMPACT_CANCEL_MS - t;
         if (left > 0) this.m.wake(left); // 그때 다시 본다 (점검 주기를 기다리지 않는다)

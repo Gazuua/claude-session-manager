@@ -297,7 +297,7 @@ function openLog(file, { max = 1024 * 1024 } = {}) {
   return {
     write(text, cb) {
       if (size > max) roll();
-      if (!stream) {
+      if (!stream || stream.destroyed) {
         const s = fs.createWriteStream(file, { flags: 'a' });
         s.on('error', () => stream === s && (stream = null)); // 못 쓰면 그 줄만 버리고 다음 줄에 새로 연다 — 안 받으면 로그 한 줄에 데몬이 죽는다 (디스크 꽉 참 · 백신 · 2026-12-22 리뷰)
         stream = s;

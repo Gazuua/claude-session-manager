@@ -29,6 +29,10 @@ const oddOf = (v) => (typeof v === 'string' ? v.replace(/[^A-Za-z0-9_.-]/g, '').
 const num = (v) => (Number.isFinite(v) ? v : 0);
 const str = (v) => (typeof v === 'string' ? v : null);
 
+// 모델에 요청을 보낸 줄 (파싱하지 않는다 · 도구 결과가 다 모인 뒤에 적힌다) — 도구를 기다리나 · 응답을 기다리나를 가른다 (멈춘 세션 SPEC 14.10)
+const REQUEST = Buffer.from('"type":"api-request"');
+const isRequest = (buf) => buf.indexOf(REQUEST) !== -1;
+
 function wanted(buf) {
   for (const m of MARKERS) if (buf.indexOf(m) !== -1) return true;
   return false;
@@ -141,6 +145,7 @@ function emptySummary() {
     lastTurn: null, // t
     lastTtl: null, // 마지막으로 안 프롬프트 캐시 길이 '1h' · '5m'
     lastErr: null, // { t, apiError, error }
+    asked: null, // 마지막 응답 뒤에 다음 요청을 보냈나 (true · false) · 그 줄을 본 적이 없으면 null (transcripts.js)
   };
 }
 
@@ -160,6 +165,7 @@ function reduce(sum, r) {
     case 'a':
       if (later(sum.lastAssistant, r.t)) {
         sum.lastAssistant = { t: r.t, model: r.model, effort: r.effort, ctx: r.ctx, tool: !!r.tool };
+        if (typeof sum.asked === 'boolean') sum.asked = false;
         if (r.ttl) sum.lastTtl = r.ttl;
       }
       if (modelFamily(r.model) === 'fable' && later(sum.lastFableOk, r.t)) sum.lastFableOk = r.t;
@@ -221,7 +227,7 @@ function currentOf(sum) {
   const lim = sum.lastLimit;
   const after = Math.max(a ? a.t : 0, mc ? mc.t : 0);
   const stoppedByLimit = lim && lim.t > after ? lim : null;
-  return { model, effort, ctx, stoppedByLimit, lastAt: a ? a.t : null, tool: !!(a && a.tool), ttl: sum.lastTtl || null, compactAt: c ? c.t : null };
+  return { model, effort, ctx, stoppedByLimit, lastAt: a ? a.t : null, tool: !!(a && a.tool), asked: typeof sum.asked === 'boolean' ? sum.asked : null, ttl: sum.lastTtl || null, compactAt: c ? c.t : null };
 }
 
 /** 형식 점검 (SPEC 14.12): JSON 한 줄 → { ver, what, ok, odd? } | null — 내용은 보지 않고 필드가 있는지 · 아는 값인지만
@@ -245,4 +251,4 @@ function formatCheck(j) {
   return null;
 }
 
-module.exports = { parseLine, classify, reduce, emptySummary, currentOf, formatCheck };
+module.exports = { parseLine, isRequest, classify, reduce, emptySummary, currentOf, formatCheck };

@@ -12,13 +12,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { ensureHook, hookEntry } = require('../claude/local-settings.js');
-const { gitIgnores } = require('../lib/git.js');
+const { gitIgnores, failText } = require('../lib/git.js');
 const { cmpVer } = require('../claude/releases.js');
 const { slotPath } = require('../slots.js');
 const { slotState } = require('./state.js');
 
 const EVERY_MS = 60_000; // 넣어 둔 훅이 그대로인지 다시 보는 주기
 const IGNORE_KEEP_MS = 10 * 60_000; // git 이 무시하는지 물은 답을 믿는 시간
+const WARN_AFTER = 3; // 이만큼 이어서 못 맞추면 경고 (git 이 한 번 늦는 것은 다음 바퀴면 된다 · git.js 와 같다)
 const MAX_MS = 20 * 60_000; // 알림만 받고 끝을 못 본 압축을 거두는 기한 (큰 문맥의 압축도 몇 분이다)
 const END_SLACK_MS = 5000; // 기록의 끝 줄이 알림보다 조금 이른 시각일 수 있다 (압축할 것 없음 — 훅과 거의 같은 때)
 const LOCAL = '.claude/settings.local.json';
@@ -33,6 +34,7 @@ class HookWatch {
     this.script = script;
     this.node = node;
     this.ignored = new Map(); // 폴더 → { at, ok } (git 이 설정 파일을 무시하나)
+    this.fails = new Map(); // 슬롯 → 이어서 못 맞춘 바퀴 수
     this.running = null; // 도는 중인 한 바퀴 (Promise)
     this.lastRound = 0;
     this.lastDirs = null; // 지난 바퀴의 폴더들 (바뀌면 바로 다시)
@@ -79,10 +81,15 @@ class HookWatch {
         entry = null;
         m.warnOnce(`hook:git:${slot.id}`, { kind: 'system', action: '압축 훅 안 넣음', slot: slot.id, text: 'git 이 설정 파일을 무시하지 않음' });
       }
-      return ensureHook(dir, entry).changed ? 1 : 0;
+      const { changed } = ensureHook(dir, entry);
+      this.fails.delete(slot.id);
+      return changed ? 1 : 0;
     } catch (e) {
       if (!this.on) return 0; // 꺼 둔 데몬: 지울 것을 못 읽어도 알리지 않는다 (넣은 적이 없으면 할 일이 없다)
-      m.warnOnce(`hook:${slot.id}:${e.code || e.message}`, { kind: 'system', action: '압축 훅 실패', slot: slot.id, text: String(e.code || e.message).slice(0, 60) });
+      const n = (this.fails.get(slot.id) || 0) + 1;
+      this.fails.set(slot.id, n);
+      const why = failText(e); // 명령줄(폴더 경로)은 적지 않는다
+      if (n >= WARN_AFTER || e.code === 'BAD_LOCAL') m.warnOnce(`hook:${slot.id}:${why}`, { kind: 'system', action: '압축 훅 실패', slot: slot.id, text: why });
       return 0;
     }
   }
@@ -125,6 +132,13 @@ class HookWatch {
     if (st && st.compactNow && r.t > st.compactNow.since - END_SLACK_MS) st.compactNow = null;
   }
 
+  /** 알림 뒤에 응답 줄이 붙었다 = 지금 압축하는 중이 아니다: Claude Code 는 문맥이 기준에 가까워지면 일하는 뒤에서 요약을 미리 만들며 같은 훅을 부른다
+   *  (안 거두면 일하는 내내 「압축 중」이고 그동안 압축 · 작업 명령이 막혔다 · 2026-12-22 리뷰) — 멈추고 하는 압축 동안에는 응답 줄이 붙지 않는다 */
+  answered(slotId, r) {
+    const st = this.m.state.slots[slotId];
+    if (st && st.compactNow && r.t > st.compactNow.since) st.compactNow = null;
+  }
+
   /** 점검마다: 끝난 압축을 거둔다 — 세션이 쉰다 (취소 · 기록의 끝 줄보다 먼저 보일 수 있다) · 알림 뒤로 상태가 또 바뀌었다 (취소하고 바로 다음 일) · 다른 대화 · 꺼짐 · 기한
    *  알림보다 먼저 시작한 점검은 판단하지 않는다 — 그 점검이 읽은 세션 목록은 압축 전 것이다 (쉬는 것으로 읽혀 바로 거두게 된다)
    *  @param bySlot 슬롯 → 세션 목록 항목 (이번 점검) · t 이 점검이 시작한 때 */
@@ -133,7 +147,7 @@ class HookWatch {
       const c = st && st.compactNow;
       if (!c || t <= c.since) continue;
       const ent = bySlot.get(id);
-      if (!ent || ent.sessionId !== c.sid || ent.status !== 'busy' || (ent.statusUpdatedAt || 0) > c.since || t - c.since > MAX_MS) st.compactNow = null;
+      if (!ent || ent.sessionId !== c.sid || ent.status !== 'busy' || ent.statusRaw === 'shell' || (ent.statusUpdatedAt || 0) > c.since || t - c.since > MAX_MS) st.compactNow = null;
     }
   }
 }

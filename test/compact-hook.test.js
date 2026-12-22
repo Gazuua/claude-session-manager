@@ -177,11 +177,16 @@ test('넣지 않는 때: git 이 설정 파일을 무시하지 않는 폴더 (�
   await o.tick();
   assert.ok(readLocal(o.dir).hooks);
 
-  // git 에 묻다가 실패하면 넣지 않고 경고
-  const e = world(t, { ignores: async () => Promise.reject(Object.assign(new Error('git'), { code: 'ETIMEDOUT' })) });
+  // git 에 묻다가 실패하면 넣지 않는다 · 세 번 이어지면 경고 (한 번 늦는 것은 알릴 일이 아니다) · 명령줄(폴더 경로)은 적지 않는다
+  const e = world(t, { ignores: async () => Promise.reject(Object.assign(new Error('Command failed: git -C C:\\secret'), { killed: true, code: null })) });
   await e.tick();
   assert.equal(fs.existsSync(localFile(e.dir)), false);
-  assert.deepEqual(e.evs().at(-1), ['압축 훅 실패', 'ETIMEDOUT']);
+  assert.deepEqual(e.evs().filter(([a]) => a === '압축 훅 실패'), []);
+  for (let i = 0; i < 3; i++) {
+    e.advance(61e3);
+    await e.tick();
+  }
+  assert.deepEqual(e.evs().filter(([a]) => a === '압축 훅 실패'), [['압축 훅 실패', '응답 없음 8초']]);
 });
 
 test('슬롯을 빼면 그 폴더의 훅을 지운다 · 슬롯이 늘면 1분을 기다리지 않고 넣는다', async (t) => {

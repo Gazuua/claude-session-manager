@@ -146,7 +146,10 @@ class Liveness {
       for (const e of need) {
         if (!res) {
           // 확인하지 못함: 화면에는 살아 있게 보이되 verified=false (끄는 동작은 verified 만 받는다)
-          out.set(e.pid, { alive: true, verified: false, ppid: null, name: null });
+          // 부모 · 이름은 앞서 확인한 것 그대로 (같은 프로세스면 바뀌지 않는다) — 없는 것으로 주면 그 점검 동안 관리 탭의 세션이 「기존 탭」이 된다 (2026-12-22 리뷰)
+          const c = this.cache.get(e.pid);
+          const same = c && c.start === e.procStart;
+          out.set(e.pid, { alive: true, verified: false, ppid: same ? c.ppid : null, name: same ? c.name : null });
           continue;
         }
         const r = res.get(e.pid);
@@ -161,7 +164,8 @@ class Liveness {
     }
     // ttl 이 지난 항목은 어차피 다시 묻는다 — 지운다 (끝난 세션 · 래퍼 · 셸 pid 는 다시 넘어오지 않아 쌓였다 · 2026-12-02 리뷰)
     // 이번에 안 넘어온 것만으로는 지우지 않는다 (래퍼 · 셸 pid 를 번갈아 넘기는 점검이 있다)
-    for (const [pid, c] of this.cache) if (t - c.at >= this.ttlMs) this.cache.delete(pid);
+    // 못 물은 점검에서는 두었다가 물어본 점검에서 지운다 (위의 「앞서 확인한 것」)
+    if (!this.lastError) for (const [pid, c] of this.cache) if (t - c.at >= this.ttlMs) this.cache.delete(pid);
     return out;
   }
 }

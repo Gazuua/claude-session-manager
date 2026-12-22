@@ -7,7 +7,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { modelFamily } = require('./models.js');
-const { parseLine, classify, reduce, emptySummary, currentOf, formatCheck } = require('./transcript-lines.js');
+const { parseLine, isRequest, classify, reduce, emptySummary, currentOf, formatCheck } = require('./transcript-lines.js');
 
 const NL = 0x0a;
 // 오늘 한 일을 처음 셀 때 볼 줄 (응답 · 압축)
@@ -179,6 +179,7 @@ class TranscriptTracker {
       const recs = [];
       let haveAssistant = false;
       let haveFable = false;
+      let asked = null; // 요청 줄: 마지막 응답보다 뒤에 있나
       let trailing = true; // 끝에서 첫 표지 줄을 만나기 전 (그 줄들만 표지 없는 줄로 센다)
       this.missRun = 0;
       const res = scanBackward(
@@ -187,6 +188,7 @@ class TranscriptTracker {
         (buf) => {
           const j = parseLine(buf);
           if (j === null) {
+            if (asked === null && isRequest(buf)) asked = !haveAssistant;
             if (trailing) this.noteMiss(buf);
             return true;
           }
@@ -211,6 +213,7 @@ class TranscriptTracker {
       );
       this.summary = emptySummary();
       for (let i = recs.length - 1; i >= 0; i--) reduce(this.summary, recs[i]); // 앞에서 뒤로
+      this.summary.asked = asked;
       this.offset = end;
       this.lastScan = { kind: 'back', bytes: res.scanned, ms: Date.now() - t0, complete: res.stopped || res.reachedStart };
     } finally {
@@ -239,8 +242,10 @@ class TranscriptTracker {
       if (e > s) {
         const line = buf.subarray(s, e);
         const j = parseLine(line);
-        if (j === null) this.noteMiss(line);
-        else this.missRun = 0;
+        if (j === null) {
+          if (isRequest(line)) this.summary.asked = true;
+          this.noteMiss(line);
+        } else this.missRun = 0;
         if (j === undefined) this.parseFails++;
         else if (j) {
           this.seen++;

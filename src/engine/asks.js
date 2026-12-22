@@ -2,7 +2,7 @@
 /* 답 대기 (세션 목록 status "waiting" · 질문 · 선택 창 · 입력 요청 · FINDINGS 10.23 · SPEC 14.2)
  * 이유(waitingFor)는 Claude Code 가 정한 이름표다 (대화 내용 아님) */
 
-const ASK_LABEL = { 'input needed': '입력 요청', 'dialog open': '선택 창', 'goal proposal': '목표 제안', 'sandbox request': '샌드박스 허용', 'worker request': '작업자 요청' };
+const ASK_LABEL = { 'input needed': '입력 요청', 'permission prompt': '권한 요청', 'dialog open': '선택 창', 'goal proposal': '목표 제안', 'sandbox request': '샌드박스 허용', 'worker request': '작업자 요청' };
 const askLabel = (w) => (typeof w === 'string' && w ? ASK_LABEL[w] || w.replace(/[^\w .-]/g, '').slice(0, 24) : '답 대기');
 
 /** 화면용: 답 대기면 { reason } · 아니면 null */

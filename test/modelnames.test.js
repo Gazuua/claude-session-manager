@@ -6,15 +6,15 @@ const { noteModel, seedModels, modelNames } = require('../src/engine/modelnames.
 const { buildConfig } = require('../src/config.js');
 const { slotView } = require('../src/engine/views.js');
 
-test('본 적이 없으면 정해 둔 이름 (Sonnet 5.5 — 계열 이름만 두지 않는다) · 보면 그 이름 · 새 버전을 보면 스스로 바뀐다', () => {
+test('본 적이 없으면 정해 둔 이름 (Sonnet 5.6 — 계열 이름만 두지 않는다) · 보면 그 이름 · 새 버전을 보면 스스로 바뀐다', () => {
   const st = {};
-  const DEF = { fable: 'Fable 5.2', opus: 'Opus 5.5', sonnet: 'Sonnet 5.5' };
+  const DEF = { fable: 'Fable 5.2', opus: 'Opus 5.6', sonnet: 'Sonnet 5.6' };
   assert.deepEqual(modelNames(st), DEF);
   assert.deepEqual(modelNames(null), DEF);
   assert.deepEqual(st, {}, '정해 둔 이름은 적어 두지 않는다 (본 것만 적는다)');
   assert.equal(noteModel(st, 'claude-fable-5-2', 100), true);
   assert.equal(noteModel(st, 'claude-opus-5-5[1m]', 50), true);
-  assert.deepEqual(modelNames(st), DEF);
+  assert.deepEqual(modelNames(st), { ...DEF, opus: 'Opus 5.5' });
   assert.deepEqual(st.modelSeen, { fable: { label: 'Fable 5.2', t: 100 }, opus: { label: 'Opus 5.5', t: 50 } });
   // 새 버전이 나왔다 (별칭으로 띄우니 새 버전으로 떴고, 그 응답을 봤다) → 이름이 따라간다 · 정해 둔 이름보다 본 이름이 이긴다
   assert.equal(noteModel(st, 'claude-sonnet-5-6', 200), true);
@@ -49,7 +49,7 @@ test('데몬이 뜰 때: 저장해 둔 기록 요약에서 훑는다 (지금은 
     },
   };
   seedModels(st);
-  assert.deepEqual(modelNames(st), { fable: 'Fable 5.2', opus: 'Opus 5.5', sonnet: 'Sonnet 5.5' });
+  assert.deepEqual(modelNames(st), { fable: 'Fable 5.2', opus: 'Opus 5.5', sonnet: 'Sonnet 5.6' });
   assert.deepEqual(Object.keys(st.modelSeen), ['fable', 'opus']);
   seedModels({});
   seedModels(null);

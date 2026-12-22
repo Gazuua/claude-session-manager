@@ -26,6 +26,7 @@ process.stdin.on('data', (d) => {
 process.stdin.on('end', () => {
   try {
     const j = JSON.parse(input);
+    if (j.agent_id) return done(); // 부속 에이전트의 압축 — 그 세션이 압축하는 것이 아니다
     const token = fs.readFileSync(path.join(dataDir, 'internal-token'), 'utf8').trim();
     const body = Buffer.from(JSON.stringify({ event: String(j.hook_event_name || ''), sessionId: String(j.session_id || ''), trigger: String(j.trigger || '') }));
     const headers = { Host: `127.0.0.1:${port}`, 'Content-Type': 'application/json', 'Content-Length': body.length, 'X-CSM-Token': token };

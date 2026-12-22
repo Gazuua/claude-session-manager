@@ -46,7 +46,7 @@ function mergeUsage(prev, next, t) {
 }
 
 class UsageWatch {
-  /** m: 감시(monitor) — cfg · state · events · save · warnOnce
+  /** m: 감시(monitor) — cfg · state · events · records(그 세션의 마지막 응답 시각) · save · warnOnce
    *  read: 시험이 바꿔 끼운다 (claude/usage.js readUsage) */
   constructor(m, read = readUsage) {
     this.m = m;
@@ -66,10 +66,20 @@ class UsageWatch {
     if (r) {
       this.mtime = r.mtime;
       if (r.mtime === null) this.cur = null;
-      else if (r.usage) this.cur = mergeUsage(this.cur, r.usage, t);
+      else if (r.usage) this.cur = mergeUsage(this.cur, this.dated(r.usage), t);
       else this.m.warnOnce('usage-format', { kind: 'system', action: '사용량 파일 형식', text: path.basename(this.file()) });
     }
     this.judge(t);
+  }
+
+  /** 값을 받은 때 = 그 세션이 마지막으로 응답을 받은 때 (사용률은 응답에 붙어 온다)
+   *  기록 파일이 바뀐 때(transcript_at)로 보면 데몬이 쉬던 세션에 /model 을 넣기만 해도 옛 값이 「새 값」이 됐다 (초기화권 뒤에 옛 100% 가 되살아남 · 2026-12-22 리뷰)
+   *  화면의 「값 N 전」도 이 시각으로 · 모르는 세션(관리하지 않는 폴더)은 기록 파일이 바뀐 때 그대로 */
+  dated(u) {
+    const tr = u.sid && this.m.records && this.m.records.trackers.get(u.sid);
+    const a = tr && tr.summary.lastAssistant;
+    const src = a ? a.t : u.src;
+    return { ...u, src, at: src ? Math.min(u.at, src) : u.at };
   }
 
   /** 100% 인 값을 받은 뒤로 어느 세션이든 응답을 받았다 = 그 값은 이제 아니다 (초기화권) → 그 칸은 파일의 값부터 다시

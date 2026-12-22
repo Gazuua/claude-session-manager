@@ -216,4 +216,4 @@ function ensureToken(dataDir) {
   return fresh;
 }
 
-module.exports = { writeJsonAtomic, readJson, readJsonOrQuarantine, EventLog, readToken, ensureToken };
+module.exports = { renameRetry, writeJsonAtomic, readJson, readJsonOrQuarantine, EventLog, readToken, ensureToken };

@@ -9,6 +9,7 @@
  *   넣고 빼는 것은 자동 압축 값과 따로다 (ensureHook · engine/hooks.js 가 부른다) · 남이 넣은 훅은 건드리지 않는다 */
 const fs = require('node:fs');
 const path = require('node:path');
+const { renameRetry } = require('../lib/store.js');
 
 const ENV_KEYS = ['CLAUDE_CODE_AUTO_COMPACT_WINDOW', 'CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS'];
 const TOP_KEYS = ['autoCompactEnabled', 'idleCompaction'];
@@ -87,7 +88,7 @@ function swap(dir, change, same, hooks = {}) {
       fs.rmSync(tmp, { force: true }); // 그새 누가 고쳤다 — 그 위에 다시 합친다
       continue;
     }
-    fs.renameSync(tmp, file);
+    renameRetry(tmp, file); // 백신 등이 잠깐 잡고 있으면 조금씩 기다려 다시 · 끝내 안 되면 임시 파일을 지우고 던진다 (남으면 git 이 무시하지 않는 이름이라 이 PC 의 경로가 커밋에 섞일 수 있다 · 2026-12-22 리뷰)
     return { changed: true };
   }
   throw Object.assign(new Error('settings.local.json'), { code: 'BUSY_LOCAL' }); // 계속 바뀐다 — 이번에는 쓰지 않는다 (부르는 쪽이 알린다 · 보류)

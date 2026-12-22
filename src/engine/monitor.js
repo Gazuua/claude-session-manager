@@ -102,6 +102,7 @@ class Monitor extends MonitorApi {
     this.focusFn = focus; // 세션 탭으로 가기 (win/focus.js · 입력 없음)
     this.startedAt = now();
     this.lastTickAt = null;
+    this.wokeAt = 0; // PC 가 잠에서 깬 때 (점검 사이가 1분 넘게 비었다)
     this.lastBySlot = null; // 마지막 점검의 슬롯 → 세션 목록 항목
     this.regErrors = 0; // 못 읽은 세션 파일 수 (있으면 기존 탭 교체는 기다린다) · regSeen = 못 읽기 시작한 때 (이어질 때만 알린다)
     this.regSeen = new Map();
@@ -187,6 +188,7 @@ class Monitor extends MonitorApi {
     const cfg = this.cfg;
     const t = this.now();
     if (this.lastTickAt && t - this.lastTickAt > Math.max(cfg.tickSec * 4000, 60_000)) {
+      this.wokeAt = t; // 잔 시간을 멈춘 시간으로 세지 않게 (stall.js)
       this.events.append({ kind: 'system', action: '깨어남', text: `공백 ${Math.round((t - this.lastTickAt) / 60000)}분` });
     }
     this.lastTickAt = t;
