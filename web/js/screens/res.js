@@ -96,8 +96,8 @@ function procsCard(r, phone) {
 export function resScreen(phone) {
   const r = data.res;
   const pc = (r && r.pc) || data.status.pc; // 자원 값이 오기 전에는 계기판의 값으로 먼저
-  if (!pc) return phone ? '' : pageHead('gauge', '자원');
+  if (!pc) return phone ? '' : `${pageHead('gauge', '자원')}<div class="pn-one"></div>`;
   const pcCard = `<section class="card">${cardHead('gauge', 'PC')}<div class="rs-g">${pcCells({ cores: 0, disks: [], gpu: null, net: null, ...pc })}</div>${chart(r && r.hist)}</section>`;
   if (phone) return `${pcCard}${sessionsCard(r)}${procsCard(r, true)}`;
-  return `${pageHead('gauge', '자원')}<div class="res">${pcCard}<div class="res-2">${sessionsCard(r)}${procsCard(r, false)}</div></div>`;
+  return `${pageHead('gauge', '자원')}<div class="res pn-one">${pcCard}<div class="res-2">${sessionsCard(r)}${procsCard(r, false)}</div></div>`;
 }

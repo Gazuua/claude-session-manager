@@ -4,7 +4,7 @@
  *   사용량 게이지의 눈금 = 그 주기가 지난 만큼 (채움이 눈금을 앞서면 빨리 쓰는 중 — 뜻은 모델 상세의 범례 「지난 시간」 · PC 는 올리면) · 색은 평소 회색 · 가까워지면 강조색 · 빨강
  * 이상: 볼 일이 있을 때만 · 한 줄에 하나 (점 · 이름 · 무엇 · 할 일 하나) — 무엇이 볼 일인지는 watch.js 가 정한다
  *   무엇 = 세션 이름 · 시간이 앞 (좁은 폰에서는 뒤부터 잘린다) */
-import { data, LIMIT, modelName, slotOf, slotTitle, can } from '../state.js';
+import { ui, data, LIMIT, modelName, slotOf, slotTitle, can } from '../state.js';
 import { I, esc, stamp, left, ago, sw, gauge, lamp, size, pressed } from '../fmt.js';
 import { alertsOf, levelOf, USE_LV, PC_LV, USE_WINDOW, elapsedPct } from '../watch.js';
 import { managedRun } from './slot.js';
@@ -24,7 +24,7 @@ function modeSeg() {
 const returnButton = () => `<button type="button" class="btn ghost sm" data-act="mode" data-target="fable">${I('redo')}Fable 복귀</button>`;
 
 /** 자동 전환 스위치 (글자를 눌러도 바뀐다 · 설정 화면과 같은 것) */
-const autoSwitchCtl = () => `<label class="sw-l">${sw(data.status.mode.autoSwitch, 'data-act="auto-switch"')}자동 전환</label>`;
+const autoSwitchCtl = () => `<label class="sw-l">자동 전환${sw(data.status.mode.autoSwitch, 'data-act="auto-switch"')}</label>`;
 
 /** 모드 옆 상태 — 평소에는 없다
  *  Fable 한도 (한도 오류를 봤다 · 남은 시간) · 복귀 시각 지남 · 손으로 다른 모델을 골랐으면 「Fable 복귀」까지 남은 시간 (자동 전환이 켜져 있을 때 — 다음 초기화 때 돌아온다) · 자동 전환을 꺼 두었으면 그것 */
@@ -78,18 +78,19 @@ export function phoneDash() {
   return `<button type="button" class="card dash" data-act="dash"><span class="dash-m"><b class="dash-mode">${esc(modeName())}</b>${modeState()}<span class="dash-go">${I('right')}</span></span>${cells ? `<span class="dash-g">${cells}</span>` : ''}</button>`;
 }
 
-/** PC: 계기판 한 줄 — 모드 · 복귀 시각 · 자동 전환 · 수동 전환 / 게이지 넷 (아래 줄에 남은 시간 · 쓰는 양 · 눈금이 있으면 그 범례) */
+/** PC: 계기판 (옆 칸 · 좁은 창에서는 목록 위) — 모드 · 복귀 시각 · 모델 고르기 · 자동 전환 / 게이지 넷 (아래 줄에 남은 시간 · 쓰는 양 · 눈금이 있으면 그 범례 · CPU · 메모리를 누르면 자원 화면) */
 export function pcDash() {
   const s = data.status;
   const m = s.mode;
   const back = m.fableBlockedUntil && (m.blocked || m.mode !== 'fable') ? `<div class="pd-m2">복귀 <span class="num nobr">${stamp(m.fableBlockedUntil)}</span></div>` : '';
-  const ctl = can() ? `<div class="pd-m3">${autoSwitchCtl()}${modeSeg()}</div>` : '';
+  const ctl = can() ? `<div class="pd-m3">${modeSeg()}${autoSwitchCtl()}</div>` : '';
   const cells = gaugeCells()
     .map((c) => {
       const sub = c.old ? `값 <span class="num">${ago(s.now - s.usage.at)}</span> 전` : c.sub ? `<span class="num">${c.sub}</span>` : '';
       const tip = c.when ? ` title="초기화 ${stamp(c.when)}"` : '';
       const lg = c.tick != null ? `<span class="pg-lg">${tickMark}</span>` : '';
-      return `<div class="pg${c.old ? ' old' : ''}"${tip}><div class="pg-h"><span class="pg-k">${c.name}</span><span class="pg-p num${c.lv ? ` p-${c.lv}` : ''}">${pctText(c)}</span></div>${gauge(c.none ? 0 : c.pct, { lv: c.lv, tick: c.tick ?? null, h: 7 })}<div class="pg-s"><span class="pg-st">${sub}</span>${lg}</div></div>`;
+      const [open, close] = c.use ? ['div', 'div'] : ['a href="#res" data-tab="res"', 'a']; // 이 PC 의 값은 자원 화면으로
+      return `<${open} class="pg${c.old ? ' old' : ''}"${tip}><div class="pg-h"><span class="pg-k">${c.name}</span><span class="pg-p num${c.lv ? ` p-${c.lv}` : ''}">${pctText(c)}</span></div>${gauge(c.none ? 0 : c.pct, { lv: c.lv, tick: c.tick ?? null, h: 7 })}<div class="pg-s"><span class="pg-st">${sub}</span>${lg}</div></${close}>`;
     })
     .join('');
   return `<section class="card dash"><div class="pd"><div class="pd-m"><div class="pd-m1"><b class="dash-mode">${esc(modeName())}</b>${modeState()}</div>${back}${ctl}</div>${cells ? `<div class="pd-g">${cells}</div>` : ''}</div></section>`;
@@ -131,7 +132,7 @@ function alertParts(a, pc) {
   const v = a.slot ? slotOf(a.slot) : null;
   const title = v ? esc(v.title) : '';
   const t = (ms) => (ms ? `<span class="num">${ago(s.now - ms)}</span>` : '');
-  const open = v ? ` data-act="${pc ? 'pick' : 'sheet'}" data-id="${esc(v.id)}"${pc ? ' data-on="1"' : ''}` : '';
+  const open = v ? ` data-act="${pc ? 'pick' : 'sheet'}" data-id="${esc(v.id)}"` : '';
   switch (a.kind) {
     case 'stall': {
       const btn = pc && can() && v && managedRun(v) ? `<button type="button" class="btn ghost sm" data-act="restart" data-id="${esc(v.id)}">${I('refresh')}재시작</button>` : '';
@@ -171,9 +172,15 @@ function alertParts(a, pc) {
   }
 }
 
+/** 이만큼까지는 다 보인다 · 넘으면 앞의 셋(이상이 먼저)과 「n건 더」 — 폰에서 볼 일 일곱이 세션 줄을 화면 밖으로 밀었다 (디자인 v4 · 접힌 것도 그 세션의 줄에 색으로 보인다) */
+const ALERTS_ALL = 4;
+const ALERTS_CUT = 3;
+
 /** 이상 구역 — 볼 일이 없으면 구역이 없다 */
 export function alertsCard(pc) {
-  const rows = alertsOf(data.status)
+  const all = alertsOf(data.status);
+  const cut = all.length > ALERTS_ALL && !ui.alertsAll;
+  const rows = (cut ? all.slice(0, ALERTS_CUT) : all)
     .map((a) => {
       const p = alertParts(a, pc);
       if (!p) return '';
@@ -185,5 +192,6 @@ export function alertsCard(pc) {
       return `<div class="arow"${open}>${lamp(kind)}${main}${btn || (open ? chev : '')}</div>`;
     })
     .join('');
-  return rows ? `<section class="card alist">${rows}</section>` : '';
+  const more = all.length > ALERTS_ALL ? `<button type="button" class="arow-m" data-act="alerts-more" aria-expanded="${!cut}"><span>${cut ? `<span class="num">${all.length - ALERTS_CUT}</span>건 더` : '접기'}</span>${I('down', cut ? '' : 'up')}</button>` : '';
+  return rows ? `<section class="card alist">${rows}${more}</section>` : '';
 }

@@ -405,7 +405,8 @@ test('보조 읽기(로그 · 폴더)의 실패는 끊김이 아니다 · 늦게
   gets('api/status')[0].ok(status());
   await tick();
   S.ui.sel = 'sh';
-  gets('api/events?limit=4&slot=sm')[0].ok({ events: [{ t: 1 }] });
+  gets('api/events?limit=8')[0].ok({ events: [] });
+  gets('api/events?limit=5&slot=sm')[0].ok({ events: [{ t: 1 }] });
   await tick();
   assert.equal(S.data.slotLog, null, '옛 세션의 로그가 새 세션 자리에 들어가지 않는다');
 });
@@ -653,24 +654,21 @@ test('폰 시트에서 연 창(전원 · 설정 · 재시작 …)을 닫으면 �
   assert.equal(S.ui.layer, null);
 });
 
-test('끊기면 본문을 흐리게 · 위 띠에 언제 값인지 (PC 「연결 · 2분 전」 · 폰 「끊김 · 2분 전」) · 다시 붙으면 그대로', () => {
+test('끊기면 본문을 흐리게 · 언제 값인지 (PC 「끊김 / 2분 전」 · 폰 「끊김 · 2분 전」) · 다시 붙으면 그대로', () => {
   fresh({ phone: false });
   const now = Date.now();
   Object.assign(S.net, { ok: now - 125_000, fail: now });
   F.updateTop();
   assert.equal($('sync').textContent, '끊김');
-  assert.equal($('sync-sub').textContent, '연결 · 2분 전');
+  assert.equal($('sync-sub').textContent, '2분 전');
   assert.ok($('scr').classList.contains('stale'));
-  assert.equal($('sync').dataset.tab, undefined, '끊김은 누르는 것이 아니다');
-  assert.equal($('sync').getAttribute('role'), null);
-  assert.equal($('sync').getAttribute('tabindex'), null, '키로도 가지 않는다');
   // 1분 앞뒤: 59.6초는 「1분 전」 (2차 리뷰 — 반올림하면 60 인데 분은 버려 「방금 전」이 한 번 떴다)
   Object.assign(S.net, { ok: now - 59_600 });
   F.updateTop();
-  assert.equal($('sync-sub').textContent, '연결 · 1분 전');
+  assert.equal($('sync-sub').textContent, '1분 전');
   Object.assign(S.net, { ok: now - 59_400 });
   F.updateTop();
-  assert.equal($('sync-sub').textContent, '연결 · 59초 전');
+  assert.equal($('sync-sub').textContent, '59초 전');
   Object.assign(S.net, { ok: now - 125_000 });
   fresh({ phone: true });
   Object.assign(S.net, { ok: now - 125_000, fail: now });
@@ -680,11 +678,17 @@ test('끊기면 본문을 흐리게 · 위 띠에 언제 값인지 (PC 「연결
   S.net.ok = Date.now();
   F.updateTop();
   assert.ok(!$('scr').classList.contains('stale'));
-  // 볼 일이 있으면 누를 수 있다 — 키로도 (role=button · tabindex 0 · Enter · Space 는 events.js · 2차 리뷰)
-  assert.match($('sync').textContent, /^확인 \d+$/);
-  assert.equal($('sync').dataset.tab, 'sessions');
-  assert.equal($('sync').getAttribute('role'), 'button');
-  assert.equal($('sync').getAttribute('tabindex'), '0');
+  assert.equal($('sync').textContent, '정상');
+  // 볼 일 수는 「세션」 메뉴의 배지에 (디자인 v4) — 이상이 섞이면 빨강 · 없으면 숨김 · 읽는 이름에도
+  const badge = $('alerts-n');
+  assert.match(badge.textContent, /^\d+$/);
+  assert.ok(!badge.hidden && badge.classList.contains('bad'));
+  assert.equal(badge.getAttribute('aria-label'), `확인 ${badge.textContent}`);
+  const s0 = S.data.status;
+  S.data.status = { ...s0, slots: [], limits: [], outage: null, login: null, pc: null, mode: { ...s0.mode, returnDue: false } };
+  F.updateTop();
+  assert.ok(badge.hidden);
+  S.data.status = s0;
   // 처음부터 못 붙었으면 그릴 값이 없다
   Object.assign(S.net, { ok: 0, fail: now });
   F.updateTop();
@@ -697,7 +701,7 @@ test('PC 상세 열은 값이 바뀌어 다시 그려도 보던 자리 그대로
   fresh({ phone: false });
   S.ui.sel = 'ask1';
   F.render(true);
-  const side = () => $('scr').querySelector('.con-side');
+  const side = () => $('scr').querySelector('.pn-detail');
   side().scrollTop = 180;
   changeTitle('ask1', 'proj-ask-새값');
   F.render();
@@ -745,7 +749,9 @@ test('고른 세션이 목록에서 빠지면 고름을 푼다 — 오른쪽 로
   gets('api/status')[0].ok(s);
   await tick();
   await tick();
-  assert.deepEqual([S.ui.sel, S.data.slotLog, gets('api/events').at(-1).url], [null, null, 'api/events?limit=8']);
-  gets('api/events').at(-1).ok({ events: [] });
+  // 상세 칸은 맨 앞 세션으로 — 최근 로그와 그 세션의 로그를 같이 읽는다
+  assert.deepEqual([S.ui.sel, S.data.slotLog, S.paneSlot().id], [null, null, s.slots[0].id]);
+  assert.deepEqual(gets('api/events').slice(-2).map((c) => c.url), ['api/events?limit=8', `api/events?limit=5&slot=${s.slots[0].id}`]);
+  gets('api/events').slice(-2).forEach((c) => c.ok({ events: [] }));
   await tick();
 });

@@ -1,5 +1,5 @@
 /* 서버와 주고받기 (SPEC 14.5 · 14.6 · 15): GET · POST (X-CSM-Request 머리) · 고른 주기로 새로 읽기 (기본 2초 · 설정 › 화면) · 자원 화면은 그 주기로 (기본 1초) · 로그 더 보기 */
-import { ui, data, net, isPhone, webStale, POLL_MS } from './state.js';
+import { ui, data, net, isPhone, webStale, paneSlot, logSlot, POLL_MS } from './state.js';
 import { render } from './frame.js';
 
 /** 읽기는 10초까지만 기다린다 — 멎은 연결에 걸린 요청이 다음 읽기를 막지 않게 (전에는 끝없이 기다렸다 · FINDINGS 10.61) */
@@ -75,12 +75,12 @@ async function loadSide() {
     if (ui.tab === 'log') await loadEvents(false);
     if (ui.tab === 'folders') await loadFolders();
     if (ui.tab === 'sessions' && !isPhone()) {
-      // PC 오른쪽 열: 고른 세션이 있으면 그 세션의 로그 · 없으면 최근 로그
-      const sel = ui.sel;
-      if (sel) {
-        const events = (await getJson(`api/events?limit=4&slot=${encodeURIComponent(sel)}`)).events;
-        if (ui.sel === sel) data.slotLog = { id: sel, events };
-      } else data.recent = (await getJson('api/events?limit=8')).events;
+      // PC: 목록 아래의 최근 로그 · 상세 칸에 보이는 세션의 로그 (고른 것 · 안 골랐으면 맨 앞 — state.js paneSlot)
+      const v = paneSlot();
+      const [recent, own] = await Promise.all([getJson('api/events?limit=8'), v ? getJson(`api/events?limit=5&slot=${encodeURIComponent(v.id)}`) : null]);
+      data.recent = recent.events;
+      const now = paneSlot();
+      if (own && now && now.id === v.id) data.slotLog = { id: v.id, events: own.events }; // 읽는 사이 다른 세션을 골랐으면 버린다
     }
   } catch {
     // 다음 읽기에
@@ -186,13 +186,15 @@ const evKey = (e) => (e.id ? e.id : `${e.t}|${e.action || ''}|${e.text || ''}`);
 
 /** 로그: 처음 30개 · 더 보기 = 마지막으로 본 것(시각 + 번호) 다음부터
  *  더 본 뒤에는 첫 쪽을 갈아 끼우지 않고 새 것만 앞에 붙인다 (갈아 끼우면 경계의 줄이 빠졌다) · 더 보기는 한 번에 하나 · 겹친 줄은 거른다
- *  읽는 사이 로그 종류를 바꿨으면 버린다 */
+ *  읽는 사이 로그 종류 · 세션을 바꿨으면 버린다 */
 export async function loadEvents(more) {
   const k = ui.logKind;
-  const q = k === 'all' ? '' : `&kind=${encodeURIComponent(k)}`;
+  const slot = logSlot(); // 한 세션의 로그만 (디자인 v4 · 옆 칸 · 폰의 고르기 칸)
+  const q = `${k === 'all' ? '' : `&kind=${encodeURIComponent(k)}`}${slot ? `&slot=${encodeURIComponent(slot)}` : ''}`;
+  const moved = () => ui.logKind !== k || logSlot() !== slot;
   if (!more) {
     const r = await getJson(`api/events?limit=30${q}`);
-    if (ui.logKind !== k) return;
+    if (moved()) return;
     // 첫 더 보기가 오는 중이면 갈아 끼우지 않고 합친다 (그 결과는 지금 첫 쪽의 끝 다음부터다 · 2차 리뷰)
     if ((!data.eventsMore.length && !moreBusy) || !data.events) {
       data.events = r.events;
@@ -219,7 +221,7 @@ export async function loadEvents(more) {
   moreBusy = true;
   try {
     const r = await getJson(`api/events?limit=30${q}&before=${last.t}${last.id ? `&beforeId=${encodeURIComponent(last.id)}` : ''}`);
-    if (ui.logKind !== k || data.eventsMore !== base) return;
+    if (moved() || data.eventsMore !== base) return;
     const seen = new Set(all.map(evKey));
     data.eventsMore = base.concat(r.events.filter((e) => !seen.has(evKey(e))));
     data.eventsEnd = r.events.length < 30;

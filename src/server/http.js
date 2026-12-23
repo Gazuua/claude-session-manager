@@ -37,6 +37,7 @@ const STATIC = new Map([
   ['/js/pull.js', ['js/pull.js', T.js]],
   ['/js/hold.js', ['js/hold.js', T.js]],
   ['/js/zoom.js', ['js/zoom.js', T.js]],
+  ['/js/sheet.js', ['js/sheet.js', T.js]],
   ['/js/watch.js', ['js/watch.js', T.js]],
   ['/js/plan.js', ['js/plan.js', T.js]],
   // 폰 알림 · 홈 화면에 추가 (SPEC 14.8): 서비스 워커는 맨 위에 있어야 화면 전체를 맡는다
@@ -51,6 +52,7 @@ const STATIC = new Map([
   ['/app.css', ['app.css', T.css]],
   ['/base.css', ['base.css', T.css]],
   ['/tokens.css', ['tokens.css', T.css]],
+  ['/tone.css', ['tone.css', T.css]],
   ['/fonts/PretendardVariable.woff2', ['fonts/PretendardVariable.woff2', T.woff2]],
 ]);
 

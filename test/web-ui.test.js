@@ -193,6 +193,7 @@ test('쉴 때 압축의 이름은 한 표 (screens/menus.js IDLE_NAME — 설정
 });
 
 test('누르는 줄은 키보드로도 (2026-12-02 리뷰): 이상 줄은 이름 · 무엇이 단추 · 하위 폴더 줄은 끝의 › 가 단추 — div 에 data-act 만 두지 않는다', async () => {
+  (await web('state.js')).ui.alertsAll = true; // 접힌 줄까지
   const { alertsCard } = await web('screens/dash.js');
   for (const pc of [false, true]) {
     const rows = alertsCard(pc).match(/<div class="arow"[^>]*>[\s\S]*?<\/div>/g);
@@ -203,6 +204,7 @@ test('누르는 줄은 키보드로도 (2026-12-02 리뷰): 이상 줄은 이름
     }
   }
   const st = await web('state.js');
+  st.ui.alertsAll = false;
   const { foldersScreen } = await web('screens/folders.js');
   st.data.folders = { managed: fx.folders().managed, parent: '', children: [{ name: 'shop', dir: 'shop', sub: true, managed: false, conversation: true }, { name: 'blog', dir: 'blog', sub: false, managed: false, conversation: false }], max: 12 };
   const h = foldersScreen(true);
@@ -230,46 +232,113 @@ test('세션 화면의 구역은 셋으로 고정 (DESIGN 7): 계기판 · 이�
   const s = read('screens/sessions.js');
   // 폰: 계기판 → 이상 → 세션 카드 하나
   assert.match(s, /if \(phone\) return `\$\{phoneDash\(\)\}\$\{alertsCard\(false\)\}<section class="card scard">[^`]*<\/section>`;/, '폰 세션 화면에 구역을 더했다 — DESIGN 7 을 먼저 본다');
-  // PC: 왼쪽 (계기판 → 이상 → 세션 표) + 오른쪽 열 (고른 세션의 상세 · 아니면 로그)
-  assert.match(s, /<div class="con-main">\$\{pcDash\(\)\}\$\{alertsCard\(true\)\}\$\{sessionsTable\(\)\}<\/div><aside class="con-side">\$\{sel \? detailCard\(sel\) : logCard\(\)\}<\/aside>/, 'PC 세션 화면에 구역을 더했다 — DESIGN 7 을 먼저 본다');
+  // PC (디자인 v4): 옆 칸 = 계기판 | 목록 = 이상 → 세션 표 → 최근 로그 | 상세 칸 (늘 하나가 보인다)
+  assert.match(s, /<div class="panes pn3"><div class="pn-side">\$\{pcDash\(\)\}<\/div><div class="pn-list">\$\{alertsCard\(true\)\}\$\{sessionsTable\(\)\}\$\{recentLog\(\)\}<\/div><aside class="pn-detail\$\{ui\.sel \? '' : ' auto'\}">\$\{cur \? detailPane\(cur\) : ''\}<\/aside>/, 'PC 세션 화면에 구역을 더했다 — DESIGN 7 을 먼저 본다');
   // 볼 일은 한 곳에서 정한다 (화면 · 위 줄의 종합 등이 같은 목록)
   assert.match(read('screens/dash.js'), /alertsOf\(data\.status\)/);
   assert.match(read('frame.js'), /masterOf\(alertsOf\(data\.status\)\)/);
 });
 
-test('PC 상세는 옆에 (DESIGN 7 「자세한 것은 옆」 · uiux#4 2026-12-02): 본문 700 ~ 1,279px 에서도 표 옆 열 — 떠 있는 패널이 이상 줄의 단추 · 계기판 · 표의 전원 · ⋯ 를 덮지 않게', () => {
+test('PC 상세는 옆에 (DESIGN 7 「자세한 것은 옆」 · 디자인 v4 「두 칸」): 종이 860px 부터 목록 옆 칸 · 1,240px 부터 계기판도 옆 칸 — 떠 있는 패널은 옆에 둘 폭이 없을 때만 · 고르지 않은 상세는 띄우지 않는다', () => {
   const app = css('app.css');
-  const block = (head) => {
-    const i = app.indexOf(head);
-    assert.ok(i >= 0, head);
-    return app.slice(i, app.indexOf('\n}\n', i));
-  };
-  // 덜 넓은 창: 고르면 두 열 · 계기판 · 이상은 위에 온 폭 (왼쪽 열을 풀어 칸을 바로 놓는다) · 표만 상세와 나란히
-  const mid = block('@container con (min-width: 700px) and (max-width: 1279px) {');
-  assert.match(mid, /\.con-2:has\(> \.con-side > \.dcard\) \{\s*grid-template-columns: minmax\(0, 1fr\) 328px;/);
-  assert.match(mid, /> \.con-main \{\s*display: contents;/);
-  assert.match(mid, /> \.con-main > \* \{\s*grid-column: 1 \/ -1;/);
-  assert.match(mid, /> \.con-main > \.ses-card \{\s*grid-column: 1;/);
-  assert.match(mid, /> \.con-side \{\s*grid-column: 2;\s*position: sticky;/);
-  // 떠 있는 패널은 옆에 열을 둘 수 없는 폭에서만
-  assert.match(app, /@container con \(max-width: 699px\) \{\s*\.con-side \.dcard \{\s*position: fixed;/);
-  assert.ok(!/@container con \(max-width: 1279px\)/.test(app), '1,279px 아래 전부를 떠 있는 패널로 되돌렸다');
-  // 왼쪽 열을 풀어도 계기판이 좁은 모양을 고르게 — 계기판 카드 자신의 폭으로 본다 (왼쪽 열 컨테이너에 기대지 않는다)
+  const blocks = (head) => app.split(head).slice(1).map((x) => x.slice(0, x.indexOf('\n}\n'))).join('\n');
+  const two = blocks('@container panes (min-width: 860px) {');
+  assert.match(two, /\.panes\.pn3 \{\s*grid-template-columns: minmax\(0, 1fr\) 340px;/);
+  assert.match(two, /\.panes\.pn3 > \.pn-detail \{\s*grid-column: 2;\s*grid-row: 1 \/ span 2;/);
+  assert.match(two, /\.pn-detail \.ds-x \{\s*display: none;/, '옆 칸이면 닫기 단추가 없다');
+  assert.match(blocks('@container panes (min-width: 1240px) {'), /grid-template-columns: 272px minmax\(0, 1fr\) 380px;/);
+  const over = blocks('@container panes (max-width: 859px) {');
+  assert.match(over, /\.pn-detail \{\s*position: fixed;/);
+  assert.match(over, /\.pn-detail\.auto \{\s*display: none;/, '고르지 않았는데 떠서 가리지 않게');
+  // 계기판은 자신의 폭으로 모양을 고른다 (옆 칸 · 목록 위 어느 쪽이든)
   assert.match(app, /\.pc \.dash \{[^}]*container: pd \/ inline-size;/);
-  assert.match(app, /@container pd \(max-width: 1002px\) \{\s*\.pd \{/);
-  assert.ok(!/container: conm|@container conm/.test(app), '계기판이 왼쪽 열(conm) 폭에 다시 기댄다 — 덜 넓은 창에서 왼쪽 열은 상자가 없다');
-  // 상세 옆의 가장 좁은 표: 이름 · 상태만 (전원 · ⋯ 는 상세의 동작에)
+  assert.match(app, /@container pd \(min-width: 660px\) \{\s*\.pd \{/);
+  // 가장 좁은 표: 이름 · 상태만 (전원 · ⋯ 는 상세에)
   assert.match(app, /@container ses \(max-width: 407px\) \{\s*\.con-t \.c-op \{\s*display: none;/);
-  assert.match(app, /@container ses \(max-width: 529px\) \{\s*\.ses-card \.ch \.act \{\s*flex-wrap: wrap;/,'좁은 표에서는 카드 머리의 단추 줄을 접는다 (상세 열을 덮지 않게)');
+});
+
+test('상세 칸은 비어 있지 않다 (디자인 v4): 고르지 않았으면 보이는 것의 맨 앞 — 상태가 바뀌어도 그 자리 · 묶음을 보면 그 묶음의 맨 앞', async () => {
+  const st = await web('state.js');
+  const { sessionsScreen } = await web('screens/sessions.js');
+  const was = st.data.status;
+  st.data.status = fx.status();
+  Object.assign(st.ui, { sel: null, group: null });
+  const first = st.data.status.slots[0];
+  const pane = () => /<aside class="pn-detail( auto)?">[\s\S]*?<b class="ds-n">([^<]+)</.exec(sessionsScreen(false)).slice(1);
+  assert.deepEqual(pane(), [' auto', first.title]);
+  st.data.status.slots[1].status = 'check'; // 다른 세션에 볼 일이 생겨도 (누르려는 사이 상세가 바뀌지 않게)
+  assert.equal(pane()[1], first.title);
+  const third = st.data.status.slots[2];
+  st.ui.sel = third.id;
+  assert.deepEqual(pane(), [undefined, third.title]);
+  st.ui.sel = null;
+  const g = st.data.status.slots.find((v) => v.group && v.id !== first.id && v.group !== first.group);
+  st.ui.group = g.group;
+  assert.equal(pane()[1], st.viewSlots()[0].title);
+  st.ui.group = null;
+  st.data.status = was;
+});
+
+test('이상이 많으면 셋까지 · 나머지는 「n건 더」 (디자인 v4 — 폰에서 볼 일 일곱이 세션 줄을 화면 밖으로 밀었다) · 넷까지는 다 보인다 · 이상(빨강)이 먼저', async () => {
+  const st = await web('state.js');
+  const { alertsCard } = await web('screens/dash.js');
+  const was = st.data.status;
+  const s = (st.data.status = fx.status());
+  const n = (h) => (h.match(/class="arow"/g) || []).length;
+  const total = n(((st.ui.alertsAll = true), alertsCard(false)));
+  assert.ok(total > 4, `꾸민 데이터의 볼 일 ${total}`);
+  assert.match(alertsCard(false), /aria-expanded="true"><span>접기<\/span>/);
+  st.ui.alertsAll = false;
+  const h = alertsCard(true);
+  assert.equal(n(h), 3);
+  assert.match(h, new RegExp(`data-act="alerts-more" aria-expanded="false"><span><span class="num">${total - 3}</span>건 더`));
+  assert.ok(!/w-ask/.test(h), '접힌 것은 내 차례 쪽 — 이상이 앞이다');
+  // 넷이면 접지 않는다 (「1건 더」 한 줄이 그 줄을 보이는 것과 같은 자리다)
+  s.limits = [];
+  s.outage = null;
+  s.login = null;
+  s.slots = s.slots.filter((v) => v.stall || v.status === 'ask');
+  assert.equal(s.slots.length, 4);
+  assert.equal(n(alertsCard(true)), 4);
+  assert.ok(!/alerts-more/.test(alertsCard(true)));
+  st.data.status = was;
+});
+
+test('로그 (디자인 v4): 날짜는 묶음 머리에 한 번 · 줄에는 시각 — 오늘 것뿐인 짧은 목록은 머리를 뺀다 · 한 세션만 보면 이름을 뺀다 · 종류와 세션을 같이 거른다', async () => {
+  const st = await web('state.js');
+  const { evList, logScreen } = await web('screens/log.js');
+  const was = st.data.status;
+  const s = (st.data.status = fx.status());
+  const [a, b] = s.slots;
+  const list = [
+    { t: s.now - 60e3, action: '재시작', slot: a.id, text: 'Opus' },
+    { t: s.now - 26 * 3600e3, action: '압축', slot: b.id, level: 'warn' },
+    { t: s.now - 27 * 3600e3, action: '시작' },
+  ];
+  const h = evList(list);
+  assert.equal((h.match(/class="grp-h"/g) || []).length, 2);
+  assert.match(h, /^<div class="grp-h"><span class="grp-now">오늘<\/span><span class="num">\d{4}-\d{2}-\d{2} \([일월화수목금토]\)<\/span><\/div><div class="ev"><span class="ev-h num">\d{2}:\d{2}<\/span>/);
+  assert.equal((evList(list, { brief: true }).match(/class="grp-h"/g) || []).length, 1, '오늘 머리는 빼고 어제부터');
+  assert.ok(!evList(list, { named: false }).includes(a.title));
+  // PC 옆 칸 · 폰의 고르기 칸 — 고른 것 하나씩
+  st.data.events = list;
+  st.ui.logSlot = b.id;
+  const pc = logScreen(false);
+  assert.match(pc, new RegExp(`class="sd-i on" data-act="log-slot" data-v="${b.id}" aria-pressed="true"`));
+  assert.equal((pc.match(/class="sd-i on"/g) || []).length, 2, '종류 하나 · 세션 하나');
+  assert.match(logScreen(true), new RegExp(`<select class="sel" data-logslot="1" aria-label="세션">[\\s\\S]*<option value="${b.id}" selected>`));
+  st.ui.logSlot = 'gone'; // 뺀 세션 → 모두
+  assert.match(logScreen(true), /<option value="" selected>모든 세션</);
+  Object.assign(st.ui, { logSlot: null });
+  st.data.events = null;
+  st.data.status = was;
 });
 
 test('보기만 해도 무엇인지 안다 (DESIGN 7 · 사용자 지적 2026-11-28): 스위치에는 이름 · 막대에는 이름이나 값 · 눈금에는 범례', () => {
-  // 전원 스위치: 폰 상세 = 「세션」 묶음의 「전원」 줄 · PC 상세 = 동작의 「전원」 · PC 표 = 칸 머리 「전원」 — 머리에 이름 없이 두지 않는다
-  assert.match(read('screens/menus.js'), /groups\[1\]\[1\]\.unshift\(\['power', '전원', null, false, null, power\]\)/);
-  assert.match(read('screens/menus.js'), /<label class="mm-i mm-sw">\$\{I\(ic\)\}<span>\$\{n\}<\/span>\$\{ctl\}<\/label>/);
+  // 전원 스위치: 상세의 머리에 「전원」 글자와 함께 (폰 시트 · PC 칸이 같은 머리) · PC 표 = 칸 머리 「전원」
   const d = read('screens/detail.js');
-  assert.match(d, /<label class="sw-l">\$\{power\}전원<\/label>/);
-  assert.ok(!/class="(ds-h|ch)"[^`]*powerSwitch/.test(d), '상세 머리에 이름 없는 스위치');
+  assert.match(d, /<label class="sw-l">전원\$\{power\}<\/label>/);
+  assert.equal((d.match(/powerSwitch\(v\)/g) || []).length, 1, '머리 한 곳');
   assert.match(read('screens/sessions.js'), /<th class="c-op">전원<\/th>/);
   // 문맥 막대 (폰 줄): 지금 크기가 같이 나온다
   assert.match(read('screens/slot.js'), /export function ctxMeter[\s\S]*?ctxGauge\(v, 112\)\}<span class="num">\$\{tokens\(ctx\)\}<\/span>/);
@@ -281,25 +350,24 @@ test('보기만 해도 무엇인지 안다 (DESIGN 7 · 사용자 지적 2026-11
   assert.match(dash, /class="use-lg">\$\{tickMark\}/);
   assert.match(dash, /const lg = c\.tick != null \? `<span class="pg-lg">\$\{tickMark\}<\/span>` : '';/);
   assert.ok(!/title="[^"]*눈금/.test(dash), '눈금의 뜻을 올려야 보이는 글에만 두지 않는다');
-  // 종합 등: 볼 일이 있으면 누를 수 있다 (→ 세션 화면)
-  assert.match(read('frame.js'), /el\.dataset\.tab = 'sessions'/);
+  // 볼 일 수: 「세션」 메뉴의 배지 (어느 화면에서든 보이고 누르면 이상 목록이 있는 세션 화면)
+  assert.match(read('frame.js'), /k === 'sessions' \? `<b class="\$\{phone \? 'ph-badge' : 'nv-n'\} num" id="alerts-n" role="img" hidden>/);
 });
 
-test('꺼진 세션의 메뉴: 「전원」 스위치 줄과 「꺼 두기」가 다른 아이콘 (uiux#14 2026-12-02 — 둘 다 power 라 무엇이 다른지 몰랐다)', async () => {
-  const { menuBody, slotMenuGroups } = await web('screens/menus.js');
+test('한 메뉴 · 한 상세에 같은 아이콘이 둘 없다 (uiux#14 2026-12-02 — 「전원」과 「꺼 두기」가 같은 그림이라 무엇이 다른지 몰랐다)', async () => {
+  const { menuBody, actionTiles, slotMenuGroups } = await web('screens/menus.js');
   const off = fx.status().slots.find((v) => !v.running && !v.parked);
   assert.ok(off, '꾸민 데이터에 꺼진 세션');
-  const html = menuBody(off, true);
-  assert.match(html, /<span>전원<\/span>/);
+  const html = actionTiles(off, true);
   assert.match(html, /<span>꺼 두기<\/span>/);
   const iconsOf = (h) => [...h.matchAll(/<i data-i="([a-z]+)"><\/i>/g)].map((m) => m[1]);
   const icons = iconsOf(html);
   assert.equal(new Set(icons).size, icons.length, `같은 아이콘 두 줄: ${icons.join(' ')}`);
-  // 모든 꾸민 세션의 메뉴 (폰 시트 · PC ⋯): 한 메뉴에 같은 아이콘 두 줄이 없다 (셸 세션의 「전원」 · 「셸 종료」가 둘 다 power 였다)
+  // 모든 꾸민 세션: PC 의 ⋯ 메뉴 · 상세의 동작 (폰 · PC)
   for (const v of fx.status().slots)
-    for (const phone of [true, false]) {
-      const got = iconsOf(menuBody(v, phone));
-      assert.equal(new Set(got).size, got.length, `${v.id} ${phone ? '폰' : 'PC'}: ${got.join(' ')}`);
+    for (const h of [menuBody(v), actionTiles(v, true), actionTiles(v, false)]) {
+      const got = iconsOf(h);
+      assert.equal(new Set(got).size, got.length, `${v.id}: ${got.join(' ')}`);
     }
   // 꺼 두기의 pause 는 「마치고 중단」과 같은 그림 — 꺼 두기가 보일 때(떠 있지 않음)는 작업 명령이 없다
   for (const v of fx.status().slots) {
@@ -315,8 +383,7 @@ test('폰 세션 줄은 한 줄 (DESIGN 7): 등 · 이름 · 상태 / 문맥 막
   assert.match(s, /function rowTags\(v\) \{\s*const tags = `\$\{bgTag\(v\)\}\$\{fixedTag\(v\)\}\$\{ucOn\(v\) \? '<span class="tag">Ultracode<\/span>' : ''\}`;/);
   assert.ok(!/powerSwitch|tagsOf|gitLine|todayParts|rowMenu|I\('more'\)/.test(row), '줄에 무엇을 더했다 — 상세(screens/detail.js)에 넣는다');
   const d = read('screens/detail.js');
-  for (const k of ['powerSwitch(v)', 'tagsOf(v)', 'gitLine(v)', 'todayParts(v)', 'menuBody(v, true)']) assert.ok(d.includes(k), `상세에 ${k}`);
-  assert.match(read('screens/menus.js'), /const power = powerSwitch\(v\);/, '폰 상세의 전원은 동작 줄에');
+  for (const k of ['powerSwitch(v)', 'tagsOf(v)', 'gitLine(v)', 'todayParts(v)', 'actionTiles(v, true)', 'removeRow(v)']) assert.ok(d.includes(k), `상세에 ${k}`);
 });
 
 test('폰 세션 줄: 태그가 이름을 자르지 않는다 (2026-12-02 리뷰 — 고정 · Ultracode 가 이름 옆이면 폭 360 에서 「app_alph…」 · 끝만 다른 세션을 못 갈랐다)', async () => {
@@ -332,11 +399,11 @@ test('폰 세션 줄: 태그가 이름을 자르지 않는다 (2026-12-02 리뷰
   // 꾸민 데이터에 「끝만 다른 20자 이름 + 태그 둘 + 긴 상태」 줄이 있다 — tools/shot.js 의 clipped 가 폭 360 에서 이름이 잘리는지 본다
   const long = fx.status().slots.filter((v) => v.title.length === 20 && v.model !== 'auto' && v.launched && v.launched.ultracode);
   assert.ok(long.length >= 2 && long.some((v) => v.stall) && new Set(long.map((v) => v.title.slice(0, -1))).size < long.length, '끝만 다른 이름 둘 · 하나는 긴 상태(도구 실행)');
-  // 둘째 단은 상태 칸 밑까지 쓴다 · 등은 두 단에 걸친다 · 줄 높이는 그대로 (이름 단 1.3 · 둘째 단 12px · 사이 3px)
+  // 둘째 단은 상태 칸 밑까지 쓴다 · 등은 두 단에 걸친다 · 줄 사이 선 없이 여백으로 (v4 · 높이 54)
   const app = css('app.css');
-  assert.match(app, /\.srow \{[^}]*grid-template-columns: 9px minmax\(0, 1fr\) auto;[^}]*gap: 3px 11px;[^}]*min-height: 46px;/);
+  assert.match(app, /\.srow \{[^}]*grid-template-columns: 9px minmax\(0, 1fr\) auto;[^}]*gap: 1px 11px;[^}]*min-height: 54px;/);
   assert.match(app, /\.srow > \.lamp \{\s*grid-row: span 2;/);
-  assert.match(app, /\.srow-c \{\s*grid-column: 2 \/ 4;[^}]*height: 12px;/);
+  assert.match(app, /\.srow-c \{\s*grid-column: 2 \/ 4;[^}]*height: 18px;/);
   assert.match(app, /\.srow-st \{[^}]*line-height: 1\.3;/);
 });
 
@@ -374,7 +441,7 @@ test('모든 세션의 모델은 하나다 (SPEC 7.2 · 사용자 요청 2026-11
   const dash = read('screens/dash.js');
   // 고를 수 있는 모델은 서버가 준다 (mode.models) · 지금 것이 켜짐 · 누르면 mode 동작 (확인 창)
   assert.match(dash, /function modeSeg\(\)[\s\S]*?m\.models[\s\S]*?data-act="mode" data-target="\$\{k\}" class="\$\{m\.mode === k \? 'on' : ''\}"/);
-  assert.match(dash, /\$\{autoSwitchCtl\(\)\}\$\{modeSeg\(\)\}/, 'PC 계기판: 자동 전환 + 모델 고르기');
+  assert.match(dash, /\$\{modeSeg\(\)\}\$\{autoSwitchCtl\(\)\}/, 'PC 계기판: 모델 고르기 + 자동 전환');
   assert.match(dash, /<div class="ds-row ds-col">모델\$\{modeSeg\(\)\}<\/div>/, '폰 모델 상세: 이름표 「모델」 + 고르기');
   assert.ok(!/Opus 전환<\/button>/.test(dash), '옛 단추 (Opus 전환 · Fable 복귀를 번갈아 보이던 것)');
   // 전체 설정의 모델 칸: 모든 세션이 대상이면 계기판과 같은 모델들 (서버가 준 mode.models · 「자동」 없음) · 세션 일부만 든 묶음이면 세션 하나의 창과 같은 것
@@ -434,11 +501,12 @@ test('설정 (SPEC 14.2 · 2026-11-28 설정 뎁스): 첫 화면은 항목 목�
   assert.match(s, /if \(!cur\) return `<div class="ph-list">\$\{list\.map\(\(p\) => navRow\(p, false\)\)\.join\(''\)\}<\/div>`;/, '폰 설정 첫 화면에 무엇을 더했다 — 항목의 화면에 넣는다');
   // 항목 줄: 아이콘 · 이름 · 지금 값 · › · 누르면 set-page
   assert.match(s, /class="set-nav[\s\S]{0,80}data-act="set-page" data-v="\$\{p\.key\}"[\s\S]*?\$\{I\(p\.icon\)\}<span class="set-n">\$\{p\.name\}<\/span><span class="set-sum \$\{p\.sum\[1\]\}">\$\{p\.sum\[0\]\}<\/span>/);
-  // 폰의 아래 단계: 「‹ 설정」 (아이콘 + 글자) + 제목
-  assert.match(s, /data-act="set-back">\$\{I\('right', 'flip'\)\}설정<\/button><h2>\$\{cur\.name\}<\/h2>/);
+  // 폰의 아래 단계: 위 띠가 「‹ 알림」 (디자인 v4 — 전에는 띠의 「설정」 아래에 「‹ 설정 알림」 줄이 또 있었다)
+  assert.match(read('frame.js'), /back\('data-act="set-back"', setPageName\(ui\.setPage\)\)/);
+  assert.match(read('frame.js'), /class="ph-back" \$\{attr\} aria-label="뒤로"/);
   // PC: 왼쪽 목록 + 오른쪽 내용 · 고른 것이 없으면 첫 항목
   assert.match(s, /const sel = cur \|\| list\[0\];/);
-  assert.match(s, /<div class="set2"><section class="card set-menu">[\s\S]*?<section class="card set-page">/);
+  assert.match(s, /<div class="panes pn-s"><div class="pn-side"><div class="pn-stick set-menu">[\s\S]*?<section class="card set-page">/);
   // 주소: 폰은 들어갈 때 기록에 남긴다 (뒤로 키로 나온다) · PC 는 쌓지 않는다 · 주소가 바뀌면 그대로 따른다
   const ev = read('nav.js') + read('events.js'); // 화면 이동은 nav.js · 듣는 함수를 다는 곳은 events.js
   assert.match(ev, /if \(phone && !ui\.setPage\) \{\s*history\.pushState\(null, '', `#settings\/\$\{key\}`\);\s*ui\.setPushed = true;\s*\} else history\.replaceState/);
@@ -502,8 +570,9 @@ test('탭은 넷 (SPEC 14.2 · 2026-11-29): 세션 · 자원 · 로그 · 설정
   // 들어가는 길 · 나오는 길 (둘 다 이름이 있는 단추)
   // 세션 화면의 주 추가 (hyper_hq v3 · 2026-12-07): PC 화면 머리 끝 · 폰 위 띠 끝 — 한 함수 (sessions.js topAdd · frame.js 가 위 띠에)
   assert.match(read('screens/sessions.js'), /data-tab="folders">\$\{I\('plus'\)\}추가</);
-  assert.match(read('screens/sessions.js'), /pageHead\('list', '세션', \{ add: topAdd\(false\) \}\)/);
+  assert.match(read('screens/sessions.js'), /pageHead\('term', '세션', \{[^\n]*add: topAdd\(false\) \}\)/);
   assert.equal((read('screens/folders.js').match(/data-tab="sessions">\$\{I\('right', 'flip'\)\}세션</g) || []).length, 1);
+  assert.match(read('frame.js'), /if \(SUB\[ui\.tab\]\) return back\(`data-tab="\$\{SUB\[ui\.tab\]\}"`, '폴더'\);/, '폰은 위 띠의 「‹ 폴더」');
   // 탭 바 · 위 띠의 제목은 그 탭(세션)으로
   const fr = read('frame.js');
   assert.match(fr, /const on = navTab\(ui\.tab\) === k;/);
@@ -516,7 +585,7 @@ test('자원 화면 (SPEC 14.15 · DESIGN 8): 구역은 셋 (PC · 세션 · 프
   const s = read('screens/res.js');
   // 폰: 카드 셋 · PC: PC 한 줄 + 세션 | 프로세스
   assert.match(s, /if \(phone\) return `\$\{pcCard\}\$\{sessionsCard\(r\)\}\$\{procsCard\(r, true\)\}`;/, '자원 화면에 구역을 더했다 — DESIGN 8 을 먼저 본다');
-  assert.match(s, /<div class="res">\$\{pcCard\}<div class="res-2">\$\{sessionsCard\(r\)\}\$\{procsCard\(r, false\)\}<\/div><\/div>/);
+  assert.match(s, /<div class="res pn-one">\$\{pcCard\}<div class="res-2">\$\{sessionsCard\(r\)\}\$\{procsCard\(r, false\)\}<\/div><\/div>/);
   // 막대는 이름 · 값과 같이 (모양만 두지 않는다): PC 값 칸 · 표의 칸 머리
   assert.match(s, /<span class="rs-k">\$\{name\}<\/span><span class="rs-s num">\$\{sub\}<\/span><span class="rs-p num/);
   assert.match(s, /<div class="rt-h">\$\{first\}<\/div><div class="rt-h n">CPU<\/div><div class="rt-h n">메모리<\/div>/);

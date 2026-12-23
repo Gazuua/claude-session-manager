@@ -97,13 +97,13 @@ test('누름 · 휠 · 키: − + 는 10% · 숫자 = 100% · Ctrl = / − / 0 �
   }
 });
 
-test('자리: PC 사이드바 바닥 둘째 줄 · 좁은 사이드바는 숫자만 · 화면 파일 목록 · 순서 끌기는 보이는 px 를 배율로 나눈다', () => {
+test('자리: PC 레일 바닥 (숫자 위 · − + 아래) · 좁은 레일은 숫자만 · 화면 파일 목록 · 순서 끌기는 보이는 px 를 배율로 나눈다', () => {
   const frame = read('js/frame.js');
   assert.match(frame, /<div class="sd-foot"><div class="sd-st">.*?<\/div>\$\{ZOOM_BOX\}<\/div><\/aside>/);
   assert.match(frame, /data-uiz="-1"[^>]*aria-label="축소"/);
   assert.match(frame, /setZoomFrame\(!phone\)/);
   const base = read('base.css');
-  assert.match(base, /\.uiz \{[^}]*margin-left: auto;/);
+  assert.match(base, /\.uiz #uizV \{\s*grid-column: 1 \/ -1;/);
   assert.match(base, /@media \(max-width: 800px\) \{[\s\S]*?\.side \.uiz button\[data-uiz\] \{\s*display: none;/);
   assert.match(read('index.html'), /<link rel="modulepreload" href="js\/zoom\.js">/);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'server', 'http.js'), 'utf8'), /\['\/js\/zoom\.js', \['js\/zoom\.js', T\.js\]\]/);

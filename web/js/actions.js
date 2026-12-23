@@ -72,6 +72,14 @@ const whenSeg = () => ({
 
 export function setLogKind(kind) {
   ui.logKind = kind;
+  reloadLog();
+}
+/** 로그 화면에서 볼 세션 ('' = 모두) */
+export function setLogSlot(id) {
+  ui.logSlot = id || null;
+  reloadLog();
+}
+function reloadLog() {
   data.events = null;
   data.eventsMore = [];
   data.eventsEnd = false;

@@ -1,15 +1,16 @@
 /* 세션 화면 (SPEC 14.2 · DESIGN 7 · 2026-11-28 관제 화면) — 구역은 셋으로 고정: 계기판 · 이상(있을 때만) · 세션
  *   새 기능은 카드를 새로 만들지 않는다 — 이상의 한 줄(watch.js) · 세션 줄의 한 표시 · 상세의 한 줄 가운데 하나로
- *   폰: 세션 줄은 높이가 같은 한 줄 (등 · 이름 · 상태 시간 / 문맥 막대와 크기 · 태그) — 누르면 상세 (아래 시트 · 전원 · 동작 · 설정)
- *   PC: 왼쪽에 계기판 · 이상 · 세션 표 (세션마다 한 줄) · 오른쪽 열에 고른 세션의 상세 (안 골랐으면 최근 로그)
+ *   폰: 화면 전체가 종이 한 장 · 세션 줄은 높이가 같은 한 줄 (등 · 이름 · 상태 시간 / 문맥 막대와 크기 · 태그) — 누르면 상세 (아래 시트 · 전원 · 동작 · 설정)
+ *   PC (디자인 v4 「두 칸」): 종이 한 장을 세로 선으로 나눈다 — 옆 칸(계기판) | 목록(이상 · 세션 표 · 최근 로그) | 상세(고른 세션 · 안 골랐으면 맨 앞)
+ *        화면 이름 · 상태별 수 · 묶음 · 선택 · 전체 · 추가는 화면 머리 한 줄에 (같은 이름의 카드 머리를 또 두지 않는다)
  *        표의 모델 · 문맥 칸은 평소 글자 — 누르면 고르는 메뉴 (모델 · effort · 자동 압축)
  * 묶음 (SPEC 12.7): 걸러 보기(전체 · 묶음 이름들) — 고른 묶음의 세션만 보이고 「전체」 메뉴도 그 묶음만 (단추 이름 = 묶음 이름)
  * 여러 개 고르기 (SPEC 12.8 · 사용자 요청 2026-12-04): 머리의 「선택」 → 줄을 눌러 고른다 (줄 앞에 고름 칸) → 「전체」 메뉴가 「선택 n」이 되어 고른 세션만 다룬다 → 「취소」 */
-import { ui, data, ST, slotOf, can, groupNames, scopeName, viewSlots } from '../state.js';
-import { I, esc, tokens, cardHead, pageHead, pressed } from '../fmt.js';
-import { evRow } from './log.js';
+import { ui, data, ST, paneSlot, can, groupNames, scopeName, viewSlots } from '../state.js';
+import { I, esc, tokens, pageHead, pressed } from '../fmt.js';
+import { evList } from './log.js';
 import { phoneDash, pcDash, alertsCard } from './dash.js';
-import { detailCard } from './detail.js';
+import { detailPane } from './detail.js';
 import { slotLamp, stateWord, ctxGauge, ctxMeter, powerSwitch, modelLine, pendingModel, fixedTag, bgTag, ucOn, todayWork, gitLine } from './slot.js';
 import { pcMenu, rowMenu, bulkButton, modelMenuBody, acMenuBody } from './menus.js';
 
@@ -22,7 +23,7 @@ function countsOf(list) {
 /** 카드 머리의 상태별 수 차례 (이름은 state.js ST · limit = 한도로 멈춘 세션 모두) */
 const COUNT_ORDER = 'ask busy shell idle pending limit off'.split(' '); // 배열 글자로 쓰면 시험(web-ui)이 메뉴 줄로 읽는다
 
-/** PC 카드 머리 글: 상태별 수 · 예약해 둔 탭 작업 (기존 탭 교체 · 탭 다시 만들기 — 취소는 전체 메뉴) */
+/** PC 화면 머리의 요약: 상태별 수 · 예약해 둔 탭 작업 (기존 탭 교체 · 탭 다시 만들기 — 취소는 전체 메뉴) */
 function countsMeta() {
   const s = data.status;
   const c = scopeName() ? countsOf(viewSlots()) : s.counts;
@@ -109,28 +110,30 @@ function sessionsTable() {
   const actions = can();
   const list = viewSlots();
   const picking = ui.picking;
+  const cur = paneSlot();
   const rows = list
     .map((v, i) => {
       const up = list.length > 5 && i >= list.length - 3; // 아래쪽 줄의 고르기 메뉴는 위로 (화면 밖으로 안 나가게)
       // 고르는 중 (SPEC 12.8): 줄을 누르면 고르고 푼다 (상세는 그대로) · 이름 칸 앞에 고름 칸
-      const cls = [picking ? (ui.picks.includes(v.id) ? 'on' : '') : v.id === ui.sel ? 'on' : '', v.status === 'off' ? 'off' : ''].filter(Boolean).join(' ');
+      const cls = [picking ? (ui.picks.includes(v.id) ? 'on' : '') : cur && v.id === cur.id ? 'on' : '', v.status === 'off' ? 'off' : ''].filter(Boolean).join(' ');
       return `<tr class="${cls}" data-act="${picking ? 'pick-toggle' : 'pick'}" data-id="${esc(v.id)}"><td class="c-n">${picking ? pickBox(v) : slotLamp(v)}<b>${esc(v.title)}</b>${bgTag(v)}</td><td class="c-st">${stateWord(v)}</td><td class="c-md">${modelCell(v, up)}</td><td class="c-cx">${ctxCell(v, up)}</td><td class="c-git">${gitLine(v)}</td><td class="c-td">${todayWork(v)}</td>${actions ? `<td class="ops c-op"><span class="ops-in">${powerSwitch(v)}${rowMenu(v)}</span></td>` : ''}</tr>`;
     })
     .join('');
   const head = `<th class="c-n">세션</th><th class="c-st">상태</th><th class="c-md">모델</th><th class="c-cx">문맥</th><th class="c-git">git</th><th class="c-td">오늘</th>${actions ? '<th class="c-op">전원</th>' : ''}`;
-  const act = `${groupSeg()}${pickButton()}${bulkButton(false)}`;
-  return `<section class="card ses-card">${cardHead('list', '세션', countsMeta(), act)}<table class="tbl con-t"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></section>`;
+  return `<section class="card ses-card"><table class="tbl con-t"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></section>`;
 }
 
-/** PC 오른쪽 열 (세션을 안 골랐을 때): 최근 로그 */
-function logCard() {
+/** PC 목록 아래: 최근 로그 (세션 줄이 몇 안 되어 비던 자리 — 전에는 세션을 고르면 가려졌다) */
+function recentLog() {
   const recent = data.recent || [];
-  return `<section class="card lcard">${cardHead('clock', '로그', '', '<a class="lnk" href="#log" data-tab="log">전체</a>')}${recent.length ? recent.map(evRow).join('') : '<div class="empty">없음</div>'}</section>`;
+  return `<section class="card lcard"><div class="lc-h"><h3>최근 로그</h3><a class="lnk" href="#log" data-tab="log">전체</a></div>${recent.length ? evList(recent, { brief: true }) : '<div class="empty">없음</div>'}</section>`;
 }
 
 export function sessionsScreen(phone) {
   const list = viewSlots();
   if (phone) return `${phoneDash()}${alertsCard(false)}<section class="card scard">${phoneHead()}${list.length ? list.map(sessionRow).join('') : '<div class="empty">없음</div>'}</section>`;
-  const sel = ui.sel ? slotOf(ui.sel) : null;
-  return `${pageHead('list', '세션', { add: topAdd(false) })}<div class="con"><div class="con-2"><div class="con-main">${pcDash()}${alertsCard(true)}${sessionsTable()}</div><aside class="con-side">${sel ? detailCard(sel) : logCard()}</aside></div></div>`;
+  const cur = paneSlot();
+  const head = pageHead('term', '세션', { sub: countsMeta(), acts: `${groupSeg()}${pickButton()}${bulkButton(false)}`, add: topAdd(false) });
+  // auto = 고르지 않아 맨 앞 세션이 보이는 상세 — 옆에 칸을 둘 폭이 없는 창에서는 띄우지 않는다 (app.css)
+  return `${head}<div class="pn-wrap"><div class="panes pn3"><div class="pn-side">${pcDash()}</div><div class="pn-list">${alertsCard(true)}${sessionsTable()}${recentLog()}</div><aside class="pn-detail${ui.sel ? '' : ' auto'}">${cur ? detailPane(cur) : ''}</aside></div></div>`;
 }

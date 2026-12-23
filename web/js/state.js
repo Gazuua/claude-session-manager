@@ -9,7 +9,7 @@ const POLL_DEFAULT = 2;
 export const RES_TICK = 250; // 자원 화면을 읽을 때가 됐는지 보는 간격 (주기는 ui.resEvery)
 export const RES_EVERY = [1, 2, 5]; // 자원 화면을 새로 읽는 주기 (초 · 설정 › 화면 · 이 기기에만 · SPEC 14.15 · 서버 server/api.js 와 같다)
 export const TABS = [
-  ['sessions', 'list', '세션'],
+  ['sessions', 'term', '세션'],
   ['res', 'gauge', '자원'],
   ['log', 'clock', '로그'],
   ['settings', 'settings', '설정'],
@@ -129,7 +129,7 @@ const tabFromHash = () => routeFromHash()[0];
 // folderDir = 폴더 화면에서 보고 있는 폴더 (워크스페이스 기준 · '' = 워크스페이스)
 // push = 이 브라우저의 알림 (SPEC 14.8 · push.js 가 채운다): 되는지 · 권한 · 이 기기 번호 · 바꾸는 중
 // ordering = 순서 편집 중 (SPEC 12.6) · dragging = 줄을 끄는 중 · orderIds = 저장이 끝날 때까지 그릴 순서 · orderChanged = 이번 편집에서 바꿈 · focusGrip = 키로 옮기던 손잡이
-export const ui = { tab: tabFromHash(), logKind: 'all', layer: null, menu: null, lastFocus: null, folderDir: '', push: { supported: false, permission: 'default', id: null, busy: false, app: false, update: null }, ordering: false, dragging: false, pulling: false, orderIds: null, orderChanged: false, focusGrip: null, group: savedGroup(), sel: null, setPage: routeFromHash()[1], setPushed: false, subPushed: false, resSort: 'mem', resHover: null, resEvery: savedResEvery(), pollEvery: savedPollEvery(), pressAt: 0, picking: false, picks: [], held: false }; // picking = 세션을 여러 개 고르는 중 · picks = 고른 세션 id (SPEC 12.8) · held = 방금 길게 눌러 고르기에 들어갔다 (그 손가락을 뗄 때까지 · hold.js) // group = 세션 화면에서 보는 묶음 (SPEC 12.7 · null = 전체) · sel = PC 세션 화면에서 고른 세션 (오른쪽 열의 상세 · null = 로그) · setPage = 설정에서 보고 있는 항목 (null = 폰 첫 화면 · PC 는 첫 항목) · setPushed = 폰에서 눌러 들어왔다 (주소 기록에 첫 화면이 있다 → 나갈 때 뒤로)
+export const ui = { tab: tabFromHash(), logKind: 'all', logSlot: null, alertsAll: false, layer: null, menu: null, lastFocus: null, folderDir: '', push: { supported: false, permission: 'default', id: null, busy: false, app: false, update: null }, ordering: false, dragging: false, pulling: false, orderIds: null, orderChanged: false, focusGrip: null, group: savedGroup(), sel: null, setPage: routeFromHash()[1], setPushed: false, subPushed: false, resSort: 'mem', resHover: null, resEvery: savedResEvery(), pollEvery: savedPollEvery(), pressAt: 0, picking: false, picks: [], held: false }; // picking = 세션을 여러 개 고르는 중 · picks = 고른 세션 id (SPEC 12.8) · held = 방금 길게 눌러 고르기에 들어갔다 (그 손가락을 뗄 때까지 · hold.js) // group = 세션 화면에서 보는 묶음 (SPEC 12.7 · null = 전체) · sel = PC 세션 화면에서 고른 세션 (상세 칸 · null = 맨 앞 세션 · paneSlot) · logSlot = 로그 화면에서 보는 세션 (null = 모두) · alertsAll = 이상을 다 펼쳤나 · setPage = 설정에서 보고 있는 항목 (null = 폰 첫 화면 · PC 는 첫 항목) · setPushed = 폰에서 눌러 들어왔다 (주소 기록에 첫 화면이 있다 → 나갈 때 뒤로)
 export const data = { status: null, events: null, eventsMore: [], eventsEnd: false, recent: null, folders: null, slotLog: null, res: null }; // slotLog = { id, events } 고른 세션의 로그 (PC 상세)
 // web = 이 화면이 받은 화면 파일의 버전 (첫 상태의 web) · shownAt = 다시 보인 때 (앱을 다시 열었다 · 뒤에 있던 탭) · again = 진행 중인 읽기가 끝나면 한 번 더
 export const net = { ok: 0, fail: 0, inflight: false, pollAt: 0, resBusy: false, resAt: 0, web: null, shownAt: 0, again: false }; // pollAt = 마지막으로 상태 읽기를 시작한 때
@@ -168,6 +168,10 @@ export const viewSlots = () => {
   const all = data.status ? data.status.slots : [];
   return g ? all.filter((v) => v.group === g) : all;
 };
+/** 로그 화면에서 보는 세션 — 목록에서 빠졌으면 모두(null) */
+export const logSlot = () => (ui.logSlot && slotOf(ui.logSlot) ? ui.logSlot : null);
+/** PC 상세 칸의 세션 (디자인 v4 「비어 있지 않다」): 고른 것 · 안 골랐으면 보이는 것의 맨 앞 — 상태에 따라 바뀌지 않는다 (누르려는 사이 다른 세션으로 바뀌면 안 된다) */
+export const paneSlot = () => slotOf(ui.sel) || viewSlots()[0] || null;
 /** 여러 개 고르기 (SPEC 12.8 · 사용자 요청 2026-12-04): 고른 세션들 (보이는 것 가운데 · 슬롯 순서대로) — 고르는 중이 아니면 null */
 export const pickedSlots = () => (ui.picking ? viewSlots().filter((v) => ui.picks.includes(v.id)) : null);
 /** 지금 다룰 세션들: 고르는 중이면 고른 것 · 아니면 보이는 것 — 「전체」 메뉴 · 그 확인 창 · 전체 설정이 이것을 대상으로 한다 */

@@ -1,7 +1,7 @@
 /* 설정 화면 (SPEC 14.2 · 14.3 · DESIGN 7 · 2026-11-28 설정 뎁스 — 그전에는 한 화면에 24줄)
  * 첫 화면은 항목 목록 (아이콘 · 이름 · 지금 값 · ›) — 볼 일이 있는 항목은 지금 값이 색으로 (강조색 = 할 일 · 빨강 = 이상)
  *   모델 전환 · 이어서 진행 · 알림 · 화면 · 앱(받을 앱이 있을 때) · 시스템
- * 자세한 것은 한 단계 아래: 폰은 줄을 누르면 그 항목의 화면 (「‹ 설정」 · 뒤로 키로 나온다 · 주소 #settings/<항목>) · PC 는 왼쪽 목록 + 오른쪽 내용 (눌러 들어가지 않는다)
+ * 자세한 것은 한 단계 아래: 폰은 줄을 누르면 그 항목의 화면 (위 띠의 「‹」 · 뒤로 키로 나온다 · 주소 #settings/<항목>) · PC 는 왼쪽 목록 + 오른쪽 내용 (눌러 들어가지 않는다)
  * 줄 = [이름, 값(HTML), 스위치 줄인가] — 켜고 끄는 칸은 스위치 (hyper_hq 6.4.1 · 줄 글자를 눌러도 바뀐다) · 줄마다 할 일은 하나 · 조작에는 이름 (아이콘만 두지 않는다)
  * 세션을 한꺼번에 하는 일(기존 탭 교체 · 탭 다시 만들기)은 세션 카드의 「전체」 메뉴 (2026-11-26) */
 import { ui, data, WD, RESUME_RS, SET_PAGES, PUSH_GROUP, modelName, can, pushOn, appState, appNewer, RES_EVERY, POLL_EVERY } from '../state.js';
@@ -235,16 +235,19 @@ const navRow = (p, on) => `<button type="button" class="set-nav${on ? ' on' : ''
 /** 줄: 스위치 줄이면 <label> (글자를 눌러도 바뀐다) */
 const rowHtml = (cls) => ([k, v, label]) => (label && can() ? `<label class="${cls}"><span class="row-n">${k}</span>${v}</label>` : `<div class="${cls}"><span class="row-n">${k}</span>${v}</div>`);
 
+/** 항목의 이름 (폰의 위 띠 「‹ 알림」 — frame.js) */
+export const setPageName = (key) => (PAGE[key] ? PAGE[key][1] : '');
+
 export function settingsScreen(phone) {
   const list = pages();
   const cur = list.find((p) => p.key === ui.setPage) || null;
   if (phone) {
     if (!cur) return `<div class="ph-list">${list.map((p) => navRow(p, false)).join('')}</div>`;
     const body = cur.groups.map(([h, rows]) => `${h ? `<div class="sub-g">${h}</div>` : ''}<div class="ph-list">${rows.map(rowHtml('row')).join('')}</div>`).join('');
-    return `<div class="sub-top"><button type="button" class="btn ghost sm" data-act="set-back">${I('right', 'flip')}설정</button><h2>${cur.name}</h2></div>${body}`;
+    return body; // 「‹ 알림」은 위 띠에 (frame.js · 이름은 setPageName)
   }
   // PC: 왼쪽 목록 + 오른쪽 내용 — 고른 것이 없으면 첫 항목
   const sel = cur || list[0];
   const body = sel.groups.map(([h, rows]) => `${h ? `<div class="sub-g">${h}</div>` : ''}${rows.map(rowHtml('set-row')).join('')}`).join('');
-  return `${pageHead('settings', '설정')}<div class="set2"><section class="card set-menu">${list.map((p) => navRow(p, p.key === sel.key)).join('')}</section><section class="card set-page">${cardHead(sel.icon, sel.name)}${body}</section></div>`;
+  return `${pageHead('settings', '설정')}<div class="pn-wrap"><div class="panes pn-s"><div class="pn-side"><div class="pn-stick set-menu">${list.map((p) => navRow(p, p.key === sel.key)).join('')}</div></div><div class="pn-list"><section class="card set-page">${cardHead(sel.icon, sel.name)}${body}</section></div></div></div>`;
 }

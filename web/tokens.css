@@ -1,4 +1,4 @@
-/* 원본: hyper_hq apps/web/app/src/shared/base/tokens.css · main 85574493 (2026-12-07 · 디자인 v3 · 폰 글자 크기 --fs-k 까지) · 복사본 — 고칠 때는 hyper_hq 원본과 맞춘다 (DESIGN.md 1절) */
+/* 원본: hyper_hq apps/web/app/src/shared/base/tokens.css · main d4ba662f (2026-12-22 · 디자인 v4) · 복사본 — 고칠 때는 hyper_hq 원본과 맞춘다 (DESIGN.md 1절) · 이 프로젝트의 색은 tone.css 가 덮는다 */
 /* 토큰 (디자인 시스템 v3 「정돈된 종이」 · design-system.md 2장 · 3장 · 6장) — 색은 라이트(:root) · 다크(아래) 두 벌 · 크기는 한 벌 (폰은 html.is-phone 에서 값만 바꿈) */
 :root {
   color-scheme: light;
@@ -6,6 +6,7 @@
   --bg: #f3f1ec;
   --paper: #ffffff;
   --float: #ffffff; /* 떠 있는 것(창 · 팝업 · ⋯ 메뉴 · 시트) 바탕 — 다크에서 한 단계 밝게 */
+  --knob: #ffffff; /* 세그먼트 고른 칸 — 다크에서 트랙(--sel 을 덧칠한 카드)보다 밝아야 떠 보인다 */
   --side: #f3f1ec;
   --s2: #f7f6f2;
   --s3: #efede8;
@@ -23,6 +24,7 @@
   --ink4: #8b887f;
   --pen: #a9532e;
   --pen-soft: #f8ede6;
+  --tail: #a9532e; /* CI 마크 꼬리 — 색을 바꿔도(tint.css) 주황 그대로 */
   --neg: #2f62a3;
   --neg-soft: #e8eff8;
   --red: #a01c36;
@@ -87,8 +89,8 @@
   --pad-card-y: 16px;
   --pad-card-x: 20px; /* 줄 글자의 왼쪽 끝 = 카드 제목과 같은 선 */
   --gap-card: 12px; /* 카드 사이 (위아래 · 옆 · 화면 CSS 도 이 값으로) */
-  --content-max: 1440px; /* PC 본문 최대 폭 (안쪽) · 칸 수가 많은 화면은 --content-max-wide (.content 규칙 참고) */
-  --content-max-wide: 1800px;
+  --content-max: 1440px; /* 종이 한 장 안의 카드(표) 최대 폭 — 창을 가득 열어도 이름과 숫자가 양 끝으로 벌어지지 않게 (panes.css 「한 장」) */
+  --content-max-wide: 1800px; /* PC 본문(종이) 최대 폭 */
   --content-read: 920px; /* 읽는 화면(노트 · 생활 · 작업 · 변경 기록 · 장소 · 정리함)의 카드 · 화면 머리 폭 */
   --ph-h: 49px; /* 화면 머리 높이 (48 + 아래 선 1) — PC 는 위에 붙는다 · 화면 안에서 붙는 칸은 그 아래 (frame.css --stick-top) · v3 에서 위 줄(--top-h)은 없앰 */
   --num: Pretendard, -apple-system, "Malgun Gothic", sans-serif;
@@ -105,6 +107,7 @@
   --bg: #1a1917;
   --paper: #262522;
   --float: #302e2b;
+  --knob: #4c4a44;
   --side: #1a1917;
   --s2: #2c2b28;
   --s3: #36342f;
@@ -120,6 +123,7 @@
   --ink4: #827f77;
   --pen: #e2895c;
   --pen-soft: #3c2a20;
+  --tail: #e2895c;
   --neg: #86aee6;
   --neg-soft: #22303f;
   --red: #ff94a0;

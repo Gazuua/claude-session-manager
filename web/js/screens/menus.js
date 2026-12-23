@@ -1,12 +1,12 @@
 /* ⋯ 메뉴 (SPEC 14.2 · 2026-11-26 사용성 정리) — 줄 = [아이콘, 이름, 동작, 빨강, 대상 수] · 지금 할 수 없는 것은 숨김 · 묶음이 비면 머리도 숨김
  *   세션 하나 (상세의 동작 · PC 줄 끝 ⋯) = 작업 · 세션 · 빼기
- *   전체 (세션 카드 머리 「전체」) = 작업 · 세션 · 탭 · 묶음 — 같은 이름에 대상 수만 붙는다 · 한꺼번에 하는 것은 모두 여기
+ *   전체 (PC 화면 머리 · 폰 세션 줄 머리의 「전체」) = 작업 · 세션 · 탭 · 묶음 — 같은 이름에 대상 수만 붙는다 · 한꺼번에 하는 것은 모두 여기
  * 폰은 아래 시트(dialogs.js) · PC 는 펼침 메뉴 — 줄은 여기서 정한다
  * PC 표의 고르기 (모델 · effort · 자동 압축 · 쉴 때 압축): 칸은 평소 글자 · 누르면 같은 펼침 메뉴에 고를 값 (DESIGN 7)
  * 펼침 메뉴의 안은 열렸을 때만 그린다 (perf#4 2026-12-02 — 닫힌 메뉴가 표 HTML 의 63% 였다) */
 import { ui, data, MODELS, EFFORTS, WINDOWS, WIN, modelName, policyName, can, scopeName, scopeSlots, scopeLabel, viewSlots } from '../state.js';
 import { I, esc, pressed } from '../fmt.js';
-import { canOn, managedRun, powerSwitch } from './slot.js';
+import { canOn, managedRun } from './slot.js';
 
 /** 전체 메뉴 · 시트의 id (세션 id 는 영문 숫자 _ - 라서 겹치지 않는다) */
 export const ALL = '*';
@@ -96,30 +96,30 @@ function bulkMenuGroups() {
 }
 
 function groupsHtml(groups, id) {
-  // 줄 = 단추 · ctl 이 있으면 이름 붙은 스위치 줄 (「전원」 — 글자를 눌러도 바뀐다)
-  const row = ([ic, n, act, del, count, ctl]) =>
-    ctl
-      ? `<label class="mm-i mm-sw">${I(ic)}<span>${n}</span>${ctl}</label>`
-      : `<button type="button" class="mm-i${del ? ' del' : ''}" data-act="${act}" data-id="${esc(id)}">${I(ic)}<span>${n}</span>${count ? `<span class="mm-n num">${count}</span>` : ''}</button>`;
+  const row = ([ic, n, act, del, count]) => `<button type="button" class="mm-i${del ? ' del' : ''}" data-act="${act}" data-id="${esc(id)}">${I(ic)}<span>${n}</span>${count ? `<span class="mm-n num">${count}</span>` : ''}</button>`;
   return groups
     .filter(([, rows]) => rows.length)
     .map(([head, rows]) => `${head ? `<div class="mm-h">${head}</div>` : ''}${rows.map(row).join('')}`)
     .join('<hr>');
 }
 
-/** 메뉴 안 (폰 상세 시트 · PC 펼침이 같이 씀) — 세션 하나: 폰에는 「세션」 묶음 맨 앞에 「전원」(스위치) · 「설정」이 든다
- *  (PC 는 전원이 표의 「전원」 칸 · 상세의 동작에 · 설정은 표 · 상세에서 바로 고른다)
- *  폰의 「열기」는 시트 머리의 주 단추라 메뉴에서 뺀다 (uiux#10 2026-12-02 · PC 상세 · 이상 줄과 같은 무게 — detail.js) */
-export function menuBody(v, withSettings) {
-  const groups = slotMenuGroups(v);
-  if (withSettings) {
-    groups[1][1] = groups[1][1].filter((r) => r[2] !== 'rc');
-    groups[1][1].unshift(['settings', '설정', 'edit']);
-    const power = powerSwitch(v);
-    if (power) groups[1][1].unshift(['power', '전원', null, false, null, power]);
-  }
-  return groupsHtml(groups, v.id);
+/** PC 줄 끝 ⋯ 의 펼침 메뉴: 세션 하나 (전원은 줄의 「전원」 칸 · 설정은 표 · 상세에서 바로 고른다) */
+export const menuBody = (v) => groupsHtml(slotMenuGroups(v), v.id);
+
+/** 상세의 동작 (디자인 v4 · 폰 시트 · PC 상세 칸이 같은 것): 세션 묶음 = 아이콘 위 · 이름 아래의 네모 단추 한 줄 (굴리지 않고 다 보인다 — 전에는 폰 시트의 여덟째 줄까지 내려야 했다)
+ *  작업 묶음 = 그 아래 줄 단추 · 빼기는 맨 끝에 따로 (removeRow) · 「열기」가 맨 앞 · 채운 단추 · 폰에는 「설정」 (PC 는 그 자리에서 고른다) */
+export function actionTiles(v, withSettings) {
+  const [[, work], [, ses]] = slotMenuGroups(v);
+  const rows = [...ses, ...(withSettings ? [['settings', '설정', 'edit']] : [])];
+  const tile = ([ic, n, act]) => `<button type="button" class="tile${act === 'rc' ? ' main' : ''}" data-act="${act}" data-id="${esc(v.id)}">${I(ic)}<span>${n}</span></button>`;
+  const wbtn = ([ic, n, act, del]) => `<button type="button" class="btn ghost${del ? ' danger' : ''}" data-act="${act}" data-id="${esc(v.id)}">${I(ic)}${n}</button>`;
+  return `${rows.length ? `<div class="tiles">${rows.map(tile).join('')}</div>` : ''}${work.length ? `<div class="works">${work.map(wbtn).join('')}</div>` : ''}`;
 }
+/** 상세의 맨 끝: 빼기 (보호 슬롯이면 없음) */
+export const removeRow = (v) =>
+  slotMenuGroups(v)[2][1]
+    .map(([ic, n, act]) => `<div class="ds-end"><button type="button" class="btn sm ghost danger quiet" data-act="${act}" data-id="${esc(v.id)}">${I(ic)}${n}</button></div>`)
+    .join('');
 export const bulkMenuBody = () => groupsHtml(bulkMenuGroups(), ALL);
 
 /** PC 펼침 메뉴 (줄 끝 ⋯ · 카드 머리 「전체」 · 표의 고르기 칸 — 같은 부품) · left = 왼쪽에 맞춰 펼침 · up = 위로 펼침 (표의 아래쪽 줄)
@@ -138,7 +138,7 @@ function menuUp(v) {
 }
 export const rowMenu = (v) =>
   can() && slotMenuGroups(v).some(([, rows]) => rows.length)
-    ? pcMenu(v.id, () => menuBody(v, false), (open) => `<button type="button" class="ic" data-act="menu" data-id="${esc(v.id)}" aria-label="${esc(v.title)} 더보기" aria-haspopup="menu" aria-expanded="${open}">${I('more')}</button>`, false, menuUp(v))
+    ? pcMenu(v.id, () => menuBody(v), (open) => `<button type="button" class="ic" data-act="menu" data-id="${esc(v.id)}" aria-label="${esc(v.title)} 더보기" aria-haspopup="menu" aria-expanded="${open}">${I('more')}</button>`, false, menuUp(v))
     : '';
 
 /** 세션 카드 머리의 「전체」 — 폰은 아래 시트 · PC 는 펼침 메뉴 (세션이 있으면 「설정」이 늘 있어 비지 않는다)

@@ -13,6 +13,8 @@ import { statusTime, subLine, stateOf } from './screens/slot.js';
 import { detailSheetBody } from './screens/detail.js';
 import { dashSheetBody } from './screens/dash.js';
 
+/** 시트의 손잡이 (끌어내리면 닫힌다 · sheet.js) */
+const GRAB = '<div class="grab" aria-hidden="true"></div>';
 /** 전체 설정 창의 「그대로」 (칸마다 맨 앞 · 고르면 그 칸은 보내지 않는다) */
 export const KEEP = 'keep';
 /** 자동 압축 고르기의 값: 기준(auto · 200k · 500k · 1m) 또는 꺼짐 */
@@ -35,10 +37,10 @@ export function layerHtml(L) {
     if (L.id === ALL) return sheet(`${scopeLabel()} 세션`, bulkMenuBody());
     // 세션 하나 = 상세 (머리 · 상태 · 값 · 동작 — screens/detail.js)
     const v = slotOf(L.id);
-    return v ? `<div class="sheet-bg" data-bg="1"><div class="sheet dsheet" role="dialog" aria-modal="true" aria-label="${esc(v.title)}" tabindex="-1" data-autofocus>${detailSheetBody(v)}</div></div>` : '';
+    return v ? `<div class="sheet-bg" data-bg="1"><div class="sheet dsheet" role="dialog" aria-modal="true" aria-label="${esc(v.title)}" tabindex="-1" data-autofocus>${GRAB}${detailSheetBody(v)}</div></div>` : '';
   }
   // 모델 상세 (폰 계기판을 누르면 — screens/dash.js)
-  if (L.kind === 'dash') return `<div class="sheet-bg" data-bg="1"><div class="sheet dsheet" role="dialog" aria-modal="true" aria-labelledby="ly-t" tabindex="-1" data-autofocus><div class="sheet-h" id="ly-t">모델</div>${dashSheetBody()}</div></div>`;
+  if (L.kind === 'dash') return `<div class="sheet-bg" data-bg="1"><div class="sheet dsheet" role="dialog" aria-modal="true" aria-labelledby="ly-t" tabindex="-1" data-autofocus>${GRAB}<div class="sheet-h" id="ly-t">모델</div>${dashSheetBody()}</div></div>`;
   if (L.kind === 'slot') return slotDialog(L, dis);
   if (L.kind === 'all') return allDialog(L, dis);
   if (L.kind === 'shells') return shellsDialog(L, dis);
@@ -51,7 +53,7 @@ export function layerHtml(L) {
 }
 
 /** 아래 시트 (전체): 창이다 (menu 가 아니다 — 줄은 보통 단추) */
-const sheet = (title, body) => `<div class="sheet-bg" data-bg="1"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="ly-t" tabindex="-1" data-autofocus><div class="sheet-h" id="ly-t">${esc(title)}</div>${body}</div></div>`;
+const sheet = (title, body) => `<div class="sheet-bg" data-bg="1"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="ly-t" tabindex="-1" data-autofocus>${GRAB}<div class="sheet-h" id="ly-t">${esc(title)}</div>${body}</div></div>`;
 
 function choices(name, list, cur, label = (x) => x) {
   return `<div class="choices">${list.map((x) => `<button type="button" class="choice${cur === x ? ' on' : ''}"${pressed(cur === x)} data-act="pick" data-name="${name}" data-v="${x}">${esc(label(x))}</button>`).join('')}</div>`;

@@ -1,23 +1,24 @@
-/* 틀 (SPEC 14.1): 폰(폭 700px 이하) = 위 띠 + 본문 + 아래 탭 · PC = 위 줄 + 사이드바 + 본문
+/* 틀 (SPEC 14.1 · 디자인 v4): 폰(폭 700px 이하) = 위 띠 + 본문 + 아래 탭 (종이 한 장) · PC = 레일 + 본문
  * - 본문은 바뀐 것이 있을 때만 다시 그린다 · 창이 열려 있거나 고르기 칸을 만지는 중이면 본문을 두고 둔다
  * - 다시 그려도 그 자리 그대로: 포커스는 같은 data-* 열쇠의 요소로 · 창 몸의 스크롤은 그대로 (리뷰 2026-12-02)
  * - 겹치는 것(창 · 시트 · 팝업)은 한 번에 하나 (ui.layer) · 내용은 dialogs.js · 입력이 없는 것(시트 · 셸 목록)은 새 값으로 다시 그린다
  * - 끊기면 본문은 마지막으로 읽은 값 — 흐리게 (#scr.stale) · 위 띠에 언제 값인지
  * - 토스트: 동작 · 이름 한 줄 */
-import { ui, data, net, TABS, POLL_MS, isPhone, navTab, slotOf, can } from './state.js';
+import { ui, data, net, TABS, SUB, POLL_MS, isPhone, navTab, slotOf, can } from './state.js';
 import { alertsOf, masterOf } from './watch.js';
-import { I, day, ago } from './fmt.js';
+import { I, esc, ago } from './fmt.js';
 import { sessionsScreen, topAdd } from './screens/sessions.js';
 import { foldersScreen } from './screens/folders.js';
 import { resScreen } from './screens/res.js';
 import { logScreen } from './screens/log.js';
-import { settingsScreen } from './screens/settings.js';
+import { settingsScreen, setPageName } from './screens/settings.js';
 import { layerHtml } from './dialogs.js';
 import { setZoomFrame } from './zoom.js';
 
 let frame = null; // 'phone' | 'pc' | null (다시 만들기)
 let addIn = null; // 위 띠의 「추가」를 넣은 자리 · 넣은 글자
 let addHtml = '';
+let titleHtml = null; // 위 띠의 이름 자리에 넣은 글자
 let lastHtml = '';
 let toastTimer = null;
 
@@ -39,15 +40,18 @@ function tabsHtml(phone) {
   return TABS.map(([k, ic, n]) => {
     const on = navTab(ui.tab) === k;
     const cur = on ? ' aria-current="page"' : '';
-    return phone ? `<button type="button" data-tab="${k}" class="${on ? 'on' : ''}"${cur}>${I(ic)}${n}</button>` : `<a href="#${k}" data-tab="${k}" class="${on ? 'on' : ''}"${cur}>${I(ic)}<span>${n}</span></a>`;
+    // 볼 일 수 (세션 탭 · 어느 화면에서든 보인다 — updateBadge)
+    const badge = k === 'sessions' ? `<b class="${phone ? 'ph-badge' : 'nv-n'} num" id="alerts-n" role="img" hidden></b>` : '';
+    return phone ? `<button type="button" data-tab="${k}" class="${on ? 'on' : ''}"${cur}>${I(ic)}${n}${badge}</button>` : `<a href="#${k}" data-tab="${k}" class="${on ? 'on' : ''}"${cur} title="${n}">${I(ic)}<span>${n}</span>${badge}</a>`;
   }).join('');
 }
 
-/* 틀 (hyper_hq 디자인 v3 · 2026-12-07 · DESIGN 2.6)
- * - PC: 위 줄 없음 — 사이드바(머리 이름 · 메뉴 · 바닥에 종합 등과 「연결 · n초 전」)는 화면에 붙어 있고, 화면 머리(.ph)는 본문 맨 위에 붙는다
+/* 틀 (hyper_hq 디자인 v4 · 2026-12-23 · DESIGN 2.6)
+ * - PC: 레일 76 (마크 · 메뉴 넷 · 바닥에 연결 점과 배율 — 끊겼을 때만 글자와 「2분 전」)은 화면에 붙어 있고, 화면 머리(.ph)는 본문 맨 위에 붙는다
+ * - 볼 일 수는 「세션」 메뉴의 배지 (PC 레일 · 폰 아래 탭 — 전에는 위 띠 · 사이드바 바닥의 「확인 n」)
  *        굴리면 머리 아래 선 (.pc.ph-stuck · 문서 맨 위 감지점이 화면 밖이면)
  * - PC 사이드바 바닥 둘째 줄: 배율 [− 100% +] (zoom.js · 원본은 상태와 한 줄이지만 「연결 · n초 전」까지 들어가지 않는다)
- * - 폰: 위 띠 [화면 이름] ··· [날짜 · 종합 등] [주 추가] · 본문 · 아래 탭 */
+ * - 폰: 위 띠 [화면 이름 · 아래 단계면 ‹ 이름] ··· [연결 점] [주 추가] · 본문 · 아래 탭 */
 const ZOOM_BOX = '<span class="uiz" id="uiz"><button type="button" data-uiz="-1" title="축소 · Ctrl −" aria-label="축소">−</button><button type="button" id="uizV"></button><button type="button" data-uiz="1" title="확대 · Ctrl +" aria-label="확대">+</button></span>';
 let stuckIo = null;
 function buildFrame(phone) {
@@ -55,10 +59,11 @@ function buildFrame(phone) {
   if (stuckIo) stuckIo.disconnect();
   stuckIo = null;
   app.innerHTML = phone
-    ? `<div class="phone"><div class="ph-top"><span class="ph-title" id="top-title"></span><span class="ph-date num" id="top-date"></span><span class="sync-st" id="sync"></span><span class="ph-more-slot" id="top-slot"></span></div><div class="ph-body" id="scr"></div><nav class="ph-tabs" id="tabs">${tabsHtml(true)}</nav><div id="layer"></div></div>`
-    : `<i class="stuck-probe" id="stuck-probe" aria-hidden="true"></i><div class="pc" id="pc"><div class="app"><aside class="side"><div class="sd-head"><span class="sd-brand"><b>Session Manager</b></span></div><nav id="tabs">${tabsHtml(false)}</nav><div class="sd-foot"><div class="sd-st"><span class="sync-st" id="sync"></span><span class="sync-sub" id="sync-sub"></span></div>${ZOOM_BOX}</div></aside><section class="main"><main class="content" id="scr"></main></section></div><div id="layer"></div></div>`;
+    ? `<div class="phone"><div class="ph-top"><span class="ph-title" id="top-title"></span><span class="sync-st" id="sync"></span><span class="ph-more-slot" id="top-slot"></span></div><div class="ph-body" id="scr"></div><nav class="ph-tabs" id="tabs">${tabsHtml(true)}</nav><div id="layer"></div></div>`
+    : `<i class="stuck-probe" id="stuck-probe" aria-hidden="true"></i><div class="pc" id="pc"><div class="app"><aside class="side"><a class="sd-brand" href="#sessions" data-tab="sessions" title="Session Manager" aria-label="Session Manager"><span class="sd-mk">${I('list')}</span></a><nav id="tabs">${tabsHtml(false)}</nav><div class="sd-foot"><div class="sd-st"><span class="sync-st" id="sync"></span><span class="sync-sub" id="sync-sub"></span></div>${ZOOM_BOX}</div></aside><section class="main"><main class="content" id="scr"></main></section></div><div id="layer"></div></div>`;
   frame = phone ? 'phone' : 'pc';
   lastHtml = '';
+  titleHtml = null;
   if (!phone && typeof IntersectionObserver !== 'undefined') {
     const pc = document.getElementById('pc');
     stuckIo = new IntersectionObserver(([e]) => pc.classList.toggle('ph-stuck', !!e && !e.isIntersecting));
@@ -74,17 +79,35 @@ const since = (ms) => {
   return s < 60 ? `${s}초 전` : `${ago(s * 1000)} 전`;
 };
 
-/** 종합 등 (SPEC 14.2 · 어느 탭에서든 보인다) → [등, 글, PC 옆 글, 끊김]: 끊김 · 연결 중 → 그것 / 붙어 있으면 볼 일 수 — 정상(초록) · 확인 n (이상이 섞였으면 빨강 · 아니면 강조색)
- *  PC 는 옆에 「연결 · n초 전」 — 끊겨도 그대로 (본문이 언제 값인지 · 폰은 「끊김 · 2분 전」) */
+/** 연결 (어느 탭에서든 보인다) → [등, 글, PC 의 둘째 줄, 끊김]: 정상(초록 점) · 연결 중 · 끊김 — 본문이 언제 값인지 (PC 는 아래 줄 「2분 전」 · 폰은 「끊김 · 2분 전」)
+ *  볼 일 수는 여기 섞지 않는다 — 「세션」 메뉴의 배지 (updateBadge) */
 function syncText() {
   const now = Date.now();
   if (!net.ok) return net.fail ? ['bad', '끊김', '', true] : ['busy', '연결 중', '', false];
   // 다시 보인 직후 (앱을 다시 열었다 · 뒤에 있던 탭): 첫 답이 오기 전에는 끊김이 아니다
   if (net.shownAt > net.ok && net.shownAt >= net.fail && now - net.shownAt < POLL_MS * 3) return ['busy', '연결 중', '', false];
-  const at = `연결 · ${since(now - net.ok)}`;
+  const at = since(now - net.ok);
   if (net.fail > net.ok || now - net.ok > POLL_MS * 3) return ['bad', frame === 'phone' ? `끊김 · ${since(now - net.ok)}` : '끊김', at, true];
+  return ['good', '정상', '', false];
+}
+
+/** 볼 일 수 (SPEC 14.2 종합 등): 「세션」 메뉴의 배지 — 이상이 섞였으면 빨강 · 아니면 강조색 · 없으면 없음 (끊긴 동안에는 마지막 값 그대로) */
+function updateBadge() {
+  const el = document.getElementById('alerts-n');
+  if (!el) return;
   const m = masterOf(alertsOf(data.status));
-  return [m.lv, m.n ? `확인 ${m.n}` : '정상', at, false];
+  el.hidden = !m.n;
+  el.textContent = m.n ? String(m.n) : '';
+  el.classList.toggle('bad', m.lv === 'bad');
+  el.setAttribute('aria-label', `확인 ${m.n}`); // 낭독기: 「세션 확인 7」
+}
+
+/** 폰 위 띠의 이름: 탭 이름 · 한 단계 아래면 「‹ 폴더」 · 「‹ 알림」 (전에는 띠에 탭 이름 · 본문에 「‹ 설정 알림」 줄이 또 있었다) */
+function topTitle() {
+  const back = (attr, name) => `<button type="button" class="ph-back" ${attr} aria-label="뒤로">${I('right', 'flip')}</button>${esc(name)}`;
+  if (SUB[ui.tab]) return back(`data-tab="${SUB[ui.tab]}"`, '폴더');
+  if (ui.tab === 'settings' && ui.setPage && setPageName(ui.setPage)) return back('data-act="set-back"', setPageName(ui.setPage));
+  return esc(TABS.find((x) => x[0] === navTab(ui.tab))[2]);
 }
 
 export function updateTop() {
@@ -95,26 +118,19 @@ export function updateTop() {
     // 글자는 span 안 — 폰 위 띠가 모자라면 점만 남긴다 (fitTop · 이름표는 aria-label)
     if (el.textContent !== txt) el.innerHTML = `<span>${txt}</span>`;
     el.setAttribute('aria-label', txt);
-    // 볼 일이 있으면 누를 수 있다 → 세션 화면 (이상 목록이 거기 있다) · 키로도 (role=button · Enter · Space — events.js · 2차 리뷰)
-    if (cls === 'warn' || (cls === 'bad' && !off)) {
-      el.dataset.tab = 'sessions';
-      el.setAttribute('role', 'button');
-      el.setAttribute('tabindex', '0');
-    } else {
-      delete el.dataset.tab;
-      el.removeAttribute('role');
-      el.removeAttribute('tabindex');
-    }
+    el.title = net.ok ? `${txt} · ${since(Date.now() - net.ok)}` : txt;
   }
+  updateBadge();
   const s = document.getElementById('sync-sub');
   if (s) s.textContent = sub;
   // 끊김: 본문은 마지막으로 읽은 값 — 흐리게 (단추는 그대로 · 다시 붙는 순간 깜빡이지 않게)
   const scr = document.getElementById('scr');
   if (scr) scr.classList.toggle('stale', off && !!data.status);
-  const d = document.getElementById('top-date');
-  if (d) d.textContent = day(data.status ? data.status.now : Date.now());
   const t = document.getElementById('top-title');
-  if (t) t.textContent = TABS.find((x) => x[0] === navTab(ui.tab))[2]; // 폴더 화면은 세션 탭 밑이다 (화면 안 머리가 「‹ 세션 · 폴더」)
+  if (t) {
+    const html = topTitle();
+    if (html !== titleHtml) t.innerHTML = titleHtml = html; // 바뀔 때만 (누르는 사이 「‹」를 새로 만들지 않게)
+  }
   // 폰 · 탭 없는 화면의 주 추가는 위 띠 끝 작은 채운 단추 (hyper_hq v3 6.4 「폰」) — 세션 화면의 「추가」(폴더 화면으로)
   const slot = document.getElementById('top-slot');
   if (slot) {
@@ -129,14 +145,12 @@ export function updateTop() {
   fitTop();
 }
 
-/** 폰 위 띠가 모자라면 (hyper_hq 1484cfa6 useTopFit · 사용자 폰 폭 384 · 글자 115%): 날짜를 먼저 뺀다 → 그래도 모자라면 종합 등은 점만 · 화면 이름은 지킨다 */
+/** 폰 위 띠가 모자라면 (hyper_hq useTopFit · 사용자 폰 폭 384 · 글자 115%): 연결은 점만 · 화면 이름은 지킨다 */
 function fitTop() {
   const top = document.querySelector('.phone .ph-top');
   if (!top) return;
   const over = () => top.scrollWidth > top.clientWidth + 1;
   top.removeAttribute('data-fit');
-  if (!over()) return;
-  top.setAttribute('data-fit', 'date');
   if (over()) top.setAttribute('data-fit', 'dot');
 }
 
@@ -214,7 +228,7 @@ function frozen() {
 
 /** 본문 안에서 따로 구르는 곳 (PC 상세 열 · 떠 있는 상세 · 묶음 줄 · 긴 메뉴): 다시 그려도 보던 자리 그대로 — 값이 바뀔 때마다 맨 위로 튀었다 (2026-12-22 리뷰)
  *  다른 세션을 고르면 처음부터 */
-const SPOTS = ['.con-side', '.dcard', '.grp-row', '.mmenu'];
+const SPOTS = ['.pn-detail', '.grp-row', '.mmenu'];
 let lastSel = null;
 const spotsOf = (root) =>
   SPOTS.map((s) => {
@@ -257,8 +271,6 @@ export function render(force = false) {
   const html = data.status ? screen(phone) : '';
   if (html !== lastHtml) {
     const scr = document.getElementById('scr');
-    // 읽는 폭 (원본 v3 「내용 폭」 · 로그 · 폴더): 화면 머리도 카드와 같은 폭
-    if (!phone) scr.classList.toggle('content-read', ui.tab === 'log' || ui.tab === 'folders');
     const k = focusKey(document.activeElement, scr);
     const was = lastSel === ui.sel ? spotsOf(scr) : [];
     lastSel = ui.sel;
@@ -385,6 +397,7 @@ export function renderLayer(first = false) {
   }
   shown = L;
   layerNow = L ? layerHtml(L) : '';
+  el.classList.toggle('ly-in', !!L && first); // 올라오는 움직임은 처음 열 때만 (다시 그릴 때마다 튀지 않게)
   el.innerHTML = layerNow;
   if (!L || first) layerFocus = null;
   if (!L) return;

@@ -1,6 +1,5 @@
-/* 부품 CSS — 원본: hyper_hq apps/web/app/src/shared/base/*.css · shared/phone/*.css · main 85574493 (2026-12-07 · 디자인 v3 · 폰 글자 115% 맞춤까지)
+/* 부품 CSS — 원본: hyper_hq apps/web/app/src/shared/base/*.css · shared/phone/*.css · main d4ba662f (2026-12-22 · 디자인 v4)
  * 필요한 규칙만 원본 그대로 옮김 · 차례도 원본 그대로 (base.ts → phone.ts · 같은 무게의 규칙은 뒤의 것이 이긴다)
- * v3 에서 없어진 것은 따라 뺐다: PC 위 줄(.proto · --top-h) · 사이드바 이름(.brand → .sd-head) · 폰 위 띠 날짜 굵게(.ph-top .num → .ph-date)
  * 색 · 크기는 토큰만 (tokens.css). 이 프로젝트만의 규칙은 app.css 에 둔다. 고칠 때는 hyper_hq 원본과 맞춘다 (DESIGN.md 1절) */
 
 /* ───── base/font.css ───── */
@@ -97,14 +96,14 @@ textarea {
   vertical-align: -3px;
 }
 
-/* ───── base/frame.css (사이드바 · 본문 — v3: 위 줄 없음 · 연결 상태는 사이드바 바닥) ───── */
-/* 저장 상태 (이 프로젝트: 연결 상태): 사이드바 바닥 · 폰 위 띠 */
+/* ───── base/frame.css (레일 · 본문 — v4: 레일 76 · 아이콘 위 이름 아래) ───── */
+/* 저장 상태 (셸 8.4 · topSync.ts): 사이드바 바닥 · 폰 위 띠 */
 .sync-st {
   font-size: var(--fs-small);
   margin-right: 8px;
   color: var(--ink3);
 }
-/* 점 = 초록(됨) · 회색(중) · 사이드바 바닥은 빨강(안 됨)도 — 좁은 사이드바에서는 점만 남는다 (글자는 툴팁) */
+/* 점 = 초록(됨) · 회색(저장 중) · 사이드바 바닥은 빨강(안 됨)도 — 좁은 사이드바에서는 점만 남는다 (글자는 툴팁) */
 .sync-st.good::before,
 .sync-st.busy::before,
 .sd-st .sync-st.bad::before {
@@ -117,6 +116,7 @@ textarea {
   margin-right: 6px;
   vertical-align: 1px;
 }
+/* 저장 중 (보낸 지 1초가 넘도록 답이 없음 · topSync.ts): 회색 점 — 초록(됨) · 빨강(안 됨)이 아닌 「아직 모름」 */
 .sync-st.busy::before {
   background: var(--ink3);
 }
@@ -127,13 +127,15 @@ textarea {
 .sd-st .sync-st.bad::before {
   background: var(--red);
 }
-/* 화면 높이 ÷ 배율 (--uiz = web/js/zoom.js · 폰 1) · --stick-top = 붙는 화면 머리 바로 아래 */
+/* 화면 높이 ÷ 배율 — 배율(.wrap 의 zoom)이 걸려도 딱 화면 높이. 빌드의 자동 바꿈(vh 만 나눔 · scopeCss.ts zoomUnits) 대신 손으로 썼다 (--uiz 가 든 선언은 빌드가 건드리지 않는다).
+ * 전엔 100vh 가 배율만큼 커져 120% 에서는 짧은 화면도 늘 세로로 넘쳤다.
+ * --stick-top = 붙는 화면 머리 바로 아래 (배율 안쪽 px · 머리도 배율 안이라 그대로): 화면 안에서 붙는 칸은 top 을 여기에 맞춘다 */
 .pc {
   background: var(--bg);
   min-height: calc(100vh / var(--uiz, 1));
   --stick-top: var(--ph-h);
 }
-/* 굴렸나 감지점: 문서 맨 위 1px — 화면 밖이면 .pc 에 ph-stuck (화면 머리 아래 선 · page.css) */
+/* 굴렸나 감지점 (ui/Layout.tsx useStuck): 문서 맨 위 1px — 화면 밖이면 .pc 에 ph-stuck (화면 머리 아래 선 · page.css) */
 .stuck-probe {
   position: absolute;
   top: 0;
@@ -144,15 +146,15 @@ textarea {
 }
 .app {
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-columns: 76px minmax(0, 1fr);
   min-height: calc(100vh / var(--uiz, 1));
 }
-/* 사이드바: 바탕과 같은 면 · 오른쪽 --rule 선 하나 · 화면에 붙어 있다. 머리 · 바닥은 늘 보이고 메뉴가 길면 메뉴만 굴린다.
- * 층 41 = 붙는 화면 머리(40) 위 · 창(50 ~) 아래 */
+/* 레일 (v4 · 2026-12-22 · 전엔 폭 232 사이드바에 메뉴 15줄): 마크 · 명령 · 빠른 추가 · 메뉴 여섯 · 더보기 · 바닥. 바탕과 같은 면 · 선 없음. 화면에 붙어 있다 (2026-11-11 · 디자인 6.4).
+ * 높이 = 보이는 화면 높이 · 머리 · 바닥은 늘 보이고 메뉴가 그보다 길면(낮은 창 · 큰 배율) 메뉴만 굴린다.
+ * 층 41 = 붙는 화면 머리(40) 위 — 레일에서 펼치는 빠른 추가 창 · 더보기 판이 화면 머리에 가리지 않게 · 본문의 창(50 ~)은 그 위 */
 .side {
   background: var(--side);
-  border-right: 1px solid var(--rule);
-  padding: var(--sp-6) var(--sp-5);
+  padding: var(--sp-5) 0;
   position: sticky;
   top: 0;
   z-index: 41;
@@ -160,112 +162,117 @@ textarea {
   height: calc(100vh / var(--uiz, 1));
   display: flex;
   flex-direction: column;
-}
-/* 머리: [마크] 이름 16/700 + ⋯ */
-.sd-head {
-  flex: none;
-  display: flex;
   align-items: center;
-  gap: var(--sp-4);
-  height: var(--h-sm);
-  margin-bottom: var(--sp-5);
-  padding-left: 11px;
 }
+/* 마크 (ui/HqMark · 글자 --ink · Q 꼬리 --tail · 높이 18): 누르면 홈 */
 .sd-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  font-size: var(--fs-subhead);
-  line-height: var(--lh-tight);
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: var(--h-lg);
+  margin-bottom: var(--sp-3);
+  border-radius: var(--r-l);
   color: var(--ink);
 }
-.sd-brand b {
-  font-weight: 700;
-  white-space: nowrap;
-}
-.sd-head .more {
-  margin-left: auto;
-}
-.sd-head .more > .ic {
-  color: var(--ink3);
-}
-/* 메뉴: 이것만 굴린다. 좌우 2px 은 포커스 테가 굴림 칸에 잘리지 않게 */
+/* 메뉴: 이것만 굴린다 (낮은 창 · 큰 배율 · 줄어들 수 있음). 좌우 여백은 포커스 테(떨어짐 2)가 굴림 칸에 잘리지 않게 · 막대는 없이 (76px 에서 자리를 먹으면 가운데가 밀린다) */
 .side nav {
   flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
-  margin: 0 -4px;
-  padding: 2px 4px;
+  scrollbar-width: none;
+  padding: 2px 6px;
 }
-/* 메뉴 줄: 글자 14 --ink2 · 아이콘 --ink3 · 줄 36 · 올림 덧칠 · 고른 것 = 종이 조각 (--paper + --edge 테 + 600 + 아이콘 강조색 · v3) */
-.side a {
+/* 레일 줄: 아이콘 20 위 · 이름 12.5 아래 · 64 × 52 · 고른 것 = 강조색 옅은 바탕 + 600 + 아이콘 강조색 (디자인 6.1 · v4) */
+.side nav a {
+  position: relative;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 10px;
-  min-height: var(--h-md);
-  padding: 0 10px;
-  margin: 1px 0;
-  border: 1px solid transparent;
-  border-radius: var(--r);
-  color: var(--ink2);
-  text-decoration: none;
-  font-size: var(--fs-compact);
-}
-.side a .hqi {
+  justify-content: center;
+  gap: 3px;
+  width: 64px;
+  height: 52px;
+  margin-bottom: var(--sp-1);
+  border-radius: var(--r-l);
   color: var(--ink3);
-  width: 17px;
-  height: 17px;
+  text-decoration: none;
+  font-size: var(--fs-micro);
+  line-height: var(--lh-tight);
+  white-space: nowrap;
 }
-.side a:hover {
+.side nav .hqi {
+  width: 20px;
+  height: 20px;
+}
+.side nav a:hover {
   background: var(--hover);
   color: var(--ink);
 }
-.side a.on {
-  background: var(--paper);
-  border-color: var(--edge);
+.side nav a.on {
+  background: var(--pen-soft);
   color: var(--ink);
   font-weight: 600;
 }
-.side a.on .hqi {
+.side nav a.on .hqi {
   color: var(--pen);
 }
-.side hr {
-  border: 0;
-  border-top: 1px solid var(--rule);
-  margin: 12px 10px;
+/* 레일: 아이콘 오른쪽 위 작은 배지 (폰 아래 탭 배지와 같은 모양) */
+.side nav a .nv-n {
+  position: absolute;
+  top: 3px;
+  left: calc(50% + 5px);
+  min-width: 17px;
+  height: 17px;
+  margin: 0;
+  padding: 0 var(--sp-2);
+  border-radius: 9px;
+  background: var(--pen);
+  color: var(--on-accent);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  line-height: 17px;
+  text-align: center;
 }
-/* 바닥: ● 상태 한 줄 (13 --ink3) — margin-top auto 로 맨 아래 */
+/* 바닥: [가림](켜졌을 때만) · 저장 점 · 배율 (숫자 위 · − + 아래) — 저장이 안 됐을 때만 글자까지 (점의 툴팁은 늘 「저장 16:19」 · 디자인 6.2.2) */
 .sd-foot {
   flex: none;
   margin-top: auto;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--sp-3);
-  padding-top: var(--sp-5);
+  padding-top: var(--sp-4);
 }
 .sd-st {
-  align-self: stretch;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: var(--sp-4);
-  min-height: var(--h-xs);
-  padding-left: 11px;
+  gap: var(--sp-2);
 }
 .sd-st .sync-st {
-  min-width: 0;
+  max-width: 72px;
+  min-width: var(--h-xs);
   margin-right: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: center;
+  line-height: var(--lh-tight);
+  word-break: keep-all;
+}
+.sd-st .sync-st:not(.bad) > span {
+  display: none;
+}
+.sd-st .sync-st::before {
+  margin-right: 0;
 }
 .uiz {
   flex: none;
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  justify-items: center;
+}
+.uiz #uizV {
+  grid-column: 1 / -1;
+  grid-row: 1;
 }
 .uiz button {
   height: var(--h-xs);
@@ -284,7 +291,7 @@ textarea {
   min-width: 44px;
   color: var(--ink2);
 }
-/* 이 화면만 다른 배율 = 강조색 숫자 (누르면 기본으로 · 디자인 6.2.2) — 이 프로젝트는 100% 가 아닐 때 (값이 하나 · zoom.js) */
+/* 이 화면만 다른 배율 = 강조색 숫자 (누르면 기본으로 · 디자인 6.2.2) */
 .uiz #uizV.uiz-own {
   color: var(--pen);
   font-weight: 600;
@@ -294,15 +301,18 @@ textarea {
   display: flex;
   flex-direction: column;
 }
+/* 본문 최대 폭 (디자인 6.4 · 6.15 「한 장」): 모든 화면이 같은 폭 — 화면을 옮겨도 종이 끝이 움직이지 않는다 (v4 · 전엔 화면마다 920 · 1440 · 1800).
+ * 표의 이름과 숫자가 양 끝으로 벌어지지 않게 하는 것은 종이 안의 카드가 맡는다 (--content-max · 읽는 화면 --content-read · panes.css).
+ * 왼쪽에 붙인다(가운데로 띄우면 창을 넓힐 때 본문이 움직인다). 값은 배율 안쪽 px (120% 면 화면에서 1.2배) */
 .content {
-  flex: 1;
-  padding: 24px 32px 48px;
-  min-width: 0;
-  max-width: calc(var(--content-max) + 64px);
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh);
+  padding: 0 32px var(--sp-6);
+  max-width: calc(var(--content-max-wide) + 64px); /* 안쪽 폭 + 좌우 여백 32 × 2 · 모든 화면이 같은 틀 (디자인 6.15 「한 장」) */
 }
-/* 읽는 화면 (이 프로젝트: 로그 · 폴더 · frame.js 가 고름): 카드 · 화면 머리 모두 --content-read 까지 — 머리의 주 추가가 카드 오른쪽 끝에 맞는다 (원본 6.4 「내용 폭」) */
-.content.content-read {
-  max-width: calc(var(--content-read) + 64px);
+.content > .ph {
+  margin-bottom: var(--sp-4);
 }
 
 /* ───── base/page.css (화면 머리 · 탭 · 카드 · 단추 · 태그) ───── */
@@ -603,6 +613,142 @@ table.tbl {
   box-shadow: inset 0 -1px var(--rule2);
 }
 
+/* ───── base/lists.css (날짜 묶음 머리 · v4) ───── */
+/* ───── 묶음 머리 (parts/dq.tsx GrpHead · 디자인 6.15): 날짜로 묶은 목록(일정의 흐름 · 가계부 거래 · 소비 달력) — 이름 · 날짜 · D-day ··· 오른쪽 값 · 동작 ───── */
+.grp-h {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-4);
+  padding: var(--sp-6) 0 var(--sp-2);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--ink2);
+}
+/* 목록의 첫 머리 */
+.grp-h:first-child {
+  padding-top: var(--sp-2);
+}
+.grp-h .grp-now {
+  color: var(--pen);
+}
+.grp-h .grp-late,
+.grp-h .dq-red {
+  color: var(--red);
+}
+.grp-h .grp-dd {
+  font-weight: 400;
+  color: var(--ink3);
+}
+.grp-h .grp-act {
+  margin-left: auto;
+}
+.grp-h .grp-act .lnk {
+  min-height: 0;
+}
+
+/* ───── base/panes.css (두 칸 · 한 장 · v4) ───── */
+/* ───── 두 칸 (디자인 6.15 · 2026-12-22 v4 · parts/Pane.tsx): 종이 한 장을 세로 선으로 나눈 칸 — 옆 칸 | 목록 | 상세.
+ * 목록은 문서와 같이 굴러가고 상세 칸은 화면에 붙어 제 안에서만 굴린다 (문서 굴림 · 붙는 화면 머리는 그대로). 칸 수는 담는 칸의 폭으로 (@container) ───── */
+.pn-wrap {
+  container: panes / inline-size;
+}
+.panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-xl);
+  min-height: calc(calc(100vh / var(--uiz, 1)) - var(--ph-h) - var(--sp-4) - var(--sp-6));
+}
+/* 종이 한 장이라 안의 카드는 바탕 · 테두리가 없다 */
+.panes .card {
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+.pn-list {
+  grid-column: 1;
+  min-width: 0;
+}
+.pn-side {
+  grid-column: 1;
+  min-width: 0;
+  border-top: 1px solid var(--rule);
+}
+.pn-detail {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  min-width: 0;
+  position: sticky;
+  top: calc(var(--stick-top) + var(--sp-4));
+  height: calc(calc(100vh / var(--uiz, 1)) - var(--ph-h) - var(--sp-4) - var(--sp-6) - 2px);
+  border-left: 1px solid var(--rule);
+}
+/* 넓으면 옆 칸이 왼쪽으로 (달력 · 날짜 없는 할 일 …) */
+@container panes (min-width: 1180px) {
+  .panes.pn3 {
+    grid-template-columns: 264px minmax(0, 1.15fr) minmax(0, 1fr);
+    grid-template-rows: auto;
+  }
+  .panes.pn3 > .pn-side {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: stretch;
+    border-top: 0;
+    border-right: 1px solid var(--rule);
+    background: var(--s2);
+    border-radius: calc(var(--r-xl) - 1px) 0 0 calc(var(--r-xl) - 1px);
+  }
+  .panes.pn3 > .pn-list {
+    grid-column: 2;
+  }
+  .panes.pn3 > .pn-detail {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .pn-side > .pn-stick {
+    position: sticky;
+    top: calc(var(--stick-top) + var(--sp-4));
+  }
+}
+/* 옆 칸이 오른쪽 (홈: 흐름 | 상세 | 위젯) */
+@container panes (min-width: 1180px) {
+  .panes.pn3.pn-r {
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr) 330px;
+  }
+  .panes.pn3.pn-r > .pn-list {
+    grid-column: 1;
+  }
+  .panes.pn3.pn-r > .pn-detail {
+    grid-column: 2;
+  }
+  .panes.pn3.pn-r > .pn-side {
+    grid-column: 3;
+    border-right: 0;
+    border-left: 1px solid var(--rule);
+    border-radius: 0 calc(var(--r-xl) - 1px) calc(var(--r-xl) - 1px) 0;
+  }
+}
+/* ───── 한 장 (디자인 6.15 「한 장」 · v4): 두 칸이 아닌 PC 화면도 같은 틀 — 화면 머리 아래부터 바닥까지 종이 하나.
+ * 카드가 여럿이면 위아래로 붙이고 선으로만 나눈다 · 읽는 화면(Layout READ)은 종이는 그대로 · 속만 --content-read 폭 ───── */
+.pc .pn-one {
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-xl);
+}
+.pc .pn-one .card {
+  max-width: var(--content-max);
+  margin: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+.pc .pn-one > .card + .card {
+  border-top: 1px solid var(--rule);
+}
+
 /* ───── base/fields.css (입력 칸 · 고르기 칸 · 아이콘 단추) ───── */
 .sel,
 .inp {
@@ -843,7 +989,7 @@ label:has(> .tgl) {
   white-space: nowrap;
 }
 .seg button.on {
-  background: var(--float);
+  background: var(--knob);
   color: var(--ink);
   font-weight: 600;
   box-shadow: var(--sh-knob);
@@ -986,36 +1132,29 @@ label:has(> .tgl) {
   padding-left: var(--sa-l);
   padding-right: var(--sa-r);
 }
-/* 위 띠 (v3): [화면 이름 16/600] ··· [날짜 13.5 --ink2] [● 상태] [⋯ 44] — 이름이 먼저 · 날짜는 보조.
- * 높이는 ⋯ 가 없어도 같게 · 모자라면 날짜 → 상태 글자(점만) 차례로 뺀다 (아래 data-fit · 이름은 줄이지 않음 · ce30a98e) */
+/* 위 띠 (디자인 6.4 「폰」 · 셸 6.1 · v4): [화면 이름 22/700 · 홈은 오늘 날짜] ··· [가림] [● 동기화] [⋯ 44] — 본문과 같은 종이 · 선 없음.
+ * 높이는 ⋯ 가 없어도 같게 (누르는 자리 44 + 위아래 4) · 동기화는 별일 없으면(됨 · 하는 중) 점만 · 모자라면 다른 때도 점만 (아래 data-fit · 이름은 줄이지 않음) */
 .phone .ph-top {
   display: flex;
   align-items: center;
   gap: var(--sp-4);
   min-height: calc(var(--h-lg) + var(--sp-2) * 2 + 1px + var(--sa-t));
   padding: calc(var(--sp-2) + var(--sa-t)) var(--sp-6) var(--sp-2);
-  background: var(--bg);
+  background: var(--paper);
   color: var(--ink);
-  border-bottom: 1px solid var(--rule);
   flex: none;
 }
 .phone .ph-title {
   flex: 0 1 auto;
   min-width: 0;
   margin-right: auto;
-  font-size: var(--fs-body);
-  font-weight: 600;
+  font-size: var(--fs-title);
+  font-weight: 700;
+  letter-spacing: var(--ls-big);
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.phone .ph-date {
-  flex: none;
-  font-size: var(--fs-small);
-  font-weight: 500;
-  color: var(--ink2);
-  white-space: nowrap;
 }
 .phone .ph-top .sync-st {
   flex: 0 1000 auto;
@@ -1026,13 +1165,16 @@ label:has(> .tgl) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* 띠가 모자라면 (원본 PhoneLayout useTopFit · 여기는 frame.js fitTop 이 재어 data-fit): 날짜를 먼저 뺌 → 그래도 모자라면 상태는 점만 (글자는 이름표) · 화면 이름은 끝까지 지킴 */
-.phone .ph-top[data-fit] .ph-date {
-  display: none;
-}
+/* 별일 없으면(됨 · 하는 중) 점만 (글자는 이름표 aria-label) · 올릴 기록 · 실패는 글자까지 — 띠가 모자라면 그때도 점만 (PhoneLayout useTopFit 이 재어 data-fit) */
+.phone .ph-top .sync-st:is(.good, .busy) > span,
 .phone .ph-top[data-fit="dot"] .sync-st > span {
   display: none;
 }
+.phone .ph-top .sync-st:is(.good, .busy) {
+  min-width: 28px;
+  text-align: center;
+}
+.phone .ph-top .sync-st:is(.good, .busy)::before,
 .phone .ph-top[data-fit="dot"] .sync-st::before {
   margin-right: 0;
 }
@@ -1410,75 +1552,30 @@ html .edm .choice {
   justify-self: start;
 }
 
-/* ───── base/narrow.css (좁은 PC 800px 이하: 사이드바 아이콘만 · 바닥은 점만) ───── */
+/* ───── base/narrow.css (좁은 PC 800px 이하: 레일 52 · 아이콘만) ───── */
 @media (max-width: 800px) {
   html .pc .app {
     grid-template-columns: 52px minmax(0, 1fr);
   }
-  html .pc .app .side {
-    padding: var(--sp-5) 0;
-  }
-  html .pc .app .side .sd-head {
-    flex-direction: column;
-    height: auto;
-    gap: var(--sp-2);
-    padding: 0;
-    margin-bottom: var(--sp-4);
-  }
-  html .pc .app .side .sd-brand b {
-    display: none;
-  }
-  html .pc .app .side .sd-head .more {
-    margin-left: 0;
-  }
-  /* ⋯ 메뉴는 오른쪽으로 펼친다 */
-  html .pc .app .side .sd-head .mmenu {
-    left: 0;
-    right: auto;
+  html .pc .app .side .sd-brand {
+    width: 44px;
   }
   html .pc .app .side nav {
-    margin: 0;
-    padding: 2px 0;
-    scrollbar-width: none;
+    padding: 2px 4px;
   }
-  html .pc .app .side a {
-    justify-content: center;
-    padding: 0;
-    margin: 1px 6px;
+  html .pc .app .side nav a {
+    width: 44px;
+    height: 40px;
   }
-  html .pc .app .side a > span:not(.hqi-w) {
+  html .pc .app .side nav a > span:not(.hqi-w):not(.nv-n) {
     display: none;
   }
-  html .pc .app .side a .hqi {
-    width: 18px;
-    height: 18px;
+  html .pc .app .side .sd-st .sync-st {
+    max-width: 48px;
   }
-  html .pc .app .side a {
-    position: relative;
-  }
-  html .pc .app .side .sd-foot {
-    align-items: center;
-  }
-  html .pc .app .side .sd-st {
-    flex-direction: column;
-    gap: var(--sp-2);
-    padding-left: 0;
-  }
-  /* 상태 = 점만 (글자는 툴팁) */
-  html .pc .app .side .sd-st .sync-st > span {
-    display: none;
-  }
-  html .pc .app .side .sd-st .sync-st::before {
-    margin-right: 0;
-  }
-  html .pc .app .side .uiz {
-    margin-left: 0;
-  }
+  /* 배율 = 숫자만 (누르면 기본 · 툴팁) */
   html .pc .app .side .uiz button[data-uiz] {
     display: none;
-  }
-  html .pc .app .side hr {
-    margin: 8px 10px;
   }
 }
 
@@ -1671,7 +1768,7 @@ html .edm .choice {
   min-height: 0;
   margin: -14px -14px var(--sp-5);
   padding: 0 14px;
-  background: var(--bg);
+  background: var(--paper);
   border-bottom: 1px solid var(--rule);
 }
 .phone .ph h1 {
@@ -1890,4 +1987,93 @@ html .phone .edm-f .edm-l .btn {
 }
 .phone .ph-body .lnk {
   min-height: 36px;
+}
+
+/* ───── phone/one.css (폰 「한 장」 · 창은 아래 시트 · v4) ───── */
+/* ───── 폰 「한 장」 (디자인 6.16 · 2026-12-22 v4): 화면 전체가 종이 하나 — 카드는 상자 없이 화면 끝까지, 카드 사이는 바탕색 띠.
+ * 위 띠 · 화면 머리 · 입력 띠 · 아래 탭도 같은 종이. 창(편집 창 · 팝업)은 아래에서 올라오는 시트 ───── */
+.phone .ph-body {
+  background: var(--paper);
+}
+/* div.w = 위젯만 — 줄 안의 짧은 칸도 .w 를 쓴다 (변경 기록의 「PC · 폰」이 시각 위로 14px 겹쳤다) */
+.phone .ph-body :is(.card, .ph-list, div.w):not(.kc) {
+  margin-left: -14px;
+  margin-right: -14px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+/* 카드 · 위젯 · 줄 묶음 사이: 바탕색 띠 (선 하나로는 묶음이 안 갈린다) */
+.phone .ph-body :is(.card, div.w, .pn-list) + :is(.card, div.w):not(.kc) {
+  border-top: var(--sp-4) solid var(--bg);
+}
+.phone .ph-body > :is(.card, .ph-list):first-child {
+  margin-top: -14px;
+}
+/* 편집 창 · 상세 시트 · 작은 팝업 = 아래 시트: 화면 폭 · 위 모서리만 · 손잡이 (머리를 끌어내리면 닫힘 · parts/Pane.tsx useSheetDrag) */
+.phone .edm-bg {
+  align-items: flex-end;
+  padding: calc(var(--sp-8) + var(--sa-t)) var(--sa-r) 0 var(--sa-l);
+}
+.phone .edm {
+  max-height: calc(100dvh - var(--sp-8) - var(--sa-t));
+  padding-bottom: var(--sa-b);
+  border-width: 0;
+  border-radius: calc(var(--r-xl) + var(--sp-3)) calc(var(--r-xl) + var(--sp-3)) 0 0;
+  animation: sheet-up 0.18s ease-out;
+}
+.phone .edm::before,
+.phone .pop-bg .pop::before {
+  content: "";
+  flex: none;
+  display: block;
+  width: 40px;
+  height: 4px;
+  margin: var(--sp-4) auto 0;
+  border-radius: 2px;
+  background: var(--rule2);
+}
+.phone .edm-h {
+  padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--sp-6);
+  border-bottom: 0;
+  touch-action: none;
+}
+.phone .edm-b {
+  padding: var(--sp-3) var(--sp-6) var(--sp-4);
+}
+.phone .edm-f {
+  padding: var(--sp-4) var(--sp-6) var(--sp-5);
+}
+.phone .pop-bg {
+  display: flex;
+  align-items: flex-end;
+  padding: calc(var(--sp-8) + var(--sa-t)) var(--sa-r) 0 var(--sa-l);
+}
+.phone .pop-bg .pop {
+  position: relative;
+  max-height: calc(100dvh - var(--sp-8) - var(--sa-t));
+  padding: 0 var(--sp-6) calc(var(--sp-6) + var(--sa-b));
+  border-width: 0;
+  border-radius: calc(var(--r-xl) + var(--sp-3)) calc(var(--r-xl) + var(--sp-3)) 0 0;
+  animation: sheet-up 0.18s ease-out;
+}
+.phone .pop-bg .pop > .pop-f {
+  bottom: calc((var(--sp-6) + var(--sa-b)) * -1);
+  margin-bottom: calc((var(--sp-6) + var(--sa-b)) * -1);
+  padding-bottom: calc(var(--sp-6) + var(--sa-b));
+}
+.phone .pop-bg .pop > .pop-h {
+  padding: var(--sp-5) 0 var(--sp-4);
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .phone .edm,
+  .phone .pop-bg .pop {
+    animation: none;
+  }
 }

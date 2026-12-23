@@ -332,8 +332,8 @@ test('uiux#5 PC 표의 문맥 칸 메뉴 · 상세에 쉴 때 압축 (자동 압
   for (const k of ['on', '100k', 'off']) assert.match(menu, new RegExp(`data-field="idle" data-v="${k}"`));
   assert.match(menu, /data-v="on"><span>20만부터<\/span><i class="hqi i-check/, '지금 값에 ✓ (값 없음 = 20만부터)');
   assert.ok(!/data-field="idle"/.test(M.acMenuBody(off)), '자동 압축이 꺼졌으면 숨김 (SPEC 6.6)');
-  assert.match(D.detailCard(on), /<span>쉴 때 압축<\/span><select class="sel" data-field="idle" data-id="sm"/);
-  assert.ok(!/data-field="idle"/.test(D.detailCard(off)));
+  assert.match(D.detailPane(on), /<span>쉴 때 압축<\/span><select class="sel" data-field="idle" data-id="sm"/);
+  assert.ok(!/data-field="idle"/.test(D.detailPane(off)));
   // 고르면 팝업 → 적용 → 쉴 때 압축을 실어 보낸다
   A.pickSetting('sm', 'idle', '100k');
   assert.equal(S.ui.layer.title, 'session_manager · 쉴 때 압축 10만부터');
@@ -360,17 +360,26 @@ test('uiux#8 PC 표의 아래쪽 세 줄은 ⋯ 메뉴도 위로 편다 (모델 
   assert.ok(S.data.status.slots.every((v) => !up(v.id)));
 });
 
-/* ───── uiux#10: 폰 시트의 열기는 상태 줄 아래 주 단추 ───── */
+/* ───── 상세의 동작 (디자인 v4 · uiux#10): 상태 줄 바로 아래 · 「열기」가 맨 앞의 채운 단추 ───── */
 
-test('uiux#10 폰 상세 시트: 「열기」는 상태 줄 아래 주 단추 · 메뉴 줄에는 없다 (PC ⋯ · 상세에는 그대로)', () => {
+test('상세의 동작: 폰 시트 · PC 상세 칸이 같은 네모 단추 · 상태 줄 아래 · 「열기」가 맨 앞 (채운 단추) · 폰에만 「설정」 · 빼기는 맨 끝', () => {
   const v = slot('sm');
+  const acts = (h) => [...h.matchAll(/class="tile( main)?" data-act="([a-z-]+)"/g)].map((m) => `${m[2]}${m[1] ? '*' : ''}`);
   const s = D.detailSheetBody(v);
-  const btn = s.indexOf('<button type="button" class="btn" data-act="rc" data-id="sm">');
-  assert.ok(btn > s.indexOf('class="ds-st"') && btn < s.indexOf('class="ds-kv"'), '상태 줄 바로 아래');
-  assert.equal(s.split('data-act="rc"').length - 1, 1, '메뉴에 같은 줄이 또 있다');
+  const pc = D.detailPane(v);
+  for (const h of [s, pc]) {
+    const at = h.indexOf('class="tile main" data-act="rc" data-id="sm"');
+    assert.ok(at > h.indexOf('class="ds-st"') && at < h.indexOf('class="ds-kv"'), '상태 줄 바로 아래');
+    assert.equal(h.split('data-act="rc"').length - 1, 1, '같은 단추가 또 있다');
+    assert.match(h, /data-act="power" data-id="sm"/, '전원은 머리에');
+  }
+  assert.deepEqual([acts(s)[0], acts(s).at(-1)], ['rc*', 'edit']);
+  assert.deepEqual(acts(pc), acts(s).slice(0, -1), 'PC 는 설정을 그 자리에서 고른다');
+  const other = slot('ask1');
+  assert.match(D.detailSheetBody(other), /<div class="ds-end"><button[^>]*data-act="remove" data-id="ask1">[\s\S]*<\/div>$/, '빼기는 맨 끝');
+  assert.ok(!s.includes('data-act="remove"'), '보호 슬롯은 뺄 수 없다');
   assert.ok(!D.detailSheetBody(slot('ask2')).includes('data-act="rc"'), 'Remote Control 이 없으면 숨김');
-  assert.match(M.menuBody(v, false), /data-act="rc"/, 'PC ⋯ 메뉴에는 그대로');
-  assert.match(D.detailCard(v), /<button type="button" class="btn sm ghost" data-act="rc"/, 'PC 상세는 보조 단추 (hyper_hq v3 — 화면의 채운 단추는 화면 머리의 주 추가 하나 · 2026-12-07)');
+  assert.match(M.menuBody(v), /data-act="rc"/, 'PC ⋯ 메뉴에는 그대로');
 });
 
 /* ───── perf#4: 닫힌 메뉴는 그리지 않는다 ───── */
@@ -434,7 +443,7 @@ test('arch#1 전체 설정 저장: 토스트의 세션 수는 서버가 바꾼 �
 
 /* ───── webcode#13: 위 띠의 종합 등을 키로 ───── */
 
-test('webcode#13 단추가 아닌 role=button (위 띠의 종합 등): Enter · Space 로 누른다 · 보통 단추는 제 일을 한다 (두 번 누르지 않게)', () => {
+test('webcode#13 단추가 아닌 role=button: Enter · Space 로 누른다 · 보통 단추는 제 일을 한다 (두 번 누르지 않게)', () => {
   let clicked = 0;
   const sync = { tagName: 'SPAN', dataset: { tab: 'sessions' }, getAttribute: (n) => (n === 'role' ? 'button' : null), click: () => clicked++ };
   let prevented = 0;
@@ -585,7 +594,7 @@ test('이미 압축 중인 세션의 메뉴에는 「지금 압축」이 없다 
   const v = Object.assign(slot('sm'), { running: true, wrapper: true, bg: null, busy: false, status: 'idle', compacted: false, compacting: false, stopped: null, launched: { ...slot('sm').launched, model: 'opus' } });
   v.actual = { ...v.actual, ctx: 400_000 };
   S.data.status.caps = { ...S.data.status.caps, live: true, compact: true, preCompact: { minTokens: 200_000 } };
-  assert.match(M.menuBody(v, false), /지금 압축/);
+  assert.match(M.menuBody(v), /지금 압축/);
   assert.match(P.firstCompactText(v), /먼저 압축/);
   v.stopped = { fable: false };
   v.held = true;
@@ -596,7 +605,7 @@ test('이미 압축 중인 세션의 메뉴에는 「지금 압축」이 없다 
   S.data.status.mode.limited = true;
   assert.equal(P.firstCompactText(v), '', '막혀 있는 Fable 로는 압축할 수 없다');
   v.compacting = true;
-  assert.doesNotMatch(M.menuBody(v, false), /지금 압축/);
+  assert.doesNotMatch(M.menuBody(v), /지금 압축/);
 });
 
 test('창 바탕: 누르기 시작한 곳도 바탕일 때만 닫는다 (입력 칸의 글자를 끌어 고르다 밖에서 놓으면 쓴 것이 사라졌다)', () => {

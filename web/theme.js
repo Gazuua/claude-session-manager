@@ -18,7 +18,9 @@
     var t = p === 'system' ? (sysDark() ? 'dark' : 'light') : p;
     document.documentElement.setAttribute('data-theme', t);
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta && document.body) meta.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
+    // 브라우저의 위 막대: 화면 맨 위와 같은 면 — 폰은 종이(--paper · 위 띠) · PC 는 바탕
+    var phone = !!(window.matchMedia && window.matchMedia('(max-width: 700px)').matches);
+    if (meta && document.body) meta.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue(phone ? '--paper' : '--bg').trim());
     // 안드로이드 앱 (SPEC 14.14): 상태 표시줄 · 아래 줄의 바탕과 글자 색을 이 테마에 맞춘다
     try {
       if (window.csmApp && window.csmApp.theme) window.csmApp.theme(t);

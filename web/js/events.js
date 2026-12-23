@@ -2,19 +2,18 @@
  * data-tab = 탭 · data-kind = 로그 종류 · data-theme = 테마 · data-rsr = 이어서 진행 · data-act = 동작 (창 안이면 창의 동작)
  * 메뉴(폰 아래 시트 · PC 펼침)의 줄은 본문의 같은 이름 동작으로 간다 — 세션 하나 · 전체 메뉴가 같은 이름을 쓴다 (screens/sessions.js)
  * 본문의 동작은 표 하나(ACTS · data-act → 함수) — 새 동작은 동작 모듈의 함수 + 표에 한 줄 (arch#7 2026-12-02 · 전에는 59갈래 switch) */
-import { ui, data, viewSlots, slotOf, setResEvery, setPollEvery, webStale } from './state.js';
+import { ui, data, viewSlots, paneSlot, setResEvery, setPollEvery, webStale } from './state.js';
 import { poll, pollFresh, loadFolders } from './api.js';
 import { setTab, route, openSetPage, closeSetPage, chartHover } from './nav.js';
 import { render, updateTop, openLayer, closeLayer, renderLayer, frameKind, resetFrame } from './frame.js';
-import { setLogKind, moreEvents, setTheme, setAutoSwitch, setResumeOnBoot, setResumeOnRestart, setFallbackModel, sendCmd, confirmBulkCmd, openRc, confirmShellKill, confirmMode, confirmRestart, confirmRestartAll, confirmCompactAll, confirmCompact, openAllDialog, saveAll, openSlotDialog, saveSlot, onTableSelect, pickSetting, checkUpdates, confirmUpdate, confirmRestartOutdated } from './actions.js';
+import { setLogKind, setLogSlot, moreEvents, setTheme, setAutoSwitch, setResumeOnBoot, setResumeOnRestart, setFallbackModel, sendCmd, confirmBulkCmd, openRc, confirmShellKill, confirmMode, confirmRestart, confirmRestartAll, confirmCompactAll, confirmCompact, openAllDialog, saveAll, openSlotDialog, saveSlot, onTableSelect, pickSetting, checkUpdates, confirmUpdate, confirmRestartOutdated } from './actions.js';
 import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd, setPicking, togglePick, startOrdering, finishOrdering, dropOrder, keyMoveOrder, setGroupFilter, openGroupDialog, toggleMember, saveGroup, ungroup, confirmCutover, cancelCutover, confirmRecreate, cancelRecreate } from './actions-slots.js';
 import { dragTarget, startDrag } from './reorder.js';
 import { togglePush, setPushGroup, setPushQuiet, testPush, removePushDevice, appAsk, appUpdate } from './push.js';
 
-/** PC 세션 화면: 고른 세션 (null = 풀기) — 그 세션의 로그를 같이 읽는다 */
+/** PC 세션 화면: 고른 세션 (null = 풀기 — 상세 칸은 맨 앞 세션 · state.js paneSlot) — 그 세션의 로그를 같이 읽는다 */
 function selectSlot(id) {
   ui.sel = id;
-  if (!id) data.slotLog = null;
   render(true);
   poll();
 }
@@ -23,7 +22,8 @@ function selectSlot(id) {
 function moveSel(d) {
   const ids = viewSlots().map((v) => v.id);
   if (!ids.length) return;
-  const i = ids.indexOf(ui.sel);
+  const cur = paneSlot();
+  const i = cur ? ids.indexOf(cur.id) : -1;
   selectSlot(ids[i < 0 ? (d > 0 ? 0 : ids.length - 1) : Math.max(0, Math.min(ids.length - 1, i + d))]);
 }
 
@@ -37,6 +37,10 @@ function saveLayer(L) {
 
 /** 창 닫기 (취소 · 바깥 · Esc · 앱의 뒤로) — 편집 창 · 팝업에서 연 확인 창(cancelTo)이면 그 창으로 돌아간다 (고른 값 그대로 · webcode#14 2026-12-02) */
 const dismiss = (L) => (L.cancelTo ? openLayer(L.cancelTo) : closeLayer()); // 시트로 돌아가기(back)는 closeLayer 가 (frame.js)
+/** 지금 열린 창을 닫는다 (보내는 중이 아니면) — 시트를 끌어내렸을 때 (sheet.js) */
+export const dismissTop = () => {
+  if (ui.layer && !ui.layer.busy) dismiss(ui.layer);
+};
 
 /** 창(시트 · 확인 · 설정 · 셸 · 추가 · 팝업) 안의 누름 */
 function onLayerClick(L, el, a, id) {
@@ -88,8 +92,15 @@ export const ACTS = {
     ui.resSort = el.dataset.v === 'cpu' ? 'cpu' : 'mem';
     render(true);
   },
-  // PC: 세션을 고른다 (오른쪽 열의 상세 · 같은 줄을 다시 누르면 풀림 — 이상 줄에서 오면 늘 고름) · 표에서 바로 고르기
-  pick: (el, id) => selectSlot(el.dataset.on || ui.sel !== id ? id : null),
+  // 이상을 다 펼친다 · 접는다 (넷이 넘을 때 · dash.js)
+  'alerts-more': () => {
+    ui.alertsAll = !ui.alertsAll;
+    render(true);
+  },
+  // 로그 화면: 한 세션만 ('' = 모두)
+  'log-slot': (el) => setLogSlot(el.dataset.v),
+  // PC: 세션을 고른다 (상세 칸 — 늘 하나가 보인다) · 표에서 바로 고르기 · 닫기는 상세가 떠 있는 좁은 창에서만
+  pick: (el, id) => selectSlot(id),
   unpick: () => selectSlot(null),
   // 여러 개 고르기 (SPEC 12.8): 머리의 「선택」 · 「취소」 · 줄을 눌러 고르고 푼다
   'pick-mode': () => setPicking(!ui.picking),
@@ -229,6 +240,7 @@ function onChange(e) {
     return;
   }
   if (el.dataset.field && el.closest('#scr')) onTableSelect(el);
+  if (el.dataset.logslot && el.closest('#scr')) setLogSlot(el.value);
   // 조용한 시간의 시각 (설정 · 알림)
   if (el.dataset.quiet && el.closest('#scr')) setPushQuiet({ [el.dataset.quiet]: Number(el.value) });
 }
@@ -283,7 +295,7 @@ function onKey(e) {
       moveSel(e.key === 'ArrowDown' ? 1 : -1);
       return;
     }
-    const v = e.key === 'Enter' && ui.sel ? slotOf(ui.sel) : null;
+    const v = e.key === 'Enter' && ui.sel ? paneSlot() : null; // 고른 적이 없으면 열지 않는다 (맨 앞 세션이 보일 뿐이다)
     if (v && v.rc) {
       e.preventDefault();
       openRc(v.id);
