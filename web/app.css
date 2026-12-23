@@ -208,7 +208,8 @@
     top: calc(var(--stick-top) + 1px);
   }
 }
-@container panes (min-width: 1500px) {
+/* 목록에 표의 모델 칸까지(778) 들어가고 남을 때 */
+@container panes (min-width: 1640px) {
   .panes.pn3 {
     grid-template-columns: 288px minmax(0, 1fr) 440px;
   }

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 색은 web/tone.css 의 토큰 값 (디자인 v4 · bg = 종이 --paper — 폰은 화면 전체가 종이 한 장) — 라이트 -->
+<!-- 색은 web/tone.css 의 토큰 값 (디자인 v4 · bg = 종이(paper) · 폰은 화면 전체가 종이 한 장) — 라이트 -->
 <resources>
     <color name="bg">#ffffff</color>
     <color name="pen">#a9532e</color>

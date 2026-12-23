@@ -82,7 +82,7 @@ export function phoneDash() {
 export function pcDash() {
   const s = data.status;
   const m = s.mode;
-  const back = m.fableBlockedUntil && (m.blocked || m.mode !== 'fable') ? `<div class="pd-m2">복귀 <span class="num nobr">${stamp(m.fableBlockedUntil)}</span></div>` : '';
+  const back = m.fableBlockedUntil > s.now && (m.blocked || m.mode !== 'fable') ? `<div class="pd-m2">복귀 <span class="num nobr">${stamp(m.fableBlockedUntil)}</span></div>` : '';
   const ctl = can() ? `<div class="pd-m3">${modeSeg()}${autoSwitchCtl()}</div>` : '';
   const cells = gaugeCells()
     .map((c) => {
@@ -104,7 +104,7 @@ export function dashSheetBody() {
   if (m.limited) st = '<span class="st-bad">Fable 한도</span>';
   else if (m.returnDue) st = '<span class="st-bad">복귀 시각 지남</span>';
   const lines = [];
-  if (m.fableBlockedUntil) lines.push(`<div class="kv">복귀 <span class="num nobr">${stamp(m.fableBlockedUntil)}</span>${m.blocked ? ` · ${left(m.fableBlockedUntil - s.now)}` : ''}</div>`);
+  if (m.fableBlockedUntil > s.now) lines.push(`<div class="kv">복귀 <span class="num nobr">${stamp(m.fableBlockedUntil)}</span>${m.blocked ? ` · ${left(m.fableBlockedUntil - s.now)}` : ''}</div>`);
   if (m.limited && m.lastLimit) lines.push(`<div class="kv muted">감지 <span class="num nobr">${stamp(m.lastLimit.t)}</span> · ${esc(slotTitle(m.lastLimit.slot))}</div>`);
   const u = s.usage;
   const rows = gaugeCells()

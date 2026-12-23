@@ -304,6 +304,17 @@ test('이상이 많으면 셋까지 · 나머지는 「n건 더」 (디자인 v4
   st.data.status = was;
 });
 
+test('지난 복귀 시각은 보이지 않는다 (2026-12-23 — 자동 전환을 꺼 두니 열흘 전 시각이 계기판에 남아 있었다)', async () => {
+  const st = await web('state.js');
+  const { pcDash, dashSheetBody } = await web('screens/dash.js');
+  const was = st.data.status;
+  const s = (st.data.status = fx.status());
+  assert.match(pcDash() + dashSheetBody(), /class="pd-m2">복귀[\s\S]*class="kv">복귀/);
+  Object.assign(s.mode, { limited: false, blocked: false, returnDue: false, autoSwitch: false, mode: 'opus', fableBlockedUntil: s.now - 10 * 86400e3 });
+  assert.ok(!/복귀 </.test(pcDash() + dashSheetBody()));
+  st.data.status = was;
+});
+
 test('로그 (디자인 v4): 날짜는 묶음 머리에 한 번 · 줄에는 시각 — 오늘 것뿐인 짧은 목록은 머리를 뺀다 · 한 세션만 보면 이름을 뺀다 · 종류와 세션을 같이 거른다', async () => {
   const st = await web('state.js');
   const { evList, logScreen } = await web('screens/log.js');

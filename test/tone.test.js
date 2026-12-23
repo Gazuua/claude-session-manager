@@ -76,6 +76,7 @@ test('색을 옮겨 적은 곳: 안드로이드 앱 · PC 트레이 (알림 창 
   const [l, d] = [tokens(false), tokens(true)];
   const xml = (f) => Object.fromEntries([...read(f).matchAll(/<color name="(\w+)">(#[0-9a-f]{6})<\/color>/gi)].map((m) => [m[1], m[2].toLowerCase()]));
   const res = 'android/app/src/main/res/';
+  for (const f of ['values/colors.xml', 'values-night/colors.xml']) for (const [, c] of read(res + f).matchAll(/<!--([\s\S]*?)-->/g)) assert.ok(!c.includes('--'), `${f}: XML 주석에 -- 를 쓰면 앱이 안 만들어진다`);
   assert.deepEqual([xml(`${res}values/colors.xml`).bg, xml(`${res}values/colors.xml`).pen], [l.paper, l.pen], '폰은 화면 전체가 종이 한 장 (위 · 아래 막대도)');
   assert.deepEqual([xml(`${res}values-night/colors.xml`).bg, xml(`${res}values-night/colors.xml`).pen], [d.paper, d.pen]);
   const cs = read('bin/tray/Card.cs');
