@@ -330,6 +330,10 @@
   place-items: center;
   color: var(--ink2);
 }
+/* 「‹」의 누르는 자리(왼쪽 14)가 이름 칸의 말줄임에 잘리지 않게 (이름은 짧다) */
+.phone .ph-title:has(> .ph-back) {
+  overflow: visible;
+}
 .phone .ph-back .hqi {
   width: 20px;
   height: 20px;
