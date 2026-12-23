@@ -279,9 +279,20 @@ test('상세 칸은 비어 있지 않다 (디자인 v4): 고르지 않았으면 
   st.data.status = was;
 });
 
-test('이상이 많으면 셋까지 · 나머지는 「n건 더」 (디자인 v4 — 폰에서 볼 일 일곱이 세션 줄을 화면 밖으로 밀었다) · 넷까지는 다 보인다 · 이상(빨강)이 먼저', async () => {
+test('PC 화면 머리: 좁으면 요약 → 묶음 이름 차례로 줄고 단추는 그대로 (800px · 묶음 셋에서 「추가」가 창 밖으로 나갔다 · 2026-12-23 리뷰)', async () => {
+  const app = css('app.css');
+  assert.match(app, /\.pc \.ph > \.sub \{\s*flex: 0 1000 auto;/);
+  assert.match(app, /\.pc \.ph \.acts \{\s*flex: 0 1 auto;\s*min-width: 0;/);
+  assert.match(app, /\.pc \.ph \.acts > \* \{\s*flex: none;/);
+  assert.match(app, /\.pc \.ph \.acts > \.grp-seg \{\s*flex: 0 1 auto;\s*min-width: 0;\s*overflow-x: auto;/);
+  assert.match(app, /\.pc \.ph \.grp-seg button \{[^}]*min-width: 48px;[^}]*text-overflow: ellipsis;/);
+  assert.match(read('screens/sessions.js'), /title="\$\{esc\(n\)\}">\$\{esc\(n\)\}<\/button>/, '줄인 이름의 전체는 title 에');
+});
+
+test('이상이 많으면 앞의 셋 · 나머지 세션 일은 「n건 더」 (디자인 v4 — 폰에서 볼 일 일곱이 세션 줄을 화면 밖으로 밀었다) · 세션이 없는 일(로그인 · 디스크 …)은 접지 않는다 (2026-12-23 리뷰)', async () => {
   const st = await web('state.js');
   const { alertsCard } = await web('screens/dash.js');
+  const { alertsOf } = await web('watch.js');
   const was = st.data.status;
   const s = (st.data.status = fx.status());
   const n = (h) => (h.match(/class="arow"/g) || []).length;
@@ -290,10 +301,20 @@ test('이상이 많으면 셋까지 · 나머지는 「n건 더」 (디자인 v4
   assert.match(alertsCard(false), /aria-expanded="true"><span>접기<\/span>/);
   st.ui.alertsAll = false;
   const h = alertsCard(true);
-  assert.equal(n(h), 3);
-  assert.match(h, new RegExp(`data-act="alerts-more" aria-expanded="false"><span><span class="num">${total - 3}</span>건 더`));
-  assert.ok(!/w-ask/.test(h), '접힌 것은 내 차례 쪽 — 이상이 앞이다');
-  // 넷이면 접지 않는다 (「1건 더」 한 줄이 그 줄을 보이는 것과 같은 자리다)
+  const all = alertsOf(s);
+  const folded = all.slice(3).filter((a) => a.slot).length;
+  assert.ok(folded > 1 && all.slice(3).some((a) => !a.slot), '꾸민 데이터에 둘 다 있다');
+  assert.equal(n(h), total - folded);
+  assert.match(h, new RegExp(`data-act="alerts-more" aria-expanded="false"><span><span class="num">${folded}</span>건 더`));
+  assert.ok(!/답 대기/.test(h), '접힌 것은 내 차례 쪽 — 이상이 앞이다');
+  // 로그인이 끝났는데 앞에 셋이 있다: 세션 줄이 없는 일이라 접으면 화면 어디에도 없다
+  s.login = { level: 'expired', loggedIn: true, expiresAt: s.now - 1000 };
+  s.pc = { ...s.pc, disks: [{ name: 'C:', total: 100, free: 1 }] };
+  const h2 = alertsCard(false);
+  assert.match(h2, /건 더/);
+  for (const w of ['로그인', '디스크', 'API 장애']) assert.ok(h2.includes(w), w);
+  s.pc = { ...s.pc, disks: [] };
+  // 접을 것이 하나면 접지 않는다 (「1건 더」 한 줄이 그 줄을 보이는 것과 같은 자리다)
   s.limits = [];
   s.outage = null;
   s.login = null;

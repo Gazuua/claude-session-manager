@@ -42,7 +42,7 @@ function groupSeg() {
   const names = groupNames();
   if (!names.length) return '';
   const cur = scopeName();
-  const btn = (v, n) => `<button type="button" data-act="group-pick" data-v="${esc(v)}" class="${(cur || '') === v ? 'on' : ''}"${pressed((cur || '') === v)}>${esc(n)}</button>`;
+  const btn = (v, n) => `<button type="button" data-act="group-pick" data-v="${esc(v)}" class="${(cur || '') === v ? 'on' : ''}"${pressed((cur || '') === v)} title="${esc(n)}">${esc(n)}</button>`;
   return `<span class="seg grp-seg">${btn('', '전체')}${names.map((n) => btn(n, n)).join('')}</span>`;
 }
 

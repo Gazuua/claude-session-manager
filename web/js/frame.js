@@ -4,7 +4,7 @@
  * - 겹치는 것(창 · 시트 · 팝업)은 한 번에 하나 (ui.layer) · 내용은 dialogs.js · 입력이 없는 것(시트 · 셸 목록)은 새 값으로 다시 그린다
  * - 끊기면 본문은 마지막으로 읽은 값 — 흐리게 (#scr.stale) · 위 띠에 언제 값인지
  * - 토스트: 동작 · 이름 한 줄 */
-import { ui, data, net, TABS, SUB, POLL_MS, isPhone, navTab, slotOf, can } from './state.js';
+import { ui, data, net, TABS, SUB, POLL_MS, isPhone, navTab, slotOf, paneSlot, can } from './state.js';
 import { alertsOf, masterOf } from './watch.js';
 import { I, esc, ago } from './fmt.js';
 import { sessionsScreen, topAdd } from './screens/sessions.js';
@@ -226,18 +226,29 @@ function frozen() {
   return !!(a && a.tagName === 'SELECT' && a.closest('#scr') && Date.now() - selectAt < SELECT_HOLD_MS);
 }
 
-/** 본문 안에서 따로 구르는 곳 (PC 상세 열 · 떠 있는 상세 · 묶음 줄 · 긴 메뉴): 다시 그려도 보던 자리 그대로 — 값이 바뀔 때마다 맨 위로 튀었다 (2026-12-22 리뷰)
- *  다른 세션을 고르면 처음부터 */
-const SPOTS = ['.pn-detail', '.grp-row', '.mmenu'];
-let lastSel = null;
-const spotsOf = (root) =>
-  SPOTS.map((s) => {
-    const x = root.querySelector(s);
+/** 본문 안에서 따로 구르는 곳: 다시 그려도 보던 자리 그대로 — 값이 바뀔 때마다 맨 위로 튀었다 (2026-12-22 리뷰)
+ *  [자리, 무엇을 보고 있나] — 보는 것이 바뀌면 처음부터 (다른 세션의 상세 · 다른 메뉴 · 다른 화면의 옆 칸)
+ *  따로 구르는 곳을 새로 만들면 여기에 더한다 (디자인 v4 의 로그 옆 칸이 빠져 고를 때마다 맨 위로 갔다 · 2026-12-23 리뷰) */
+const SPOTS = [
+  ['.pn-detail', () => (paneSlot() || {}).id],
+  ['.pn-stick', () => ui.tab],
+  ['.grp-row', () => ''],
+  ['.grp-seg', () => ''],
+  ['.mmenu', () => ui.menu],
+];
+let spotKeys = [];
+function takeSpots(root) {
+  const keys = SPOTS.map(([, key]) => key());
+  const was = SPOTS.map(([s], i) => {
+    const x = keys[i] === spotKeys[i] && root.querySelector(s);
     return x ? [x.scrollTop, x.scrollLeft] : null;
   });
+  spotKeys = keys;
+  return was;
+}
 function putSpots(root, was) {
   was.forEach((p, i) => {
-    const x = p && (p[0] || p[1]) && root.querySelector(SPOTS[i]);
+    const x = p && (p[0] || p[1]) && root.querySelector(SPOTS[i][0]);
     if (!x) return;
     x.scrollTop = p[0];
     x.scrollLeft = p[1];
@@ -272,8 +283,7 @@ export function render(force = false) {
   if (html !== lastHtml) {
     const scr = document.getElementById('scr');
     const k = focusKey(document.activeElement, scr);
-    const was = lastSel === ui.sel ? spotsOf(scr) : [];
-    lastSel = ui.sel;
+    const was = takeSpots(scr);
     scr.innerHTML = html;
     lastHtml = html;
     if (ui.menu) fitMenu(scr);

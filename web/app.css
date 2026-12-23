@@ -73,7 +73,7 @@
 }
 /* 머리의 요약 (상태별 수): 좁으면 이것부터 줄인다 */
 .pc .ph > .sub {
-  flex: 0 1 auto;
+  flex: 0 1000 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -82,8 +82,25 @@
   font-weight: 400;
   color: var(--ink3);
 }
+/* 그다음은 묶음 이름 (말줄임 · 전체 이름은 title) — 단추는 줄지 않는다 · 머리가 한 줄이라 안 줄이면 「전체」 · 「추가」가 창 밖으로 나갔다 (2026-12-23 리뷰) */
 .pc .ph .acts {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.pc .ph .acts > * {
   flex: none;
+}
+.pc .ph .acts > .grp-seg {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.pc .ph .grp-seg button {
+  flex: 0 1 auto;
+  min-width: 48px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* 레일의 마크: 앱 아이콘과 같은 네모 */
 .sd-mk {
@@ -352,7 +369,8 @@
 .phone .ph-body .ph-list + .ph-list:not(.kc) {
   border-top: var(--sp-4) solid var(--bg);
 }
-/* 아래 시트 (창 · 팝업까지 · base.css): 손잡이 · 머리를 끌어내리면 닫힌다 (sheet.js) · 올라오는 움직임은 처음 열 때만 */
+/* 아래 시트 (창 · 팝업까지 · base.css): 손잡이 · 머리를 끌어내리면 닫힌다 (sheet.js) · 올라오는 움직임은 처음 열 때만
+ * 손잡이는 셋 다 진짜 요소(.grab)다 — 원본의 창 · 팝업 손잡이는 ::before 라 손가락이 닿은 곳이 창 자신이어서 끌리지 않았다 (2026-12-23 리뷰) */
 .sheet {
   border-radius: calc(var(--r-xl) + var(--sp-3)) calc(var(--r-xl) + var(--sp-3)) 0 0;
   padding: 0 calc(8px + var(--sa-r)) calc(10px + var(--sa-b)) calc(8px + var(--sa-l));
@@ -376,6 +394,15 @@
   margin-left: -20px;
   border-radius: 2px;
   background: var(--rule2);
+}
+.phone :is(.edm, .pop-bg .pop)::before {
+  content: none;
+}
+.edm > .grab {
+  flex: none;
+}
+.pc :is(.edm, .pop) > .grab {
+  display: none;
 }
 .sheet .ds-h,
 .sheet .sheet-h,

@@ -67,9 +67,26 @@ test('손가락을 따라 내려오고 · 놓으면 닫거나 돌아온다 · �
   assert.equal(closed, 1);
 });
 
-test('시트마다 손잡이가 있고 (전체 · 세션 · 모델) · 올라오는 움직임은 처음 열 때만 (값이 바뀌어 다시 그릴 때마다 튀지 않게)', () => {
+test('끄는 중에 둘째 손가락이 닿으면 제자리로 (2026-12-23 리뷰 — 내려온 채 남아 저장 단추가 화면 밖이었다)', () => {
+  const head = at('.edm-h', '.edm');
+  phone = true;
+  S.ui.layer = { kind: 'slot' };
+  touch('touchstart', 100, head);
+  touch('touchmove', 160, head);
+  assert.equal(box.style.transform, 'translateY(60px)');
+  on.touchstart({ type: 'touchstart', target: head, touches: [{ clientY: 160 }, { clientY: 500 }] });
+  assert.equal(box.style.transform, '');
+  touch('touchmove', 190, head);
+  touch('touchend', 0, head);
+  assert.equal(box.style.transform, '', '남은 손가락이 다시 끌지 않는다');
+  S.ui.layer = null;
+});
+
+test('창마다 진짜 손잡이가 있고 (시트 · 편집 창 · 셸 목록 · 작은 팝업 — ::before 는 끌리지 않는다 · 2026-12-23 리뷰) · 올라오는 움직임은 처음 열 때만 (값이 바뀌어 다시 그릴 때마다 튀지 않게)', () => {
   const dialogs = fs.readFileSync(path.join(WEB, 'js', 'dialogs.js'), 'utf8');
-  assert.equal((dialogs.match(/\$\{GRAB\}/g) || []).length, (dialogs.match(/class="sheet[ "]/g) || []).length);
+  assert.equal((dialogs.match(/\$\{GRAB\}/g) || []).length, (dialogs.match(/class="(sheet|edm|pop)[ "]/g) || []).length);
+  assert.match(css, /\.phone :is\(\.edm, \.pop-bg \.pop\)::before \{\s*content: none;/, '손잡이가 둘로 보이지 않게');
+  assert.match(css, /\.pc :is\(\.edm, \.pop\) > \.grab \{\s*display: none;/, 'PC 창은 끌지 않는다');
   assert.match(css, /\.grab \{[^}]*touch-action: none;/);
   assert.match(css, /#layer\.ly-in \.sheet \{\s*animation: sheet-up/);
   assert.match(css, /\.phone #layer:not\(\.ly-in\) :is\(\.edm, \.pop\) \{\s*animation: none;/);

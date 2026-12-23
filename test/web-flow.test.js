@@ -711,6 +711,23 @@ test('PC 상세 열은 값이 바뀌어 다시 그려도 보던 자리 그대로
   assert.equal(side().scrollTop, 0);
 });
 
+test('PC 로그의 옆 칸도 보던 자리 그대로 (고르자마자 맨 위로 갔다 · 2026-12-23 리뷰) · 다른 화면의 옆 칸은 처음부터', () => {
+  fresh({ phone: false });
+  const was = S.ui.tab;
+  const side = () => $('scr').querySelector('.pn-stick');
+  S.ui.tab = 'log';
+  F.render(true);
+  side().scrollTop = 240;
+  S.ui.logSlot = 'ask1';
+  F.render(true);
+  assert.equal(side().scrollTop, 240);
+  S.ui.tab = 'settings';
+  F.render(true);
+  assert.equal(side().scrollTop, 0);
+  S.ui.tab = was;
+  S.ui.logSlot = null;
+});
+
 test('폰 시트를 굴리는 중(손가락이 닿아 있거나 미끄러지는 중)에는 시트를 갈아 끼우지 않는다 — 멈추면 새 값', async () => {
   fresh();
   F.openLayer({ kind: 'sheet', id: 'ask1' });

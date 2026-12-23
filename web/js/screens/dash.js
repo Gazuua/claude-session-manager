@@ -172,15 +172,18 @@ function alertParts(a, pc) {
   }
 }
 
-/** 이만큼까지는 다 보인다 · 넘으면 앞의 셋(이상이 먼저)과 「n건 더」 — 폰에서 볼 일 일곱이 세션 줄을 화면 밖으로 밀었다 (디자인 v4 · 접힌 것도 그 세션의 줄에 색으로 보인다) */
-const ALERTS_ALL = 4;
+/** 앞의 셋(이상이 먼저)은 늘 보이고 그 뒤의 세션 일은 「n건 더」로 접는다 — 폰에서 볼 일 일곱이 세션 줄을 화면 밖으로 밀었다 (디자인 v4)
+ *  접는 것은 세션의 일뿐이다: 그 세션의 줄에 색으로 보인다 · 로그인 · 디스크 · 데몬처럼 세션이 없는 것은 접으면 어디에도 안 보인다 (2026-12-23 리뷰)
+ *  접을 것이 하나면 접지 않는다 (「1건 더」 한 줄이 그 줄을 보이는 것과 같은 자리다) */
 const ALERTS_CUT = 3;
+const folds = (a, i) => i >= ALERTS_CUT && !!a.slot;
 
 /** 이상 구역 — 볼 일이 없으면 구역이 없다 */
 export function alertsCard(pc) {
   const all = alertsOf(data.status);
-  const cut = all.length > ALERTS_ALL && !ui.alertsAll;
-  const rows = (cut ? all.slice(0, ALERTS_CUT) : all)
+  const extra = all.filter(folds).length;
+  const cut = extra > 1 && !ui.alertsAll;
+  const rows = (cut ? all.filter((a, i) => !folds(a, i)) : all)
     .map((a) => {
       const p = alertParts(a, pc);
       if (!p) return '';
@@ -192,6 +195,6 @@ export function alertsCard(pc) {
       return `<div class="arow"${open}>${lamp(kind)}${main}${btn || (open ? chev : '')}</div>`;
     })
     .join('');
-  const more = all.length > ALERTS_ALL ? `<button type="button" class="arow-m" data-act="alerts-more" aria-expanded="${!cut}"><span>${cut ? `<span class="num">${all.length - ALERTS_CUT}</span>건 더` : '접기'}</span>${I('down', cut ? '' : 'up')}</button>` : '';
+  const more = extra > 1 ? `<button type="button" class="arow-m" data-act="alerts-more" aria-expanded="${!cut}"><span>${cut ? `<span class="num">${extra}</span>건 더` : '접기'}</span>${I('down', cut ? '' : 'up')}</button>` : '';
   return rows ? `<section class="card alist">${rows}${more}</section>` : '';
 }

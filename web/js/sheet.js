@@ -20,9 +20,15 @@ export const letsGo = (dy, ms) => dy >= CLOSE_PX || (dy >= MIN_FLICK_PX && dy / 
 
 export function bindSheet(dismiss) {
   let d = null; // { box, y, t, dy }
+  /** 끌던 창을 제자리로 */
+  const back = (box) => {
+    box.style.transition = 'transform 0.18s ease-out';
+    box.style.transform = '';
+  };
   document.addEventListener(
     'touchstart',
     (e) => {
+      if (d && d.dy) back(d.box); // 끄는 중에 둘째 손가락이 닿으면 거둔다 — 그대로 두면 창이 내려온 채 남아 바닥의 단추가 화면 밖이다 (2026-12-23 리뷰)
       d = null;
       if (!isPhone() || !ui.layer || ui.layer.busy || e.touches.length !== 1) return;
       const box = dragBox(e.target);
@@ -49,8 +55,7 @@ export function bindSheet(dismiss) {
       dismiss();
       return;
     }
-    was.box.style.transition = 'transform 0.18s ease-out';
-    was.box.style.transform = '';
+    back(was.box);
   };
   document.addEventListener('touchend', end, { passive: true });
   document.addEventListener('touchcancel', end, { passive: true });

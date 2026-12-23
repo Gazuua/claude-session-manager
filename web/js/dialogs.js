@@ -47,7 +47,7 @@ export function layerHtml(L) {
   if (L.kind === 'add') return addDialog(L, dis);
   if (L.kind === 'group') return groupDialog(L, dis);
   if (L.kind === 'pop') {
-    return `<div class="pop-bg" data-bg="1"><div class="pop" role="dialog" aria-modal="true" aria-labelledby="ly-t" tabindex="-1"><div class="pop-h" id="ly-t">${esc(L.title)}</div>${applySeg('seg', L.apply)}<div class="pop-f"><button type="button" class="btn ghost" data-act="close"${dis}>취소</button><button type="button" class="btn" data-act="ok" data-autofocus${dis}>적용</button></div></div></div>`;
+    return `<div class="pop-bg" data-bg="1"><div class="pop" role="dialog" aria-modal="true" aria-labelledby="ly-t" tabindex="-1">${GRAB}<div class="pop-h" id="ly-t">${esc(L.title)}</div>${applySeg('seg', L.apply)}<div class="pop-f"><button type="button" class="btn ghost" data-act="close"${dis}>취소</button><button type="button" class="btn" data-act="ok" data-autofocus${dis}>적용</button></div></div></div>`;
   }
   return '';
 }
@@ -93,7 +93,7 @@ function settingRows(f, keep = false, models = MODELS) {
 
 /** 창 틀 (편집 창 .edm): 머리 · 몸 · 바닥 (취소 · 확인 단추 — saveText 가 없으면 확인 단추를 숨긴다) */
 function editor({ icon, title, body, saveText, dis }) {
-  return `<div class="edm-bg" data-bg="1"><div class="edm" role="dialog" aria-modal="true" aria-labelledby="ly-t" tabindex="-1">
+  return `<div class="edm-bg" data-bg="1"><div class="edm" role="dialog" aria-modal="true" aria-labelledby="ly-t" tabindex="-1">${GRAB}
 <div class="edm-h">${I(icon)}<div class="edm-t"><h3 id="ly-t">${title}</h3></div><button type="button" class="ic edm-x" data-act="close" aria-label="닫기" tabindex="-1">${I('x')}</button></div>
 <div class="edm-b">${body}</div>
 <div class="edm-f"><span class="edm-sp"></span><button type="button" class="btn ghost" data-act="close"${dis}>취소</button>${saveText ? `<button type="button" class="btn" data-act="save"${dis}>${I('check')}${saveText}</button>` : ''}</div>
@@ -142,7 +142,7 @@ function shellsDialog(L, dis) {
         )
         .join('')
     : '<div class="muted">셸 없음</div>';
-  return `<div class="edm-bg" data-bg="1"><div class="edm" role="dialog" aria-modal="true" aria-labelledby="ly-t" tabindex="-1">
+  return `<div class="edm-bg" data-bg="1"><div class="edm" role="dialog" aria-modal="true" aria-labelledby="ly-t" tabindex="-1">${GRAB}
 <div class="edm-h">${I('power')}<div class="edm-t"><h3 id="ly-t">${esc(v.title)} 셸</h3></div><button type="button" class="ic edm-x" data-act="close" aria-label="닫기" tabindex="-1">${I('x')}</button></div>
 <div class="edm-b shells">${rows}</div>
 <div class="edm-f"><span class="edm-sp"></span><button type="button" class="btn ghost" data-act="close"${dis}>닫기</button></div>
