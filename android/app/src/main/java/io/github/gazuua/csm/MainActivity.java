@@ -41,7 +41,7 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     static final String EXTRA_HASH = "hash";
     private static final String OFFLINE = "file:///android_asset/offline.html";
-    private static final int BG_LIGHT = 0xFFFAF9F6, BG_DARK = 0xFF232220; // web/tokens.css 의 --bg
+    private static final int BG_LIGHT = 0xFFFFFFFF, BG_DARK = 0xFF1B1B1E; // 화면의 종이 (web/tone.css --paper · res/values/colors.xml 의 bg 와 같다 · 디자인 v4: 위 띠 · 아래 탭도 같은 면)
     private static final int REQ_NOTIFY = 1;
     private static final String RESUME_JS = "(function(){try{return !!(window.csmResume&&window.csmResume())}catch(e){return false}})()";
 

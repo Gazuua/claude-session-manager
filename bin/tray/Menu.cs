@@ -8,10 +8,10 @@ namespace CSMTray {
   // 색 = 디자인 시스템 토큰 (라이트): 바탕 --paper · 올림 --s3 · 테두리 · 구분선 --rule · 글자 --ink · 흐림 --ink4
   public class Colors : ProfessionalColorTable {
     public static readonly Color Paper = ColorTranslator.FromHtml("#ffffff");
-    public static readonly Color Hover = ColorTranslator.FromHtml("#efede8");
-    public static readonly Color Rule = ColorTranslator.FromHtml("#e8e5de");
-    public static readonly Color Ink = ColorTranslator.FromHtml("#1c1b19");
-    public static readonly Color Dim = ColorTranslator.FromHtml("#8b887f");
+    public static readonly Color Hover = ColorTranslator.FromHtml("#e9e9ec");
+    public static readonly Color Rule = ColorTranslator.FromHtml("#e8e8ec");
+    public static readonly Color Ink = ColorTranslator.FromHtml("#19191c");
+    public static readonly Color Dim = ColorTranslator.FromHtml("#85858e");
     public override Color ToolStripDropDownBackground { get { return Paper; } }
     public override Color ImageMarginGradientBegin { get { return Paper; } }
     public override Color ImageMarginGradientMiddle { get { return Paper; } }

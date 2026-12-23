@@ -84,7 +84,7 @@ if (-not $node) { $node = Join-Path $env:ProgramFiles 'nodejs\node.exe' }
 $GREEN = '#2b7349' # 화면 토큰 --green (라이트)
 $RED = '#a01c36' # --red
 $PEN = '#a9532e' # --pen (세션 목록: 답 대기 · 적용 대기)
-$GRAY = '#8b887f' # --ink4 (세션 목록: 대기)
+$GRAY = '#85858e' # --ink4 (세션 목록: 대기)
 $KO = [Globalization.CultureInfo]::GetCultureInfo('ko-KR')
 
 function Write-Err($msg) {
@@ -172,10 +172,10 @@ if ($Render) {
   $H += $top + $gap
   $img = New-Object Drawing.Bitmap([int]$W, [int]$H)
   $g = [Drawing.Graphics]::FromImage($img)
-  $g.Clear([Drawing.ColorTranslator]::FromHtml('#f3f1ec'))
+  $g.Clear([Drawing.ColorTranslator]::FromHtml('#f2f2f4'))
   $g.TextRenderingHint = 'ClearTypeGridFit'
-  $ink = New-Object Drawing.SolidBrush([Drawing.ColorTranslator]::FromHtml('#1c1b19'))
-  $ink3 = New-Object Drawing.SolidBrush([Drawing.ColorTranslator]::FromHtml('#66635c'))
+  $ink = New-Object Drawing.SolidBrush([Drawing.ColorTranslator]::FromHtml('#19191c'))
+  $ink3 = New-Object Drawing.SolidBrush([Drawing.ColorTranslator]::FromHtml('#606068'))
   $x = $gap
   foreach ($c in $cols) {
     $y = [int]($gap / 2 + $lineH)

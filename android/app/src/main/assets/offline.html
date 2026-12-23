@@ -1,12 +1,13 @@
 <!doctype html>
 <!-- 대시보드에 못 닿을 때 (SPEC 14.14): Tailscale 꺼짐 · PC에 못 닿음 · 다시
-     토큰 · 글꼴은 web/ 것 그대로 (빌드가 tokens.css · fonts/ 를 옆에 복사한다 — android/app/build.gradle copyWebAssets) -->
+     토큰 · 글꼴은 web/ 것 그대로 (빌드가 tokens.css · tone.css · fonts/ 를 옆에 복사한다 — android/app/build.gradle copyWebAssets) -->
 <html lang="ko">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Session Manager</title>
 <link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="tone.css">
 <style>
 @font-face {
   font-family: Pretendard;
@@ -20,7 +21,7 @@ body {
   align-items: center;
   justify-content: center;
   gap: 18px;
-  background: var(--bg);
+  background: var(--paper);
   color: var(--ink);
   font-family: Pretendard, sans-serif;
   font-size: 17px;
@@ -32,7 +33,7 @@ button {
   padding: 0 18px;
   border: 1px solid var(--rule2);
   border-radius: 10px;
-  background: var(--paper);
+  background: var(--float);
   color: var(--ink);
   font: inherit;
   font-size: 14.5px;
