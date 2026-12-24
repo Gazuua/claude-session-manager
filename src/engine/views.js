@@ -126,6 +126,7 @@ function slotView({ slot, ent = null, tabEnt = ent, bg = null, live = null, entL
     live: !!(cfg && cfg.liveInput && wrapper && !how && st.launchedSpec && st.launchedSpec.live), // 다시 띄우지 않고 명령을 넣어 바꿀 수 있는 세션 (SPEC 8.3 · 재시작기 liveOf 와 같은 조건 — 화면이 「적용」 · 「다시 시작」을 가른다)
     bg: how, // 백그라운드로 넘어간 대화 (tab · only · lost) — 그 탭에는 글을 넣지 않는다 · 다시 띄우면 탭으로 돌아온다 (SPEC 10.5)
     status: statusOf({ st, ent, cur, pending, stopped }),
+    check: st.needsCheck ? st.checkWhy || null : null, // 확인 필요의 까닭: trust 폴더 신뢰 · prompt 뜨다가 묻는 창 · null 다시 뜨지 않음
     busy: !!ent && ent.status === 'busy',
     version: ent && typeof ent.version === 'string' ? ent.version : null, // 이 세션이 뜬 Claude Code 버전
     shell: shell.shell, // 백그라운드 셸이 무엇을 돌리는지

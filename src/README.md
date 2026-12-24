@@ -67,6 +67,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `claude/models.js` | 모델 이름표 (`FAMILY_LABEL` · 화면 이름 · 계열) |
 | `claude/launchspec.js` | 실행 사양(모델 · effort · 자동 압축 · Ultracode) → claude 인자 (`--settings` 하나로 · effort 는 `--effort` 로만) · 로그 글자 |
 | `claude/local-settings.js` | 세션 폴더의 `.claude/settings.local.json` — 자동 압축 · 쉴 때 압축 (Claude Code 가 바로 다시 읽어 떠 있는 동안 바뀐다 · 데몬이 다루는 키만) · 압축 훅 하나를 넣고 빼기 (`ensureHook` — 남의 훅은 그대로) |
+| `claude/trust.js` | 그 폴더에서 폴더 신뢰 창이 뜨는가 (`~/.claude.json` 의 신뢰 값 · `.git` — 멈춘 까닭을 적을 때만) |
 | `claude/launchplan.js` | 래퍼가 무엇을 실행할지 (이어서 · 새 대화 · 첫 입력) |
 | `claude/probe.js` | Fable 이 풀렸는지 확인 (`claude -p` · `data/probe/`) |
 | `claude/releases.js` | 최신 버전 확인 · `claude update` |
@@ -117,6 +118,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/login.js` | 로그인 만료: 한 시간마다 확인 · 7일 전부터 알림 · 로그는 단계가 바뀔 때 한 번 |
 | `engine/git.js` | 세션 폴더의 git 상태: 1분마다 슬롯을 하나씩 (기다리지 않음) · 오늘 만든 커밋 수 (reflog) · 화면 값 |
 | `engine/outage.js` | API 장애 묶기: 10분 안에 세션 둘 이상이 API 오류 · 응답 없음 → 「API 장애 같음」 하나 · 끝나면 「API 장애 끝」 · 세션 화면 맨 위 카드 |
+| `engine/stuck.js` | 뜨다가 멈춘 claude: 살아 있는데 30초 동안 세션 목록에 없음 = 묻는 창(폴더 신뢰 · 로그인)의 답 대기 → `확인 필요` + 까닭 (다시 시도하지 않는다) |
 | `engine/stall.js` | 멈춘 세션: 작업 중인데 기록(부속 에이전트 기록까지)이 오래 안 늘어남 · 응답 없음 15분 · 도구 실행 60분 · 카드 표시 + 경고 한 번 |
 | `engine/hooks.js` | 압축 중 알기 (SPEC 8.4): 관리 폴더의 설정에 PreCompact 훅을 넣어 두고 (1분마다 맞춤 · git 이 무시하지 않는 폴더는 뺌) · `../bin/hook.js` 의 알림을 받아 그 슬롯을 「압축 중」으로 · 끝은 기록의 압축 줄 · 세션이 쉼 · 기한 |
 | `engine/resources.js` | 자원: 누가 볼 때만 프로세스 표를 읽고 (자원 화면은 화면이 고른 주기 1 · 2 · 5초 · 그 밖 5초) 세션 · 이름마다 묶어 준다 — 데몬이 만들어 API 에 넘긴다 (점검 루프와 따로) |

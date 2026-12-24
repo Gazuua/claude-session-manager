@@ -7,6 +7,7 @@
  * 실제 PowerShell 로 하는 시험은 test/tab.test.js 끝에 있다 */
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const { verifyTarget } = require('../src/win/kill.js');
 const { slotView } = require('../src/engine/views.js');
@@ -368,6 +369,78 @@ test('재시작한 세션을 사용자가 곧바로 끝내면 다시 뜬 것으�
   x.advance(130e3);
   await x.mon.tick();
   assert.ok(!x.evs().some((e) => e[0] === '다시 시도' || e[0] === '확인 필요'), JSON.stringify(x.evs()));
+});
+
+/** a 의 claude 를 재시작했는데 새 claude 가 뜨다가 멈춘다 (살아 있는데 세션 목록에 없다 — 폴더 신뢰 창) → 새 claude 의 pid */
+async function stuckRestart(x) {
+  await x.mon.tick();
+  x.mon.requestRestart('a', { now: true });
+  await x.mon.tick(); // 100 을 껐다
+  x.mon.report({ slot: 'a', event: 'claude-exit', wrapperPid: 200, code: 1, ms: 60_000 });
+  const p = await x.mon.plan({ slot: 'a', phase: 'exit', wrapperPid: 200, shellPid: 300 });
+  assert.equal(p.action, 'run', '시험 준비');
+  const cp = x.spawnProc('claude', 200);
+  x.mon.report({ slot: 'a', event: 'claude-start', wrapperPid: 200, claudePid: cp, launchId: p.launchId });
+  await x.mon.tick();
+  return cp;
+}
+
+test('뜨다가 묻는 창에서 멈춘 claude: 다시 시도하지 않고 바로 「확인 필요」 + 까닭 · 답하면 풀린다 · 그 뒤 끝내도 또 띄우지 않는다 (2026-12-24 · FINDINGS 10.78)', async (t) => {
+  const x = world(t);
+  fs.mkdirSync(path.join(x.ws, 'a', '.git'), { recursive: true });
+  fs.writeFileSync(path.join(x.home, '.claude.json'), JSON.stringify({ projects: { [x.ws]: { hasTrustDialogAccepted: true } } }));
+  const cp = await stuckRestart(x);
+  x.advance(20e3);
+  await x.mon.tick();
+  assert.notEqual(x.view('a').status, 'check', '30초까지는 뜨는 중');
+  x.advance(11e3);
+  await x.mon.tick();
+  await x.mon.tick();
+  assert.deepEqual([x.view('a').status, x.view('a').check], ['check', 'trust']);
+  for (let i = 0; i < 5; i++) {
+    x.advance(60e3);
+    await x.mon.tick();
+  }
+  const warns = () => x.evs().filter(([a]) => a === '다시 시도' || a === '확인 필요');
+  assert.deepEqual(warns(), [['확인 필요', 'a', '탭에서 폴더 신뢰 답 대기']], '한 번만 알리고 다시 시도하지 않는다');
+  assert.equal(x.state.slots.a.restartIntent, undefined);
+  // 켜기를 눌러도 그 창은 그대로다 → 바로 다시 알린다
+  await x.mon.slotOn('a');
+  await x.mon.tick();
+  await x.mon.tick();
+  assert.equal(x.view('a').status, 'check');
+  assert.equal(warns().length, 2);
+  // 사용자가 탭에서 답했다 → 같은 claude 가 세션 목록에 나타난다
+  x.session(cp, 'a');
+  await x.mon.tick();
+  assert.deepEqual([x.view('a').status, x.view('a').check, x.view('a').running], ['idle', null, true]);
+  assert.equal((await x.userExit('a', 200, cp)).action, 'prompt', '남은 의도로 또 띄우지 않는다');
+});
+
+test('뜨다가 멈춘 까닭: 신뢰한 폴더면 폴더 신뢰라고 하지 않는다', async (t) => {
+  const x = world(t);
+  fs.mkdirSync(path.join(x.ws, 'a', '.git'), { recursive: true });
+  fs.writeFileSync(path.join(x.home, '.claude.json'), JSON.stringify({ projects: { [path.join(x.ws, 'a')]: { hasTrustDialogAccepted: true } } }));
+  await stuckRestart(x);
+  x.advance(31e3);
+  await x.mon.tick();
+  await x.mon.tick();
+  assert.deepEqual([x.view('a').status, x.view('a').check], ['check', 'prompt']);
+});
+
+test('떠 있던 claude 가 끝나는 사이 세션 목록에서 먼저 빠져도 멈춘 것으로 보지 않는다', async (t) => {
+  const x = world(t);
+  await x.mon.tick();
+  fs.rmSync(path.join(x.home, 'sessions', '100.json'));
+  x.advance(3600e3); // 오래 떠 있던 세션
+  await x.mon.tick();
+  x.advance(5e3);
+  await x.mon.tick();
+  assert.equal(x.view('a').status, 'off');
+  await x.userExit('a', 200, 100);
+  x.advance(60e3);
+  await x.mon.tick();
+  assert.deepEqual([x.view('a').status, x.evs().filter(([a]) => a === '확인 필요').length], ['off', 0]);
 });
 
 test('「확인 필요」(다시 뜨지 않음) 뒤 사용자가 그 탭에서 claude 를 다시 띄우면 풀린다 — 작업 명령 · 쉴 때 적용이 다시 돈다 (코드 리뷰 2026-12-02)', async (t) => {

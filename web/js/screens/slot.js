@@ -1,7 +1,7 @@
 /* 세션 하나를 그리는 조각 (SPEC 14.2 · DESIGN 7) — 줄(폰) · 표(PC) · 상세 · 설정 창이 같이 쓴다
  * 등(색 점) · 상태 낱말 + 시간 · 문맥 막대 · 전원 스위치 · 태그 · 모델 · git · 오늘 한 일
  * 정상(일함 · 쉼)은 흐리게 · 볼 일(답 대기 · 적용 대기 · 이상)만 색 — 색이 보이면 볼 일이 있다 */
-import { data, ST, LIMIT, modelName, can } from '../state.js';
+import { data, ST, CHECK, LIMIT, modelName, can } from '../state.js';
 import { esc, ago, span, tokens, sw, lamp, gauge } from '../fmt.js';
 import { lampOf, ctxOf, stoppedBy } from '../watch.js';
 
@@ -138,6 +138,7 @@ export function gitLine(v) {
 /** 상태가 이어진 시간 (답 대기면 이유 · 시킨 압축이 도는 중이면 그것 · 적용 대기인데 작업 중이면 그것도) — 상세 · 설정 창의 상태 줄
  *  멈춘 듯 (SPEC 14.10): 작업 중인데 기록이 오래 안 늘었다 — 무엇을 기다리는지 · 마지막 움직임부터 */
 export function statusTime(v) {
+  if (v.status === 'check') return CHECK[v.check] || '';
   if (!v.running || !v.since) return '';
   if (v.stall) return `<span class="st-bad">${v.stall.kind === 'tool' ? '도구 실행' : '응답 없음'} · <span class="num">${ago(data.status.now - v.stall.at)}</span></span>`;
   const t = `<span class="num">${ago(data.status.now - v.since)}</span>`;

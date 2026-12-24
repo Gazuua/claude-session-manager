@@ -29,6 +29,7 @@ const { saveState, StateSaver, resumeOnRestart } = require('./state.js');
 const { MonitorApi } = require('./monitor-api.js');
 const { viewOf, buildSnapshot } = require('./snapshot.js');
 const { Restarter } = require('./restarter.js');
+const { StuckWatch } = require('./stuck.js');
 const { ModeEngine } = require('./mode.js');
 const { Records } = require('./records.js');
 const { Wrappers } = require('./wrappers.js');
@@ -115,6 +116,7 @@ class Monitor extends MonitorApi {
     this.tickMs = null; // 지난 점검에 걸린 시간
     this.pacer = new Pacer({ tick: () => this.tick(), ticking: () => this.ticking, now });
     this.restarter = new Restarter({ monitor: this, kill, query: procQuery, readSession });
+    this.stuck = new StuckWatch(this); // 뜨다가 묻는 창에서 멈춘 claude
     this.mode = new ModeEngine({ monitor: this, ...(probe ? { probe } : {}) });
     this.records = new Records(this);
     this.wrappers = new Wrappers(this);
@@ -275,6 +277,7 @@ class Monitor extends MonitorApi {
     // 6. 기존 탭 교체 · 탭 다시 만들기 · 재시작기 · 셸 탭 깨우기 (재시작기가 남긴 의도를 같은 점검에서 전한다)
     await this.guard('cut', 'restart', '교체 오류', () => this.cutover.tick(this.snap, t));
     await this.guard('rec', 'restart', '다시 만들기 오류', () => this.recreate.tick(this.snap, t));
+    await this.guard('stuck', 'restart', '멈춤 확인 오류', () => this.stuck.check(this.snap)); // 재시작기의 다시 뜨기 확인보다 먼저
     await this.guard('rs', 'restart', '재시작기 오류', () => this.restarter.tick(this.snap));
     await this.guard('nd', 'restart', '탭 깨우기 오류', () => this.nudger.tick(t));
     return this.snap;

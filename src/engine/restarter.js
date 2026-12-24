@@ -487,7 +487,7 @@ class Restarter {
         this.m.events.append({ kind: 'restart', level: 'warn', action: '다시 시도', slot: id, text: '응답 없음 2분' });
         this.enqueue({ ...f.job, when: 'now', user: true, retry: true });
       } else {
-        st.needsCheck = true;
+        Object.assign(st, { needsCheck: true, checkWhy: null });
         this.m.events.append({ kind: 'restart', level: 'warn', action: '확인 필요', slot: id, text: '다시 뜨지 않음' });
       }
     }

@@ -4,7 +4,7 @@
  *   사용량 게이지의 눈금 = 그 주기가 지난 만큼 (채움이 눈금을 앞서면 빨리 쓰는 중 — 뜻은 모델 상세의 범례 「지난 시간」 · PC 는 올리면) · 색은 평소 회색 · 가까워지면 강조색 · 빨강
  * 이상: 볼 일이 있을 때만 · 한 줄에 하나 (점 · 이름 · 무엇 · 할 일 하나) — 무엇이 볼 일인지는 watch.js 가 정한다
  *   무엇 = 세션 이름 · 시간이 앞 (좁은 폰에서는 뒤부터 잘린다) */
-import { ui, data, LIMIT, modelName, slotOf, slotTitle, can } from '../state.js';
+import { ui, data, CHECK, LIMIT, modelName, slotOf, slotTitle, can } from '../state.js';
 import { I, esc, stamp, left, ago, sw, gauge, lamp, size, pressed } from '../fmt.js';
 import { alertsOf, levelOf, USE_LV, PC_LV, USE_WINDOW, elapsedPct } from '../watch.js';
 import { managedRun } from './slot.js';
@@ -146,7 +146,7 @@ function alertParts(a, pc) {
       return ['멈춤', [title, t(a.since), pc && v && v.stopped ? LIMIT[v.stopped.kind] || '' : ''], btn, open];
     }
     case 'check':
-      return ['확인 필요', [title], '', open];
+      return ['확인 필요', [title, v ? CHECK[v.check] || '' : ''], '', open];
     case 'outage':
       return ['API 장애 같음', [`세션 <span class="num">${a.slots}</span>`, t(a.since), ...(pc && s.outage ? s.outage.why.map(esc) : [])], '', ''];
     case 'daemon':

@@ -34,6 +34,8 @@ export const ST = {
   off: ['꺼짐', 'st-idle'],
   check: ['확인 필요', 'st-bad'],
 };
+/** 확인 필요의 까닭 (서버 views.js check) — 그 탭에서 답해야 뜬다 */
+export const CHECK = { trust: '폴더 신뢰', prompt: '탭에서 답 대기' };
 /** 계정 한도의 이름 (서버 lib/limits.js 의 LIMIT_NAME 과 같다) */
 export const LIMIT = { fiveHour: '세션 한도', sevenDay: '주간 한도', fable: 'Fable 한도', other: '한도' };
 /** 모델 계열 이름 (서버 claude/models.js FAMILY_LABEL) · 슬롯의 모델 선택지 (서버 slots.js MODEL_POLICIES · 자동 = 계기판의 모델을 따른다) */

@@ -171,6 +171,12 @@ class Wrappers {
         m.events.append({ kind: 'restart', action: '손으로 띄움', slot: slot.id });
       }
     }
+    // 뜨다가 묻는 창에서 멈췄던 claude 가 답을 받고 떴다 → 「확인 필요」를 푼다 (전에는 그 표시와 남은 의도가 그대로였다 · FINDINGS 10.78)
+    if (ent && st && st.claudePid === ent.pid && st.needsCheck) {
+      st.needsCheck = false;
+      delete st.checkWhy;
+      delete st.restartIntent; // 못 쓴 의도 — 남겨 두면 다음에 사용자가 끝낸 claude 를 또 띄운다
+    }
     // --continue · 새 대화 뒤 → 다음부터 --resume
     if (ent && st && st.claudePid === ent.pid && st.sessionId !== ent.sessionId) st.sessionId = ent.sessionId;
     // 그 대화의 이름을 누가 붙였나 (다음에 띄울 때: 아무도 안 붙였으면 슬롯 이름으로 · launchplan.js)

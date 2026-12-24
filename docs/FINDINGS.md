@@ -1075,3 +1075,11 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
 - **PowerShell 함수가 인자를 바꾼다** (`function claude { & $exe @args }`): `--` 가 사라지고 · `user,project` 가 둘로 · `-d:foo` 가 갈라진다. `$MyInvocation.Statement`에 친 글이 있다 (7.6.10 · 리다이렉션은 들고 파이프 앞뒤는 빠진다 · `& claude …`면 `&`부터)
 - `Start-ScheduledTask` 의 진짜 오류 코드는 `FullyQualifiedErrorId`에 있다 (`HRESULT 0x80070002,…`) — `Exception.HResult` 는 늘 `0x80131500` 이다 (10.75 의 HResult 는 뜻이 없는 값이었다). `schtasks … 2>&1` 은 5.1 에서 `ErrorActionPreference = Stop` 이면 오류 글 첫 줄에 던져 끝 코드를 볼 수 없다
 - **Fable 한도가 오류 줄 대신 선택 창으로 올 수 있다** (추정 · 실행 파일의 문구 `You've reached your Fable limit for this week. Switch models?` · `Fable limit reached … continuing on`): 이 PC 의 마지막 실제 한도(12-04 · 2.1.336)는 오류 줄이었다. 창으로 오면 `답 대기 · 선택 창`만 보이고 자동 전환이 안 된다 — 다음 한도 때 본다
+
+### 10.78 신뢰한 폴더 아래여도 git 저장소가 되면 폴더 신뢰를 따로 묻는다 (2026-12-24 · Claude Code 2.1.358 · 집 PC · SPEC v0.88)
+- 증상: `전체 재시작` 뒤 세션 하나만 안 떴다. 데몬 기록은 `다시 시도 · 응답 없음 2분` → `확인 필요 · 다시 뜨지 않음` — 까닭을 알 수 없었고 `켜기`도 소용없었다
+- 실제: claude 는 떠 있었고 탭에 `Trust this folder?` 창이 답을 기다렸다 (기본 선택은 `No, exit`). 세션 목록 파일은 답한 뒤에야 생긴다
+- 까닭: 그 폴더는 처음 띄울 때 저장소가 아니어서 `.workspace`의 신뢰를 물려받았다(10.3). 그 뒤 `git init` 했고, 다시 뜰 때 물었다
+- 확인: 샌드박스에 새 폴더 둘 — 그냥 폴더는 안 묻고 `git init` 한 폴더는 묻는다 (같은 버전 · 같은 때). 관리 폴더 가운데 자기 신뢰 값이 `false` 인데 잘 뜬 것은 저장소가 아니었다. `.git` 이 파일인 워크트리는 안 봤다
+- 그 창은 화살표와 Enter 만 받는다 (`j` · 숫자 · Tab · `y` 는 안 먹었다)
+- 같이 나온 버그 둘: 답해서 살아나도 `확인 필요`가 안 풀린다 (표시를 푸는 자리가 새 claude 를 띄울 때뿐) · 다시 시도가 남긴 재시작 의도가 그대로라, 그 창에서 `No` 를 고르니 바로 또 떴다
