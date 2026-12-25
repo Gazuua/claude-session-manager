@@ -1400,7 +1400,7 @@ config 예시:
   - `extends`: 다른 설정 파일을 바탕으로 몇 개만 바꾼다 (경로는 그 파일 기준 · 3단계까지)
 - 개발 설정 `config.dev.json`: 포트 8766 · `data-dev/` · 워크스페이스 `C:\Users\user\.workspace\.csm-sandbox` · 창 `csm-dev` · 슬롯 `slot-a` · `slot-b`(보호) · 로컬 화면 허용
 - 읽기 전용 확인 설정 `config.monitor.json`: 운영 설정 + 포트 8767 · `data-monitor/` · dry-run · 로컬 화면 허용. 실제 슬롯을 읽기만 하며 화면을 볼 때 쓴다
-- 설정 값이 하나라도 틀리면 데몬은 뜨지 않는다 (틀린 항목을 모두 보여 준다 · `npm run check`로 먼저 볼 수 있다 — 관리 목록 `data/slots.json`도 본다 · `restart-daemon.ps1`은 옛 데몬을 끄기 전에 이것을 돌린다 · 2026-12-22). 2026-12-02 에 더 엄격해졌다 — 다른 PC 는 받은 뒤 데몬을 다시 띄우기 전에 `npm run check`
+- 설정 값이 하나라도 틀리면 데몬은 뜨지 않는다 (틀린 항목을 모두 보여 준다 · `npm run check`로 먼저 볼 수 있다 — 관리 목록 `data/slots.json`도 보고, 슬롯은 `defaultSlots`가 아니라 지금 목록을 찍는다 (아직 없으면 `defaultSlots`) · `restart-daemon.ps1`은 옛 데몬을 끄기 전에 이것을 돌린다 · 2026-12-22). 2026-12-02 에 더 엄격해졌다 — 다른 PC 는 받은 뒤 데몬을 다시 띄우기 전에 `npm run check`
   - `allowedHosts`: 비어 있지 않으면 `127.0.0.1:<port>`가 있어야 한다 (15)
   - `claudePath`: 스크립트(`.cmd` · `.bat` · `.ps1` · 끝의 빈칸 · 점까지 본다)는 안 된다 — 셸 없이는 못 띄운다 (npm 으로 깐 `claude.cmd` · Node 는 `.cmd` · `.bat`을 셸 없이 부르면 `EINVAL`). `claude.exe` 경로를 적는다. 확장자 없는 값은 받는다 (Windows 가 `.exe`를 찾는다). 탭(10.4) · 데몬이 claude 를 부르는 곳(Fable 확인 · 로그인 · 버전 · 업데이트)도 같은 규칙이다 — 부르지 않고 까닭(`NOT_EXE`)을 낸다
   - `defaultSlots`의 고를 칸 (처음 만드는 슬롯 목록에 그대로 들어간다 — 틀리면 첫 기동은 되고 다음 기동이 `data/slots.json` 오류로 멈췄다): `model` (`auto` · `fable` · `opus` · `sonnet`) · `effort` (`auto` · `low` … `max`) · `autocompact` (`{enabled, window: autocompactWindows 가운데 하나, idle: on · 100k · off}` — 준 칸만) · `ultracode` · `parked` (true · false) · `protected`

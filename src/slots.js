@@ -64,9 +64,9 @@ function validateSlot(s, cfg) {
   return p;
 }
 
-/** 관리 목록 파일이 있으면 읽어서 검사만 한다 (만들지도 고치지도 않는다 · npm run check) — 틀리면 던진다 */
+/** 관리 목록 파일이 있으면 읽어서 검사만 한다 (만들지도 고치지도 않는다 · npm run check) — 읽은 목록 · 파일이 없으면 null · 틀리면 던진다 */
 function checkSlots(cfg) {
-  if (fs.existsSync(slotsFile(cfg))) loadSlots(cfg);
+  return fs.existsSync(slotsFile(cfg)) ? loadSlots(cfg).slots : null;
 }
 
 /** 읽기 (없으면 만든다). 깨졌거나 값이 틀리면 던진다 — 슬롯 목록을 추측으로 고치지 않는다 */

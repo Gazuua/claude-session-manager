@@ -343,3 +343,15 @@ test('--check: 관리 목록(slots.json)이 틀리면 알린다 · 없으면 만
   const bad = check();
   assert.deepEqual([bad.status, /slots\[0\]/.test(bad.stderr)], [2, true]);
 });
+
+test('--check 의 슬롯: 지금 관리 목록을 찍는다 — 아직 없을 때만 설정의 defaultSlots (2026-12-25)', (t) => {
+  const { buildConfig } = require('../src/config.js');
+  const { checkSlots, newSlot, saveSlots } = require('../src/slots.js');
+  const { summary } = require('../src/daemon.js');
+  const dir = tmp(t);
+  const cfg = buildConfig({ workspace: dir, dataDir: path.join(dir, 'data'), defaultSlots: [{ id: 'old', title: 'old', dir: 'old' }] });
+  const line = () => summary(cfg, checkSlots(cfg)).split('\n').find((l) => l.startsWith('작업 창'));
+  assert.match(line(), /슬롯 1개 \(처음 뜰 때 만듦\): old$/);
+  saveSlots(cfg, [newSlot({ id: 'a', title: 'a', dir: 'a', order: 1, protected: true }), newSlot({ id: 'b', title: 'b', dir: 'b', order: 2, parked: true })]);
+  assert.match(line(), /슬롯 2개: a\(보호\) b\(꺼 둠\)$/);
+});

@@ -26,14 +26,17 @@ const { Resources } = require('./engine/resources.js');
 
 const VERSION = require('../package.json').version;
 
-function summary(cfg) {
+/** 설정 검사가 찍는 요약 — slots = 지금 관리 목록 (null 이면 아직 없음 → 처음 뜰 때 만들 defaultSlots) */
+function summary(cfg, slots = null) {
+  const list = slots || cfg.defaultSlots;
+  const name = (s) => s.id + (s.protected ? '(보호)' : '') + (s.parked ? '(꺼 둠)' : '');
   return [
     `설정: ${cfg.configFile}`,
     `포트: ${cfg.host}:${cfg.port} · dry-run: ${cfg.dryRun}${cfg.allowLocalUi ? ' · 로컬 화면 허용(개발)' : ''} · 접속: ${cfg.access === 'local' ? '로컬 (이 PC 브라우저만 · 폰 알림 없음 · 알림은 PC 트레이)' : 'Tailscale'}`,
     `워크스페이스: ${cfg.workspace}`,
     `데이터: ${cfg.dataDir}`,
     `claude: ${cfg.claudePath} · 홈: ${cfg.claudeHome}`,
-    `작업 창: ${cfg.windowName} · 슬롯 ${cfg.defaultSlots.length}개: ${cfg.defaultSlots.map((s) => s.id + (s.protected ? '(보호)' : '')).join(' ')}`,
+    `작업 창: ${cfg.windowName} · 슬롯 ${list.length}개${slots ? '' : ' (처음 뜰 때 만듦)'}: ${list.map(name).join(' ')}`,
     `탭: ${tabHostText(cfg)}`,
     cfg.extraClaudeArgs.length ? `추가 실행 옵션: ${cfg.extraClaudeArgs.join(' ')}` : null,
   ]
@@ -337,14 +340,15 @@ async function main(argv = process.argv) {
     return;
   }
   if (argv.includes('--check')) {
+    let slots;
     try {
-      checkSlots(cfg); // 데몬은 이것이 틀려도 안 뜬다 — 옛 데몬을 끄기 전에 안다 (2026-12-22 리뷰)
+      slots = checkSlots(cfg); // 데몬은 이것이 틀려도 안 뜬다 — 옛 데몬을 끄기 전에 안다 (2026-12-22 리뷰)
     } catch (e) {
       console.error(e && e.message ? e.message : e);
       process.exitCode = 2;
       return;
     }
-    console.log(summary(cfg));
+    console.log(summary(cfg, slots));
     return;
   }
   try {
