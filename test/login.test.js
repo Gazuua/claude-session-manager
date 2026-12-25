@@ -2,6 +2,7 @@
 /* 로그인 만료 (사용자 요청 2026-11-28 · SPEC 14.2 · FINDINGS 10.37): claude auth status 읽기 · 알릴 단계 · 로그 한 번 · 다시 확인할 때 */
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const { parseAuth, authStatus } = require('../src/claude/auth.js');
 const { authError } = require('../src/engine/login.js');
@@ -137,6 +138,36 @@ test('확인할 때: 처음 · 한 시간마다 · 기록에 인증 오류가 �
   await mon.checkUpdates();
   assert.equal(f.calls, n + 1, '설정 화면의 확인 단추');
   assert.equal(mon.login.due(T0 + 5 * 60_000), false, '확인하면 「곧」은 지운다');
+});
+
+test('다시 로그인하면(로그인 파일이 바뀌면) 한 시간을 기다리지 않고 확인한다 · 쓰는 중에는 기다린다 (2026-12-25)', async (t) => {
+  const f = fakeAuth();
+  f.value = { loggedIn: true, expiresAt: T0 + 2 * DAY };
+  const { mon, events } = makeMonitor(t, { now: T0, auth: f.fn });
+  const file = path.join(mon.cfg.claudeHome, '.credentials.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'a');
+  await mon.login.check();
+  assert.equal(mon.login.view().level, 'soon');
+  assert.equal(mon.login.due(T0 + 1000), false, '그대로면 묻지 않는다');
+  assert.equal(mon.login.due(T0 + 2000), false);
+
+  fs.writeFileSync(file, 'ab');
+  assert.equal(mon.login.due(T0 + 3000), false, '바뀐 것을 처음 봄 — 아직 쓰는 중일 수 있다');
+  fs.writeFileSync(file, 'abc');
+  assert.equal(mon.login.due(T0 + 4000), false, '또 바뀌었다');
+  assert.equal(mon.login.due(T0 + 5000), true, '두 번 이어 같다');
+
+  f.value = { loggedIn: true, expiresAt: T0 + 29 * DAY };
+  await mon.login.check();
+  assert.equal(mon.login.view().level, null, '볼 일이 사라진다');
+  assert.equal(loginEvents(events)[0].action, '로그인 갱신');
+  assert.equal(mon.login.due(T0 + 6000), false, '확인한 파일은 다시 묻지 않는다');
+  assert.equal(mon.login.due(T0 + 7000), false);
+
+  fs.rmSync(file); // 로그아웃
+  assert.equal(mon.login.due(T0 + 8000), false);
+  assert.equal(mon.login.due(T0 + 9000), true, '파일이 없어져도 확인한다');
 });
 
 test('기록의 인증 오류 모양 (본 적 없는 형식 — 다시 확인만 한다): 401 · oauth · authentication', () => {

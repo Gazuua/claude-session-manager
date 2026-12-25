@@ -1,10 +1,12 @@
 'use strict';
 /* Claude Code 로그인 만료 (사용자 요청 2026-11-28 · SPEC 14.2 · FINDINGS 10.37)
  * 로그인이 끝나면 모든 세션과 Fable 확인(claude -p)이 한꺼번에 막힌다 → 끝나기 전에 알린다
- * - 확인: 한 시간마다 · 설정 화면의 확인 단추 · 기록에 인증 오류가 보이면 곧 (5분에 한 번까지) — 묻는 것은 claude/auth.js
+ * - 확인: 한 시간마다 · 로그인 파일이 바뀌면 바로 (다시 로그인했는데 옛 시각이 한 시간 남아 있었다 · FINDINGS 10.79) · 설정 화면의 확인 단추 · 기록에 인증 오류가 보이면 곧 (5분에 한 번까지) — 묻는 것은 claude/auth.js
  * - 끝나기 7일 전부터 화면(세션 화면 맨 위 · 설정)과 로그 · 끝났거나 로그아웃이면 경고
  * - 로그는 단계(곧 끝남 · 끝남 · 로그아웃)와 끝나는 시각이 바뀔 때 한 번 (state.loginWarned — 데몬을 다시 띄워도 되풀이하지 않는다)
  *   다시 로그인해 끝나는 시각이 늦어지면 「로그인 갱신」 */
+const fs = require('node:fs');
+const path = require('node:path');
 const { fmtStamp } = require('../lib/schedule.js');
 
 const CHECK_MS = 3_600_000;
@@ -15,6 +17,16 @@ const WARN_MS = 7 * 86_400_000;
 const AUTH_RE = /auth|login|oauth|token|unauthori[sz]ed|\b401\b/i;
 const authError = (r) => !!r && r.k === 'err' && (AUTH_RE.test(r.apiError || '') || AUTH_RE.test(r.error || ''));
 
+/** 로그인 파일이 바뀌었는지 알 표시 (고친 시각 · 크기만 — 안에 토큰이 있어 읽지 않는다) · 없으면 null */
+function fileMark(cfg) {
+  try {
+    const st = fs.statSync(path.join(cfg.claudeHome, '.credentials.json'));
+    return `${st.mtimeMs}:${st.size}`;
+  } catch {
+    return null;
+  }
+}
+
 class LoginWatch {
   /** m: 감시(monitor) — cfg · state · events · now · save
    *  fn: claude/auth.js 의 authStatus (데몬만 넘긴다 — 없으면 기능 꺼짐 · 시험은 가짜) */
@@ -23,6 +35,8 @@ class LoginWatch {
     this.fn = fn;
     this.state = { loggedIn: null, expiresAt: null, checkedAt: null, error: null, checking: false };
     this.soonAt = null;
+    this.mark = null; // 지난 확인 때의 로그인 파일
+    this.moved = null; // 그 뒤에 바뀐 것을 본 표시 (다음 점검에도 같으면 다 쓴 것)
   }
 
   /** 점검마다: 확인할 때가 됐는지 */
@@ -31,7 +45,19 @@ class LoginWatch {
     if (!this.fn || s.checking) return false;
     if (!s.checkedAt) return true;
     if (this.soonAt !== null && t >= this.soonAt) return true;
-    return t - s.checkedAt >= CHECK_MS;
+    return this.fileMoved() || t - s.checkedAt >= CHECK_MS;
+  }
+
+  /** 지난 확인 뒤에 로그인 파일이 바뀌었나 — 쓰는 중에 묻지 않게 두 번 이어 같을 때 */
+  fileMoved() {
+    const now = fileMark(this.m.cfg);
+    if (now === this.mark) {
+      this.moved = null;
+      return false;
+    }
+    const settled = this.moved !== null && this.moved.mark === now;
+    this.moved = { mark: now };
+    return settled;
   }
 
   /** 기록에 인증 오류 → 곧 다시 확인 (지난 확인에서 5분 뒤부터) */
@@ -44,6 +70,8 @@ class LoginWatch {
     const s = this.state;
     if (!this.fn || s.checking) return this.view();
     s.checking = true;
+    this.mark = fileMark(this.m.cfg); // 묻기 전에 — 묻는 사이에 바뀐 것은 다음에 다시 본다
+    this.moved = null;
     try {
       const r = await this.fn(this.m.cfg);
       s.loggedIn = r.loggedIn;
