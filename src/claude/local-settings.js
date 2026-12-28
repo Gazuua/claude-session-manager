@@ -150,4 +150,4 @@ function ensureHook(dir, entry, hooks = {}) {
   return swap(dir, (cur) => withHook(cur, entry), (cur, next) => oursOf(cur) === oursOf(next), hooks);
 }
 
-module.exports = { localOf, writeLocal, windowValue, hookEntry, ensureHook };
+module.exports = { localOf, writeLocal, windowValue, hookEntry, withHook, ensureHook };

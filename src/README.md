@@ -26,6 +26,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | 일 | 파일 | 지키는 시험 |
 |---|---|---|
 | 프로세스 끄기 (taskkill · 종료 코드 0) | `win/kill.js` — 끄기 직전 대상 확인(pid · 시작 시각 · cwd · 이름 · 부모)도 여기 · 백그라운드로 넘어간 대화는 끄지 않고 Claude Code 에 멈추게 한다 (`claude/jobs.js` — 멈출 대상 확인은 여기) | `test/safety.test.js` · `test/background.test.js` |
+| Tortoise 아이콘 캐시 끄기 (폴더를 쥐고 있다 · 탐색기가 다시 띄운다) | `../bin/move-workspace.js` — 사람이 부르는 옮기기 도구에서만 · 데몬은 쓰지 않는다 | `test/safety.test.js` |
 | 세션 탭 콘솔에 입력 (작업 명령 · 셸 탭 깨우는 키) | `win/console-input.js` — 대상 탭(셸 · 래퍼) 확인도 여기 | `test/safety.test.js` |
 | 외부 노출 | 없음. `server/http.js`는 127.0.0.1 에만 · tailscale serve 는 사람이 설정 | `test/safety.test.js` · `test/security.test.js` |
 | 밖으로 보내기 (폰 알림) | `lib/webpush.js` — 정해 둔 푸시 서버(FCM · Mozilla · WNS · Apple)로만 · 내용은 그 기기만 풀 수 있게 암호화 | `test/webpush.test.js` |
@@ -61,7 +62,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | 파일 | 하는 일 |
 |---|---|
 | `claude/registry.js` | 세션 목록 `~/.claude/sessions/<pid>.json` 읽기 · 생존 확인 · 슬롯 짝짓기 (탭의 세션 · 그 대화가 백그라운드로 넘어간 것 — 미리 띄워 둔 빈 세션 · 따로 시킨 작업은 아니다) · 그 폴더 지켜보기 (바뀌면 알림) · 못 읽은 파일은 이어질 때만 |
-| `claude/projects.js` | 기록 파일 찾기 `~/.claude/projects` (sessionId · 폴더의 최근 대화 — 기록 폴더 하나를 여러 폴더가 같이 쓸 수 있어 파일마다 앞부분의 cwd 를 견준다) · 이어 갈 대화 (백그라운드로 넘어가 이어진 쪽을 따라간다 — 기록 끝의 표지만 본다) |
+| `claude/projects.js` | 기록 파일 찾기 `~/.claude/projects` (sessionId · 폴더의 최근 대화 — 기록 폴더 하나를 여러 폴더가 같이 쓸 수 있어 파일마다 앞부분의 cwd 를 견준다 · 옮긴 폴더의 기록은 기록 폴더 이름으로) · 이어 갈 대화 (백그라운드로 넘어가 이어진 쪽을 따라간다 — 기록 끝의 표지만 본다) |
 | `claude/transcript-lines.js` | 기록 한 줄 → 작은 기록 → 요약 · 한도 판정 (값만 · **기록 형식이 바뀌면 고칠 곳**) · 모델에 요청을 보낸 줄인가(`isRequest` — 파싱하지 않는다) |
 | `claude/transcripts.js` | 기록(jsonl) 따라 읽기: 처음엔 끝에서 거꾸로 · 그다음엔 새 줄만 (대화 내용은 안 읽음) · 버전마다 형식 점검 수 (표지가 맞는 줄 없이 표지 없는 대화 줄이 2000줄 넘게 이어지면 못 읽은 응답 줄로 센다) · 오늘 한 일 처음 세기 |
 | `claude/models.js` | 모델 이름표 (`FAMILY_LABEL` · 화면 이름 · 계열) |
@@ -101,7 +102,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/restarter.js` | 재시작 대기열 (쉴 때 · 지금 · 실행할 수 있는 것은 한꺼번에 · 횟수 제한은 자동 전환만) · 켜기(꺼진 세션 띄우기 — 새 탭 · 그 탭에서) · 재시작 전 압축 |
 | `engine/live.js` | 떠 있는 세션에 명령 넣기 (SPEC 8.3) — 압축 `/compact` · 적용 `/model` · `/effort` · 폴더 설정 파일 (다시 띄우지 않아 캐시가 식지 않는다) · 넣은 명령의 결과 줄 확인 (`watch` — 보이면 적용 · 기한까지 안 보이면 다시 띄움) · 사용자가 누른 적용이 기다리는 시간 (3초) |
 | `engine/live-ack.js` | 넣은 `/model` · `/effort` 의 확인 (값만): 결과 줄이 넣은 값과 같은가 · 기다릴 값 · 「탭에서 바꿈」과 가르기 |
-| `engine/wrappers.js` | `bin/tab.js` 와 주고받기 (plan · report · 래퍼 · 셸 등록 · 손으로 띄운 claude 받아들이기) |
+| `engine/wrappers.js` | `bin/tab.js` 와 주고받기 (plan · report · 래퍼 · 셸 등록 · 손으로 띄운 claude 받아들이기) — 물음에는 3초 안에 답한다 (탭은 5 ~ 8초에 포기한다) |
 | `engine/nudge.js` | 셸 탭 깨우기: 평소 프롬프트에 있는 탭에 재시작 · 종료 의도를 키(F24)로 전한다 · 여러 탭은 한꺼번에 (셸 확인 한 번 · 프로세스 표 한 번 · 키 함께 — 「명령 뒤 5초 안에」) |
 | `engine/slot-actions.js` | 슬롯 설정 · 재시작 · 압축 · 빼기 · 추가 · 새 폴더 · 묶음 · 순서 · 빠진 세션 띄우기 |
 | `engine/slot-power.js` | 켜기 · 끄기(꺼 둠) · 전체 켜기 · 끄기 · 끄기 전 압축이 끝난 뒤의 끄기(`offAfter`) · 쉬는 줄 알고 연 창 다시 보기(`ifStillIdle`) · 빼기의 세션 끄기(`stopAndClose`) |

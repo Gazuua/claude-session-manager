@@ -449,14 +449,45 @@ test('실제 셸 탭: 열리면 claude 가 뜨고 → 끝내면 평소 프롬프
   }
 });
 
-test('실제 셸 탭: 열리자마자 종료 의도를 받으면 그대로 닫힌다 (처음 띄우는 중에도 셸이 끝난다)', { skip: !PWSH && 'PowerShell 7 없음', timeout: 120000 }, async (t) => {
+test('데몬의 답이 늦어 탭이 먼저 끊으면 종료 의도는 그대로 남는다 — 다음에 묻는 탭이 받는다 (FINDINGS 10.80)', { timeout: 60000 }, async (t) => {
+  const ctx = setup(t, { plan: 'exit:0' });
+  await ctx.ready;
+  ctx.monitor.state.slots.s1 = { stopIntent: { requestedAt: Date.now() } };
+  let answered = 0;
+  const plan = ctx.monitor.wrappers.plan;
+  ctx.monitor.wrappers.plan = async function (o) {
+    const r = await plan.call(this, o);
+    answered++;
+    return r;
+  };
+  ctx.monitor.procQuery = () => new Promise(() => {});
+  ctx.monitor.wrappers.adoptWaitMs = 400;
+  const body = JSON.stringify({ slot: 's1', phase: 'start', wrapperPid: process.pid });
+  const ask = (timeout) =>
+    new Promise((resolve) => {
+      const headers = { Host: `127.0.0.1:${ctx.cfg.port}`, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), 'X-CSM-Token': ensureToken(ctx.cfg.dataDir) };
+      const req = http.request({ host: '127.0.0.1', port: ctx.cfg.port, path: '/internal/launch', method: 'POST', headers, timeout }, (res) => {
+        let s = '';
+        res.on('data', (d) => (s += d)).on('end', () => resolve(JSON.parse(s)));
+      });
+      req.on('timeout', () => req.destroy(new Error('timeout'))).on('error', () => resolve('끊음'));
+      req.end(body);
+    });
+  assert.equal(await ask(100), '끊음');
+  while (!answered) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(ctx.monitor.state.slots.s1.stopIntent, '아무도 못 받은 답에 의도를 쓰지 않는다');
+  assert.deepEqual(await ask(5000), { action: 'stop' });
+  assert.equal(ctx.monitor.state.slots.s1.stopIntent, undefined);
+});
+
+test('실제 셸 탭: 열리자마자 종료 의도를 받으면 그대로 닫힌다 (처음 띄우는 중에도 셸이 끝난다)', { skip: !PWSH && 'PowerShell 7 없음', timeout: 180000 }, async (t) => {
   const ctx = setup(t, { plan: 'exit:0', real: true });
   await ctx.ready;
   ctx.monitor.state.slots.s1 = { stopIntent: { requestedAt: Date.now() } };
   const tab = openShellTab(t, ctx);
   try {
-    // 기다림 타이머는 unref — 닫힌 뒤에도 남아 있으면 이 시험 파일이 60초를 더 산다 (전에는 tab.test.js 가 그래서 80초)
-    const how = await Promise.race([tab.closed.then(() => 'closed'), new Promise((r) => setTimeout(() => r('still open'), 60000).unref())]);
+    // 기다림 타이머는 unref — 닫힌 뒤에도 남아 있으면 이 시험 파일이 그만큼 더 산다 (전에는 tab.test.js 가 그래서 80초)
+    const how = await Promise.race([tab.closed.then(() => 'closed'), new Promise((r) => setTimeout(() => r('still open'), 120000).unref())]);
     assert.equal(how, 'closed');
     assert.equal(runs(ctx).length, 0, 'claude 는 띄우지 않았다');
   } finally {

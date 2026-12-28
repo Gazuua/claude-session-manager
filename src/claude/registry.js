@@ -117,6 +117,7 @@ class Liveness {
     this.now = now;
     this.ttlMs = ttlMs;
     this.cache = new Map(); // pid → { start, name, ppid, at }
+    this.gone = new Map(); // pid → { start: 목록 파일의 procStart, at: 마지막에 본 때 } — 그 pid 를 지금은 다른 프로세스가 쓴다 (지난 목록 파일)
     this.lastError = null;
   }
 
@@ -128,7 +129,16 @@ class Liveness {
     for (const e of entries) {
       if (!this.exists(e.pid)) {
         this.cache.delete(e.pid);
+        this.gone.delete(e.pid);
         out.set(e.pid, { alive: false, verified: true, ppid: null, name: null });
+        continue;
+      }
+      // 한 번 아니라고 확인한 것은 다시 묻지 않는다 — 그 pid 가 남의 것이 됐으면 그 세션은 다시 살아나지 않는다
+      //   전에는 점검마다 다시 물어서, 못 물은 점검마다 지난 세션이 「살아 있음」이 됐다 (겹침 경고 · FINDINGS 10.80)
+      const g = this.gone.get(e.pid);
+      if (g && g.start === e.procStart) {
+        g.at = t;
+        out.set(e.pid, { alive: false, verified: true, ppid: null, name: null, stale: true });
         continue;
       }
       const c = this.cache.get(e.pid);
@@ -158,6 +168,7 @@ class Liveness {
           out.set(e.pid, { alive: true, verified: true, ppid: r.ppid, name: r.name });
         } else {
           this.cache.delete(e.pid);
+          if (r) this.gone.set(e.pid, { start: e.procStart, at: t }); // 답에 없는 것(그새 끝남 · 못 읽음)은 기억하지 않는다
           out.set(e.pid, { alive: false, verified: true, ppid: null, name: null, stale: true }); // pid 재사용 · 지난 목록 파일
         }
       }
@@ -166,12 +177,14 @@ class Liveness {
     // 이번에 안 넘어온 것만으로는 지우지 않는다 (래퍼 · 셸 pid 를 번갈아 넘기는 점검이 있다)
     // 못 물은 점검에서는 두었다가 물어본 점검에서 지운다 (위의 「앞서 확인한 것」)
     if (!this.lastError) for (const [pid, c] of this.cache) if (t - c.at >= this.ttlMs) this.cache.delete(pid);
+    for (const [pid, g] of this.gone) if (t - g.at >= this.ttlMs) this.gone.delete(pid); // 목록 파일이 없어져 안 넘어오는 것
     return out;
   }
 }
 
 /** 슬롯마다 그 폴더의 세션을 고른다 (SPEC 5 · 10.5)
  *  - 탭의 세션: 그 폴더에서 도는 대화형 세션 (백그라운드 세션이 아닌 것) — 여럿이면 가장 늦게 뜬 것 + 경고
+ *    경고는 프로세스를 확인한 것만 센다 — 못 물은 점검에서는 지난 목록 파일도 살아 있는 것으로 온다 (Liveness · FINDINGS 10.80)
  *  - 백그라운드로 넘어간 대화 (FINDINGS 10.70): 그 폴더의 kind bg 세션 가운데 이 슬롯의 대화를 잇는 것만 —
  *      탭의 세션이 맡겨 둔 작업(parkedJobId = jobId) · 탭의 세션이 없으면 그 슬롯의 대화에서 갈라져 나온 것 (chainOf(슬롯 id) → 이어진 sessionId 들 · 필요할 때만 부른다)
  *    그 밖의 bg 세션(따로 시킨 백그라운드 작업 · 미리 띄워 둔 빈 세션 spare)은 슬롯의 세션으로 보지 않는다 — 전에는 폴더만 보고 잡아 「기존 탭」이 됐다
@@ -189,7 +202,8 @@ function matchSlots(slots, entries, live, workspace, chainOf = null) {
     const mine = entries.filter((e) => e.entrypoint === 'cli' && !e.spare && normDir(e.cwd) === dir && live.get(e.pid)?.alive);
     const front = mine.filter((e) => e.kind !== 'bg').sort(late);
     const back = mine.filter((e) => e.kind === 'bg' && e.jobId).sort(late);
-    if (front.length > 1) warnings.push({ slot: s.id, text: `같은 폴더 세션 ${front.length}개` });
+    const sure = front.filter((e) => live.get(e.pid).verified).length;
+    if (sure > 1) warnings.push({ slot: s.id, text: `같은 폴더 세션 ${sure}개` });
     const tab = front[0] || null;
     let job = null;
     if (tab && tab.parkedJobId) {

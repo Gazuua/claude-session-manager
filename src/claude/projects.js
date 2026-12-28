@@ -2,7 +2,9 @@
 /* 기록 파일 찾기 (~/.claude/projects/<폴더>/<sessionId>.jsonl · FINDINGS 4 · 10.4)
  * 폴더 이름 규칙을 코드에 박지 않는다 — 기록 파일마다 앞부분의 "cwd" · "entrypoint" 필드만 본다 (대화 내용은 보지 않음)
  * 기록 폴더 하나를 여러 폴더가 같이 쓸 수 있다: Claude Code 는 영문 · 숫자 밖의 글자를 모두 - 로 바꿔 이름을 짓는다
- *   (my_app · my-app · a\b · a-b · 길이가 같은 한글 이름 → 같은 기록 폴더 · 2026-12-02 리뷰) → 폴더째가 아니라 파일마다 cwd 를 견준다 */
+ *   (my_app · my-app · a\b · a-b · 길이가 같은 한글 이름 → 같은 기록 폴더 · 2026-12-02 리뷰) → 폴더째가 아니라 파일마다 cwd 를 견준다
+ * 예외 하나 — 옮긴 기록 (FINDINGS 10.80): 폴더를 옮기며 기록 폴더 이름도 바꾸면 기록 앞부분의 cwd 는 옛 경로로 남는다
+ *   → cwd 가 제 기록 폴더 이름과 안 맞는 기록만 폴더 이름으로 짝짓는다 (claude --resume 도 폴더 이름으로 찾는다 · 규칙이 바뀌면 이 예외만 안 걸린다) */
 const fs = require('node:fs');
 const path = require('node:path');
 const { normDir } = require('../lib/paths.js');
@@ -63,10 +65,25 @@ function headOf(file) {
   return r;
 }
 
-/** 그 폴더(cwd)의 기록 파일들 — projects 아래 모든 기록 가운데 앞부분 cwd 가 같은 것만 */
+/** Claude Code 가 그 폴더의 기록을 두는 폴더 이름 (소문자) · 너무 길면(뒤에 해시가 붙는다) null */
+function projectName(dir) {
+  const n = path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-');
+  return n.length > 200 ? null : n.toLowerCase();
+}
+
+/** 이 폴더(dir)로 옮겨 온 기록인가 — 기록 폴더 이름은 dir 의 것인데 앞부분 cwd 는 다른 곳 (name = projectName(dir))
+ *  이름이 같아지는 옆 폴더(my_app · my-app)의 것은 아니다: 마지막 마디가 글자만 다르고 이름이 같으면 그 옆 폴더에서 온 것으로 본다 */
+function movedHere(cwd, dir, name) {
+  if (projectName(cwd) === name) return false;
+  const [a, b] = [cwd, dir].map((p) => path.basename(path.resolve(p)).toLowerCase());
+  return a === b || a.replace(/[^a-z0-9]/g, '-') !== b.replace(/[^a-z0-9]/g, '-');
+}
+
+/** 그 폴더(cwd)의 기록 파일들 — projects 아래 모든 기록 가운데 앞부분 cwd 가 같은 것 · 이 폴더로 옮겨 온 것 */
 function* filesOf(claudeHome, dir) {
   const root = path.join(claudeHome, 'projects');
   const want = normDir(dir);
+  const name = projectName(dir);
   let dirs;
   try {
     dirs = fs.readdirSync(root, { withFileTypes: true });
@@ -86,7 +103,7 @@ function* filesOf(claudeHome, dir) {
       if (!n.endsWith('.jsonl') || !UUID_RE.test(n.slice(0, -6))) continue;
       const file = path.join(p, n);
       const h = headOf(file);
-      if (h.cwd && normDir(h.cwd) === want) yield { file, sessionId: n.slice(0, -6), entrypoint: h.entrypoint };
+      if (h.cwd && (normDir(h.cwd) === want || (name && d.name.toLowerCase() === name && movedHere(h.cwd, dir, name)))) yield { file, sessionId: n.slice(0, -6), entrypoint: h.entrypoint };
     }
   }
 }
@@ -187,4 +204,4 @@ function resolveSession(claudeHome, sessionId) {
   return best;
 }
 
-module.exports = { findTranscript, hasConversation, latestSession, continuedIn, chainOf, resolveSession };
+module.exports = { findTranscript, headOf, projectName, hasConversation, latestSession, continuedIn, chainOf, resolveSession };

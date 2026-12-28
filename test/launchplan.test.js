@@ -48,6 +48,30 @@ test('세션 지정: 모르면 가장 최근 대화 (대화형 먼저) · 없으
   assert.deepEqual(sessionFor(cfg, slots[0], {}), { resumeId: newer });
 });
 
+test('세션 지정: 옮긴 폴더 — 기록 폴더 이름은 새 경로인데 앞부분 cwd 는 옛 경로인 대화를 잇는다 · 이름이 겹치는 옆 폴더의 것은 아니다 (FINDINGS 10.80)', (t) => {
+  const { projectName, hasConversation } = require('../src/claude/projects.js');
+  const home = fakeHome(t);
+  const ws = tmp(t, 'csm-ws-');
+  const put = (dir, cwd, mtime = Date.now()) => {
+    const sid = uuid();
+    const f = path.join(home, 'projects', projectName(dir), `${sid}.jsonl`);
+    writeJsonl(f, [L.owner(), L.user(mtime, cwd, sid)]);
+    fs.utimesSync(f, mtime / 1000, mtime / 1000);
+    return sid;
+  };
+  const app = path.join(ws, 'my_app');
+  const sid = put(app, 'C:\\old\\space\\my_app');
+  assert.equal(latestSession(home, app).sessionId, sid);
+  assert.equal(hasConversation(home, path.join(ws, 'my-app')), false, '같은 기록 폴더를 쓰는 옆 폴더 (my_app 에서 온 기록)');
+  assert.equal(hasConversation(home, 'C:\\old\\space\\my_app'), true, '옛 경로로 물으면 전처럼 cwd 로');
+  // 폴더 이름까지 바꾼 것
+  const renamed = put(path.join(ws, 'fresh'), 'C:\\old\\space\\before');
+  assert.equal(latestSession(home, path.join(ws, 'fresh')).sessionId, renamed);
+  // 옮긴 뒤 새로 한 대화가 더 최근이면 그것
+  const later = put(app, app, Date.now() + 5000);
+  assert.equal(latestSession(home, app).sessionId, later);
+});
+
 test('세션 지정: 기록 폴더를 같이 쓰는 다른 폴더(my_app · my-app)의 대화는 잇지 않는다 — 파일마다 cwd 를 본다 (2026-12-02 리뷰)', (t) => {
   const home = fakeHome(t);
   const ws = tmp(t, 'csm-ws-');

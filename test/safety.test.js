@@ -55,6 +55,14 @@ test('TerminateProcess(종료 코드 0 · 기존 탭 교체)도 끄기 모듈에
   }
 });
 
+test('PowerShell 로 끄기(Stop-Process)는 워크스페이스 옮기기의 Tortoise 캐시뿐 (사람이 부르는 도구 · 데몬은 쓰지 않는다)', () => {
+  for (const f of files) {
+    const n = (code(f).match(/Stop-Process/gi) || []).length;
+    assert.equal(n, rel(f) === 'bin/move-workspace.js' ? 1 : 0, `${rel(f)} 에 Stop-Process`);
+  }
+  assert.match(code(path.join(ROOT, 'bin', 'move-workspace.js')), /foreach \(\$p in @\(Get-Process -Name TGitCache, TSVNCache\)\) \{ \$p\.ProcessName\$\{stop \? '; \$p \| Stop-Process -Force' : ''\} \}/);
+});
+
 test('세션 탭에 입력 쓰기(WriteConsoleInput · AttachConsole)는 콘솔 입력 모듈에만', () => {
   for (const f of files) {
     if (rel(f) === ONLY.input) continue;

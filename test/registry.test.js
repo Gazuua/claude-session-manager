@@ -123,6 +123,36 @@ test('생존 확인: 시작 시각이 procStart 와 같아야 산 것 · 다르�
   assert.ok(lv.lastError);
 });
 
+test('생존 확인: 그 pid 를 다른 프로세스가 쓰는 것을 한 번 보면 다시 묻지 않는다 — 못 묻는 점검에서도 지난 세션이 되살아나지 않는다 (FINDINGS 10.80)', async () => {
+  let now = 0;
+  let calls = 0;
+  let fail = false;
+  let there = true;
+  let start = '999';
+  const lv = new Liveness({ now: () => now, exists: () => there, query: async (pids) => {
+    calls++;
+    if (fail) throw new Error('timeout');
+    return new Map(start ? pids.map((p) => [p, { start, name: 'x', ppid: 1 }]) : []);
+  } });
+  const old = [{ pid: 7, procStart: '111' }];
+  assert.equal((await lv.check(old)).get(7).alive, false);
+  fail = true;
+  now = 200_000;
+  assert.deepEqual([(await lv.check(old)).get(7).alive, calls], [false, 1]);
+  // 같은 pid 로 새 세션이 떴다 (목록 파일의 시작 시각이 다르다) → 묻는다
+  fail = false;
+  assert.deepEqual([(await lv.check([{ pid: 7, procStart: '999' }])).get(7).alive, calls], [true, 2]);
+  there = false;
+  await lv.check(old);
+  assert.equal(lv.gone.size, 0, '프로세스가 없으면 잊는다');
+  // 답에 없는 것(그새 끝남 · 못 읽음)은 기억하지 않는다
+  there = true;
+  start = null;
+  await lv.check(old);
+  await lv.check(old);
+  assert.equal(calls, 4);
+});
+
 test('생존 확인 캐시: ttl 이 지난 항목은 지운다 — 다시 넘어오지 않는 pid 가 쌓이지 않게 · 안 넘어온 것만으로는 지우지 않는다 (2026-12-02 리뷰)', async () => {
   let now = 0;
   const actual = new Map([
@@ -153,12 +183,15 @@ test('슬롯 짝짓기: 폴더(대소문자 무시) · 대화형(cli)만 · 같�
     { pid: 4, cwd: 'C:\\w\\proj-c\\', entrypoint: 'cli', startedAt: 20 },
     { pid: 5, cwd: 'C:\\w\\other', entrypoint: 'cli', startedAt: 10 },
   ];
-  const live = new Map(entries.map((e) => [e.pid, { alive: true }]));
+  const live = new Map(entries.map((e) => [e.pid, { alive: true, verified: true }]));
   const { bySlot, others, warnings } = matchSlots(slots, entries, live, ws);
   assert.equal(bySlot.get('a').pid, 1);
   assert.equal(bySlot.has('b'), false);
   assert.equal(bySlot.get('c').pid, 4);
   assert.deepEqual(warnings.map((w) => w.slot), ['c']);
+  // 프로세스를 못 물은 점검: 지난 목록 파일도 살아 있는 것으로 온다 → 확인한 것만 센다 (FINDINGS 10.80)
+  live.set(3, { alive: true, verified: false });
+  assert.deepEqual(matchSlots(slots, entries, live, ws).warnings, []);
   assert.deepEqual(others.map((e) => e.pid).sort(), [2, 5]);
 });
 

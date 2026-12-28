@@ -5,6 +5,7 @@
 #     powershell -ExecutionPolicy Bypass -File bin\install-task.ps1 -Remove       해제
 #     powershell -ExecutionPolicy Bypass -File bin\install-task.ps1 -DisableOld   기존 「hyper_hq-claude」를 끈다 (지우지 않음)
 #     powershell -ExecutionPolicy Bypass -File bin\install-task.ps1 -EnableOld    기존 작업을 다시 켠다 (되돌리기)
+#     … -DisableOld -OldName <작업 이름>                                          기존 작업의 이름이 다른 PC (-EnableOld · -DryRun 에도)
 #     powershell -ExecutionPolicy Bypass -File bin\install-task.ps1 -Tray [-DryRun | -Remove]   PC 트레이 작업만 (SPEC 14.7 · 관리자 아니어도 됨)
 # - 로그인 30초 뒤 · 가장 높은 권한 · 대화형 로그온 (사용자 화면에 WT 창을 띄워야 함)
 # - 창 없이: conhost.exe --headless node src\daemon.js --boot --log data\daemon.log (FINDINGS 10.15)
@@ -13,11 +14,11 @@
 #   -Tray 없이 등록 · 해제하면 데몬 작업과 같이 · 등록하면 떠 있는 트레이를 끄고 새로 띄운다 (tray.ps1 -Quit)
 # - 「hyper_hq」 · 「hyper_hq-tray」(hyper_hq 실사용 서버 · 트레이) 작업은 건드리지 않는다
 # (UTF-8 BOM: Windows PowerShell 5.1 이 한글을 바르게 읽게)
-param([switch]$Remove, [switch]$DryRun, [switch]$DisableOld, [switch]$EnableOld, [switch]$Tray, [string]$Config)
+param([switch]$Remove, [switch]$DryRun, [switch]$DisableOld, [switch]$EnableOld, [switch]$Tray, [string]$Config, [string]$OldName = 'hyper_hq-claude')
 $ErrorActionPreference = 'Stop'
 $name = 'claude-session-manager'
 $trayName = 'claude-session-manager-tray'
-$old = 'hyper_hq-claude'
+$old = $OldName.Trim()
 $untouchable = @('hyper_hq', 'hyper_hq-tray')
 $root = Split-Path -Parent $PSScriptRoot
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -59,14 +60,18 @@ function Need-Admin {
 }
 
 if ($untouchable -contains $name -or $untouchable -contains $old) { throw '건드리면 안 되는 작업 이름' }
+# -OldName: 이름 하나만 (Get-ScheduledTask 는 * ? [ ] 를 여러 작업으로 받는다) · 이 스크립트가 등록하는 작업은 기존 작업이 아니다
+if (-not $old -or $old -match '[*?\[\]\\/]' -or $old -eq $name -or $old -eq $trayName) { Write-Host "기존 작업 이름이 아님: $OldName"; exit 1 }
 
 if ($DisableOld -or $EnableOld) {
-  $t = Get-ScheduledTask -TaskName $old -ErrorAction SilentlyContinue
-  if (-not $t) { Write-Host "없음: $old"; exit 0 }
+  $t = @(Get-ScheduledTask -TaskName $old -ErrorAction SilentlyContinue)
+  if (-not $t.Count) { Write-Host "없음: $old"; exit 0 }
+  if ($t.Count -gt 1) { Write-Host "같은 이름의 작업이 $($t.Count)개: $(($t | ForEach-Object { $_.TaskPath + $_.TaskName }) -join ' · ')"; exit 1 }
+  $t = $t[0]
   $what = if ($DisableOld) { '끄기' } else { '켜기' }
   if ($DryRun) { Write-Host "$what 할 작업: $old (지금 $($t.State))"; exit 0 }
   Need-Admin
-  if ($DisableOld) { Disable-ScheduledTask -TaskName $old | Out-Null } else { Enable-ScheduledTask -TaskName $old | Out-Null }
+  if ($DisableOld) { $t | Disable-ScheduledTask | Out-Null } else { $t | Enable-ScheduledTask | Out-Null }
   Write-Host "$what`: $old"
   exit 0
 }

@@ -112,6 +112,34 @@ test('셸 탭 등록: 띄우는 프로그램의 부모(셸)를 받아 둔다 —
   assert.equal((x.state.slots.zz || {}).shellPid, undefined);
 });
 
+// 묻는 쪽(bin/tab.js)은 5 ~ 8초에 포기한다 — 데몬이 프로세스 확인을 끝까지 기다리면 의도만 쓰고 답은 아무도 못 받아 탭이 안 닫혔다 (FINDINGS 10.80)
+test('탭의 물음에는 프로세스 확인을 오래 기다리지 않고 답한다 · 확인이 늦게 오면 그때 채운다 · 그새 끊긴 물음에는 의도를 쓰지 않는다', async (t) => {
+  const x = world(t);
+  const w = x.mon.wrappers;
+  const b = (x.state.slots.b = { sessionId: x.sid.b, launchedSpec: FABLE, stopIntent: { requestedAt: T0 } });
+  const real = x.mon.procQuery;
+  const asked = [];
+  let answer;
+  x.mon.procQuery = (pids) => (asked.push(pids), new Promise((r) => (answer = () => r(real(pids)))));
+  w.adoptWaitMs = 20;
+  const wp = x.spawnProc('node', 301);
+  // 끊긴 물음: 의도는 그대로 남는다
+  assert.deepEqual(await x.mon.plan({ slot: 'b', phase: 'start', wrapperPid: wp, shellPid: 301, gone: () => true }), { action: 'prompt' });
+  assert.ok(b.stopIntent);
+  assert.deepEqual(asked, [[wp, 301]], '래퍼 · 셸을 한 번에 묻는다');
+  // 답이 안 와도 정해 준다 · 래퍼 pid 는 적어 둔다 (그 탭의 알림을 받을 수 있게)
+  const first = answer;
+  assert.deepEqual(await x.mon.plan({ slot: 'b', phase: 'exit', wrapperPid: wp, shellPid: 301 }), { action: 'stop' });
+  assert.deepEqual([b.wrapperPid, b.wrapperStart, b.shellPid], [wp, null, undefined]);
+  // 앞 물음의 답은 버리고 (그새 다시 물었다) · 뒤의 것은 채운다
+  first();
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(b.wrapperStart, null);
+  answer();
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual([b.wrapperStart, b.shellPid, b.shellStart], [start(wp), 301, start(301)]);
+});
+
 test('점검이 도는 사이에 등록된 탭은 그 점검이 지우지 않는다 — 생존 확인에 없던 pid 는 「닫힘」이 아니다 (전체 켜기 직후 shellPid 가 비던 것 · 2026-11-30)', async (t) => {
   const x = world(t);
   x.state.slots.b = { sessionId: x.sid.b, launchedSpec: FABLE }; // b: 탭이 막 열렸다 — 아직 등록 전

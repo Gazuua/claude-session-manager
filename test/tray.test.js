@@ -147,6 +147,14 @@ test('bin/install-task.ps1: 데몬 로그는 설정의 dataDir 에 — 트레이
   assert.equal(JSON.parse(r.stdout), require('../src/config.js').loadConfig(cfgFile).dataDir);
 });
 
+test('bin/install-task.ps1 -OldName: 이름 하나만 — 여러 작업에 걸리는 글자 · 이 스크립트가 등록하는 작업 · 건드리지 않는 작업은 거절 (FINDINGS 10.80)', () => {
+  const { spawnSync } = require('node:child_process');
+  const { POWERSHELL, ps51Env } = require('../src/win/proc.js');
+  const run = (...a) => spawnSync(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'bin', 'install-task.ps1'), '-DryRun', '-DisableOld', ...a], { windowsHide: true, env: ps51Env() }).status;
+  assert.equal(run('-OldName', 'csm-test-no-such-task'), 0, '없는 작업은 그대로 끝');
+  for (const bad of ['csm-*', 'a[b]', '\\csm-x', ' ', 'claude-session-manager', 'Claude-Session-Manager-Tray', 'hyper_hq']) assert.equal(run('-OldName', bad), 1, bad);
+});
+
 test('bin/tray.ps1: 5초마다 도는 길은 화면 스레드를 막지 않는다 — 작업 유무는 COM 으로 가끔 · Tailscale 은 30초마다 · 알림 가져오기는 기다리지 않음 (리뷰 2026-12-02)', () => {
   const src = traySrc().replace(/\r\n/g, '\n');
   const body = (name) => {

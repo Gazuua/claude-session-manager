@@ -16,6 +16,9 @@ const { slotState } = require('./state.js');
 
 const COMPACT_WATCH_MS = 5 * 60_000; // 압축은 실제 세션에서 80 ~ 170초 걸렸다 (FINDINGS 10.9) → 5분 안에 흔적이 없으면 경고 (records.js)
 const NAME_SETTLE_MS = 30_000; // 세션 이름을 누가 붙였는지는 뜬 지 이만큼 지난 뒤의 값만 적는다
+// 탭의 물음에 답하기 전에 프로세스 확인(PowerShell)을 기다리는 한도 — 묻는 쪽(bin/tab.js)은 5 ~ 8초에 포기하고 혼자 정한다
+//   전에는 끝까지 기다렸다: 바쁜 PC 에서 8초를 넘으면 의도만 써 버리고 답은 아무도 못 받아 탭이 닫히지 않았다 (FINDINGS 10.80)
+const ADOPT_WAIT_MS = 3000;
 const QUICK_EXIT_MS = 10_000; // 이보다 빨리 오류로 끝나면 「바로 끝남」 (지원하지 않는 옵션 조합 등 · SPEC 18)
 const isPid = (v) => Number.isInteger(v) && v > 0;
 
@@ -24,15 +27,18 @@ class Wrappers {
   constructor(m) {
     this.m = m;
     this.shellAsked = new Map(); // 슬롯 → 셸을 다시 찾아 본 래퍼 pid (retryAdopt)
+    this.lastAsk = new Map(); // 슬롯 → 마지막으로 물은 탭 { wrapperPid, shellPid } (늦게 온 확인이 그 탭의 것인지)
+    this.adoptWaitMs = ADOPT_WAIT_MS;
   }
 
-  async plan({ slot: slotId, phase, wrapperPid, shellPid }) {
+  /** gone(): 묻는 쪽이 그새 끊었나 (server/api.js) — 그러면 의도를 쓰지 않고 둔다 (다음에 묻는 탭이 받는다) */
+  async plan({ slot: slotId, phase, wrapperPid, shellPid, gone = null }) {
     const m = this.m;
     if (!['start', 'exit', 'manual', 'poll'].includes(phase)) return { action: 'prompt' };
     const slot = m.slots.find((s) => s.id === slotId);
     m.launchedAt.delete(slotId); // 띄운 탭이 닿았다 — 더는 「오는 중」이 아니다 (켜기가 이 탭을 깨워 쓴다 · monitor.js)
-    if (slot && isPid(wrapperPid)) await this.adopt(slot.id, wrapperPid);
-    if (slot && isPid(shellPid)) await this.adoptShell(slot.id, shellPid);
+    if (slot) await this.adoptTab(slot.id, isPid(wrapperPid) ? wrapperPid : null, isPid(shellPid) ? shellPid : null);
+    if (gone && gone()) return { action: 'prompt' };
     const p = planFor({ cfg: m.cfg, slots: m.slots, state: m.state, slotId, phase, consume: true });
     if (p.action === 'run' && slot && slot.parked) {
       // 꺼 둔 세션을 그 탭에서 띄웠다 (사람이 claude 를 침) → 켠 것으로 본다 (SPEC 12.4)
@@ -52,20 +58,54 @@ class Wrappers {
     return p;
   }
 
+  /** 물어 온 탭의 래퍼 · 셸을 받아 둔다 — 둘을 한 번에 묻는다 (PowerShell 한 번)
+   *  adoptWaitMs 안에 답이 없으면 래퍼 pid 만 적어 두고(시작 시각 없이) 돌아간다 · 답이 오면 그때 채운다 (그새 다른 탭이 물었으면 버린다) */
+  async adoptTab(slotId, wrapperPid, shellPid) {
+    const m = this.m;
+    const st = slotState(m.state, slotId);
+    const needW = wrapperPid && !(st.wrapperPid === wrapperPid && st.wrapperStart);
+    const needS = shellPid && !(st.shellPid === shellPid && st.shellStart);
+    if (!needW && !needS) return;
+    const mine = { wrapperPid, shellPid };
+    this.lastAsk.set(slotId, mine);
+    let late = false;
+    const ask = m.procQuery([needW && wrapperPid, needS && shellPid].filter(Boolean)).catch(() => null);
+    const job = ask.then((r) => {
+      if (late && this.lastAsk.get(slotId) !== mine) return;
+      if (needW && (!late || st.wrapperPid === wrapperPid)) this.setWrapper(st, wrapperPid, r);
+      if (needS) this.setShell(st, shellPid, r);
+      if (!late) return;
+      m.save();
+      if (m.kick) m.kick();
+    });
+    let timer;
+    const waited = await Promise.race([job.then(() => true), new Promise((r) => (timer = setTimeout(r, this.adoptWaitMs, false)))]);
+    clearTimeout(timer);
+    if (waited) return;
+    late = true;
+    if (needW) this.setWrapper(st, wrapperPid, null);
+  }
+
+  /** r = 프로세스 조회의 답 · null = 못 물음 → 시작 시각 없이 (점검마다 다시 묻는다 · retryAdopt) */
+  setWrapper(st, pid, r) {
+    const p = r && r.get(pid);
+    st.wrapperPid = pid;
+    st.wrapperStart = p && /^node/i.test(p.name) ? p.start : null;
+  }
+
+  setShell(st, pid, r) {
+    const p = r && r.get(pid);
+    if (r && (!p || !SHELL_NAME_RE.test(p.name))) return; // 셸이 아님 (시험 · 다른 곳에서 띄움) → 셸 탭으로 보지 않는다
+    st.shellPid = pid;
+    st.shellStart = p ? p.start : null;
+  }
+
   /** 래퍼 pid 를 받아 두고 실제 시작 시각을 묻는다 */
   async adopt(slotId, pid) {
     const m = this.m;
     const st = slotState(m.state, slotId);
     if (st.wrapperPid === pid && st.wrapperStart) return;
-    let start = null;
-    try {
-      const r = (await m.procQuery([pid])).get(pid);
-      if (r && /^node/i.test(r.name)) start = r.start;
-    } catch {
-      // 못 물으면 시작 시각 없이 (점검마다 다시 묻는다 · retryAdopt)
-    }
-    st.wrapperPid = pid;
-    st.wrapperStart = start;
+    this.setWrapper(st, pid, await m.procQuery([pid]).catch(() => null));
   }
 
   /** 셸 탭: 그 탭의 셸(띄우는 프로그램의 부모) pid 를 받아 두고 실제 시작 시각을 묻는다 — PowerShell 이 아니면 받지 않는다 */
@@ -73,18 +113,7 @@ class Wrappers {
     const m = this.m;
     const st = slotState(m.state, slotId);
     if (st.shellPid === pid && st.shellStart) return;
-    let r = null;
-    try {
-      r = (await m.procQuery([pid])).get(pid) || null;
-    } catch {
-      // 못 물으면 시작 시각 없이 (점검마다 다시 묻는다 · retryAdopt)
-      st.shellPid = pid;
-      st.shellStart = null;
-      return;
-    }
-    if (!r || !SHELL_NAME_RE.test(r.name)) return; // 셸이 아님 (시험 · 다른 곳에서 띄움) → 셸 탭으로 보지 않는다
-    st.shellPid = pid;
-    st.shellStart = r.start;
+    this.setShell(st, pid, await m.procQuery([pid]).catch(() => null));
   }
 
   /** 점검마다: 등록 때 시작 시각을 못 읽었으면(PowerShell 이 그 순간 실패) 다시 읽는다 — 안 그러면 다음 재시작 때까지 래퍼 탭이 「기존 탭」으로 보인다 */

@@ -20,7 +20,7 @@ claude_session_manager/
   src/          데몬: daemon.js · config.js · slots.js + 층별 폴더 lib · claude · win · engine · server
   web/          대시보드 (빌드 없는 ES 모듈 web/js · hyper_hq 에서 옮긴 tokens.css · base.css · 이 프로젝트 것은 app.css)
   bin/          탭 (tab.ps1 셸 탭 · tab.js) · 트레이 (tray.ps1 · tray.wsf · tray/) · 띄워 두는 PowerShell (focus-tab · res-probe)
-                반영 (restart-daemon.ps1) · 작업 등록 (install-task.ps1) · 탭 띄우기 (open-tabs.js) · 데몬 멈춤 알림 (push-send.js · 트레이가 부름)
+                반영 (restart-daemon.ps1) · 작업 등록 (install-task.ps1) · 탭 띄우기 (open-tabs.js) · 워크스페이스 옮기기 (move-workspace.js) · 데몬 멈춤 알림 (push-send.js · 트레이가 부름)
   android/      안드로이드 앱 (대시보드 WebView · 상시 연결 알림) — 만들기 node tools/apk.js
   tools/        화면 찍기 · 비교 (shot.js · edge.js · ui-compare/) · 앱 굽기 (apk.js · apkver.js) · 아이콘 · 시험용 콘솔
   test/         node:test (kit.js 가 바깥 동작을 가짜로 · fixtures/ 는 실제 형식의 샘플)
