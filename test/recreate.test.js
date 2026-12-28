@@ -6,6 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { liveKey } = require('../src/claude/registry.js');
 const { sessionFile, uuid } = require('./helpers.js');
 const { makeMonitor } = require('./kit.js');
 
@@ -43,7 +44,7 @@ function world(t, { dryRun = false } = {}) {
   const session = (pid, id, over = {}) => sessionFile(w.home, { pid, sessionId: sid[id] || uuid(), cwd: path.join(w.ws, id), status: 'idle', startedAt: T0 - 3600e3, procStart: start(pid), ...over });
   session(100, 'a');
   // 생존 확인도 alive 를 따른다 (래퍼가 끝나면 탭이 닫힌 것으로 보이게)
-  w.mon.liveness.check = async (es) => new Map(es.map((e) => [e.pid, { alive: alive.has(e.pid), verified: true, ppid: (procs.get(e.pid) || {}).ppid ?? 1 }]));
+  w.mon.liveness.check = async (es) => new Map(es.map((e) => [liveKey(e), { alive: alive.has(e.pid), verified: true, ppid: (procs.get(e.pid) || {}).ppid ?? 1 }]));
   w.mon.recreate.exists = (pid) => alive.has(pid);
   /** 기다리는 동안 래퍼들이 하는 일: claude 가 끝났으면 알리고 → 묻고 → 종료 의도면 끝난다 */
   const stuck = new Set(); // 종료 의도를 받고도 안 끝나는 래퍼 (고장 흉내)

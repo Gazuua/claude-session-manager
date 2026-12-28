@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { sessionFile, uuid, writeJsonl, appendJsonl, transcriptPath, fakeHome, L } = require('./helpers.js');
 const { makeMonitor } = require('./kit.js');
-const { readSessionFiles, matchSlots } = require('../src/claude/registry.js');
+const { readSessionFiles, liveKey, matchSlots } = require('../src/claude/registry.js');
 const { continuedIn, chainOf, resolveSession } = require('../src/claude/projects.js');
 const { sessionFor } = require('../src/claude/launchplan.js');
 const { verifyBg, verifyEnd } = require('../src/win/kill.js');
@@ -63,7 +63,7 @@ function world(t, { live = false } = {}) {
   w.state.slots.a = { shellPid: 300, shellStart: start(300), wrapperPid: 200, wrapperStart: start(200), claudePid: 100, claudeStartedAt: T0 - 3600e3, sessionId: sid.a, launchedSpec: SPEC };
   w.state.slots.b = { shellPid: 301, shellStart: start(301), sessionId: sid.b, launchedSpec: SPEC };
   w.state.slots.c = { sessionId: sid.c, launchedSpec: SPEC };
-  w.mon.liveness.check = async (es) => new Map(es.map((e) => [e.pid, { alive: alive.has(e.pid), verified: true, ppid: (procs.get(e.pid) || {}).ppid ?? 1 }]));
+  w.mon.liveness.check = async (es) => new Map(es.map((e) => [liveKey(e), { alive: alive.has(e.pid), verified: true, ppid: (procs.get(e.pid) || {}).ppid ?? 1 }]));
   w.mon.nudger.exists = (pid) => alive.has(pid);
   const dir = (id) => path.join(w.ws, id);
   /** 탭의 claude (대화형 세션) */
@@ -103,7 +103,7 @@ test('슬롯 짝짓기: 미리 띄워 둔 빈 세션 · 따로 시킨 백그라�
     e(6, 'c', { kind: 'bg', jobId: '33330000' }), // c 와 상관없는 작업뿐
     e(7, 'd', { parkedJobId: '44440000' }), // 맡겨 둔 작업이 없어졌다
   ];
-  const live = new Map(entries.map((x) => [x.pid, { alive: true }]));
+  const live = new Map(entries.map((x) => [liveKey(x), { alive: true }]));
   const asked = [];
   const { bySlot, tabs, bg, warnings } = matchSlots(slots, entries, live, ws, (id) => (asked.push(id), id === 'b' ? ['sX', 's4'] : ['sZ']));
   assert.deepEqual([bySlot.get('a').pid, tabs.get('a').pid, bg.get('a')], [2, 1, 'tab'], '상태는 넘어간 쪽 · 탭의 claude 는 따로');

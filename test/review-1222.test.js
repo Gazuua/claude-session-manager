@@ -175,8 +175,8 @@ test('생존 확인: 프로세스 조회가 한 번 실패해도 앞서 확인�
   await live.check([{ pid: 5, procStart: '1' }]);
   now = 2 * MIN;
   fail = true;
-  for (let i = 0; i < 2; i++) assert.deepEqual((await live.check([{ pid: 5, procStart: '1' }])).get(5), { alive: true, verified: false, ppid: 9, name: 'claude' });
-  assert.equal((await live.check([{ pid: 5, procStart: '2' }])).get(5).ppid, null, '다른 프로세스면 모른다');
+  for (let i = 0; i < 2; i++) assert.deepEqual((await live.check([{ pid: 5, procStart: '1' }])).get('5:1'), { alive: true, verified: false, ppid: 9, name: 'claude' });
+  assert.equal((await live.check([{ pid: 5, procStart: '2' }])).get('5:2').ppid, null, '다른 프로세스면 모른다');
 });
 
 test('폴더 설정 파일: 바꿔 넣기가 막히면 임시 파일을 남기지 않는다', (t) => {

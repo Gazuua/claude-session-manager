@@ -7,6 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { readJson } = require('../src/lib/store.js');
+const { liveKey } = require('../src/claude/registry.js');
 const { sessionFile, uuid, writeJsonl, transcriptPath, L } = require('./helpers.js');
 const { makeMonitor } = require('./kit.js');
 
@@ -47,7 +48,7 @@ function world(t, { dryRun = false, launch = null } = {}) {
   w.state.slots.b = { shellPid: 301, shellStart: start(301), sessionId: sid.b, launchedSpec: FABLE };
   const session = (pid, id, over = {}) => sessionFile(w.home, { pid, sessionId: sid[id] || uuid(), cwd: path.join(w.ws, id), status: 'idle', startedAt: T0 - 3600e3, procStart: start(pid), ...over });
   session(100, 'a');
-  w.mon.liveness.check = async (es) => new Map(es.map((e) => [e.pid, { alive: alive.has(e.pid), verified: true, ppid: (procs.get(e.pid) || {}).ppid ?? 1 }]));
+  w.mon.liveness.check = async (es) => new Map(es.map((e) => [liveKey(e), { alive: alive.has(e.pid), verified: true, ppid: (procs.get(e.pid) || {}).ppid ?? 1 }]));
   w.mon.nudger.exists = (pid) => alive.has(pid);
   let nextPid = 400;
   const spawnProc = (name, ppid, extra = {}) => {
@@ -187,7 +188,7 @@ test('끄기 (래퍼 탭 · PowerShell 7 이 없는 PC): 꺼 둔 뒤 모델 전�
   const sid = uuid();
   w.state.slots.a = { wrapperPid: 200, wrapperStart: start(200), claudePid: 100, sessionId: sid, launchedSpec: FABLE };
   sessionFile(w.home, { pid: 100, sessionId: sid, cwd: path.join(w.ws, 'a'), status: 'idle', startedAt: T0 - 3600e3, procStart: start(100) });
-  w.mon.liveness.check = async (es) => new Map(es.map((e) => [e.pid, { alive: alive.has(e.pid), verified: true, ppid: (procs.get(e.pid) || {}).ppid ?? 1 }]));
+  w.mon.liveness.check = async (es) => new Map(es.map((e) => [liveKey(e), { alive: alive.has(e.pid), verified: true, ppid: (procs.get(e.pid) || {}).ppid ?? 1 }]));
   await w.mon.tick();
   assert.deepEqual(await w.mon.slotOff('a'), { ok: true, stopped: true });
   w.mon.report({ slot: 'a', event: 'claude-exit', wrapperPid: 200, code: 1, ms: 60_000 });

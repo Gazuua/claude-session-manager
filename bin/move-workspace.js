@@ -17,7 +17,7 @@ const { execFile } = require('node:child_process');
 const { loadConfig, resolveConfigPath, expandPath } = require('../src/config.js');
 const { writeJsonAtomic, readJson, readToken } = require('../src/lib/store.js');
 const { normDir } = require('../src/lib/paths.js');
-const { readSessionFiles, Liveness, UUID_RE } = require('../src/claude/registry.js');
+const { readSessionFiles, liveKey, Liveness, UUID_RE } = require('../src/claude/registry.js');
 const { headOf, projectName } = require('../src/claude/projects.js');
 const { withHook } = require('../src/claude/local-settings.js');
 const { runPowerShell, processTable, pidExists, POWERSHELL, ps51Env } = require('../src/win/proc.js');
@@ -274,7 +274,7 @@ async function makePlan({ cfg, from, to, root = ROOT, sys = SYS }) {
     .map((s) => (s.shellPid && s.shellStart ? { pid: s.shellPid, procStart: s.shellStart } : { pid: s.wrapperPid, procStart: s.wrapperStart }))
     .filter((x) => Number.isInteger(x.pid) && x.procStart);
   const live = await sys.liveness().check([...entries, ...tabs]);
-  const on = (list) => new Set(list.filter((e) => (live.get(e.pid) || {}).alive).map((e) => e.pid)).size;
+  const on = (list) => new Set(list.filter((e) => (live.get(liveKey(e)) || {}).alive).map((e) => e.pid)).size;
   if (on(entries)) bad(`떠 있는 claude ${on(entries)}개 — 모두 끝낸 뒤에`);
   if (on(tabs)) bad(`열린 탭 ${on(tabs)}개 — 작업 창(${cfg.windowName})을 닫은 뒤에`);
 

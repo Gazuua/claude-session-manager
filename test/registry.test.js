@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { readSessionFiles, lastingErrors, Liveness, matchSlots } = require('../src/claude/registry.js');
+const { readSessionFiles, lastingErrors, liveKey, Liveness, matchSlots } = require('../src/claude/registry.js');
 const { fakeHome, sessionFile, uuid } = require('./helpers.js');
 
 test('세션 목록: 숫자.json 만 · 필요한 필드만 · .key 파일은 열지 않는다', (t) => {
@@ -108,18 +108,19 @@ test('생존 확인: 시작 시각이 procStart 와 같아야 산 것 · 다르�
     { pid: 3, procStart: '333' },
   ];
   const r = await lv.check(entries);
+  const [one, two, three] = entries.map((e) => r.get(liveKey(e)));
   assert.deepEqual(
-    [r.get(1).alive, r.get(1).verified, r.get(1).ppid],
+    [one.alive, one.verified, one.ppid],
     [true, true, 9],
   );
-  assert.equal(r.get(2).alive, false, 'pid 재사용 (시작 시각 다름)');
-  assert.equal(r.get(3).alive, false, '프로세스 없음');
+  assert.equal(two.alive, false, 'pid 재사용 (시작 시각 다름)');
+  assert.equal(three.alive, false, '프로세스 없음');
   assert.equal(calls, 1);
   await lv.check([{ pid: 1, procStart: '111' }]);
   assert.equal(calls, 1, '확인한 것은 캐시');
   fail = true;
-  const r2 = await lv.check([{ pid: 5, procStart: '555' }]);
-  assert.deepEqual([r2.get(5).alive, r2.get(5).verified], [true, false]);
+  const five = (await lv.check([{ pid: 5, procStart: '555' }])).get('5:555');
+  assert.deepEqual([five.alive, five.verified], [true, false]);
   assert.ok(lv.lastError);
 });
 
@@ -135,13 +136,13 @@ test('생존 확인: 그 pid 를 다른 프로세스가 쓰는 것을 한 번 �
     return new Map(start ? pids.map((p) => [p, { start, name: 'x', ppid: 1 }]) : []);
   } });
   const old = [{ pid: 7, procStart: '111' }];
-  assert.equal((await lv.check(old)).get(7).alive, false);
+  assert.equal((await lv.check(old)).get('7:111').alive, false);
   fail = true;
   now = 200_000;
-  assert.deepEqual([(await lv.check(old)).get(7).alive, calls], [false, 1]);
+  assert.deepEqual([(await lv.check(old)).get('7:111').alive, calls], [false, 1]);
   // 같은 pid 로 새 세션이 떴다 (목록 파일의 시작 시각이 다르다) → 묻는다
   fail = false;
-  assert.deepEqual([(await lv.check([{ pid: 7, procStart: '999' }])).get(7).alive, calls], [true, 2]);
+  assert.deepEqual([(await lv.check([{ pid: 7, procStart: '999' }])).get('7:999').alive, calls], [true, 2]);
   there = false;
   await lv.check(old);
   assert.equal(lv.gone.size, 0, '프로세스가 없으면 잊는다');
@@ -151,6 +152,33 @@ test('생존 확인: 그 pid 를 다른 프로세스가 쓰는 것을 한 번 �
   await lv.check(old);
   await lv.check(old);
   assert.equal(calls, 4);
+});
+
+test('생존 확인: 같은 pid 를 시작 시각이 다른 둘로 물으면 따로 답한다 — 어느 쪽을 먼저 넘겨도 · 한 번 물은 뒤에는 둘 다 다시 묻지 않는다 (FINDINGS 10.80)', async () => {
+  const old = { pid: 100, procStart: '111' }; // 끝난 세션의 목록 파일
+  const shell = { pid: 100, procStart: '222' }; // 지금 그 pid 를 쓰는 다른 탭의 셸
+  for (const list of [[old, shell], [shell, old]]) {
+    let calls = 0;
+    let fail = false;
+    const lv = new Liveness({ now: () => 0, exists: () => true, query: async () => {
+      calls++;
+      if (fail) throw new Error('timeout');
+      return new Map([[100, { start: '222', name: 'pwsh', ppid: 9 }]]);
+    } });
+    for (let i = 0; i < 3; i++) {
+      const r = await lv.check(list);
+      assert.deepEqual([r.get(liveKey(old)).alive, r.get(liveKey(shell)).alive, r.get(liveKey(shell)).ppid], [false, true, 9]);
+      fail = true; // 그 뒤로 못 물어도 같다
+    }
+    assert.equal(calls, 1);
+  }
+  // 앞서 살아 있다고 본 세션이 끝나고 그 pid 를 셸이 받았다 → 셸을 확인하면 앞의 기억을 버린다
+  let start = '111';
+  const lv = new Liveness({ now: () => 0, exists: () => true, query: async () => new Map([[100, { start, name: 'x', ppid: 9 }]]) });
+  assert.equal((await lv.check([old])).get('100:111').alive, true);
+  start = '222';
+  await lv.check([old, shell]);
+  assert.equal((await lv.check([old, shell])).get('100:111').alive, false);
 });
 
 test('생존 확인 캐시: ttl 이 지난 항목은 지운다 — 다시 넘어오지 않는 pid 가 쌓이지 않게 · 안 넘어온 것만으로는 지우지 않는다 (2026-12-02 리뷰)', async () => {
@@ -183,14 +211,14 @@ test('슬롯 짝짓기: 폴더(대소문자 무시) · 대화형(cli)만 · 같�
     { pid: 4, cwd: 'C:\\w\\proj-c\\', entrypoint: 'cli', startedAt: 20 },
     { pid: 5, cwd: 'C:\\w\\other', entrypoint: 'cli', startedAt: 10 },
   ];
-  const live = new Map(entries.map((e) => [e.pid, { alive: true, verified: true }]));
+  const live = new Map(entries.map((e) => [liveKey(e), { alive: true, verified: true }]));
   const { bySlot, others, warnings } = matchSlots(slots, entries, live, ws);
   assert.equal(bySlot.get('a').pid, 1);
   assert.equal(bySlot.has('b'), false);
   assert.equal(bySlot.get('c').pid, 4);
   assert.deepEqual(warnings.map((w) => w.slot), ['c']);
   // 프로세스를 못 물은 점검: 지난 목록 파일도 살아 있는 것으로 온다 → 확인한 것만 센다 (FINDINGS 10.80)
-  live.set(3, { alive: true, verified: false });
+  live.set(liveKey(entries[2]), { alive: true, verified: false });
   assert.deepEqual(matchSlots(slots, entries, live, ws).warnings, []);
   assert.deepEqual(others.map((e) => e.pid).sort(), [2, 5]);
 });

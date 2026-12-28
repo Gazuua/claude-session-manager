@@ -109,6 +109,10 @@ function readSessionFile(claudeHome, pid) {
 }
 
 
+/** 생존 확인 결과의 키: pid + 시작 시각 { pid, procStart }
+ *  pid 만으로는 모자란다 — 끝난 세션의 목록 파일에 남은 pid 를 지금은 다른 탭의 셸이 쓰기도 한다. 한 점검에 둘을 같이 물으면 뒤의 답이 앞의 답을 덮었다 (FINDINGS 10.80) */
+const liveKey = (e) => `${e.pid}:${e.procStart}`;
+
 /** 살아 있는지 확인 (캐시: 한 번 확인한 pid + procStart 는 ttl 동안 다시 묻지 않는다 · 있는지는 매번) */
 class Liveness {
   constructor({ query = queryProcesses, exists = pidExists, now = Date.now, ttlMs = 60_000 } = {}) {
@@ -116,33 +120,33 @@ class Liveness {
     this.exists = exists;
     this.now = now;
     this.ttlMs = ttlMs;
-    this.cache = new Map(); // pid → { start, name, ppid, at }
-    this.gone = new Map(); // pid → { start: 목록 파일의 procStart, at: 마지막에 본 때 } — 그 pid 를 지금은 다른 프로세스가 쓴다 (지난 목록 파일)
+    this.cache = new Map(); // pid → { start, name, ppid, at } — 그 pid 를 지금 쓰는 프로세스 (물은 쪽이 아니라 답 그대로)
+    this.gone = new Map(); // liveKey → 마지막에 본 때 — 그 pid 를 지금은 다른 프로세스가 쓴다 (지난 목록 파일 · 닫힌 탭)
     this.lastError = null;
   }
 
-  /** @returns {Promise<Map<number, {alive: boolean, verified: boolean, ppid: number|null, name: string|null}>>} */
+  /** @returns {Promise<Map<string, {alive: boolean, verified: boolean, ppid: number|null, name: string|null}>>} 키는 liveKey */
   async check(entries) {
     const out = new Map();
     const need = [];
     const t = this.now();
     for (const e of entries) {
+      const key = liveKey(e);
       if (!this.exists(e.pid)) {
         this.cache.delete(e.pid);
-        this.gone.delete(e.pid);
-        out.set(e.pid, { alive: false, verified: true, ppid: null, name: null });
+        this.gone.delete(key);
+        out.set(key, { alive: false, verified: true, ppid: null, name: null });
         continue;
       }
       // 한 번 아니라고 확인한 것은 다시 묻지 않는다 — 그 pid 가 남의 것이 됐으면 그 세션은 다시 살아나지 않는다
-      //   전에는 점검마다 다시 물어서, 못 물은 점검마다 지난 세션이 「살아 있음」이 됐다 (겹침 경고 · FINDINGS 10.80)
-      const g = this.gone.get(e.pid);
-      if (g && g.start === e.procStart) {
-        g.at = t;
-        out.set(e.pid, { alive: false, verified: true, ppid: null, name: null, stale: true });
+      //   점검마다 다시 물으면 PowerShell 이 늘 뜨고, 못 물은 점검에서는 지난 세션이 「살아 있음」이 된다 (FINDINGS 10.80)
+      if (this.gone.has(key)) {
+        this.gone.set(key, t);
+        out.set(key, { alive: false, verified: true, ppid: null, name: null, stale: true });
         continue;
       }
       const c = this.cache.get(e.pid);
-      if (c && c.start === e.procStart && t - c.at < this.ttlMs) out.set(e.pid, { alive: true, verified: true, ppid: c.ppid, name: c.name });
+      if (c && c.start === e.procStart && t - c.at < this.ttlMs) out.set(key, { alive: true, verified: true, ppid: c.ppid, name: c.name });
       else need.push(e);
     }
     if (need.length) {
@@ -154,22 +158,22 @@ class Liveness {
         this.lastError = String(err && err.message ? err.message : err);
       }
       for (const e of need) {
+        const key = liveKey(e);
         if (!res) {
           // 확인하지 못함: 화면에는 살아 있게 보이되 verified=false (끄는 동작은 verified 만 받는다)
           // 부모 · 이름은 앞서 확인한 것 그대로 (같은 프로세스면 바뀌지 않는다) — 없는 것으로 주면 그 점검 동안 관리 탭의 세션이 「기존 탭」이 된다 (2026-12-22 리뷰)
           const c = this.cache.get(e.pid);
           const same = c && c.start === e.procStart;
-          out.set(e.pid, { alive: true, verified: false, ppid: same ? c.ppid : null, name: same ? c.name : null });
+          out.set(key, { alive: true, verified: false, ppid: same ? c.ppid : null, name: same ? c.name : null });
           continue;
         }
         const r = res.get(e.pid);
-        if (r && r.start === e.procStart) {
-          this.cache.set(e.pid, { ...r, at: t });
-          out.set(e.pid, { alive: true, verified: true, ppid: r.ppid, name: r.name });
-        } else {
-          this.cache.delete(e.pid);
-          if (r) this.gone.set(e.pid, { start: e.procStart, at: t }); // 답에 없는 것(그새 끝남 · 못 읽음)은 기억하지 않는다
-          out.set(e.pid, { alive: false, verified: true, ppid: null, name: null, stale: true }); // pid 재사용 · 지난 목록 파일
+        if (r) this.cache.set(e.pid, { ...r, at: t });
+        else this.cache.delete(e.pid);
+        if (r && r.start === e.procStart) out.set(key, { alive: true, verified: true, ppid: r.ppid, name: r.name });
+        else {
+          if (r) this.gone.set(key, t); // 답에 없는 것(그새 끝남 · 못 읽음)은 기억하지 않는다
+          out.set(key, { alive: false, verified: true, ppid: null, name: null, stale: true }); // pid 재사용 · 지난 목록 파일
         }
       }
     }
@@ -177,7 +181,7 @@ class Liveness {
     // 이번에 안 넘어온 것만으로는 지우지 않는다 (래퍼 · 셸 pid 를 번갈아 넘기는 점검이 있다)
     // 못 물은 점검에서는 두었다가 물어본 점검에서 지운다 (위의 「앞서 확인한 것」)
     if (!this.lastError) for (const [pid, c] of this.cache) if (t - c.at >= this.ttlMs) this.cache.delete(pid);
-    for (const [pid, g] of this.gone) if (t - g.at >= this.ttlMs) this.gone.delete(pid); // 목록 파일이 없어져 안 넘어오는 것
+    for (const [key, at] of this.gone) if (t - at >= this.ttlMs) this.gone.delete(key); // 목록 파일이 없어져 안 넘어오는 것
     return out;
   }
 }
@@ -199,10 +203,10 @@ function matchSlots(slots, entries, live, workspace, chainOf = null) {
   const late = (a, b) => (b.startedAt || 0) - (a.startedAt || 0);
   for (const s of slots) {
     const dir = normDir(path.join(workspace, s.dir));
-    const mine = entries.filter((e) => e.entrypoint === 'cli' && !e.spare && normDir(e.cwd) === dir && live.get(e.pid)?.alive);
+    const mine = entries.filter((e) => e.entrypoint === 'cli' && !e.spare && normDir(e.cwd) === dir && live.get(liveKey(e))?.alive);
     const front = mine.filter((e) => e.kind !== 'bg').sort(late);
     const back = mine.filter((e) => e.kind === 'bg' && e.jobId).sort(late);
-    const sure = front.filter((e) => live.get(e.pid).verified).length;
+    const sure = front.filter((e) => live.get(liveKey(e)).verified).length;
     if (sure > 1) warnings.push({ slot: s.id, text: `같은 폴더 세션 ${sure}개` });
     const tab = front[0] || null;
     let job = null;
@@ -219,7 +223,7 @@ function matchSlots(slots, entries, live, workspace, chainOf = null) {
     for (const e of front) claimed.add(e.pid);
     if (job) claimed.add(job.pid);
   }
-  const others = entries.filter((e) => !claimed.has(e.pid) && live.get(e.pid)?.alive);
+  const others = entries.filter((e) => !claimed.has(e.pid) && live.get(liveKey(e))?.alive);
   return { bySlot, tabs, bg, others, warnings };
 }
 
@@ -274,4 +278,4 @@ function watchSessions(claudeHome, onChange, { debounceMs = 200, retryMs = 60_00
   };
 }
 
-module.exports = { UUID_RE, JOB_RE, readSessionFiles, readSessionFile, lastingErrors, Liveness, matchSlots, watchSessions };
+module.exports = { UUID_RE, JOB_RE, readSessionFiles, readSessionFile, lastingErrors, liveKey, Liveness, matchSlots, watchSessions };

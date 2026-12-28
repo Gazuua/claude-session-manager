@@ -16,7 +16,7 @@
  *   outage.js        API 장애 묶기                   pace.js       점검 당기기 (지금 · 조금 뒤)
  *   hooks.js         압축 중 알기 (Claude Code 훅)
  * 밖(server/api.js · daemon.js)에서 부르는 메서드는 monitor-api.js (Monitor 가 이어받는다) — 모드 · 알림은 API 가 monitor.mode · monitor.notify 를 바로 부른다 */
-const { readSessionFiles, readSessionFile, lastingErrors, matchSlots } = require('../claude/registry.js');
+const { readSessionFiles, readSessionFile, lastingErrors, liveKey, matchSlots } = require('../claude/registry.js');
 const { launchTabs } = require('../win/launcher.js');
 const { queryProcesses, processTable } = require('../win/proc.js');
 const { killTree, exitZero } = require('../win/kill.js');
@@ -242,7 +242,7 @@ class Monitor extends MonitorApi {
         }
       }
       const tab = this.wrappers.observe(slot, tabEnt, live);
-      rows.push({ slot, ent, tabEnt, bg: how, live: tabEnt ? live.get(tabEnt.pid) : null, entLive: ent ? live.get(ent.pid) : null, ...rec, wrapperAlive: tab.wrapperAlive, shellAlive: tab.shellAlive });
+      rows.push({ slot, ent, tabEnt, bg: how, live: tabEnt ? live.get(liveKey(tabEnt)) : null, entLive: ent ? live.get(liveKey(ent)) : null, ...rec, wrapperAlive: tab.wrapperAlive, shellAlive: tab.shellAlive });
     }
     this.records.apply();
     this.clearWarns('tr:', WARN_HOLD_MS); // 기록 읽기 실패 (records.js · 떠 있는 세션은 점검마다 읽는다)

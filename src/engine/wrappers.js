@@ -11,6 +11,7 @@ const { pidExists, SHELL_NAME_RE } = require('../win/proc.js');
 const { isSlotShell } = require('../win/console-input.js');
 const { planFor } = require('../claude/launchplan.js');
 const { launchText, computeSpec } = require('../claude/launchspec.js');
+const { liveKey } = require('../claude/registry.js');
 const { saveSlots, withParked } = require('../slots.js');
 const { slotState } = require('./state.js');
 
@@ -166,9 +167,12 @@ class Wrappers {
   observe(slot, ent, live) {
     const m = this.m;
     const st = m.state.slots[slot.id];
-    // 생존 확인에 없는 pid = 이 점검이 도는 사이에 등록된 것 (등록하면서 방금 프로세스를 봤다) → 살아 있다
+    // 생존 확인에 없는 것(pid + 시작 시각) = 이 점검이 도는 사이에 등록된 것 (등록하면서 방금 프로세스를 봤다) → 살아 있다
     //   없다고 「닫힘」으로 보면 방금 받은 래퍼 · 셸 pid 를 지운다 (여러 탭이 한꺼번에 뜰 때 · FINDINGS 10.57)
-    const aliveOf = (pid, start) => !!(st && pid && start && (!live.has(pid) || live.get(pid).alive));
+    const aliveOf = (pid, start) => {
+      const l = live.get(liveKey({ pid, procStart: start }));
+      return !!(st && pid && start && (!l || l.alive));
+    };
     const wrapperAlive = aliveOf(st && st.wrapperPid, st && st.wrapperStart);
     if (st && st.wrapperPid && !wrapperAlive && st.wrapperStart) {
       st.wrapperPid = null; // 래퍼 탭이 닫혔다 · 셸 탭이면 띄우는 프로그램이 끝났다
@@ -187,7 +191,7 @@ class Wrappers {
     // 셸 탭에서 손으로 띄운 claude: 세션 목록의 그 폴더 세션 · 부모가 그 탭의 셸 → 이 슬롯의 세션으로 받아들인다
     // 띄운 사양은 모른다 → 지금 목표와 같다고 본다 (바로 다시 띄우지 않는다 · 다음 전환 · 설정 변경 때 정한 대로 다시 띄운다)
     if (ent && shellAlive && st.claudePid !== ent.pid) {
-      const l = live.get(ent.pid);
+      const l = live.get(liveKey(ent));
       if (l && l.alive && l.verified && l.ppid === st.shellPid) {
         st.claudePid = ent.pid;
         st.claudeStartedAt = ent.startedAt || m.now();

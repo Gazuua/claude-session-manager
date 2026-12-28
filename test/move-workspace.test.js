@@ -8,6 +8,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { loadConfig } = require('../src/config.js');
 const { projectName, latestSession } = require('../src/claude/projects.js');
+const { liveKey } = require('../src/claude/registry.js');
 const { movePath, swapPaths, mentions, makePlan, move, describe } = require('../bin/move-workspace.js');
 const { tmp, writeJsonl, sessionFile, uuid, L } = require('./helpers.js');
 
@@ -47,7 +48,7 @@ function world(t, { config = {} } = {}) {
     admin: async () => true,
     startTasks: async (n) => did.push(['start', n]),
     processes: async () => new Map([[process.pid, { name: 'node', cmdline: `--from ${from}` }], [4242, { name: 'server.exe', cmdline: `server ${from}\\app` }]]),
-    liveness: () => ({ check: async (es) => new Map(es.map((e) => [e.pid, { alive: true, verified: true }])) }),
+    liveness: () => ({ check: async (es) => new Map(es.map((e) => [liveKey(e), { alive: true, verified: true }])) }),
     exists: () => false,
     run: async (exe, args) => (/git/.test(exe) ? execFileSync(exe, args, { windowsHide: true, stdio: 'pipe' }) : did.push(['run', path.basename(args[4]), ...args.slice(5)])),
     post: async (...a) => did.push(['post', ...a]),

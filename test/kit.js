@@ -10,6 +10,7 @@ const { initSlots } = require('../src/slots.js');
 const { initialState } = require('../src/engine/state.js');
 const { EventLog } = require('../src/lib/store.js');
 const { Monitor } = require('../src/engine/monitor.js');
+const { liveKey } = require('../src/claude/registry.js');
 const { fakeHome, tmp } = require('./helpers.js');
 
 const T_DEFAULT = Date.parse('2026-11-12T00:00:00Z');
@@ -47,7 +48,7 @@ function makeMonitor(
     state,
     fresh,
     events,
-    liveness: { lastError: null, check: async (es) => new Map(es.map((e) => [e.pid, { alive: true, verified: true, ppid: ppid(e.pid) }])) },
+    liveness: { lastError: null, check: async (es) => new Map(es.map((e) => [liveKey(e), { alive: true, verified: true, ppid: ppid(e.pid) }])) },
     now: clock,
     persist: () => {
       calls.saves++;

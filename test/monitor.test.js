@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { liveKey } = require('../src/claude/registry.js');
 const { sessionFile, writeJsonl, appendJsonl, transcriptPath, uuid, L } = require('./helpers.js');
 const { makeMonitor } = require('./kit.js');
 
@@ -237,7 +238,7 @@ test('수동 압축 흔적 → 「압축 · 슬롯 / 48k → 9k」 · 자동 압
 test('탭에서 직접 바꿈: 이번에 띄운 뒤 /model 을 치면 「수동」 · 되돌리지 않는다 (적용 대기 아님)', async (t) => {
   const { mon, home, cwd, sids, setNow } = setup(t);
   const st = (mon.state.slots.main = { wrapperPid: 900, wrapperStart: '1', claudePid: 11, claudeStartedAt: NOW - 600e3, launchedSpec: { modelKey: 'opus', model: 'opus', effort: 'max', autocompact: { enabled: true, window: 'auto' } } });
-  mon.liveness.check = async (entries) => new Map(entries.map((e) => [e.pid, { alive: true, verified: true, ppid: e.pid === 11 ? 900 : 1 }]));
+  mon.liveness.check = async (entries) => new Map(entries.map((e) => [liveKey(e), { alive: true, verified: true, ppid: e.pid === 11 ? 900 : 1 }]));
   mon.state.mode = 'opus';
   mon.fresh = false;
   let snap = await mon.tick();

@@ -13,6 +13,7 @@ const { verifyTarget } = require('../src/win/kill.js');
 const { slotView } = require('../src/engine/views.js');
 const { Nudger, GAP_MS, MAX_TRIES } = require('../src/engine/nudge.js');
 const { buildConfig } = require('../src/config.js');
+const { liveKey, Liveness } = require('../src/claude/registry.js');
 const { sessionFile, uuid } = require('./helpers.js');
 const { makeMonitor } = require('./kit.js');
 
@@ -51,7 +52,7 @@ function world(t, { dryRun = false, config = {} } = {}) {
   w.state.slots.b = { shellPid: 301, shellStart: start(301), sessionId: sid.b, launchedSpec: FABLE };
   const session = (pid, id, over = {}) => sessionFile(w.home, { pid, sessionId: sid[id], cwd: path.join(w.ws, id), status: 'idle', startedAt: T0 - 3600e3, procStart: start(pid), ...over });
   session(100, 'a');
-  w.mon.liveness.check = async (es) => new Map(es.map((e) => [e.pid, { alive: alive.has(e.pid), verified: true, ppid: (procs.get(e.pid) || {}).ppid ?? 1 }]));
+  w.mon.liveness.check = async (es) => new Map(es.map((e) => [liveKey(e), { alive: alive.has(e.pid), verified: true, ppid: (procs.get(e.pid) || {}).ppid ?? 1 }]));
   w.mon.nudger.exists = (pid) => alive.has(pid);
   w.mon.recreate.exists = (pid) => alive.has(pid);
   let nextPid = 400;
@@ -166,6 +167,41 @@ test('점검이 도는 사이에 등록된 탭은 그 점검이 지우지 않는
   x.alive.delete(wp);
   await x.mon.tick();
   assert.deepEqual([b.shellPid, b.shellStart, b.wrapperPid, x.view('b').tab], [null, null, null, false]);
+});
+
+/** 진짜 생존 확인으로 (프로세스 조회만 가짜) */
+const realLiveness = (x) => {
+  x.mon.liveness = new Liveness({ now: () => x.getNow(), exists: (pid) => x.alive.has(pid), query: x.mon.procQuery });
+};
+
+test('지난 세션의 목록 파일에 남은 pid 를 다른 탭의 셸이 쓰고 있어도 그 세션은 끝난 것이다 — 겹침 경고 없음 · 꺼진 슬롯은 꺼짐 (FINDINGS 10.80)', async (t) => {
+  for (const running of [true, false]) {
+    const x = world(t);
+    realLiveness(x);
+    if (!running) x.alive.delete(100);
+    // a 폴더에서 끝난 세션: 그 pid 가 지금은 b 탭의 셸이다 · 나중에 뜬 것으로 적혀 있어도 고르지 않는다
+    x.session(301, 'a', { sessionId: uuid(), procStart: '134000000000000000', startedAt: T0 - 60e3 });
+    for (let i = 0; i < 4; i++) {
+      await x.mon.tick();
+      assert.deepEqual([x.view('a').running, x.view('a').tab, x.view('b').running, x.view('b').tab], [running, true, false, true], `${i + 1}번째 점검`);
+      if (running) assert.equal(x.mon.lastBySlot.get('a').pid, 100);
+      x.setNow(x.getNow() + 40e3); // 캐시가 도는 때와 지난 때를 모두
+    }
+    assert.deepEqual(x.events.read({ limit: 100 }).filter((e) => e.action === '세션 겹침'), []);
+    assert.deepEqual([x.state.slots.a.shellPid, x.state.slots.b.shellPid], [300, 301]);
+  }
+});
+
+test('닫힌 탭의 셸 pid 를 다른 탭의 셸이 쓰고 있으면 닫힌 쪽만 지운다 — 산 탭까지 닫힌 것으로 보지 않는다 (FINDINGS 10.80)', async (t) => {
+  for (const [live, old] of [['a', 'b'], ['b', 'a']]) {
+    const x = world(t);
+    realLiveness(x);
+    const pid = x.state.slots[live].shellPid;
+    x.state.slots[old].shellPid = pid;
+    x.state.slots[old].shellStart = '134000000000000000';
+    await x.mon.tick();
+    assert.deepEqual([x.state.slots[live].shellPid, x.state.slots[old].shellPid], [pid, null], `산 탭 ${live}`);
+  }
 });
 
 test('셸 탭인데 셸 pid 가 비어 있으면 래퍼의 부모에서 다시 찾는다 — 그 슬롯 탭의 셸일 때만 · 래퍼마다 한 번만 묻는다 (전에 지워진 것을 스스로 채운다)', async (t) => {
