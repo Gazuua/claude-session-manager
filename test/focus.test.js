@@ -253,6 +253,38 @@ test('/internal/focus · /internal/slots: 내부 토큰만 · 슬롯 이름 검�
   assert.deepEqual((await call('/internal/slots', {}, 'y'.repeat(64))).body, { slots: [{ id: 'a', title: 'a', status: 'idle', tab: true }] });
 });
 
+test('화면의 「열기」 → POST /api/slots/:id/focus: 이 PC 의 브라우저만 · CSRF · 상태의 here (사용자 요청 2026-12-30)', async (t) => {
+  const cfg = buildConfig({ allowedHosts: ['my-pc.example.ts.net', '127.0.0.1:8765'], allowedLogins: ['me@github'], dryRun: true });
+  const seen = [];
+  const monitor = { snap: { slots: [], now: 1 }, focusSlot: async (id) => (seen.push(id), id === 'zz' ? { ok: false, status: 404, error: 'slot' } : { ok: true, result: id === 'b' ? 'notfound' : 'ok' }) };
+  const server = createServer({ cfg, api: makeApi({ cfg, monitor, events: { read: () => [] }, getSlots: () => [], token: 'y'.repeat(64) }) });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise((r) => server.close(r)));
+  const call = (method, p, from, extra = {}) =>
+    new Promise((resolve, reject) => {
+      const headers = { host: 'my-pc.example.ts.net', origin: 'https://my-pc.example.ts.net', 'content-type': 'application/json', 'x-csm-request': '1', 'tailscale-user-login': 'me@github', 'x-forwarded-for': from, ...extra };
+      const r = http.request({ host: '127.0.0.1', port: server.address().port, path: p, method, headers }, (res) => {
+        let s = '';
+        res.on('data', (d) => (s += d));
+        res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(s) }));
+      });
+      r.on('error', reject);
+      r.end(method === 'POST' ? '{}' : undefined);
+    });
+  const PC = '127.0.0.1'; // 이 PC 의 주소 가운데 어느 PC 에나 있는 것
+  const PHONE = '203.0.113.9';
+  assert.equal((await call('GET', '/api/status', PC)).body.here, true);
+  assert.equal((await call('GET', '/api/status', PHONE)).body.here, false);
+  assert.deepEqual(await call('POST', '/api/slots/a/focus', PC), { status: 200, body: { ok: true, result: 'ok' } });
+  assert.equal((await call('POST', '/api/slots/b/focus', PC)).body.result, 'notfound');
+  assert.equal((await call('POST', '/api/slots/zz/focus', PC)).status, 404);
+  assert.deepEqual(seen.splice(0), ['a', 'b', 'zz']);
+  assert.deepEqual(await call('POST', '/api/slots/a/focus', PHONE), { status: 403, body: { error: 'here' } }, '폰에서 PC 의 앞 창을 바꾸지 않는다');
+  assert.equal((await call('POST', '/api/slots/a/focus', PC, { origin: 'https://evil.example' })).status, 403, 'CSRF');
+  assert.equal((await call('GET', '/api/slots/a/focus', PC)).status, 404, 'GET 으로는 안 된다');
+  assert.deepEqual(seen, []);
+});
+
 test('알림: 트레이 알림에는 슬롯 (누르면 그 탭) · 폰 알림에는 안 싣는다', async (t) => {
   const { mon, events } = makeMonitor(t, { config: { access: 'local', allowedHosts: ['127.0.0.1:8765'] } });
   events.append({ kind: 'system', level: 'warn', action: '멈춘 듯', slot: 'a', text: '응답 없음 · 16분째 기록 없음' });

@@ -73,8 +73,7 @@ test('볼 일: 이상(빨강)이 앞 — 계정 한도 · 그다음 세션 순�
   assert.deepEqual(a[2], { lv: 'bad', kind: 'stall', slot: 'st', what: 'tool', since: 7 });
   // 한도는 풀렸는데 아직 멈춰 있는 세션 = 내 차례 (이어서 시킨다 · 재개할 수 있으면 단추)
   assert.deepEqual(a[8], { lv: 'todo', kind: 'stopped', slot: 'old', since: 4, resume: true });
-  assert.deepEqual(a[7], { lv: 'todo', kind: 'ask', slot: 'q', reason: '선택 창', since: 5, rc: true });
-  assert.equal(a[9].rc, false);
+  assert.deepEqual(a[7], { lv: 'todo', kind: 'ask', slot: 'q', reason: '선택 창', since: 5 });
   assert.deepEqual(masterOf(a), { lv: 'bad', n: 11 });
   assert.deepEqual(masterOf(a.filter((x) => x.lv === 'todo')), { lv: 'warn', n: 4 }, '이상이 없으면 강조색');
   // 한도 목록이 없으면(옛 서버) 멈춘 세션은 세션마다 내 차례로

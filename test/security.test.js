@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { buildConfig } = require('../src/config.js');
-const { hostOk, identify, csrfOk, internalOk } = require('../src/server/security.js');
+const { hostOk, identify, fromHere, csrfOk, internalOk } = require('../src/server/security.js');
 const { createServer } = require('../src/server/http.js');
 
 const prod = buildConfig({ allowedHosts: ['desktop-x.tail.ts.net', '127.0.0.1:8765'], allowedLogins: ['me@github'] });
@@ -33,6 +33,23 @@ test('신원: 허용된 Tailscale 로그인만 · 헤더 없는 로컬은 개발
   assert.equal(identify(req({}), prod).ok, false, '운영: 신원 헤더 없음');
   assert.equal(identify(req({}), dev).via, 'local');
   assert.equal(identify(req({ 'tailscale-user-login': 'me@github' }, { addr: '100.64.0.5' }), prod).ok, false);
+});
+
+test('이 PC 의 브라우저인가 (「열기」가 탭으로 간다 · SPEC 14.7): 로컬 접속 · serve 가 적은 주소가 이 PC 의 것 — 폰 · 다른 PC · 모르는 것은 아니다', () => {
+  const mine = () => new Set(['127.0.0.1', '100.64.0.1', 'fd7a:115c:a1e0::1']);
+  const via = (h) => {
+    const r = req({ 'tailscale-user-login': 'me@github', ...h });
+    return fromHere(r, identify(r, prod), mine);
+  };
+  assert.equal(via({ 'x-forwarded-for': '100.64.0.1' }), true);
+  assert.equal(via({ 'x-forwarded-for': 'FD7A:115C:A1E0::1' }), true, 'IPv6 · 대소문자');
+  assert.equal(via({ 'x-forwarded-for': '100.64.0.5' }), false, '폰 · 다른 PC');
+  assert.equal(via({ 'x-forwarded-for': '100.64.0.1, 100.64.0.5' }), false, '하나가 아니면 모른다');
+  assert.equal(via({}), false, '주소 없음');
+  assert.equal(fromHere(req({}), identify(req({}), dev), mine), true, '로컬 접속');
+  assert.equal(fromHere(req({ 'x-forwarded-for': '100.64.0.1' }), identify(req({}), prod), mine), false, '받지 않는 요청');
+  const lo = req({ 'tailscale-user-login': 'me@github', 'x-forwarded-for': '127.0.0.1' });
+  assert.equal(fromHere(lo, identify(lo, prod)), true, '진짜 주소 목록 (os.networkInterfaces)');
 });
 
 test('allowLocalUi 는 dry-run 이거나 plan 모드 샌드박스일 때만 켤 수 있다', () => {

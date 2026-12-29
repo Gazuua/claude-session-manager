@@ -8,6 +8,7 @@
  *         /api 는 GET 도 다른 사이트의 페이지가 부른 것(Sec-Fetch-Site)은 거절 (otherSite)
  * - 내부 API(/internal/*): 127.0.0.1 · Tailscale 헤더 없음 · 내부 토큰 */
 const crypto = require('node:crypto');
+const os = require('node:os');
 
 const isLoopback = (a) => a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
 const lc = (v) => String(v || '').toLowerCase();
@@ -27,6 +28,26 @@ function identify(req, cfg) {
   if (hasTailscaleHeaders(req)) return { ok: false, why: 'partial' };
   if (cfg.allowLocalUi) return { ok: true, via: 'local', login: null };
   return { ok: false, why: 'no-identity' };
+}
+
+/** 이 PC 의 주소들 (tailnet 주소 포함) — 한 번 읽는 데 2 ~ 3ms 라 10초 동안 기억한다 */
+const own = { at: 0, set: new Set() };
+function ownAddrs(now = Date.now()) {
+  if (!own.set.size || now < own.at || now - own.at >= 10_000) {
+    own.set = new Set(Object.values(os.networkInterfaces()).flat().map((a) => lc(a.address)));
+    own.at = now;
+  }
+  return own.set;
+}
+
+/** 이 PC 의 브라우저인가 (SPEC 14.7 — 「열기」가 터미널 탭으로 간다): who = identify 의 답
+ *  로컬 접속이면 그렇다 · tailscale serve 를 거쳤으면 serve 가 적는 접속한 기기의 주소(X-Forwarded-For · 온 값은 덮어쓴다)가 이 PC 의 것일 때
+ *  권한이 아니다 — 꾸며도 이 PC 의 탭을 앞으로 가져올 뿐이다 */
+function fromHere(req, who, addrs = ownAddrs) {
+  if (!who || !who.ok) return false;
+  if (who.via === 'local') return true;
+  const from = lc(req.headers['x-forwarded-for']).trim();
+  return !!from && addrs().has(from);
 }
 
 function csrfOk(req, cfg) {
@@ -72,4 +93,4 @@ const SEC_HEADERS = {
     "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 };
 
-module.exports = { hostOk, identify, csrfOk, otherSite, internalOk, SEC_HEADERS };
+module.exports = { hostOk, identify, fromHere, csrfOk, otherSite, internalOk, SEC_HEADERS };

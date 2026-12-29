@@ -2,7 +2,7 @@
  * 확인 창의 경고만 문장 예외 (DESIGN 2.1) · 보내고 나면 바로 · 1초 · 3초 뒤에 다시 읽는다 (pollSoon)
  * 슬롯을 넣고 · 빼고 · 켜고 · 끄는 동작 · 탭(교체 · 다시 만들기)은 actions-slots.js (파일 하나 500줄까지) · 실패 글자는 failText 한 길
  * 저장하면 어느 세션이 어떻게 되는지(적용 · 다시 시작 · 먼저 압축)의 셈은 plan.js */
-import { ui, data, MODELS, WIN, RESUME_RS, CMD_LABEL, modelName, policyName, slotOf, scopeSlots, scopeWhole, scopeLabel, scopeBody } from './state.js';
+import { ui, data, MODELS, WIN, RESUME_RS, CMD_LABEL, modelName, policyName, slotOf, opensTab, scopeSlots, scopeWhole, scopeLabel, scopeBody } from './state.js';
 import { esc, tokens, runFor } from './fmt.js';
 import { postJson, poll, pollSoon, loadEvents } from './api.js';
 import { render, openLayer, closeLayer, renderLayer, toast } from './frame.js';
@@ -176,12 +176,26 @@ const RC_RE = /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+$/;
 const ANDROID = /Android/i.test(navigator.userAgent);
 const rcIntent = (rc) => `intent://code/${rc.slice(rc.lastIndexOf('/') + 1)}#Intent;scheme=claude;package=com.anthropic.claude;S.browser_fallback_url=${encodeURIComponent(rc)};end`;
 
-/** Remote Control 로 그 세션 열기 (claude.ai/code/session_… · 새 탭 · 안드로이드는 앱) */
-export function openRc(id) {
-  const v = slotOf(id);
-  if (!v || !v.rc || !RC_RE.test(v.rc)) return;
+/** Remote Control 로 그 세션 열기 (claude.ai/code/session_… · 새 탭 · 안드로이드는 앱) → 열었나 */
+function openRc(v) {
+  if (!v.rc || !RC_RE.test(v.rc)) return false;
   if (ANDROID) location.href = rcIntent(v.rc);
   else window.open(v.rc, '_blank', 'noopener,noreferrer');
+  return true;
+}
+
+/** 「열기」 (사용자 요청 2026-12-30 · SPEC 14.7): 이 PC 의 브라우저면 그 세션의 터미널 탭을 앞으로 · 아니면 Remote Control
+ *  탭을 못 찾으면(탭 이름을 손으로 바꿈 · 다른 터미널의 세션) 전처럼 Remote Control 로 */
+export async function openSlot(id) {
+  const v = slotOf(id);
+  if (!v) return;
+  if (!opensTab(v)) {
+    openRc(v);
+    return;
+  }
+  const r = await postJson(`api/slots/${encodeURIComponent(id)}/focus`).catch(() => null);
+  if (r && r.ok && r.body.result === 'ok') return;
+  toast(`탭 못 찾음 · ${v.title}${openRc(v) ? ' · 웹으로' : ''}`);
 }
 
 export function confirmShellKill(id, pid, start) {

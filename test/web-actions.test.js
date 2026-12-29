@@ -368,18 +368,67 @@ test('상세의 동작: 폰 시트 · PC 상세 칸이 같은 네모 단추 · �
   const s = D.detailSheetBody(v);
   const pc = D.detailPane(v);
   for (const h of [s, pc]) {
-    const at = h.indexOf('class="tile main" data-act="rc" data-id="sm"');
+    const at = h.indexOf('class="tile main" data-act="open" data-id="sm"');
     assert.ok(at > h.indexOf('class="ds-st"') && at < h.indexOf('class="ds-kv"'), '상태 줄 바로 아래');
-    assert.equal(h.split('data-act="rc"').length - 1, 1, '같은 단추가 또 있다');
+    assert.equal(h.split('data-act="open"').length - 1, 1, '같은 단추가 또 있다');
     assert.match(h, /data-act="power" data-id="sm"/, '전원은 머리에');
   }
-  assert.deepEqual([acts(s)[0], acts(s).at(-1)], ['rc*', 'edit']);
+  assert.deepEqual([acts(s)[0], acts(s).at(-1)], ['open*', 'edit']);
   assert.deepEqual(acts(pc), acts(s).slice(0, -1), 'PC 는 설정을 그 자리에서 고른다');
   const other = slot('ask1');
   assert.match(D.detailSheetBody(other), /<div class="ds-end"><button[^>]*data-act="remove" data-id="ask1">[\s\S]*<\/div>$/, '빼기는 맨 끝');
   assert.ok(!s.includes('data-act="remove"'), '보호 슬롯은 뺄 수 없다');
-  assert.ok(!D.detailSheetBody(slot('ask2')).includes('data-act="rc"'), 'Remote Control 이 없으면 숨김');
-  assert.match(M.menuBody(v), /data-act="rc"/, 'PC ⋯ 메뉴에는 그대로');
+  assert.ok(!D.detailSheetBody(slot('ask2')).includes('data-act="open"'), 'Remote Control 이 없으면 숨김');
+  assert.match(M.menuBody(v), /data-act="open"/, 'PC ⋯ 메뉴에는 그대로');
+});
+
+/* ───── 「열기」 (사용자 요청 2026-12-30 · SPEC 14.7): 이 PC 의 브라우저면 터미널 탭 · 아니면 Remote Control ───── */
+
+test('열기: 이 PC 면 그 세션의 터미널 탭으로 · 못 찾으면 웹으로 · 폰 · 다른 PC · 탭 없는 세션은 전처럼 Remote Control', async () => {
+  const st = S.data.status;
+  const v = slot('sm');
+  const keep = { here: st.here, rc: v.rc, tab: v.tab, running: v.running };
+  const opened = [];
+  globalThis.open = (url) => void opened.push(url);
+  v.rc = 'https://claude.ai/code/session_01AbC';
+  v.running = v.tab = true;
+  const press = async (answer) => {
+    posts.length = opened.length = 0;
+    elOf('toast').textContent = '';
+    reply = () => answer;
+    await A.openSlot('sm');
+    return [posts.map((p) => p.url), opened.slice()];
+  };
+  const TAB = ['api/slots/sm/focus'];
+  const ok = { status: 200, body: { ok: true, result: 'ok' } };
+  const none = { status: 200, body: { ok: true, result: 'notfound' } };
+  try {
+    st.here = true;
+    assert.deepEqual(await press(ok), [TAB, []], '탭으로 — 웹은 안 연다');
+    assert.deepEqual(await press(none), [TAB, [v.rc]], '탭을 못 찾으면 웹으로');
+    assert.deepEqual(await press({ status: 0, body: {} }), [TAB, [v.rc]], '답이 없어도 웹으로');
+    v.rc = null;
+    assert.ok(S.canOpen(v), 'Remote Control 이 없어도 탭이 있으면 「열기」');
+    assert.match(M.menuBody(v), /data-act="open"/);
+    assert.deepEqual(await press(none), [TAB, []]);
+    v.rc = keep.rc || 'https://claude.ai/code/session_01AbC';
+    v.tab = false;
+    assert.deepEqual(await press(ok), [[], [v.rc]], '탭 없이 백그라운드에서 도는 세션');
+    v.tab = true;
+    for (const here of [false, undefined]) {
+      st.here = here;
+      assert.deepEqual(await press(ok), [[], [v.rc]], `폰 · 다른 PC · 옛 데몬 (${here})`);
+    }
+    v.rc = null;
+    assert.equal(S.canOpen(v), false);
+    assert.ok(!M.menuBody(v).includes('data-act="open"'), '갈 곳이 없으면 숨김');
+  } finally {
+    Object.assign(v, { rc: keep.rc, tab: keep.tab, running: keep.running });
+    st.here = keep.here;
+    reply = () => ({ status: 200, body: { ok: true } });
+    delete globalThis.open;
+    posts.length = 0;
+  }
 });
 
 /* ───── perf#4: 닫힌 메뉴는 그리지 않는다 ───── */

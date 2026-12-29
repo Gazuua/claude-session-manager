@@ -3,7 +3,8 @@
  * - 그 슬롯의 Windows Terminal 탭을 골라 그 창을 앞으로 — 입력은 보내지 않는다
  *   탭 찾기: 제목이 슬롯 이름과 꼭 같은 탭 (claude 가 꺼져 있을 때 · tabTitle: slot) → 없으면 제목이 「상태 표시 + 세션 이름」인 탭 (Claude Code 가 쓴 제목 · ✳ · ◐◑)
  *   세션 이름은 세션 목록의 값 그대로 — base64 로 넘긴다 (- 로 시작하는 이름이 옵션으로 읽히지 않게 · 스크립트 안에서는 견주기만 한다)
- * - 앞으로 가져오기는 방금 눌린 트레이가 허락해 둔 뒤에만 된다 (AllowSetForegroundWindow) — 그래서 트레이의 내부 API 로만 부른다
+ * - 부르는 곳은 둘: PC 트레이(내부 API) · 이 PC 의 브라우저에서 누른 「열기」(POST /api/slots/:id/focus) — 둘 다 사용자가 방금 누른 것이다
+ *   앞으로 가져오기: 트레이는 눌린 직후 허락해 둔다 (AllowSetForegroundWindow) · 브라우저는 그럴 수 없지만 허락 없이도 된다 (FINDINGS 10.81)
  * - 띄워 둔 도우미(FocusServer · focus-tab.ps1 -Serve)가 있으면 거기에 묻는다 — 누를 때마다 PowerShell 을 새로 띄우면 뜨고 준비하는 데만 0.3초 넘게 든다 (FINDINGS 10.64)
  *   못 물었으면 (없음 · 죽음 · 답 없음 · 오류) 전처럼 한 번 띄운다
  * - 셸을 거치지 않는다 (execFile · spawn) · 10초 넘으면 버림

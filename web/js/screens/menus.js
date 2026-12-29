@@ -4,7 +4,7 @@
  * 폰은 아래 시트(dialogs.js) · PC 는 펼침 메뉴 — 줄은 여기서 정한다
  * PC 표의 고르기 (모델 · effort · 자동 압축 · 쉴 때 압축): 칸은 평소 글자 · 누르면 같은 펼침 메뉴에 고를 값 (DESIGN 7)
  * 펼침 메뉴의 안은 열렸을 때만 그린다 (perf#4 2026-12-02 — 닫힌 메뉴가 표 HTML 의 63% 였다) */
-import { ui, data, MODELS, EFFORTS, WINDOWS, WIN, modelName, policyName, can, scopeName, scopeSlots, scopeLabel, viewSlots } from '../state.js';
+import { ui, data, MODELS, EFFORTS, WINDOWS, WIN, modelName, policyName, can, canOpen, scopeName, scopeSlots, scopeLabel, viewSlots } from '../state.js';
 import { I, esc, pressed } from '../fmt.js';
 import { canOn, managedRun } from './slot.js';
 
@@ -20,7 +20,7 @@ export function slotMenuGroups(v) {
   if (cmds.includes('finish')) work.push(['pause', '마치고 중단', 'cmd-finish']);
   if (cmds.includes('stop')) work.push(['stop', '즉시 중단', 'cmd-stop', true]);
   const ses = [];
-  if (v.rc) ses.push(['right', '열기', 'rc']); // Remote Control 로 그 세션 (claude.ai)
+  if (canOpen(v)) ses.push(['right', '열기', 'open']); // 이 PC 면 터미널 탭 · 아니면 Remote Control (state.js opensTab)
   if (managedRun(v)) {
     ses.push(['refresh', '재시작', 'restart']);
     if (data.status.caps.compact && !v.compacting) ses.push(['compact', '지금 압축', 'compact']); // 이미 압축 중이면 없다 (전체 압축과 같다)
@@ -111,7 +111,7 @@ export const menuBody = (v) => groupsHtml(slotMenuGroups(v), v.id);
 export function actionTiles(v, withSettings) {
   const [[, work], [, ses]] = slotMenuGroups(v);
   const rows = [...ses, ...(withSettings ? [['settings', '설정', 'edit']] : [])];
-  const tile = ([ic, n, act]) => `<button type="button" class="tile${act === 'rc' ? ' main' : ''}" data-act="${act}" data-id="${esc(v.id)}">${I(ic)}<span>${n}</span></button>`;
+  const tile = ([ic, n, act]) => `<button type="button" class="tile${act === 'open' ? ' main' : ''}" data-act="${act}" data-id="${esc(v.id)}">${I(ic)}<span>${n}</span></button>`;
   const wbtn = ([ic, n, act, del]) => `<button type="button" class="btn ghost${del ? ' danger' : ''}" data-act="${act}" data-id="${esc(v.id)}">${I(ic)}${n}</button>`;
   return `${rows.length ? `<div class="tiles">${rows.map(tile).join('')}</div>` : ''}${work.length ? `<div class="works">${work.map(wbtn).join('')}</div>` : ''}`;
 }

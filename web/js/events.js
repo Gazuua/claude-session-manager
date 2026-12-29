@@ -2,11 +2,11 @@
  * data-tab = 탭 · data-kind = 로그 종류 · data-theme = 테마 · data-rsr = 이어서 진행 · data-act = 동작 (창 안이면 창의 동작)
  * 메뉴(폰 아래 시트 · PC 펼침)의 줄은 본문의 같은 이름 동작으로 간다 — 세션 하나 · 전체 메뉴가 같은 이름을 쓴다 (screens/sessions.js)
  * 본문의 동작은 표 하나(ACTS · data-act → 함수) — 새 동작은 동작 모듈의 함수 + 표에 한 줄 (arch#7 2026-12-02 · 전에는 59갈래 switch) */
-import { ui, data, viewSlots, paneSlot, setResEvery, setPollEvery, webStale } from './state.js';
+import { ui, data, viewSlots, paneSlot, canOpen, setResEvery, setPollEvery, webStale } from './state.js';
 import { poll, pollFresh, loadFolders } from './api.js';
 import { setTab, route, openSetPage, closeSetPage, chartHover } from './nav.js';
 import { render, updateTop, openLayer, closeLayer, renderLayer, frameKind, resetFrame } from './frame.js';
-import { setLogKind, setLogSlot, moreEvents, setTheme, setAutoSwitch, setResumeOnBoot, setResumeOnRestart, setFallbackModel, sendCmd, confirmBulkCmd, openRc, confirmShellKill, confirmMode, confirmRestart, confirmRestartAll, confirmCompactAll, confirmCompact, openAllDialog, saveAll, openSlotDialog, saveSlot, onTableSelect, pickSetting, checkUpdates, confirmUpdate, confirmRestartOutdated } from './actions.js';
+import { setLogKind, setLogSlot, moreEvents, setTheme, setAutoSwitch, setResumeOnBoot, setResumeOnRestart, setFallbackModel, sendCmd, confirmBulkCmd, openSlot, confirmShellKill, confirmMode, confirmRestart, confirmRestartAll, confirmCompactAll, confirmCompact, openAllDialog, saveAll, openSlotDialog, saveSlot, onTableSelect, pickSetting, checkUpdates, confirmUpdate, confirmRestartOutdated } from './actions.js';
 import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd, setPicking, togglePick, startOrdering, finishOrdering, dropOrder, keyMoveOrder, setGroupFilter, openGroupDialog, toggleMember, saveGroup, ungroup, confirmCutover, cancelCutover, confirmRecreate, cancelRecreate } from './actions-slots.js';
 import { dragTarget, startDrag } from './reorder.js';
 import { togglePush, setPushGroup, setPushQuiet, testPush, removePushDevice, appAsk, appUpdate } from './push.js';
@@ -118,7 +118,7 @@ export const ACTS = {
   off: (el, id) => confirmOff(id),
   remove: (el, id) => confirmRemove(id),
   shells: (el, id) => openLayer({ kind: 'shells', id }),
-  rc: (el, id) => openRc(id),
+  open: (el, id) => openSlot(id),
   'cmd-resume': (el, id) => sendCmd(id, 'resume'),
   'cmd-finish': (el, id) => sendCmd(id, 'finish'),
   'cmd-stop': (el, id) => sendCmd(id, 'stop'),
@@ -288,7 +288,7 @@ function onKey(e) {
     } else if (ui.sel && pcSessions()) selectSlot(null);
     return;
   }
-  // PC 세션 화면 (창 · 메뉴가 없고 입력 칸 · 단추에 있지 않을 때): ↑ · ↓ = 세션 고르기 · Enter = 고른 세션 열기 (Remote Control)
+  // PC 세션 화면 (창 · 메뉴가 없고 입력 칸 · 단추에 있지 않을 때): ↑ · ↓ = 세션 고르기 · Enter = 고른 세션 열기
   if (!L && !ui.menu && pcSessions() && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(e.target.tagName)) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
@@ -296,9 +296,9 @@ function onKey(e) {
       return;
     }
     const v = e.key === 'Enter' && ui.sel ? paneSlot() : null; // 고른 적이 없으면 열지 않는다 (맨 앞 세션이 보일 뿐이다)
-    if (v && v.rc) {
+    if (v && canOpen(v)) {
       e.preventDefault();
-      openRc(v.id);
+      openSlot(v.id);
       return;
     }
   }

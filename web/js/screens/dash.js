@@ -4,7 +4,7 @@
  *   사용량 게이지의 눈금 = 그 주기가 지난 만큼 (채움이 눈금을 앞서면 빨리 쓰는 중 — 뜻은 모델 상세의 범례 「지난 시간」 · PC 는 올리면) · 색은 평소 회색 · 가까워지면 강조색 · 빨강
  * 이상: 볼 일이 있을 때만 · 한 줄에 하나 (점 · 이름 · 무엇 · 할 일 하나) — 무엇이 볼 일인지는 watch.js 가 정한다
  *   무엇 = 세션 이름 · 시간이 앞 (좁은 폰에서는 뒤부터 잘린다) */
-import { ui, data, CHECK, LIMIT, modelName, slotOf, slotTitle, can } from '../state.js';
+import { ui, data, CHECK, LIMIT, modelName, slotOf, slotTitle, can, canOpen } from '../state.js';
 import { I, esc, stamp, left, ago, sw, gauge, lamp, size, pressed } from '../fmt.js';
 import { alertsOf, levelOf, USE_LV, PC_LV, USE_WINDOW, elapsedPct } from '../watch.js';
 import { managedRun } from './slot.js';
@@ -159,7 +159,7 @@ function alertParts(a, pc) {
       return ['로그인', [what, when, '<span class="num">claude auth login</span>'], '', ''];
     }
     case 'ask': {
-      const btn = a.rc && v ? `<button type="button" class="btn ghost sm" data-act="rc" data-id="${esc(v.id)}">${I('right')}열기</button>` : '';
+      const btn = v && canOpen(v) ? `<button type="button" class="btn ghost sm" data-act="open" data-id="${esc(v.id)}">${I('right')}열기</button>` : '';
       return ['답 대기', [title, t(a.since), pc ? esc(a.reason) : ''], btn, open]; // 이유(선택 창 등)는 폰에서는 상세에
     }
     // 이 PC (SPEC 14.15) — 누르면 자원 화면

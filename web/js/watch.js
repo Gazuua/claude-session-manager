@@ -29,7 +29,7 @@ export function alertsOf(s) {
     if (v.stall) bad.push({ lv: 'bad', kind: 'stall', slot: v.id, what: v.stall.kind, since: v.stall.at });
     else if (stoppedBy(v) && !limits.some((l) => v.stopped && l.kind === v.stopped.kind)) todo.push({ lv: 'todo', kind: 'stopped', slot: v.id, since: v.since, resume: (v.cmds || []).includes('resume') });
     else if (v.status === 'check') bad.push({ lv: 'bad', kind: 'check', slot: v.id });
-    if (v.status === 'ask') todo.push({ lv: 'todo', kind: 'ask', slot: v.id, reason: v.ask ? v.ask.reason : '', since: v.since, rc: !!v.rc });
+    if (v.status === 'ask') todo.push({ lv: 'todo', kind: 'ask', slot: v.id, reason: v.ask ? v.ask.reason : '', since: v.since });
   }
   if (s.outage) bad.push({ lv: 'bad', kind: 'outage', since: s.outage.since, slots: s.outage.slots });
   if (s.daemon && s.daemon.procCheck && s.daemon.procCheck !== 'ok') bad.push({ lv: 'bad', kind: 'daemon' });

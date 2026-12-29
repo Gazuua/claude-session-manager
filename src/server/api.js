@@ -3,13 +3,13 @@
  * - 읽기: 상태 · 이벤트 · 폴더 후보
  * - 바꾸기: 모두 POST · CSRF 확인 (SPEC 15). 되돌리기 어려운 동작은 본문에 confirm: true 가 있어야 한다 (SPEC 14.4 · A14)
  *     confirm 필요: 모드 전환 · 재시작 · 지금 압축 · 전체 재시작 · 전체 압축 · 끄기 · 전체 켜기 · 전체 끄기 · 새 대화로 켜기 · 빼기 · 「지금」 적용(작업 중일 때) · 기존 탭 교체 · 탭 다시 만들기 · 셸 종료
- *     confirm 없이: 자동 전환 켜기/끄기 · 설정 저장(쉴 때) · 재부팅 후 이어서 진행 · 이어서 진행 · 폴더 추가 · 순서 · 폰 알림 · 켜기 · 빠진 세션 띄우기
+ *     confirm 없이: 탭으로 가기 (이 PC 의 브라우저만) · 자동 전환 켜기/끄기 · 설정 저장(쉴 때) · 재부팅 후 이어서 진행 · 이어서 진행 · 폴더 추가 · 순서 · 폰 알림 · 켜기 · 빠진 세션 띄우기
  * - 내부 (127.0.0.1 · 토큰): 실행 계획 묻기 · 상태 알리기 (래퍼) · 빠진 세션 띄우기 (bin/open-tabs.js · claude-all.bat) · 데몬 끄기 (PC 트레이 · bin/tray.ps1)
  * - /healthz?tray=1 요약 (health · PC 트레이) */
 const { folderChildren } = require('../slots.js');
 const { normRel } = require('../lib/paths.js');
 const { MODEL_POLICIES, EFFORT_POLICIES, IDLE_COMPACT } = require('../config.js');
-const { csrfOk, internalOk } = require('./security.js');
+const { csrfOk, internalOk, fromHere } = require('./security.js');
 const { webVersion } = require('./http.js');
 const { accountLimits } = require('../lib/limits.js');
 
@@ -22,7 +22,7 @@ const intParam = (v, lo, hi, d) => {
 const isPid = (v) => Number.isInteger(v) && v > 0 && v < 2 ** 32;
 const ID = '[A-Za-z0-9_-]{1,40}';
 const isSlotId = (v) => typeof v === 'string' && new RegExp(`^${ID}$`).test(v);
-const SLOT_ROUTE = new RegExp(`^/api/slots/(${ID})/(settings|restart|compact|on|off|remove|shell-kill|command)$`);
+const SLOT_ROUTE = new RegExp(`^/api/slots/(${ID})/(settings|restart|compact|on|off|remove|shell-kill|command|focus)$`);
 const CMD_NAMES = ['resume', 'finish', 'stop'];
 const bad = (error, status = 400) => ({ status, body: { error } });
 /** 범위 (SPEC 12.7 · 12.8): 없으면 전체 · group = 묶음 하나 · ids = 화면에서 고른 세션들 — 모양이 틀리거나 둘 다 주면 false (400 · 있는지는 감시가)
@@ -85,6 +85,8 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
       if (b.cmd === 'stop' && !needConfirm(b)) return bad('confirm', 428);
       return out(await monitor.sendCommand(id, b.cmd));
     },
+    // 그 세션의 터미널 탭으로 (SPEC 14.7 · 화면의 「열기」): 이 PC 의 브라우저만 — 폰에서 누른 것이 PC 의 앞 창을 바꾸지 않게 → { ok, result: ok · notfound · notab · error }
+    focus: async ({ id, req, who }) => (fromHere(req, who) ? out(await monitor.focusSlot(id)) : bad('here', 403)),
     // 백그라운드 셸 종료 (SPEC 18 · 14.4): 화면에 보인 pid · 시작 시각을 그대로 받아 끄기 직전에 다시 확인
     'shell-kill': async ({ id, body: b }) => {
       if (!isPid(b.pid)) return bad('pid');
@@ -129,13 +131,14 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
       // pc = 이 PC 의 CPU · 메모리 (계기판 · lib/pcstat.js — 데몬이 넘긴다) · 점검(tickSec · 기본 5초) 사이에도 바뀌므로 읽을 때 값
       // slotUse = 세션마다 쓰는 CPU · 메모리 (세션 상세의 자원 줄 · engine/resources.js — 화면이 열려 있는 동안만 잰다)
       //   읽을 때 마지막 점검이 1초쯤 넘었으면 한 번 점검한다 (monitor.freshen) — 화면이 보는 동안은 화면의 읽기 주기마다 새 값 (SPEC 14.5 · 탭에서 친 /model · /effort 가 바로 보인다)
-      '/api/status': async ({ who }) => {
+      //   here = 이 PC 의 브라우저인가 — 「열기」가 터미널 탭으로 간다 (SPEC 14.7)
+      '/api/status': async ({ req, who }) => {
         if (!monitor.snap) return { status: 503, body: { error: 'starting' } };
         if (monitor.freshen) await monitor.freshen();
         if (resources) resources.touch(false);
         const s = monitor.snap;
         // limits = 지금 걸려 있는 계정 한도 (세션 · 주간 · Fable — 이상 구역의 한 줄 · SPEC 7.7) · slotUse 는 usage(세션 · 주간 한도)와 다른 것
-        return { ...s, limits: accountLimits({ usage: s.usage, mode: s.mode, slots: s.slots || [], now: s.now }), pc: pc ? pc.view() : null, slotUse: resources ? resources.slotUsage() : null, access: who.via, web: webVersion() };
+        return { ...s, limits: accountLimits({ usage: s.usage, mode: s.mode, slots: s.slots || [], now: s.now }), pc: pc ? pc.view() : null, slotUse: resources ? resources.slotUsage() : null, access: who.via, here: fromHere(req, who), web: webVersion() };
       },
       // 자원 화면 (SPEC 14.15): PC 값 · 지난 1시간 · 세션마다 · 프로세스 (이름 · 숫자만) — 읽는 동안만 잰다
       //   every = 그 화면이 고른 주기 (1 · 2 · 5초 · 다른 값이면 1초) · h = 화면이 가진 지난 1시간의 마지막 칸 — 같으면 다시 보내지 않는다 (30초마다 바뀐다)
@@ -320,7 +323,7 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
         return out(await monitor.updateAllSettings({ model: b.model, effort: b.effort, autocompact: b.autocompact, idle: b.idle, ultracode: b.ultracode, apply: b.apply || 'idle', group: scopeOf(b), ...seenOf(b) }));
       }),
     },
-    /** /api/slots/:id/(settings|restart|compact|on|off|remove|shell-kill|command) */
+    /** /api/slots/:id/(settings|restart|compact|on|off|remove|shell-kill|command|focus) */
     match(method, pathname) {
       if (method !== 'POST') return null;
       const m = SLOT_ROUTE.exec(pathname);
