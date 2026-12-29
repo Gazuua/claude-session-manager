@@ -65,10 +65,14 @@ class MonitorApi {
   reorderSlots(order) {
     return this.actions.reorder(order);
   }
+  /** 「탭 정렬」 (SPEC 14.16): 떠 있는 탭을 슬롯 순서대로 — 손이 멎으면 옮긴다 */
+  arrangeTabs() {
+    return this.tabOrder.want() ? { ok: true } : { ok: false, status: 409, error: 'arrange' };
+  }
   hasConversation(dir) {
     return this.actions.hasConversation(dir);
   }
-  /** 그 슬롯의 탭으로 (SPEC 14.7 · PC 트레이가 알림 · 메뉴를 눌렀을 때) → { ok, result: ok · notfound · notab · error } */
+  /** 그 슬롯의 탭으로 (SPEC 14.7 · PC 트레이의 알림 · 메뉴 · 화면의 「열기」) → { ok, result: ok · notfound · notab · error } */
   async focusSlot(id) {
     const slot = this.slots.find((s) => s.id === id);
     if (!slot) return { ok: false, status: 404, error: 'slot' };

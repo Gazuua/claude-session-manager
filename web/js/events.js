@@ -7,7 +7,7 @@ import { poll, pollFresh, loadFolders } from './api.js';
 import { setTab, route, openSetPage, closeSetPage, chartHover } from './nav.js';
 import { render, updateTop, openLayer, closeLayer, renderLayer, frameKind, resetFrame } from './frame.js';
 import { setLogKind, setLogSlot, moreEvents, setTheme, setAutoSwitch, setResumeOnBoot, setResumeOnRestart, setFallbackModel, sendCmd, confirmBulkCmd, openSlot, confirmShellKill, confirmMode, confirmRestart, confirmRestartAll, confirmCompactAll, confirmCompact, openAllDialog, saveAll, openSlotDialog, saveSlot, onTableSelect, pickSetting, checkUpdates, confirmUpdate, confirmRestartOutdated } from './actions.js';
-import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd, setPicking, togglePick, startOrdering, finishOrdering, dropOrder, keyMoveOrder, setGroupFilter, openGroupDialog, toggleMember, saveGroup, ungroup, confirmCutover, cancelCutover, confirmRecreate, cancelRecreate } from './actions-slots.js';
+import { togglePower, confirmOnNew, confirmOff, confirmPowerAll, confirmRemove, openAddDialog, openNewFolderDialog, saveAdd, setPicking, togglePick, startOrdering, finishOrdering, dropOrder, keyMoveOrder, setGroupFilter, openGroupDialog, toggleMember, saveGroup, ungroup, confirmCutover, cancelCutover, confirmRecreate, cancelRecreate, arrangeTabs } from './actions-slots.js';
 import { dragTarget, startDrag } from './reorder.js';
 import { togglePush, setPushGroup, setPushQuiet, testPush, removePushDevice, appAsk, appUpdate } from './push.js';
 
@@ -162,6 +162,7 @@ export const ACTS = {
   'new-folder': () => openNewFolderDialog(),
   order: () => startOrdering(),
   'order-done': () => finishOrdering(),
+  'tabs-arrange': () => arrangeTabs(),
   // 폴더 화면: 그 폴더로 들어가거나 위로 (서버가 준 경로만)
   'folder-go': (el) => {
     ui.folderDir = el.dataset.dir || '';

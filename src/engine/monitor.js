@@ -25,6 +25,7 @@ const { chainOf } = require('../claude/projects.js');
 const { sendInput, resetConsole } = require('../win/console-input.js');
 const { Live } = require('./live.js');
 const { focusTab } = require('../win/focus.js');
+const { TabOrder } = require('./tab-order.js');
 const { saveState, StateSaver, resumeOnRestart } = require('./state.js');
 const { MonitorApi } = require('./monitor-api.js');
 const { viewOf, buildSnapshot } = require('./snapshot.js');
@@ -57,7 +58,7 @@ const FRESH_MS = 900; // 화면이 읽을 때: 마지막 점검이 이보다 오
 const FRESH_WAIT_MS = 300; // 그 점검을 기다리는 시간 — 넘으면 가진 것으로 답한다 (프로세스 조회가 낀 점검은 0.8초쯤)
 
 class Monitor extends MonitorApi {
-  constructor({ cfg, slots, state, fresh, events, liveness, now = Date.now, persist = (st) => saveState(cfg, st), version = '0.0.0', launch = launchTabs, procQuery = queryProcesses, procTable = processTable, kill = killTree, endZero = exitZero, probe, readSession = readSessionFile, updater = null, auth = null, pushSend = null, input = sendInput, reset = resetConsole, focus = focusTab, bgStop = (job) => stopJob(cfg, job) }) {
+  constructor({ cfg, slots, state, fresh, events, liveness, now = Date.now, persist = (st) => saveState(cfg, st), version = '0.0.0', launch = launchTabs, procQuery = queryProcesses, procTable = processTable, kill = killTree, endZero = exitZero, probe, readSession = readSessionFile, updater = null, auth = null, pushSend = null, input = sendInput, reset = resetConsole, focus = focusTab, arrange = null, bgStop = (job) => stopJob(cfg, job) }) {
     super();
     this.cfg = cfg;
     this.slots = slots;
@@ -84,6 +85,7 @@ class Monitor extends MonitorApi {
       try {
         const r = await launch(c, list);
         if (r && r.dryRun) for (const s of list) this.launchedAt.delete(s.id); // 실제로 띄우지 않았다
+        else this.tabOrder.want(); // 새 탭은 창 맨 끝에 붙는다 → 뜨면 제자리로
         return r;
       } catch (e) {
         for (const s of list) this.launchedAt.delete(s.id);
@@ -124,6 +126,7 @@ class Monitor extends MonitorApi {
     this.power = new SlotPower(this);
     this.cutover = new Cutover(this);
     this.recreate = new Recreate(this);
+    this.tabOrder = new TabOrder(this, arrange); // 터미널 탭을 슬롯 순서대로 (SPEC 14.16 · arrange = 띄워 둔 도우미 · 데몬만 넘긴다)
     this.nudger = new Nudger(this);
     this.shells = new ShellWatch(this);
     this.asks = new AskWatch(this);
@@ -280,6 +283,7 @@ class Monitor extends MonitorApi {
     await this.guard('stuck', 'restart', '멈춤 확인 오류', () => this.stuck.check(this.snap)); // 재시작기의 다시 뜨기 확인보다 먼저
     await this.guard('rs', 'restart', '재시작기 오류', () => this.restarter.tick(this.snap));
     await this.guard('nd', 'restart', '탭 깨우기 오류', () => this.nudger.tick(t));
+    this.tabOrder.tick(); // 기다리지 않는다
     return this.snap;
   }
 

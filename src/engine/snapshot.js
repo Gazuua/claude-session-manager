@@ -104,7 +104,8 @@ function buildSnapshot(m, views, entries, t) {
     //   effortDefaults: effort 「자동」이 모델마다 무엇이 되는지 (전체 설정 창이 다시 시작할 세션 수를 미리 셀 때 · SPEC 6.2)
     //   windows: 자동 압축 기준으로 고를 수 있는 값 (설정 autocompactWindows — 서버가 받는 값 그대로 · 리뷰 2026-12-02 arch#6)
     //   live: 떠 있는 세션에 명령을 넣는가 (설정 liveInput · SPEC 8.3 — 세션마다는 v.live)
-    caps: { actions: true, compact: cfg.compactEnabled, live: !!cfg.liveInput, cutover: true, recreate: true, preCompact: cfg.compactEnabled && cfg.preSwitchCompact.enabled ? { minTokens: cfg.preSwitchCompact.minTokens } : null, effortDefaults: cfg.effortDefaults, windows: cfg.autocompactWindows },
+    //   arrange: 떠 있는 탭의 자리를 옮길 수 있는가 (SPEC 14.16)
+    caps: { actions: true, compact: cfg.compactEnabled, live: !!cfg.liveInput, cutover: true, recreate: true, arrange: m.tabOrder.on, preCompact: cfg.compactEnabled && cfg.preSwitchCompact.enabled ? { minTokens: cfg.preSwitchCompact.minTokens } : null, effortDefaults: cfg.effortDefaults, windows: cfg.autocompactWindows },
   };
 }
 

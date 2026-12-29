@@ -85,7 +85,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `win/kill.js` | 끌 대상 확인 · 끄기 (위 표) |
 | `win/console-input.js` | 탭 확인(셸 · 래퍼) · 탭 콘솔에 글 · Enter · Esc · 깨우는 키(F24) |
 | `win/launcher.js` | `wt.exe` 로 창 · 탭 띄우기 (셸 탭 · 래퍼 탭 · 셸 찾기) |
-| `win/focus.js` | 세션 탭으로 가기: `bin/focus-tab.ps1` (UI Automation · 탭 제목 = 슬롯 이름 또는 「상태 표시 + 세션 이름」 · 입력 없음) — 트레이가 앞으로 가져오기를 허락한 뒤에만 · 띄워 둔 도우미(`FocusServer` · `-Serve`)에 묻고 못 물으면 한 번 띄운다 |
+| `win/focus.js` | 세션 탭으로 가기: `bin/focus-tab.ps1` (UI Automation · 탭 제목 = 슬롯 이름 또는 「상태 표시 + 세션 이름」 · 입력 없음) · 탭을 순서대로 옮기기 `arrange` · 띄워 둔 도우미(`FocusServer` · `-Serve`)에 묻고 못 물으면 한 번 띄운다 |
 | `win/usage.js` | 자원 값 읽기: 띄워 둔 PowerShell 하나(`bin/res-probe.ps1`)에 프로세스 표(NtQuerySystemInformation 한 번 · 못 하면 WMI — 줄 모양은 같다) · GPU · 네트워크를 묻는다 (읽기만 · 이름 · 숫자만 · 그만 볼 때는 입력을 닫는다) |
 | `win/env-path.js` | 최신 PATH: claude 를 띄울 때마다 레지스트리의 시스템 · 사용자 PATH 를 다시 읽는다 |
 
@@ -107,6 +107,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/slot-actions.js` | 슬롯 설정 · 재시작 · 압축 · 빼기 · 추가 · 새 폴더 · 묶음 · 순서 · 빠진 세션 띄우기 |
 | `engine/slot-power.js` | 켜기 · 끄기(꺼 둠) · 전체 켜기 · 끄기 · 끄기 전 압축이 끝난 뒤의 끄기(`offAfter`) · 쉬는 줄 알고 연 창 다시 보기(`ifStillIdle`) · 빼기의 세션 끄기(`stopAndClose`) |
 | `engine/cutover.js` | 기존 탭 교체 · 기존 탭 끝내기 (`endLegacy` — cmd 탭은 종료 코드 0) |
+| `engine/tab-order.js` | 탭 자리: 떠 있는 터미널 탭을 슬롯 순서대로 (순서를 바꿨을 때 · 새 탭을 열었을 때 · 「탭 정렬」) — 옮기는 것은 `win/focus.js` 의 도우미 (`bin/tab-order.cs` · 입력 없음 · 손이 멎었을 때만 · SPEC 14.16) |
 | `engine/recreate.js` | 탭 다시 만들기 (모두 쉴 때 탭을 닫고 같은 대화로 새로 띄움 — 새 환경 · 고친 래퍼가 쓰이게) |
 | `engine/shells.js` | 백그라운드 셸 로그 · 셸 종료 |
 | `engine/asks.js` | 답 대기 (질문 · 선택 창) · 본 질문은 상태 파일에 (데몬이 다시 떠도 또 알리지 않게) |

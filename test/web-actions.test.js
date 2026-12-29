@@ -431,6 +431,37 @@ test('열기: 이 PC 면 그 세션의 터미널 탭으로 · 못 찾으면 웹�
   }
 });
 
+/* ───── 탭 정렬 (사용자 요청 2026-12-30 · SPEC 14.16) ───── */
+
+test('탭 정렬: 전체 메뉴의 「탭」 — 옮길 수 있고 탭이 둘 이상일 때만 · 확인 창 없이 바로 · 순서를 바꾼 뒤의 토스트', async () => {
+  const st = S.data.status;
+  const keep = st.caps;
+  const has = () => M.bulkMenuBody().includes('data-act="tabs-arrange"');
+  try {
+    assert.equal(has(), false, '못 하는 데몬(옛것 · dry-run)');
+    st.caps = { ...keep, arrange: true };
+    assert.ok(st.slots.filter((v) => v.tab).length > 1);
+    assert.equal(has(), true);
+    S.ui.picking = true;
+    S.ui.picks = ['sm'];
+    assert.equal(has(), false, '고른 세션만 볼 때는 없다');
+    S.ui.picking = false;
+    S.ui.picks = [];
+    posts.length = 0;
+    await AS.arrangeTabs();
+    assert.deepEqual(posts.map((p) => p.url), ['api/tabs/arrange']);
+    for (const [caps, want] of [[st.caps, /탭도 옮김/], [keep, /다시 만들 때/]]) {
+      st.caps = caps;
+      S.ui.orderChanged = true;
+      AS.finishOrdering();
+      assert.match(elOf('toast').textContent + elOf('toast').innerHTML, want);
+    }
+  } finally {
+    st.caps = keep;
+    posts.length = 0;
+  }
+});
+
 /* ───── perf#4: 닫힌 메뉴는 그리지 않는다 ───── */
 
 test('perf#4 PC 세션 표: 닫힌 메뉴의 안은 그리지 않는다 · 연 메뉴 하나만 · 빈 메뉴는 단추도 숨김', async () => {

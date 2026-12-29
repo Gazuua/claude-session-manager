@@ -175,7 +175,7 @@ export function togglePick(id) {
   render(true);
 }
 
-/* ───── 순서 (SPEC 12.6 · hyper_hq 편집 모드) — 관리 중 카드에서 끌어 옮김 · 놓을 때마다 바로 저장 · 떠 있는 탭은 다음 탭 다시 만들기 때 ───── */
+/* ───── 순서 (SPEC 12.6 · hyper_hq 편집 모드) — 관리 중 카드에서 끌어 옮김 · 놓을 때마다 바로 저장 · 떠 있는 탭도 따라 옮긴다 (서버 · SPEC 14.16) ───── */
 
 export function startOrdering() {
   ui.ordering = true;
@@ -183,14 +183,17 @@ export function startOrdering() {
   render(true);
 }
 
-/** ✓ 완료 — 바꾼 것이 있었으면 탭은 다시 만들 때 옮겨진다고 한 번 알린다 */
+/** ✓ 완료 — 바꾼 것이 있었으면 탭이 어떻게 되는지 한 번 알린다 */
 export function finishOrdering() {
   ui.ordering = false;
   ui.focusGrip = null;
   render(true);
-  if (ui.orderChanged) toast('순서 · 탭은 다시 만들 때');
+  if (ui.orderChanged) toast(data.status && data.status.caps.arrange ? '순서 · 탭도 옮김' : '순서 · 탭은 다시 만들 때');
   ui.orderChanged = false;
 }
+
+/** 「탭 정렬」 (전체 메뉴 · SPEC 14.16): 떠 있는 터미널 탭을 이 순서대로 — 터미널에서 끌어 옮긴 뒤 되맞출 때 */
+export const arrangeTabs = () => act(postJson('api/tabs/arrange', {}), '탭 정렬', failText('탭 정렬 안 함'));
 
 /** 놓음 (끌기 · ↑ ↓ 키): 보이는 순서를 바로 바꿔 그리고 저장한다 — 저장이 끝날 때까지는 그린 순서(ui.orderIds)를 쓴다 */
 export function dropOrder(from, to) {

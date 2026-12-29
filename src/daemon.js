@@ -214,7 +214,7 @@ async function start(cfg, { boot = false, sys: over = {} } = {}) {
 
     // 세션 탭으로 가기: PowerShell 하나를 늘 띄워 두고 물어본다 (탭이 있는 동안 · 사용자 요청 2026-12-01 · SPEC 14.7) — 띄우는 것은 HTTP 가 열린 뒤
     focusServer = sys.makeFocus({ script: path.join(cfg.root, 'bin', 'focus-tab.ps1') });
-    const mon = sys.makeMonitor({ cfg, slots, state, fresh, events, liveness: new Liveness(), version: VERSION, persist: (st) => saveState(cfg, st), updater, auth: authStatus, pushSend: cfg.access === 'local' ? null : sendPush, focus: (c, title, o) => focusTab(c, title, { ...o, server: focusServer }) }); // 로컬 모드는 폰 알림 없이 — 알림은 PC 트레이로 (SPEC 15.1)
+    const mon = sys.makeMonitor({ cfg, slots, state, fresh, events, liveness: new Liveness(), version: VERSION, persist: (st) => saveState(cfg, st), updater, auth: authStatus, pushSend: cfg.access === 'local' ? null : sendPush, focus: (c, title, o) => focusTab(c, title, { ...o, server: focusServer }), arrange: (items) => focusServer.arrange(items) }); // 로컬 모드는 폰 알림 없이 — 알림은 PC 트레이로 (SPEC 15.1)
     monitor = mon;
     for (const m of stateWarns) events.append({ kind: 'system', level: 'warn', action: '상태 파일', text: m });
     pc = sys.makePc({ disks: [process.env.SystemDrive || 'C:', cfg.workspace] }); // 계기판 · 자원 화면의 CPU · 메모리 · 디스크 (1초마다 표본 · node 값만 · SPEC 14.2 · 14.15)

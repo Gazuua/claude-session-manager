@@ -17,6 +17,7 @@ const { ps51Env } = require('./proc.js');
 
 const TITLE_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const B64_RE = /^[A-Za-z0-9+/=]{0,700}$/;
+const ARRANGE_MS = 10_000; // 탭 옮기기: 한 번에 1.5초쯤 + 처음 한 번 컴파일
 const powershell = () => path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
 function execFileP(file, args, opts) {
@@ -31,6 +32,7 @@ const nameArg = (name) => (typeof name === 'string' && name.trim() && name.lengt
 /** 띄워 둔 도우미 (bin/focus-tab.ps1 -Serve): 한 줄 묻고 한 줄 받는다
  * - keep(want): 늘 띄워 둔다 (사용자 요청 2026-12-01) — want() 가 참인 동안(탭이 있는 동안) everyMs 마다 살펴 없으면 띄운다 · close() 로 그만둔다
  * - warm(): 띄워 둔다 · 그 뒤 idleMs 동안 소식이 없으면 입력을 닫아 스스로 끝나게 한다 (탭이 다 없어진 뒤)
+ * - arrange(): 탭을 슬롯 순서대로 옮기기 (SPEC 14.16 · bin/tab-order.cs) — 같은 줄에 선다
  * - ask(): 한 번에 하나씩 · 준비된 도우미는 timeoutMs 안에 · 아직 뜨는 중이면 coldMs 안에 답이 없으면 버린다 → null (부른 쪽이 한 번 띄우는 길로)
  * - 죽거나 답이 없으면 다시 띄우기를 점점 늦춘다 (5초 → 5분) · 프로세스를 끄지 않는다 (입력만 닫는다) */
 class FocusServer {
@@ -116,8 +118,7 @@ class FocusServer {
     const tab = s.indexOf('\t');
     const w = this.wait;
     if (!w || tab < 0 || s.slice(0, tab) !== String(w.id)) return; // 버린 요청의 늦은 답
-    const word = s.slice(tab + 1).split(/\s+/)[0];
-    this.settle(word === 'ok' || word === 'notfound' ? word : 'error');
+    this.settle(w.read(s.slice(tab + 1)));
   }
 
   settle(v) {
@@ -130,25 +131,47 @@ class FocusServer {
 
   /** 그 탭으로 → ok · notfound · error · 못 물었으면 null */
   ask(title, b64 = '', wtPid = 0) {
-    const run = () => this.one(title, b64, wtPid);
+    if (!TITLE_RE.test(String(title)) || !B64_RE.test(b64 || '')) return Promise.resolve('error');
+    const pid = Number.isInteger(wtPid) && wtPid > 0 ? wtPid : 0;
+    return this.line([title, b64 || '', pid], this.timeoutMs, (s) => {
+      const word = s.split(/\s+/)[0];
+      return word === 'ok' || word === 'notfound' ? word : 'error';
+    });
+  }
+
+  /** 탭을 이 순서로 (SPEC 14.16): items = [{ title, name }] 슬롯 순서대로 · idleMs = 키보드 · 마우스가 멎은 지
+   *  → { result: ok · more(하다 멈춤 — 다시 부른다) · busy(손을 쓰는 중 · 전체 화면) · nomenu(탭 메뉴를 못 찾음) · error, moves, missing } · 못 물었으면 null */
+  arrange(items, idleMs = 2000) {
+    if (!items.length || !items.every((x) => TITLE_RE.test(String(x.title)))) return Promise.resolve({ result: 'error', moves: 0, missing: 0 });
+    const spec = items.map((x) => `${x.title}:${nameArg(x.name) || ''}`).join(',');
+    return this.line(['@arrange', spec, idleMs], ARRANGE_MS, (s) => {
+      const m = /^(ok|more) (\d+) (\d+)$/.exec(s.trim());
+      if (m) return { result: m[1], moves: Number(m[2]), missing: Number(m[3]) };
+      const word = s.trim().split(/\s+/)[0];
+      return { result: word === 'busy' || word === 'nomenu' ? word : 'error', moves: 0, missing: 0, why: s.trim().slice(0, 90) };
+    });
+  }
+
+  /** 한 줄 묻고 한 줄 받는다 (줄 세워서) — read = 답 읽기 */
+  line(fields, timeoutMs, read) {
+    const run = () => this.one(fields, timeoutMs, read);
     const p = this.tail.then(run, run);
     this.tail = p;
     return p;
   }
 
-  one(title, b64, wtPid) {
-    if (!TITLE_RE.test(String(title)) || !B64_RE.test(b64 || '')) return Promise.resolve('error');
+  one(fields, timeoutMs, read) {
     if (!this.warm()) return Promise.resolve(null);
     return new Promise((resolve) => {
       const id = (this.seq += 1);
       const timer = setTimeout(() => {
         this.failed();
         this.stop(); // 답이 없다 — 버린다 (기다리던 것은 null)
-      }, this.ready ? this.timeoutMs : this.coldMs);
+      }, this.ready ? timeoutMs : Math.max(timeoutMs, this.coldMs));
       timer.unref();
-      this.wait = { id, resolve, timer };
+      this.wait = { id, resolve, timer, read };
       try {
-        this.child.stdin.write(`${id}\t${title}\t${b64 || ''}\t${Number.isInteger(wtPid) && wtPid > 0 ? wtPid : 0}\n`);
+        this.child.stdin.write(`${id}\t${fields.join('\t')}\n`);
       } catch {
         this.settle(null);
       }

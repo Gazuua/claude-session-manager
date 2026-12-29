@@ -34,7 +34,7 @@ const idleOf = (ac) => normAc(ac).idle;
 const cutsNow = (v) => !!v && v.busy && !(v.live && v.shell != null);
 
 class SlotActions {
-  /** m: 감시(monitor) — cfg · slots(바꾸면 다시 넣는다) · state · events · now · save · kick · tick · look · snap · viewById · launch · restarter · mode(전체 모델) · nudger(빼기) · hooks(빼기 — 넣어 둔 압축 훅)
+  /** m: 감시(monitor) — cfg · slots(바꾸면 다시 넣는다) · state · tabOrder(탭 자리) · events · now · save · kick · tick · look · snap · viewById · launch · restarter · mode(전체 모델) · nudger(빼기) · hooks(빼기 — 넣어 둔 압축 훅)
    *  (빼기의 세션 끄기 · 쉬는지 다시 보기는 slot-power.js 함수에 m 을 넘긴다) */
   constructor(m) {
     this.m = m;
@@ -287,7 +287,7 @@ class SlotActions {
   }
 
   /** 순서 바꾸기 (SPEC 12.6 · 사용자 승인 2026-11-28): order = 모든 슬롯 id 를 새 차례대로 (빠지거나 · 겹치거나 · 모르는 id 면 거절)
-   *  목록 · 화면 번호만 바뀐다. 떠 있는 탭은 옮기지 않는다 (WT 명령줄로는 탭을 옮길 수 없다 · v0.26) — 탭 순서는 다음 탭 다시 만들기 · 재부팅 · 교체 때 */
+   *  목록 · 화면 번호가 바뀌고, 떠 있는 탭도 그 순서로 옮긴다 (손이 멎으면 · tab-order.js · SPEC 14.16) */
   reorder(order) {
     const m = this.m;
     const byId = new Map(m.slots.map((s) => [s.id, s]));
@@ -295,6 +295,7 @@ class SlotActions {
     if (order.every((id, i) => m.slots[i].id === id)) return { ok: true, changed: false };
     m.slots = saveSlots(m.cfg, order.map((id, i) => ({ ...byId.get(id), order: i + 1 })));
     m.events.append({ kind: 'settings', action: '순서', text: m.slots.map((s) => s.title).join(' ') });
+    m.tabOrder.want();
     m.kick();
     return { ok: true, changed: true };
   }

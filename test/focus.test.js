@@ -158,13 +158,13 @@ test('win/focus.js FocusServer: 띄워 둔 도우미(-Serve)에 한 줄 묻고 �
 
 test('win/focus.js FocusServer: 늘 띄워 둔다 (keep) — 탭이 있는 동안만 · 죽으면 다시 · 소식이 끊기면 스스로 끝나게 한다', async () => {
   const made = [];
-  const server = new FocusServer({ script: 'x', idleMs: 30, spawnFn: () => (made.push(fakeChild()), made.at(-1)) });
+  const server = new FocusServer({ script: 'x', idleMs: 200, spawnFn: () => (made.push(fakeChild()), made.at(-1)) }); // 여유 80ms (전에는 10ms 라 전체 시험을 같이 돌리면 가끔 떨어졌다)
   server.warm();
-  await soon(15);
+  await soon(120);
   server.warm(); // 소식이 오면 다시 잰다
-  await soon(20);
+  await soon(120);
   assert.equal(server.running, true);
-  await soon(40);
+  await soon(280);
   assert.equal(server.running, false);
   assert.equal(made[0].stdin.writableEnded, true);
   // 늘 띄워 두기 (사용자 요청 2026-12-01): 탭이 있을 때만 띄우고 · 죽으면 늦춰서 다시 · close 뒤에는 더 살피지 않는다

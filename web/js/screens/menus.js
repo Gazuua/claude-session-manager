@@ -84,6 +84,7 @@ function bulkMenuGroups() {
   if (all && s.caps.cutover && s.legacy > 0 && !cut.pending) tabs.push(['swap', '기존 탭 교체', 'cutover', false, s.legacy]);
   if (all && cut.pending) tabs.push(['x', '교체 취소', 'cutover-cancel']);
   if (all && s.caps.recreate && (!s.legacy || cut.pending) && !rec.pending && !rec.running && !cut.running && s.slots.some((v) => v.tab)) tabs.push(['refresh', '탭 다시 만들기', 'recreate']);
+  if (all && s.caps.arrange && !rec.running && !cut.running && s.slots.filter((v) => v.tab).length > 1) tabs.push(['list', '탭 정렬', 'tabs-arrange']); // 떠 있는 탭을 이 순서대로 (SPEC 14.16)
   if (all && rec.pending) tabs.push(['x', '다시 만들기 취소', 'recreate-cancel']);
   // 묶음 (SPEC 12.7): 전체를 볼 때 새 묶음 · 묶음을 볼 때 그 묶음 고치기 · 풀기 · 고르는 중이면 고른 세션들로 새 묶음 (12.8)
   const grp = ui.picking ? [['plus', '새 묶음', 'group-new']] : g ? [['settings', '묶음 고치기', 'group-edit'], ['x', '묶음 풀기', 'group-del']] : s.slots.length > 1 ? [['plus', '새 묶음', 'group-new']] : [];

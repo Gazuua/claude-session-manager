@@ -3,6 +3,7 @@
 #   … -File bin\focus-tab.ps1 -Serve      띄워 두기 (2026-12-01 · FINDINGS 10.64 — 누를 때마다 새로 띄우면 PowerShell 이 뜨고 C# 을 컴파일하는 데만 0.3초 넘게 든다)
 #       표준 입력의 한 줄 = 요청 하나 「번호 <탭> 슬롯 이름 <탭> 세션 이름 base64 <탭> WT pid(없으면 0)」 → 답 「번호 <탭> ok | notfound | error 이유」
 #       준비되면 「ready」 한 줄 · 입력이 닫히면(데몬이 끝나거나 그만 쓰면) 같이 끝난다 · 요청마다 창 · 탭을 새로 찾는다 (붙잡아 두는 것 없음)
+#       탭 옮기기 (2026-12-30 · SPEC 14.16): 「번호 <탭> @arrange <탭> 슬롯 이름:세션 이름 base64,… (슬롯 순서대로) <탭> 입력이 멎은 지(ms)」 → 「번호 <탭> ok 칸 못 찾음 | more 칸 못 찾음 | busy | nomenu | error 이유」 (tab-order.cs · 처음 부를 때 컴파일)
 # Windows Terminal 창(CASCADIA_HOSTING_WINDOW_CLASS)들에서 그 슬롯의 탭을 UI Automation 으로 찾아 고르고 그 창을 앞으로
 #   - 탭 찾기 (앞의 것이 이긴다 · SPEC 14.7)
 #       1. 제목이 슬롯 이름과 같거나 「상태 표시 + 빈칸 + 슬롯 이름」이다 — claude 가 꺼져 있는 탭 · 설정 tabTitle: slot 으로 띄운 탭 · 데몬이 새 대화로 띄운 세션 (이름 = 슬롯 이름)
@@ -72,6 +73,13 @@ function Invoke-Focus([string]$Title, [string]$NameB64, [int]$WtPid) {
   'ok'
 }
 
+# 탭을 슬롯 순서대로 (tab-order.cs) — 받은 글자는 여기서 다시 검사한다
+function Invoke-Arrange([string]$Spec, [string]$IdleMs) {
+  if ($Spec.Length -gt 40000 -or $Spec -cnotmatch '^[A-Za-z0-9_-]{1,40}:[A-Za-z0-9+/=]{0,700}(,[A-Za-z0-9_-]{1,40}:[A-Za-z0-9+/=]{0,700})*$' -or $IdleMs -notmatch '^\d{1,6}$') { return 'error request' }
+  if (-not ('CsmTabs' -as [type])) { Add-Type -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase -LiteralPath (Join-Path $PSScriptRoot 'tab-order.cs') }
+  [CsmTabs]::Run($Spec, [int]$IdleMs)
+}
+
 if ($Serve) {
   # 첫 요청이 느리지 않게 UI Automation 을 미리 한 번 깨운다 (창 목록만 읽는다)
   try { [void]$A::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $byClass) } catch { }
@@ -84,7 +92,9 @@ if ($Serve) {
     $f = $line.Split("`t")
     if ($f.Length -ne 4 -or $f[0] -notmatch '^\d{1,9}$') { continue }
     $res = 'error request'
-    if ($f[1] -cmatch '^[A-Za-z0-9_-]{1,40}$' -and $f[2] -cmatch '^[A-Za-z0-9+/=]{0,700}$' -and $f[3] -match '^\d{1,9}$') {
+    if ($f[1] -ceq '@arrange') {
+      try { $res = Invoke-Arrange $f[2] $f[3] } catch { $res = "error $(Get-Short $_)" }
+    } elseif ($f[1] -cmatch '^[A-Za-z0-9_-]{1,40}$' -and $f[2] -cmatch '^[A-Za-z0-9+/=]{0,700}$' -and $f[3] -match '^\d{1,9}$') {
       try { $res = Invoke-Focus $f[1] $f[2] ([int]$f[3]) } catch { $res = "error $(Get-Short $_)" }
     }
     [Console]::Out.WriteLine("$($f[0])`t$res")

@@ -40,6 +40,7 @@ function fakeMonitor() {
     slotsOff: rec('off-all', { ok: true, done: ['a'], failed: [] }),
     restartAll: rec('restart-all', { ok: true, queued: ['a'], waiting: [] }),
     addSlot: rec('add', { ok: true, id: 'x' }),
+    arrangeTabs: rec('arrange'),
     reorderSlots: rec('order', { ok: true, changed: true }),
     setResumeOnBoot: rec('boot'),
     setResumeOnRestart: (v) => {
@@ -470,6 +471,9 @@ test('순서: confirm 없이 · 슬롯 id 배열만 (모양이 틀리면 400 · 
   const mon = await withServer(t);
   for (const bad of [{}, { order: 'a,b' }, { order: ['a', 'b/c'] }, { order: [1, 2] }, { order: Array.from({ length: 13 }, (_, i) => `s${i}`) }]) assert.equal((await call('/api/slots/order', bad)).status, 400, JSON.stringify(bad));
   assert.equal(mon.calls.length, 0);
+  assert.equal((await call('/api/tabs/arrange', {}, { 'x-csm-request': undefined })).status, 403, '탭 정렬 · CSRF');
+  assert.equal((await call('/api/tabs/arrange', {})).status, 200, '탭 정렬 — confirm 없이 (되돌리기 쉽다)');
+  assert.deepEqual(mon.calls.pop(), ['arrange']);
   const r = await call('/api/slots/order', { order: ['b', 'a'] });
   assert.equal(r.status, 200);
   assert.deepEqual(mon.calls[0], ['order', ['b', 'a']]);

@@ -3,7 +3,7 @@
  * - 읽기: 상태 · 이벤트 · 폴더 후보
  * - 바꾸기: 모두 POST · CSRF 확인 (SPEC 15). 되돌리기 어려운 동작은 본문에 confirm: true 가 있어야 한다 (SPEC 14.4 · A14)
  *     confirm 필요: 모드 전환 · 재시작 · 지금 압축 · 전체 재시작 · 전체 압축 · 끄기 · 전체 켜기 · 전체 끄기 · 새 대화로 켜기 · 빼기 · 「지금」 적용(작업 중일 때) · 기존 탭 교체 · 탭 다시 만들기 · 셸 종료
- *     confirm 없이: 탭으로 가기 (이 PC 의 브라우저만) · 자동 전환 켜기/끄기 · 설정 저장(쉴 때) · 재부팅 후 이어서 진행 · 이어서 진행 · 폴더 추가 · 순서 · 폰 알림 · 켜기 · 빠진 세션 띄우기
+ *     confirm 없이: 탭으로 가기 (이 PC 의 브라우저만) · 자동 전환 켜기/끄기 · 설정 저장(쉴 때) · 재부팅 후 이어서 진행 · 이어서 진행 · 폴더 추가 · 순서 · 탭 정렬 · 폰 알림 · 켜기 · 빠진 세션 띄우기
  * - 내부 (127.0.0.1 · 토큰): 실행 계획 묻기 · 상태 알리기 (래퍼) · 빠진 세션 띄우기 (bin/open-tabs.js · claude-all.bat) · 데몬 끄기 (PC 트레이 · bin/tray.ps1)
  * - /healthz?tray=1 요약 (health · PC 트레이) */
 const { folderChildren } = require('../slots.js');
@@ -282,7 +282,9 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
         if (b.action === 'quiet') return out(n.setQuiet({ enabled: b.enabled, from: b.from, to: b.to, keep: b.keep }));
         return bad('action');
       }),
-      // 순서 (SPEC 12.6): 모든 슬롯 id 를 새 차례대로 · 바로 (되돌리기 쉽다 · 떠 있는 탭은 그대로)
+      // 탭 정렬 (SPEC 14.16): 떠 있는 탭을 슬롯 순서대로 · 바로 (되돌리기 쉽다)
+      '/api/tabs/arrange': post(async () => out(monitor.arrangeTabs())),
+      // 순서 (SPEC 12.6): 모든 슬롯 id 를 새 차례대로 · 바로 (되돌리기 쉽다 · 떠 있는 탭도 따라 옮긴다 · 14.16)
       '/api/slots/order': post(async ({ body: b }) => {
         if (!Array.isArray(b.order) || b.order.length > cfg.maxSlots || !b.order.every(isSlotId)) return bad('order');
         return out(monitor.reorderSlots(b.order));

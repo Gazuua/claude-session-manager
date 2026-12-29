@@ -49,7 +49,7 @@ export function foldersScreen(phone) {
         .join('')
     : '<div class="empty">없음</div>';
   const newBtn = can() && !full && !(data.status && data.status.daemon.dryRun) ? `<button type="button" class="btn sm ghost" data-act="new-folder">${I('folder')}새 폴더</button>` : '';
-  // 순서 (SPEC 12.6): 둘 이상일 때 · 목록 번호 = 탭 순서 (떠 있는 탭은 다음 탭 다시 만들기 때 옮겨진다) · 편집 중이면 ✓ 완료
+  // 순서 (SPEC 12.6): 둘 이상일 때 · 목록 번호 = 탭 순서 (떠 있는 탭도 따라 옮긴다 · SPEC 14.16) · 편집 중이면 ✓ 완료
   const orderBtn = !can() || f.managed.length < 2 ? '' : ordering ? `<button type="button" class="btn sm" data-act="order-done">${I('check')}완료</button>` : `<button type="button" class="btn sm ghost" data-act="order">${I('grip')}순서</button>`;
   const addCard = `<section class="card">${cardHead('plus', '추가', '', newBtn)}${crumbs(f.parent || ui.folderDir || '')}${rows}</section>`;
   const managedCard = `<section class="card">${cardHead('folder', '관리 중', `<span class="num">${f.managed.length}</span>`, orderBtn)}<div${ordering ? ' class="nv-list"' : ''}>${managed}</div></section>`;
