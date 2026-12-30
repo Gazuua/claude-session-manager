@@ -21,7 +21,7 @@ test('다음 토요일 13:00: 감지 시각 기준', () => {
   // 일요일 → 그 주 토요일
   assert.equal(nextWeekly(KST('2026-11-15T00:30:00'), FR), KST('2026-11-21T13:00:00'));
   // 해 넘김
-  assert.equal(nextWeekly(KST('2026-12-30T20:00:00'), FR), KST('2027-01-02T13:00:00'));
+  assert.equal(nextWeekly(KST('2026-12-31T20:00:00'), FR), KST('2027-01-02T13:00:00'));
 });
 
 test('복귀 예정: resetsAt 이 있으면 그것 · 없으면 다음 토요일 13:00', () => {
