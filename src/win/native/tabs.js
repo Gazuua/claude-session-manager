@@ -115,7 +115,7 @@ function moveLeft(win, at, id) {
 }
 
 /** 보던 탭을 다시 고른다 — 이미 골라져 있으면 옆 탭을 거쳐서: 메뉴가 닫히며 키보드가 탭 머리에 남는데, 고른 탭이 바뀔 때만 WT 가 키보드를 본문으로 옮긴다
- *  (보던 탭이 옮겨진 뒤 친 글자가 아무 데도 안 들어갔다 · 2026-12-31 · FINDINGS 10.83) */
+ *  (보던 탭이 옮겨진 뒤 친 글자가 아무 데도 안 들어갔다 · 2026-12-30 · FINDINGS 10.83) */
 function repick(s, win, picked) {
   try {
     const other = U.isSelected(s, picked.el) && tabsOf(s, win).find((t) => t.id !== picked.id);
