@@ -1,5 +1,5 @@
 'use strict';
-/* 프로세스 정보 — 읽기 전용. 프로세스를 끄는 코드는 여기 두지 않는다
+/* 프로세스 정보 — 읽기 전용 (데몬은 reader 로: 도우미에 묻고 못 물으면 여기의 PowerShell 로 · 사람이 부르는 bin 도구는 바로 PowerShell). 프로세스를 끄는 코드는 여기 두지 않는다
  * (끄는 곳은 win/kill.js 의 확인을 거친 한 곳뿐 · SPEC 8 · 수용 기준 A8 · test/safety.test.js 가 지킨다) */
 const path = require('node:path');
 const { execFile } = require('node:child_process');
@@ -103,6 +103,30 @@ function parseTable(out) {
   return m;
 }
 
+/** 프로세스 읽기의 앞문 (데몬 · SPEC 14.17): 도우미(win/helper.js · 10ms)에 묻고, 못 물으면 PowerShell 로 (0.4초 ~) — 답의 모양은 같다
+ *  끌 대상 확인이 이것을 쓴다 → 도우미가 안 되는 PC 에서도 전과 같이 된다 */
+function reader(helper, { query = queryProcesses, table = processTable } = {}) {
+  return {
+    query: async (pids, o = {}) => {
+      const ids = [...new Set(pids)].filter((p) => Number.isInteger(p) && p > 0);
+      if (!ids.length) return new Map();
+      const r = await helper.ask('query', { pids: ids, cmdline: !!o.cmdline });
+      if (!Array.isArray(r)) return query(pids, o);
+      return new Map(r.map(([pid, start, name, ppid, cmdline]) => [pid, { start, name, ppid, ...(o.cmdline ? { cmdline } : {}) }]));
+    },
+    table: async (o) => {
+      const r = await helper.ask('procs');
+      if (!Array.isArray(r)) return table(o);
+      return new Map(
+        r.map(([pid, start, name, ppid, cmdline]) => {
+          const ft = BigInt(start);
+          return [pid, { start: ft ? String((ft / 10n) * 10n) : null, name, ppid, startMs: ft ? Number(ft / 10000n - 11644473600000n) : null, cmdline }]; // 시작은 µs 까지 (PowerShell 로 읽은 표와 같다 · startUs)
+        }),
+      );
+    },
+  };
+}
+
 /** 탭의 셸 프로세스 이름 (PowerShell 7 · Windows PowerShell 5.1 · 확장자 없이) — 셸 탭 확인 · 끌 대상의 부모 확인 · 셸 등록이 같이 쓴다 */
 const SHELL_NAME_RE = /^(pwsh|powershell)$/i;
 
@@ -135,4 +159,4 @@ function runPowerShell(script, timeoutMs, env = process.env) {
   });
 }
 
-module.exports = { pidExists, queryProcesses, processTable, parseTable, startUs, startedBefore, runPowerShell, ps51Env, POWERSHELL, SHELL_NAME_RE };
+module.exports = { pidExists, queryProcesses, processTable, reader, parseTable, startUs, startedBefore, runPowerShell, ps51Env, POWERSHELL, SHELL_NAME_RE };

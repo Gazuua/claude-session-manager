@@ -54,7 +54,7 @@ function fakes() {
   const exits = [];
   const sys = {
     makeMonitor: () => monitor,
-    makeFocus: () => ({ keep: () => log.push('focus.keep'), close: () => log.push('focus.close') }),
+    makeHelper: () => ({ start: () => log.push('helper.start'), close: () => log.push('helper.close'), ask: async () => null }),
     makePc: () => ({ start: () => log.push('pc.start'), stop: () => log.push('pc.stop'), view: () => null }),
     makeResources: () => ({ start: () => log.push('res.start'), stop: () => log.push('res.stop'), touch() {}, slotUsage: () => null }),
     watchSessions: () => () => log.push('unwatch'),
@@ -84,8 +84,8 @@ test('포트가 막혀 있으면: 점검 · 도우미 · 자원을 띄우기 전
   const f = fakes();
   await assert.rejects(start(cfg, { sys: f.sys }), { code: 'EADDRINUSE' });
   assert.equal(fs.existsSync(path.join(cfg.dataDir, 'daemon.lock')), false, '잠금을 놓았다 (작업 스케줄러가 다시 띄울 수 있다)');
-  for (const k of ['tick', 'focus.keep', 'pc.start', 'res.start']) assert.ok(!f.log.includes(k), `${k} 를 부르지 않는다: ${f.log.join(' ')}`);
-  for (const k of ['focus.close', 'res.stop', 'pc.stop', 'pacer.stop']) assert.ok(f.log.includes(k), `${k} 로 거둔다: ${f.log.join(' ')}`);
+  for (const k of ['tick', 'helper.start', 'pc.start', 'res.start']) assert.ok(!f.log.includes(k), `${k} 를 부르지 않는다: ${f.log.join(' ')}`);
+  for (const k of ['helper.close', 'res.stop', 'pc.stop', 'pacer.stop']) assert.ok(f.log.includes(k), `${k} 로 거둔다: ${f.log.join(' ')}`);
   assert.equal(f.signals.listenerCount('SIGINT'), 0, '신호는 걸지 않았다');
 });
 
@@ -100,13 +100,13 @@ test('뜨면: HTTP 가 첫 점검보다 먼저 열린다 (그동안 트레이 �
   const d = await start(cfg, { sys: f.sys });
   t.after(() => d.stop('시험 끝'));
   assert.deepEqual(during, { ok: true, starting: true }, '첫 점검 중에도 HTTP 는 답한다');
-  assert.deepEqual(f.log, ['tick', 'focus.keep', 'pc.start', 'res.start'], '도우미 · 자원은 첫 점검 뒤에');
+  assert.deepEqual(f.log, ['helper.start', 'tick', 'pc.start', 'res.start'], '도우미는 첫 점검 바로 앞에 (첫 점검이 쓴다) · 자원은 뒤에');
   assert.equal(fs.existsSync(path.join(cfg.dataDir, 'daemon.lock')), true);
   assert.equal(f.signals.listenerCount('SIGTERM'), 1);
   // 신호로 끝냄 (트레이 · 부모 끝남도 같은 길)
   f.signals.emit('SIGTERM');
   assert.equal(f.monitor.saved, 1, '끝낼 때 상태를 한 번 쓴다 (기록을 읽은 자리)');
-  for (const k of ['unwatch', 'pacer.stop', 'res.stop', 'pc.stop', 'focus.close']) assert.ok(f.log.includes(k), `${k}: ${f.log.join(' ')}`);
+  for (const k of ['unwatch', 'pacer.stop', 'res.stop', 'pc.stop', 'helper.close']) assert.ok(f.log.includes(k), `${k}: ${f.log.join(' ')}`);
   assert.equal(fs.existsSync(path.join(cfg.dataDir, 'daemon.lock')), false, '잠금을 놓았다');
   assert.equal(f.signals.listenerCount('SIGTERM'), 0, '건 신호는 뗀다');
   const ev = fs.readFileSync(path.join(cfg.dataDir, 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));

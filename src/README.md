@@ -31,6 +31,8 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | 외부 노출 | 없음. `server/http.js`는 127.0.0.1 에만 · tailscale serve 는 사람이 설정 | `test/safety.test.js` · `test/security.test.js` |
 | 밖으로 보내기 (폰 알림) | `lib/webpush.js` — 정해 둔 푸시 서버(FCM · Mozilla · WNS · Apple)로만 · 내용은 그 기기만 풀 수 있게 암호화 | `test/webpush.test.js` |
 
+`win/native/`는 Windows 함수를 바로 부른다 (`node:ffi`). 잘못되면 프로세스째 죽으므로 **데몬은 읽지 않는다** — `bin/win-helper.js` 프로세스만 (`test/structure.test.js`). 부르는 함수의 목록은 `test/helper.test.js`가 지킨다 (끄기 · 입력 · 쓰기 · 바깥 연결 없음).
+
 `process.kill`은 신호 0(살아 있는지)으로만 쓴다. 셸을 거치는 실행(`exec` · `shell: true`)은 쓰지 않는다.
 
 ## 파일
@@ -81,12 +83,18 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 ### win/ — Windows 를 아는 곳
 | 파일 | 하는 일 |
 |---|---|
-| `win/proc.js` | 프로세스 조회 (CIM · 시작 시각 · 부모 · 명령줄) |
+| `win/helper.js` | Windows 도우미의 창구: `bin/win-helper.js` 하나를 띄워 두고 한 줄 묻고 한 줄 받는다 (JSON) — 못 물으면 null · 죽으면 늦춰서 다시 · 세 번이면 알린다 (SPEC 14.17) |
+| `win/native/ffi.js` | (도우미 안에서만) Windows 함수 바로 부르기 — `node:ffi` 를 부르는 단 한 곳 |
+| `win/native/process.js` | (도우미 안에서만) 프로세스 표 · 명령줄 읽기 |
+| `win/native/counters.js` | (도우미 안에서만) GPU · 네트워크 성능 카운터 |
+| `win/native/uia.js` | (도우미 안에서만) UI Automation — COM 을 메서드 자리 번호로 |
+| `win/native/tabs.js` | (도우미 안에서만) 탭으로 가기 · 탭을 슬롯 순서대로 옮기기 (탭 메뉴의 정해진 두 항목 · 입력 없음 · 손이 멎었을 때만) |
+| `win/proc.js` | 프로세스 조회의 모양 · 앞문 `reader` (도우미에 묻고 못 물으면 PowerShell — 끌 대상 확인이 쓴다) |
 | `win/kill.js` | 끌 대상 확인 · 끄기 (위 표) |
 | `win/console-input.js` | 탭 확인(셸 · 래퍼) · 탭 콘솔에 글 · Enter · Esc · 깨우는 키(F24) |
 | `win/launcher.js` | `wt.exe` 로 창 · 탭 띄우기 (셸 탭 · 래퍼 탭 · 셸 찾기) |
-| `win/focus.js` | 세션 탭으로 가기: `bin/focus-tab.ps1` (UI Automation · 탭 제목 = 슬롯 이름 또는 「상태 표시 + 세션 이름」 · 입력 없음) · 탭을 순서대로 옮기기 `arrange` · 띄워 둔 도우미(`FocusServer` · `-Serve`)에 묻고 못 물으면 한 번 띄운다 |
-| `win/usage.js` | 자원 값 읽기: 띄워 둔 PowerShell 하나(`bin/res-probe.ps1`)에 프로세스 표(NtQuerySystemInformation 한 번 · 못 하면 WMI — 줄 모양은 같다) · GPU · 네트워크를 묻는다 (읽기만 · 이름 · 숫자만 · 그만 볼 때는 입력을 닫는다) |
+| `win/focus.js` | 터미널 탭: 탭으로 가기 `focusTab` · 순서대로 옮기기 `arrangeTabs` — 이름을 골라 도우미에 묻는다 |
+| `win/usage.js` | 자원 값: 프로세스 표 · GPU · 네트워크를 도우미에 묻는다 (읽기만 · 이름 · 숫자만) |
 | `win/env-path.js` | 최신 PATH: claude 를 띄울 때마다 레지스트리의 시스템 · 사용자 PATH 를 다시 읽는다 |
 
 ### engine/ — 감시 · 판단 · 동작
@@ -107,7 +115,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/slot-actions.js` | 슬롯 설정 · 재시작 · 압축 · 빼기 · 추가 · 새 폴더 · 묶음 · 순서 · 빠진 세션 띄우기 |
 | `engine/slot-power.js` | 켜기 · 끄기(꺼 둠) · 전체 켜기 · 끄기 · 끄기 전 압축이 끝난 뒤의 끄기(`offAfter`) · 쉬는 줄 알고 연 창 다시 보기(`ifStillIdle`) · 빼기의 세션 끄기(`stopAndClose`) |
 | `engine/cutover.js` | 기존 탭 교체 · 기존 탭 끝내기 (`endLegacy` — cmd 탭은 종료 코드 0) |
-| `engine/tab-order.js` | 탭 자리: 떠 있는 터미널 탭을 슬롯 순서대로 (순서를 바꿨을 때 · 새 탭을 열었을 때 · 「탭 정렬」) — 옮기는 것은 `win/focus.js` 의 도우미 (`bin/tab-order.cs` · 입력 없음 · 손이 멎었을 때만 · SPEC 14.16) |
+| `engine/tab-order.js` | 탭 자리: 떠 있는 터미널 탭을 슬롯 순서대로 (순서를 바꿨을 때 · 새 탭을 열었을 때 · 「탭 정렬」) — 옮기는 것은 도우미 (`win/native/tabs.js` · 입력 없음 · 손이 멎었을 때만 · SPEC 14.16) |
 | `engine/recreate.js` | 탭 다시 만들기 (모두 쉴 때 탭을 닫고 같은 대화로 새로 띄움 — 새 환경 · 고친 래퍼가 쓰이게) |
 | `engine/shells.js` | 백그라운드 셸 로그 · 셸 종료 |
 | `engine/asks.js` | 답 대기 (질문 · 선택 창) · 본 질문은 상태 파일에 (데몬이 다시 떠도 또 알리지 않게) |

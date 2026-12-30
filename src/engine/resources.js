@@ -2,7 +2,7 @@
 /* 자원 (SPEC 14.15 · 자원 화면 · 세션 상세의 자원 줄): 누가 볼 때만 프로세스 표를 읽고, 세션 · 이름마다 묶어 준다
  * - 자원 화면을 보는 동안 (/api/pc 를 10초 안에 읽음): 화면이 정한 주기로 (1 · 2 · 5초 · 기본 1초 — 여럿이 보면 가장 빠른 쪽) 프로세스 표 + GPU · 네트워크
  * - 화면만 열려 있을 때 (/api/status 를 20초 안에 읽음): 5초마다 프로세스 표 (세션 상세의 자원 줄)
- * - 아무도 안 보면 읽지 않는다 · 5분 넘게 안 보면 띄워 둔 PowerShell 도 내려 둔다
+ * - 아무도 안 보면 읽지 않는다
  * - 세션의 자원 = 그 세션의 claude 와 그 아래 프로세스 전부 (MCP 서버 · 셸 · 빌드) · CPU 는 PC 전체 대비
  * - 값만 준다: 프로세스 이름 · 숫자 (명령줄 없음) · 끄는 길은 없다 */
 const os = require('node:os');
@@ -14,12 +14,11 @@ const FAST = 1000; // 자원 화면의 기본 주기 (화면이 1 · 2 · 5초 �
 const SLOW = 5000;
 const SLACK = 100; // timer 가 조금 이르게 와도 건너뛰지 않게
 const STALE = 30_000; // 이보다 오래된 표는 내놓지 않는다 (지난 값을 지금 값처럼 보이지 않게)
-const IDLE_STOP = 300_000;
 const TOP = 12;
 
 class Resources {
   /** @param o.pc     PcStat (CPU · 메모리 · 디스크 · 지난 1시간)
-   *  @param o.probe  UsageProbe (프로세스 표 · 카운터를 읽어 준다 · 없으면 PC 값만)
+   *  @param o.probe  { table, counters } (win/usage.js — 프로세스 표 · 카운터를 읽어 준다 · 없으면 PC 값만)
    *  @param o.roots  () => Map(슬롯 id → 그 세션 claude 의 pid) */
   constructor({ pc, probe = null, roots = () => new Map(), cores = os.cpus().length, now = () => Date.now() } = {}) {
     this.pc = pc;
@@ -48,7 +47,6 @@ class Resources {
   stop() {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    if (this.probe) this.probe.stop();
   }
 
   /** 누가 읽었다 (full = 자원 화면 · every = 그 화면이 바라는 주기 ms)
@@ -69,10 +67,7 @@ class Resources {
   step() {
     const t = this.now();
     const full = t - this.seenFull < FULL_MS;
-    if (!full && !(t - this.seen < ANY_MS)) {
-      if (this.probe.running && t - Math.max(this.seen, this.seenFull) > IDLE_STOP) this.probe.stop();
-      return null;
-    }
+    if (!full && !(t - this.seen < ANY_MS)) return null;
     // 처음 둘은 1초 사이로 (CPU 는 두 표가 있어야 나온다)
     const every = !(this.table && this.table.share) ? 1000 : full ? this.every : SLOW;
     if (this.busy || t - this.lastP < every - SLACK) return null;
@@ -84,7 +79,7 @@ class Resources {
   }
 
   async read(full) {
-    const cur = await this.probe.ask('p');
+    const cur = await this.probe.table();
     const t = this.now();
     if (cur && cur.rows.length) {
       const prev = this.prev && t - this.prev.at < STALE ? this.prev.tab : null;
@@ -92,7 +87,7 @@ class Resources {
       this.prev = { at: t, tab: cur };
     }
     if (!full) return;
-    const g = await this.probe.ask('g');
+    const g = await this.probe.counters();
     if (g) this.counters = { at: this.now(), ...g };
   }
 

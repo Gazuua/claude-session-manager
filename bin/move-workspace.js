@@ -307,7 +307,7 @@ async function makePlan({ cfg, from, to, root = ROOT, sys = SYS }) {
   if (!moved) {
     windows = (await sys.windows()).filter((p) => /^[a-z]:\\/i.test(p) && under(p, from));
     const low = from.toLowerCase();
-    const own = /src[\\/]+daemon\.js|bin[\\/]+(tab|tray|focus-tab|res-probe|move-workspace)\b/i;
+    const own = /src[\\/]+daemon\.js|bin[\\/]+(tab|tray|win-helper|move-workspace)\b/i;
     holders = [...(await sys.processes())].filter(([pid, p]) => pid !== process.pid && pid !== daemon && p.cmdline.toLowerCase().replace(/\//g, '\\').includes(low) && !own.test(p.cmdline)).map(([pid, p]) => `${p.name} ${pid}`);
   }
   return {

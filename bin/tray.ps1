@@ -3,7 +3,7 @@
 #   알림 영역 아이콘: 데몬이 떠 있으면 강조색 · 멈췄으면 회색 (bin/tray/csm-tray.ico · csm-tray-off.ico — tools/make-icons.js)
 #     올리면 「Session Manager · Opus · 복귀 토 13:00」 / 「Session Manager · Fable」 / 「Session Manager · 멈춤」
 #   오른쪽 클릭 메뉴: 상태(못 누름 · 실행 · 모드 · 세션 · Tailscale) · 열기 · 로그 · 데몬 재시작 · 시작 · 종료 · 아이콘 두 번 누름 = 열기
-#     세션 줄에 올리면 세션 목록 (상태 점 · 이름 · 상태) — 누르면 그 세션 탭으로 (SPEC 14.7 · 데몬이 UI Automation 으로 · bin/focus-tab.ps1)
+#     세션 줄에 올리면 세션 목록 (상태 점 · 이름 · 상태) — 누르면 그 세션 탭으로 (SPEC 14.7 · 데몬의 도우미가 UI Automation 으로 · bin/win-helper.js)
 #   알림 창의 답 대기 · 그 세션의 경고를 누르면 그 세션 탭으로 · 못 찾으면 대시보드
 #   상태: 5초마다 /healthz?tray=1 (모드 · 복귀 시각 · 세션 수만) · Tailscale = tailscale CLI 의 BackendState (못 읽으면 100.64/10 주소가 있는지 · 30초마다 · 메뉴를 열 때)
 #     주기마다 도는 일은 화면 스레드를 막지 않는다 (요청 · tailscale 은 따로 돌고 1초마다 끝났는지만 · 작업 유무는 뜰 때 · 메뉴를 열 때 · 동작 뒤에만)

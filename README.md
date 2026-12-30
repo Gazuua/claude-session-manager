@@ -34,7 +34,7 @@ Windows Terminal 탭에 띄워 둔 Claude Code 세션 여러 개를 데몬 하�
 
 | 영역 | 사용한 것 |
 |---|---|
-| 런타임 | Node.js 26. 기본 모듈만 쓰고 npm 패키지는 하나도 없습니다 |
+| 런타임 | Node.js 26(26.1 이상). 기본 모듈만 쓰고 npm 패키지는 하나도 없습니다 |
 | 폰 앱 | 안드로이드(Java · WebView · 상시 연결 서비스). 라이브러리 없이 기본 기능만 — 받는 것은 빌드 도구(Gradle · AGP)뿐입니다 |
 | 화면 | 빌드 없는 ES 모듈, HTML, CSS. 글꼴은 Pretendard. PWA(서비스 워커 · 매니페스트) |
 | 알림 | Web Push — 내용 암호화(RFC 8291)와 VAPID 서명(RFC 8292)을 `node:crypto`로 직접 |
@@ -87,7 +87,7 @@ flowchart LR
 
 ## 설치
 
-필요한 것: Windows 10/11, Windows Terminal, Node.js 26 이상, Claude Code(`claude`), PowerShell 7(권장), 폰에서 보려면 Tailscale.
+필요한 것: Windows 10/11, Windows Terminal, Node.js 26.1 이상, Claude Code(`claude`), PowerShell 7(권장), 폰에서 보려면 Tailscale.
 
 ```powershell
 git clone https://github.com/Gazuua/claude-session-manager.git $HOME\.workspace\claude-session-manager

@@ -6,12 +6,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
+const { isBuiltin } = require('node:module');
 const { loadConfig, resolveConfigPath, ConfigError } = require('./config.js');
 const { EventLog, ensureToken } = require('./lib/store.js');
 const { loadSlots, checkSlots } = require('./slots.js');
 const { loadState, saveState } = require('./engine/state.js');
 const { Liveness, watchSessions } = require('./claude/registry.js');
-const { queryProcesses, pidExists } = require('./win/proc.js');
+const { queryProcesses, pidExists, reader } = require('./win/proc.js');
+const { WinHelper } = require('./win/helper.js');
 const { resolveTabShell } = require('./win/launcher.js');
 const { Monitor } = require('./engine/monitor.js');
 const { createServer } = require('./server/http.js');
@@ -20,8 +22,8 @@ const updater = require('./claude/releases.js');
 const { authStatus } = require('./claude/auth.js');
 const { sendPush } = require('./lib/webpush.js');
 const { PcStat } = require('./lib/pcstat.js');
-const { UsageProbe } = require('./win/usage.js');
-const { focusTab, FocusServer } = require('./win/focus.js');
+const { usageProbe } = require('./win/usage.js');
+const { focusTab, arrangeTabs } = require('./win/focus.js');
 const { Resources } = require('./engine/resources.js');
 
 const VERSION = require('../package.json').version;
@@ -38,6 +40,7 @@ function summary(cfg, slots = null) {
     `claude: ${cfg.claudePath} · 홈: ${cfg.claudeHome}`,
     `작업 창: ${cfg.windowName} · 슬롯 ${list.length}개${slots ? '' : ' (처음 뜰 때 만듦)'}: ${list.map(name).join(' ')}`,
     `탭: ${tabHostText(cfg)}`,
+    isBuiltin('node:ffi') ? null : `Windows 도우미: 안 됨 — Node 26.1 이상 (지금 ${process.version}) · 탭으로 가기 · 탭 정렬 · 자원 화면이 안 된다`,
     cfg.extraClaudeArgs.length ? `추가 실행 옵션: ${cfg.extraClaudeArgs.join(' ')}` : null,
   ]
     .filter(Boolean)
@@ -165,9 +168,9 @@ function tickFailures(events, log = (...a) => console.error(...a)) {
 const SYS = {
   lock: (cfg) => acquireLock(cfg),
   makeMonitor: (o) => new Monitor(o),
-  makeFocus: (o) => new FocusServer(o),
+  makeHelper: (o) => new WinHelper(o),
   makePc: (o) => new PcStat(o),
-  makeResources: ({ cfg, pc, roots }) => new Resources({ pc, probe: new UsageProbe({ script: path.join(cfg.root, 'bin', 'res-probe.ps1') }), roots }),
+  makeResources: ({ pc, roots, helper }) => new Resources({ pc, probe: usageProbe(helper), roots }),
   watchSessions: (dir, fn) => watchSessions(dir, fn),
   watchParent: (fn) => watchParent(fn),
   signals: process,
@@ -178,9 +181,9 @@ const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP'];
 async function start(cfg, { boot = false, sys: over = {} } = {}) {
   const sys = { ...SYS, ...over };
   const release = await sys.lock(cfg);
-  // 잠금 뒤에 실패하면 띄운 것을 거두고 잠금을 놓는다 — 전에는 listen 이 실패하면 띄워 둔 도우미 PowerShell 때문에
+  // 잠금 뒤에 실패하면 띄운 것을 거두고 잠금을 놓는다 — 전에는 listen 이 실패하면 띄워 둔 도우미 때문에
   // HTTP 없이 잠금을 쥔 채 남았다 (작업 스케줄러도 다시 안 띄움 · 2026-12-02)
-  let focusServer = null;
+  let helper = null;
   let monitor = null;
   let pc = null;
   let res = null;
@@ -191,7 +194,7 @@ async function start(cfg, { boot = false, sys: over = {} } = {}) {
   let parentWatch = null;
   const undo = () => {
     if (parentWatch) clearInterval(parentWatch);
-    if (focusServer) focusServer.close();
+    if (helper) helper.close();
     if (res) res.stop();
     if (pc) pc.stop();
     if (monitor) monitor.pacer.stop();
@@ -212,14 +215,18 @@ async function start(cfg, { boot = false, sys: over = {} } = {}) {
     // 셸 탭으로 정했는데 PowerShell 7 이 없으면 새 탭은 래퍼 탭으로 뜬다 — 알려 둔다
     if (cfg.tabHost === 'shell' && !resolveTabShell(cfg)) events.append({ kind: 'system', level: 'warn', action: '탭 방식', text: 'PowerShell 7 없음 · 래퍼 탭으로 띄움' });
 
-    // 세션 탭으로 가기: PowerShell 하나를 늘 띄워 두고 물어본다 (탭이 있는 동안 · 사용자 요청 2026-12-01 · SPEC 14.7) — 띄우는 것은 HTTP 가 열린 뒤
-    focusServer = sys.makeFocus({ script: path.join(cfg.root, 'bin', 'focus-tab.ps1') });
-    const mon = sys.makeMonitor({ cfg, slots, state, fresh, events, liveness: new Liveness(), version: VERSION, persist: (st) => saveState(cfg, st), updater, auth: authStatus, pushSend: cfg.access === 'local' ? null : sendPush, focus: (c, title, o) => focusTab(c, title, { ...o, server: focusServer }), arrange: (items) => focusServer.arrange(items) }); // 로컬 모드는 폰 알림 없이 — 알림은 PC 트레이로 (SPEC 15.1)
+    // Windows 도우미: 하나를 늘 띄워 두고 물어본다 — 프로세스 · 자원 읽기 · 탭으로 가기 · 탭 옮기기 (SPEC 14.17) — 띄우는 것은 HTTP 가 열린 뒤
+    helper = sys.makeHelper({
+      onDown: (why) => events.append({ kind: 'system', level: 'warn', action: 'Windows 도우미 안 됨', text: why }),
+      onUp: () => events.append({ kind: 'system', action: 'Windows 도우미 다시 됨' }),
+    });
+    const procs = reader(helper); // 도우미가 안 되면 PowerShell 로
+    const mon = sys.makeMonitor({ cfg, slots, state, fresh, events, liveness: new Liveness({ query: procs.query }), procQuery: procs.query, procTable: procs.table, version: VERSION, persist: (st) => saveState(cfg, st), updater, auth: authStatus, pushSend: cfg.access === 'local' ? null : sendPush, focus: (title, o) => focusTab(title, { ...o, helper }), arrange: (items) => arrangeTabs(items, { helper }) }); // 로컬 모드는 폰 알림 없이 — 알림은 PC 트레이로 (SPEC 15.1)
     monitor = mon;
     for (const m of stateWarns) events.append({ kind: 'system', level: 'warn', action: '상태 파일', text: m });
     pc = sys.makePc({ disks: [process.env.SystemDrive || 'C:', cfg.workspace] }); // 계기판 · 자원 화면의 CPU · 메모리 · 디스크 (1초마다 표본 · node 값만 · SPEC 14.2 · 14.15)
-    // 자원 화면: 세션 · 프로세스마다 쓰는 양 — 화면이 열려 있는 동안만 PowerShell 하나에 물어본다 (읽기만 · SPEC 14.15)
-    res = sys.makeResources({ cfg, pc, roots: () => mon.pids });
+    // 자원 화면: 세션 · 프로세스마다 쓰는 양 — 화면이 열려 있는 동안만 도우미에 물어본다 (읽기만 · SPEC 14.15)
+    res = sys.makeResources({ pc, roots: () => mon.pids, helper });
     const api = makeApi({ cfg, monitor: mon, events, getSlots: () => mon.slots, token, quit: (why) => (stopRef ? stopRef(why) : (quitAsked = quitAsked || why)), pc, resources: res });
     server = createServer({ cfg, api, onError: (e) => console.error('[http]', e && e.stack ? e.stack : e) });
     // HTTP 는 잠금 바로 뒤 (SPEC 17 기동 3) — 첫 점검 전에는 상태가 503 starting · 트레이 요약은 starting
@@ -228,8 +235,8 @@ async function start(cfg, { boot = false, sys: over = {} } = {}) {
       server.listen(cfg.port, cfg.host, resolve);
     });
     console.log(`listening http://${cfg.host}:${cfg.port} · ${path.basename(cfg.configFile)}`);
+    helper.start();
     await mon.tick(); // 세션 목록 훑기 (SPEC 17 기동 4)
-    focusServer.keep(() => ((mon.snap && mon.snap.slots) || []).some((s) => s.tab));
     pc.start();
     res.start();
   } catch (e) {
@@ -259,9 +266,9 @@ async function start(cfg, { boot = false, sys: over = {} } = {}) {
     // 상태를 한 번 쓴다 — 기록을 읽은 자리는 15초에 한 번만 써서, 다시 띄우면 그사이의 줄(한도 · 압축)을 또 처리했다 (로그 · 알림 두 번 · 2026-12-02)
     //   여기(트레이 · 신호 · 부모 끝남)를 거치지 않고 프로세스째 끝나는 길(처리 못 한 오류 · 프로세스를 바로 끔)에서는 쓰지 못한다
     monitor.save();
-    res.stop(); // 띄워 둔 PowerShell 은 입력이 닫히면 스스로 끝난다
+    res.stop();
     pc.stop();
-    focusServer.close();
+    helper.close(); // 입력이 닫히면 스스로 끝난다
     if (parentWatch) clearInterval(parentWatch);
     for (const [sig, fn] of onSignal) sys.signals.off(sig, fn);
     events.append({ kind: 'system', action: '종료', text: why });

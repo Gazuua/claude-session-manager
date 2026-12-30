@@ -65,6 +65,16 @@ test('의존 방향: 아래 층은 위 층을 모른다', () => {
   }
 });
 
+test('Windows 함수를 바로 부르는 코드(win/native · node:ffi)는 도우미 프로세스만 읽는다 — 틀리면 프로세스째 죽으므로 데몬에 들어오면 안 된다 (SPEC 14.17)', () => {
+  const native = (f) => rel(f).startsWith('src/win/native/');
+  assert.ok(files.filter(native).length >= 5);
+  for (const f of files) {
+    if (!native(f) && rel(f) !== 'bin/win-helper.js') for (const d of deps(f)) assert.ok(!native(d), `${rel(f)} → ${rel(d)}`);
+    if (rel(f) !== 'src/win/native/ffi.js') assert.doesNotMatch(code(f), /require\('node:ffi'\)/, rel(f));
+    if (rel(f) !== 'bin/win-helper.js') assert.doesNotMatch(code(f), /require\([^)]*win-helper/, rel(f));
+  }
+});
+
 test('require 고리가 없다', () => {
   const graph = new Map(files.map((f) => [f, deps(f).filter((d) => fs.existsSync(d))]));
   const state = new Map(); // 1 = 보는 중 · 2 = 끝

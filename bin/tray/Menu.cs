@@ -73,7 +73,7 @@ namespace CSMTray {
       int v = 2;
       try { DwmSetWindowAttribute(h, 33, ref v, 4); } catch { }
     }
-    // 세션 탭으로 가기 (SPEC 14.7): 방금 눌린 트레이가 다른 프로세스(데몬이 띄운 bin/focus-tab.ps1)에게 앞으로 가져오기를 허락한다 (다음 입력까지)
+    // 세션 탭으로 가기 (SPEC 14.7): 방금 눌린 트레이가 다른 프로세스(데몬이 띄운 bin/win-helper.js)에게 앞으로 가져오기를 허락한다 (다음 입력까지)
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
     public static bool AllowFg() { try { return AllowSetForegroundWindow(-1); } catch { return false; } }
     // 지금 띄워도 되나 — 전체 화면(2) · D3D 전체 화면(3) · 발표 모드(4) · 스토어 앱 전체 화면(7) 이면 기다린다

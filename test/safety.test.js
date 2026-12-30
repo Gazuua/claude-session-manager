@@ -51,7 +51,9 @@ test('taskkill 은 끄기 모듈에만', () => {
 test('TerminateProcess(종료 코드 0 · 기존 탭 교체)도 끄기 모듈에만', () => {
   for (const f of files) {
     if (rel(f) === ONLY.kill) continue;
-    assert.ok(!/TerminateProcess|OpenProcess/.test(code(f)), `${rel(f)} 에 TerminateProcess`);
+    assert.ok(!/TerminateProcess/.test(code(f)), `${rel(f)} 에 TerminateProcess`);
+    // 명령줄 읽기는 프로세스를 연다 — 읽는 권한으로만 (test/helper.test.js 가 그 권한 하나인 것을 본다)
+    if (rel(f) !== 'src/win/native/process.js') assert.ok(!/OpenProcess/.test(code(f)), `${rel(f)} 에 OpenProcess`);
   }
 });
 

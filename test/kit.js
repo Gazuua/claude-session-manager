@@ -78,7 +78,7 @@ function makeMonitor(
     updater: null,
     auth: null,
     pushSend: null,
-    focus: async (c, title) => (calls.focuses.push(title), 'ok'),
+    focus: async (title) => (calls.focuses.push(title), 'ok'),
     arrange: null,
     bgStop: async (job) => {
       calls.stops.push(job);

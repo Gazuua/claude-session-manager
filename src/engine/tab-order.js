@@ -2,7 +2,7 @@
 /* 탭 자리 (SPEC 14.16 · 사용자 요청 2026-12-30 「터미널 탭 위치도 네가 직접 잡아줄 수 있지 않아?」): 떠 있는 터미널 탭을 슬롯 순서대로 옮긴다
  * - 언제: 순서를 바꿨을 때 · 데몬이 탭을 새로 열었을 때 (WT 는 새 탭을 맨 끝에 붙인다) · 「탭 정렬」을 눌렀을 때 — want() 한 번에 한 번
  *   사용자가 터미널에서 끌어 옮긴 탭은 그대로 둔다 (스스로 되돌리지 않는다 — 그래서 점검마다 견주지 않는다)
- * - 옮기는 것은 도우미가 한다 (win/focus.js arrange → bin/tab-order.cs · 입력 없음) — 옮기는 동안(한 칸 0.1초) 터미널이 앞으로 나와서 손이 멎었을 때만 (busy 면 다시 묻는다)
+ * - 옮기는 것은 도우미가 한다 (win/focus.js arrangeTabs → win/native/tabs.js · 입력 없음) — 옮기는 동안(한 칸 0.1초) 터미널이 앞으로 나와서 손이 멎었을 때만 (busy 면 다시 묻는다)
  * - 새 탭은 뜨고 이름이 정해질 때까지 못 찾을 수 있다 → 1분까지 다시 본다 · 그래도 없으면 그 탭은 둔다 (탭 이름을 손으로 바꿈 · 다른 터미널)
  * - 못 하는 PC (탭 메뉴에 「탭 이동」이 없는 옛 버전 · 다른 언어)는 로그 한 줄로 끝낸다 — 경고가 아니다 (탭 자리는 급한 일이 아니다) */
 const SETTLE_MS = 60_000; // 새 탭이 자리 잡기를 기다리는 시간 · 이만큼은 1초마다 묻고 그 뒤에는 점검 때마다
@@ -11,7 +11,7 @@ const MAX_FAILS = 3;
 
 class TabOrder {
   /** m: 감시(monitor) — cfg · slots · snap · lastBySlot · launchedAt · cutover · recreate · events · now
-   *  arrange: (items) => Promise (win/focus.js FocusServer.arrange · 데몬만 넘긴다 — 없으면 기능 꺼짐) */
+   *  arrange: (items) => Promise (win/focus.js arrangeTabs · 데몬만 넘긴다 — 없으면 기능 꺼짐) */
   constructor(m, arrange = null) {
     this.m = m;
     this.arrange = arrange;

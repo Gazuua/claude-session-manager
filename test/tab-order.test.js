@@ -1,13 +1,9 @@
 'use strict';
-/* 탭 자리 (SPEC 14.16 · 사용자 요청 2026-12-30): 언제 옮기나(engine/tab-order.js) · 도우미와 주고받기(win/focus.js arrange) · 누르는 것(bin/tab-order.cs)
+/* 탭 자리 (SPEC 14.16 · 사용자 요청 2026-12-30): 언제 옮기나(engine/tab-order.js) · 도우미에 묻기(win/focus.js arrangeTabs) — 누르는 것은 test/helper.test.js
  * 실제 창은 건드리지 않는다 — 도우미는 가짜다 */
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const { EventEmitter } = require('node:events');
-const { PassThrough } = require('node:stream');
-const { FocusServer } = require('../src/win/focus.js');
+const { arrangeTabs } = require('../src/win/focus.js');
 const { makeMonitor } = require('./kit.js');
 
 const SLOTS = ['a', 'b', 'c'].map((id) => ({ id, title: id, dir: id }));
@@ -134,49 +130,23 @@ test('dry-run · 도우미가 없으면 꺼짐: 단추도 없다 (caps.arrange) 
   }
 });
 
-test('FocusServer.arrange: 한 줄로 묻고 답을 읽는다 · 탭으로 가기와 한 줄에 선다 · 이상한 이름은 묻지 않는다', async () => {
-  const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough() });
-  const lines = [];
-  child.stdin.on('data', (d) => lines.push(...String(d).trim().split('\n')));
-  const s = new FocusServer({ script: 'x.ps1', spawnFn: () => child });
-  const soon = () => new Promise((r) => setTimeout(r, 15));
-  const say = async (l) => (child.stdout.write(`${l}\n`), soon());
-  s.warm();
-  await say('ready');
-  const b64 = Buffer.from('내, 세션:1').toString('base64');
-  const a = s.arrange([{ title: 'a', name: null }, { title: 'b-1', name: '내, 세션:1' }], 2000);
-  const f = s.ask('a');
-  await soon();
-  assert.deepEqual(lines, [`1\t@arrange\ta:,b-1:${b64}\t2000`], '앞의 것이 끝난 뒤에 다음 것');
-  await say('1\tok 3 1');
-  assert.deepEqual(await a, { result: 'ok', moves: 3, missing: 1 });
-  assert.equal(lines[1], '2\ta\t\t0');
-  await say('2\tok');
-  assert.equal(await f, 'ok');
-  for (const [line, want] of [['more 2 0', { result: 'more', moves: 2, missing: 0 }], ['busy', { result: 'busy', moves: 0, missing: 0, why: 'busy' }], ['nomenu', { result: 'nomenu', moves: 0, missing: 0, why: 'nomenu' }], ['error tab changed', { result: 'error', moves: 0, missing: 0, why: 'error tab changed' }]]) {
-    const p = s.arrange([{ title: 'a' }, { title: 'b' }]);
-    await soon();
-    await say(`${lines.at(-1).split('\t')[0]}\t${line}`);
-    assert.deepEqual(await p, want);
+test('win/focus.js arrangeTabs: 이름을 골라 도우미에 묻는다 · 모르는 답 · 못 물음은 error 와 까닭 · 이상한 이름은 묻지 않는다', async () => {
+  const asked = [];
+  let answer = { result: 'ok', moves: 3, missing: 1 };
+  const helper = { ask: async (...a) => (asked.push(a), answer), lastError: '', why: 'arrange 답 없음' };
+  const items = [{ title: 'a', name: null }, { title: 'b-1', name: ' 내 세션 ' }];
+  assert.deepEqual(await arrangeTabs(items, { helper }), answer);
+  assert.deepEqual(asked, [['arrange', { items: [{ title: 'a', name: null }, { title: 'b-1', name: '내 세션' }], idleMs: 2000 }, 10_000]]);
+  for (const result of ['more', 'busy', 'nomenu']) {
+    answer = { result, moves: 0, missing: 0 };
+    assert.equal((await arrangeTabs(items, { helper })).result, result);
   }
-  const n = lines.length;
-  assert.equal((await s.arrange([{ title: 'a b' }])).result, 'error');
-  assert.equal((await s.arrange([])).result, 'error');
-  assert.equal(lines.length, n);
-  s.close();
-});
-
-test('bin/tab-order.cs: 입력을 보내지 않는다 · 이름이 꼭 같은 「탭 이동 › 왼쪽으로 이동」만 누른다 · 손이 멎었을 때만', () => {
-  const cs = fs.readFileSync(path.join(__dirname, '..', 'bin', 'tab-order.cs'), 'utf8');
-  assert.equal(cs.charCodeAt(0), 0xfeff, 'BOM — Windows PowerShell 5.1 이 메뉴 이름(한글)을 바르게 읽게');
-  assert.doesNotMatch(cs, /SendInput|SendKeys|keybd_event|mouse_event|SetCursorPos|PostMessage|SendMessage|WriteConsoleInput/);
-  assert.match(cs, /MOVE = \{ "탭 이동", "Move tab" \}/);
-  assert.match(cs, /LEFT = \{ "왼쪽으로 이동", "Move left" \}/);
-  assert.deepEqual([...cs.matchAll(/\.Invoke\(\)|\.Expand\(\)/g)].length, 2, '누르는 곳은 둘뿐');
-  assert.match(cs, /WaitItem\(win, MOVE\)[^\n]*\.Expand\(\);\s+\(\(InvokePattern\)WaitItem\(win, LEFT\)[^\n]*\.Invoke\(\);/);
-  assert.doesNotMatch(cs, /ClosePattern|\.Close\(|닫기"|"Close/, '탭을 닫는 길이 없다');
-  assert.match(cs, /if \(!Quiet\(idleMs\)\) return "busy";/);
-  const ps = fs.readFileSync(path.join(__dirname, '..', 'bin', 'focus-tab.ps1'), 'utf8');
-  assert.match(ps, /\$f\[1\] -ceq '@arrange'/);
-  assert.match(ps, /\$Spec -cnotmatch '\^\[A-Za-z0-9_-\]\{1,40\}:\[A-Za-z0-9\+\/=\]\{0,700\}\(,/, '받은 글자를 다시 검사');
+  answer = null;
+  assert.deepEqual(await arrangeTabs(items, { helper }), { result: 'error', moves: 0, missing: 0, why: 'arrange 답 없음' });
+  helper.lastError = '탭이 그새 바뀜';
+  assert.equal((await arrangeTabs(items, { helper })).why, '탭이 그새 바뀜');
+  const n = asked.length;
+  assert.equal((await arrangeTabs([{ title: 'a b' }], { helper })).result, 'error');
+  assert.equal((await arrangeTabs([], { helper })).result, 'error');
+  assert.equal(asked.length, n);
 });
