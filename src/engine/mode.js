@@ -121,7 +121,7 @@ class ModeEngine {
     this.m.events.append({
       kind: 'switch',
       action: `전환 · ${FAMILY_LABEL[from]} → ${FAMILY_LABEL[to]}`,
-      text: [reasonCode.startsWith('manual') ? '수동' : null, note, to !== 'fable' ? `복귀 ${fmtStamp(st.fableBlockedUntil, tz)}` : null].filter(Boolean).join(' · '),
+      text: [reasonCode.startsWith('manual') ? '수동' : null, note, to !== 'fable' && st.fableBlockedUntil > t ? `복귀 ${fmtStamp(st.fableBlockedUntil, tz)}` : null].filter(Boolean).join(' · '),
     });
     this.m.save();
     if (this.m.kick) this.m.kick();

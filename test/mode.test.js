@@ -115,6 +115,14 @@ test('수동 전환: 아무 모델로나 (Sonnet) · 복귀 예정은 다음 초
   for (const bad of ['auto', 'haiku', 'gpt', undefined]) assert.deepEqual(await me.manual(bad), { ok: false, error: 'target' });
 });
 
+test('수동 전환: 알던 복귀 예정 시각이 이미 지났으면 로그에 적지 않는다', async () => {
+  const { m, me, events } = rig();
+  await me.manual('opus');
+  m.state.fableBlockedUntil = m.now() - 1000;
+  await me.manual('sonnet');
+  assert.equal(events.find((e) => e.action === '전환 · Opus → Sonnet').text, '수동');
+});
+
 test('수동 전환: Opus ↔ Sonnet 사이로 옮기면 알던 복귀 예정 시각은 그대로 · Fable 복귀는 어느 모델에서든 같은 길 (probe)', async () => {
   const { m, me, probes } = rig('available');
   await me.manual('opus');

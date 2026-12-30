@@ -119,7 +119,7 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
         dryRun: !!s.daemon.dryRun,
         mode: s.mode.mode,
         modeName: (s.modelNames && s.modelNames[s.mode.mode]) || null, // 「Fable 5.2」 (트레이의 모드 글자)
-        returnAt: s.mode.mode !== 'fable' ? s.mode.fableBlockedUntil || null : null,
+        returnAt: s.mode.mode !== 'fable' && s.mode.fableBlockedUntil > s.now ? s.mode.fableBlockedUntil : null, // 지난 시각은 주지 않는다 (자동 전환을 꺼 두면 지난 날짜가 남아 있다 · 화면과 같다 · dash.js)
         slots: s.slots.length,
         ask: c.ask || 0,
         busy: c.busy || 0,

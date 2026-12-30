@@ -32,6 +32,7 @@ function request(p, { method = 'GET', headers = {}, body = null } = {}) {
 }
 
 const SNAP = {
+  now: 1795838400000 - 3600e3,
   daemon: { version: '1.2.3', dryRun: false },
   mode: { mode: 'opus', fableBlockedUntil: 1795838400000 },
   modelNames: { fable: 'Fable 5.2', opus: 'Opus 5.5', sonnet: 'Sonnet 5.5' },
@@ -58,6 +59,10 @@ test('/healthz: 그냥 부르면 ok 글자 (반영 스크립트) · ?tray=1 이�
   const h = JSON.parse(tray.text);
   assert.deepEqual(h, { ok: true, version: '1.2.3', dryRun: false, mode: 'opus', modeName: 'Opus 5.5', returnAt: 1795838400000, slots: 2, ask: 1, busy: 2, shell: 0, login: 'soon' });
   assert.ok(!/secret|session_|workspace|wt1/.test(tray.text), '이름 · 경로 · 세션 ID 없음');
+  const back = (o) => makeApi({ cfg, monitor: { snap: { ...SNAP, ...o } }, events: { read: () => [] }, getSlots: () => [], token: 'x' }).health().returnAt;
+  assert.equal(back({ now: 1795838400000 }), null, '지난 복귀 시각은 주지 않는다 (자동 전환을 끄고 다른 모델로 두면 남아 있다 · 2026-12-30)');
+  assert.equal(back({ mode: { mode: 'opus', fableBlockedUntil: null } }), null);
+  assert.equal(back({ mode: { mode: 'fable', fableBlockedUntil: 1795838400000 } }), null);
 
   assert.equal((await request('/internal/quit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 403, '토큰 없음');
   assert.equal((await request('/internal/quit', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csm-token': 'x'.repeat(64), 'tailscale-user-login': 'me@github' }, body: '{}' })).status, 403, '밖에서 온 요청');
