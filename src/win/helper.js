@@ -5,6 +5,7 @@
  * - 못 물으면 null (아직 못 띄움 · 죽음 · 답 없음 · 오류) — 부른 쪽이 정한다: 프로세스 조회는 PowerShell 로 (win/proc.js reader) · 나머지는 「안 됨」
  * - 죽거나 답이 없으면 버리고, 다시 띄우기를 점점 늦춘다 (5초 → 5분) · 연달아 세 번이면 onDown 한 번 (왜 안 되는지) · 답이 오면 onUp
  * - 힙의 새것 자리는 2MB 로 (--max-semi-space-size) — 표를 자주 읽으면 54MB 까지 부풀던 것이 36MB 아래 (FINDINGS 10.83)
+ * - 힙 상한은 24MB 로 (--max-old-space-size · 쓰는 것은 7MB) — 없으면 Node 가 치우기를 미뤄 다섯 시간에 29 → 43MB 로 늘었다 (새는 것은 아니다)
  * - 프로세스를 끄지 않는다: 그만 쓸 때는 입력을 닫아 스스로 끝나게 한다 · 셸을 거치지 않는다 (spawn) */
 const path = require('node:path');
 const readline = require('node:readline');
@@ -40,7 +41,7 @@ class WinHelper {
     if (this.closed || this.now() < this.retryAt) return false;
     let child;
     try {
-      child = this.spawnFn(process.execPath, ['--disable-warning=ExperimentalWarning', '--max-semi-space-size=2', this.script], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+      child = this.spawnFn(process.execPath, ['--disable-warning=ExperimentalWarning', '--max-semi-space-size=2', '--max-old-space-size=24', this.script], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     } catch (e) {
       this.failed(String(e.code || e.message));
       return false;

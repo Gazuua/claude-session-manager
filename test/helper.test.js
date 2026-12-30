@@ -34,7 +34,7 @@ test('묻기: 띄워 둔 하나에 한 줄로 · 번호로 짝짓는다 (답이 
   assert.equal(w.made.length, 1);
   const [c] = w.made;
   assert.equal(c.file, process.execPath, 'PowerShell 이 아니라 지금 node');
-  assert.deepEqual(c.args, ['--disable-warning=ExperimentalWarning', '--max-semi-space-size=2', 'C:\\x\\win-helper.js']);
+  assert.deepEqual(c.args, ['--disable-warning=ExperimentalWarning', '--max-semi-space-size=2', '--max-old-space-size=24', 'C:\\x\\win-helper.js']);
   assert.deepEqual([c.opts.shell, c.opts.windowsHide], [undefined, true]);
   assert.deepEqual(c.asked, [{ pids: [1], id: 1, op: 'query' }, { id: 2, op: 'counters' }]);
   c.say('잡음');
