@@ -25,13 +25,13 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 
 | 일 | 파일 | 지키는 시험 |
 |---|---|---|
-| 프로세스 끄기 (taskkill · 종료 코드 0) | `win/kill.js` — 끄기 직전 대상 확인(pid · 시작 시각 · cwd · 이름 · 부모)도 여기 · 백그라운드로 넘어간 대화는 끄지 않고 Claude Code 에 멈추게 한다 (`claude/jobs.js` — 멈출 대상 확인은 여기) | `test/safety.test.js` · `test/background.test.js` |
+| 프로세스 끄기 (taskkill · 종료 코드 0) | `win/kill.js` (종료 코드 0 은 `win/native/exit-zero.js` 가 한다) — 끄기 직전 대상 확인(pid · 시작 시각 · cwd · 이름 · 부모)도 여기 · 백그라운드로 넘어간 대화는 끄지 않고 Claude Code 에 멈추게 한다 (`claude/jobs.js` — 멈출 대상 확인은 여기) | `test/safety.test.js` · `test/background.test.js` |
 | Tortoise 아이콘 캐시 끄기 (폴더를 쥐고 있다 · 탐색기가 다시 띄운다) | `../bin/move-workspace.js` — 사람이 부르는 옮기기 도구에서만 · 데몬은 쓰지 않는다 | `test/safety.test.js` |
-| 세션 탭 콘솔에 입력 (작업 명령 · 셸 탭 깨우는 키) | `win/console-input.js` — 대상 탭(셸 · 래퍼) 확인도 여기 | `test/safety.test.js` |
+| 세션 탭 콘솔에 입력 (작업 명령 · 셸 탭 깨우는 키) | `win/console-input.js` (쓰는 것은 `win/native/console.js`) — 대상 탭(셸 · 래퍼) 확인도 여기 | `test/safety.test.js` |
 | 외부 노출 | 없음. `server/http.js`는 127.0.0.1 에만 · tailscale serve 는 사람이 설정 | `test/safety.test.js` · `test/security.test.js` |
 | 밖으로 보내기 (폰 알림) | `lib/webpush.js` — 정해 둔 푸시 서버(FCM · Mozilla · WNS · Apple)로만 · 내용은 그 기기만 풀 수 있게 암호화 | `test/webpush.test.js` |
 
-`win/native/`는 Windows 함수를 바로 부른다 (`node:ffi`). 잘못되면 프로세스째 죽으므로 **데몬은 읽지 않는다** — `bin/win-helper.js` 프로세스만 (`test/structure.test.js`). 부르는 함수의 목록은 `test/helper.test.js`가 지킨다 (끄기 · 입력 · 쓰기 · 바깥 연결 없음).
+`win/native/`는 Windows 함수를 바로 부른다 (`node:ffi`). 잘못되면 프로세스째 죽으므로 **데몬은 읽지 않는다** — `bin/win-helper.js`(늘 떠 있음 · 읽기와 탭)와 `bin/win-once.js`(한 번 하고 끝남 · 콘솔 입력 · 종료 코드 0) 프로세스만 (`test/structure.test.js`). 부르는 함수의 목록은 `test/helper.test.js`가 지킨다 (늘 떠 있는 쪽은 끄기 · 입력 · 쓰기 · 바깥 연결 없음).
 
 `process.kill`은 신호 0(살아 있는지)으로만 쓴다. 셸을 거치는 실행(`exec` · `shell: true`)은 쓰지 않는다.
 
@@ -84,6 +84,10 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | 파일 | 하는 일 |
 |---|---|
 | `win/helper.js` | Windows 도우미의 창구: `bin/win-helper.js` 하나를 띄워 두고 한 줄 묻고 한 줄 받는다 (JSON) — 못 물으면 null · 죽으면 늦춰서 다시 · 세 번이면 알린다 (SPEC 14.17) |
+| `win/once.js` | Windows 일 하나: `bin/win-once.js` 를 띄워 묻고 받는다 (50ms) — 탭에 글 · 키 · 터미널 모드 되돌리기 · 종료 코드 0 · PATH 읽기 |
+| `win/native/console.js` | (한 번 하고 끝나는 프로세스 안에서만) 다른 탭의 콘솔에 붙어 글 · 키 · 터미널 모드 되돌리기 |
+| `win/native/exit-zero.js` | (한 번 하고 끝나는 프로세스 안에서만) 기존 탭의 cmd 를 종료 코드 0 으로 |
+| `win/native/registry.js` | (한 번 하고 끝나는 프로세스 안에서만) 레지스트리의 PATH 읽기 |
 | `win/native/ffi.js` | (도우미 안에서만) Windows 함수 바로 부르기 — `node:ffi` 를 부르는 단 한 곳 |
 | `win/native/process.js` | (도우미 안에서만) 프로세스 표 · 명령줄 읽기 |
 | `win/native/counters.js` | (도우미 안에서만) GPU · 네트워크 성능 카운터 |

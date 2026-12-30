@@ -150,9 +150,9 @@ test('탭 차례: 관리하는 탭이 차지한 자리들 안에서만 슬롯 �
 const code = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
 
 test('도우미가 부르는 Windows 함수는 이 목록뿐 — 끄기 · 입력 · 쓰기 · 바깥 연결이 없다', () => {
-  const dir = path.join(ROOT, 'src', 'win', 'native');
+  const mine = ['ffi.js', 'process.js', 'counters.js', 'uia.js', 'tabs.js'];
   const got = {};
-  for (const f of fs.readdirSync(dir)) for (const m of code(`src/win/native/${f}`).matchAll(/dll\('([\w.]+)', \{([\s\S]*?)\n?\}\);/g)) got[m[1]] = [...(got[m[1]] || []), ...[...m[2].matchAll(/(\w+): \[/g)].map((x) => x[1])].sort();
+  for (const f of mine) for (const m of code(`src/win/native/${f}`).matchAll(/dll\('([\w.]+)', \{([\s\S]*?)\n?\}\);/g)) got[m[1]] = [...(got[m[1]] || []), ...[...m[2].matchAll(/(\w+): \[/g)].map((x) => x[1])].sort();
   assert.deepEqual(got, {
     'kernel32.dll': ['CloseHandle', 'GetCurrentThreadId', 'GetTickCount', 'OpenProcess'],
     'ntdll.dll': ['NtQueryInformationProcess', 'NtQuerySystemInformation'],
@@ -167,7 +167,8 @@ test('도우미가 부르는 Windows 함수는 이 목록뿐 — 끄기 · 입�
   assert.match(P, /const LIMITED = 0x1000;/, 'PROCESS_QUERY_LIMITED_INFORMATION — 이것으로는 끌 수 없다');
   const main = code('bin/win-helper.js');
   assert.deepEqual([...main.matchAll(/^ {2}(\w+): \(/gm)].map((m) => m[1]), ['usage', 'counters', 'query', 'procs', 'focus', 'arrange']);
-  for (const f of ['bin/win-helper.js', ...fs.readdirSync(dir).map((x) => `src/win/native/${x}`)]) assert.doesNotMatch(code(f), /child_process|node:(net|http|https|fs|dgram)|fetch\(|writeFile/, f);
+  assert.deepEqual([...main.matchAll(/native\/([\w-]+\.js)/g)].map((m) => m[1]).sort(), ['counters.js', 'process.js', 'tabs.js'], '끄기 · 입력 모듈은 읽지 않는다 (win-once.js 만)');
+  for (const f of ['bin/win-helper.js', ...mine.map((x) => `src/win/native/${x}`)]) assert.doesNotMatch(code(f), /child_process|node:(net|http|https|fs|dgram)|fetch\(|writeFile/, f);
 });
 
 test('탭 메뉴에서 누르는 것: 이름이 꼭 같은 「탭 이동 › 왼쪽으로 이동」 둘뿐 · 손이 멎었을 때만 · 보던 탭으로 키보드를 되돌린다', () => {
@@ -179,4 +180,16 @@ test('탭 메뉴에서 누르는 것: 이름이 꼭 같은 「탭 이동 › 왼
   assert.doesNotMatch(T, /닫기|Close/, '탭을 닫는 길이 없다');
   assert.match(T, /if \(!quiet\(idleMs\)\) return \{ result: 'busy'/);
   assert.match(T, /const other = U\.isSelected\(s, picked\.el\) && /, '이미 고른 탭이면 옆 탭을 거쳐서 (키보드가 탭 머리에 남았다 · FINDINGS 10.83)');
+});
+
+test('한 번 하고 끝나는 프로세스(bin/win-once.js): 하는 일 넷 · 틀린 물음은 오류 · 콘솔 · 끄기 함수는 저마다 한 모듈에', real, async () => {
+  const { runOnce } = require('../src/win/once.js');
+  assert.deepEqual([...code('bin/win-once.js').matchAll(/^ {2}(\w+): \(/gm)].map((m) => m[1]), ['input', 'reset', 'exitZero', 'path']);
+  await assert.rejects(runOnce({ op: 'zz', pid: 10 }), (e) => e.code === 'op');
+  for (const pid of [undefined, 4, '10', 1.5]) await assert.rejects(runOnce({ op: 'input', pid, text: 'x' }), (e) => e.code === 'pid');
+  await assert.rejects(runOnce({ op: 'exitZero', pid: process.pid, start: '1' }), (e) => e.code === 'name', 'cmd.exe 가 아니면 끄지 않는다');
+  await assert.rejects(runOnce({ op: 'path' }, { spawnFn: () => { throw Object.assign(new Error('x'), { code: 'ENOENT' }); } }), (e) => e.code === 'ENOENT');
+  const E = code('src/win/native/exit-zero.js');
+  assert.ok(E.indexOf("Error('name')") < E.indexOf('TerminateProcess(h, 0)') && E.indexOf("Error('start')") < E.indexOf('TerminateProcess(h, 0)'), '이름 · 시작 시각을 본 뒤에 · 코드 0');
+  assert.equal(E.match(/OpenProcess\(/g).length, 1, '같은 핸들로 확인하고 끝낸다');
 });

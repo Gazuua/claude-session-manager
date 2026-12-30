@@ -6,30 +6,19 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { endLegacy } = require('../src/engine/cutover.js');
-const { exitZero, exitZeroScript, killedOf } = require('../src/win/kill.js');
+const { exitZero, killedOf } = require('../src/win/kill.js');
 const { queryProcesses } = require('../src/win/proc.js');
 
 const WIN = process.platform === 'win32';
 
-test('스크립트: pid · 시작 시각을 검사하고 · 이름과 시작 시각을 같은 핸들로 확인한다', () => {
-  assert.throws(() => exitZeroScript(4, '134388000000000501'));
-  assert.throws(() => exitZeroScript(1.5, '134388000000000501'));
-  assert.throws(() => exitZeroScript(1234, 'c1'));
-  assert.throws(() => exitZeroScript(1234, '1; Stop-Process'));
-  const s = exitZeroScript(1234, '134388000000000501');
-  assert.ok(s.trimEnd().endsWith('[CsmExitZero]::Run(1234, 134388000000000501)'));
-  assert.ok(s.includes('EndsWith("\\\\cmd.exe"'));
-  assert.ok(s.includes('if (c != start) return "start";'));
-  assert.ok(s.includes('TerminateProcess(h, 0)'));
-});
-
-test('결과: ok 만 성공 · 나머지는 그 이유를 code 로', async () => {
-  await exitZero(1234, '134388000000000501', { run: async () => 'ok\r\n' });
-  await assert.rejects(exitZero(1234, '134388000000000501', { run: async () => 'start\r\n' }), (e) => e.code === 'start');
-  await assert.rejects(exitZero(1234, '134388000000000501', { run: async () => '' }), (e) => e.code === 'none');
-  let ran = false;
-  await assert.rejects(exitZero(0, '1', { run: async () => ((ran = true), 'ok') }));
-  assert.equal(ran, false, '잘못된 값이면 PowerShell 을 부르지 않는다');
+test('종료 코드 0: pid · 시작 시각을 먼저 검사하고 (틀리면 부르지 않는다) · 안 되면 그 까닭을 던진다', async () => {
+  const asked = [];
+  const run = async (q) => void asked.push(q);
+  for (const [pid, start] of [[4, '134388000000000501'], [1.5, '134388000000000501'], [1234, 'c1'], [1234, '1; Stop-Process'], [0, '1']]) await assert.rejects(exitZero(pid, start, { run }));
+  assert.deepEqual(asked, []);
+  await exitZero(1234, '134388000000000501', { run });
+  assert.deepEqual(asked, [{ op: 'exitZero', pid: 1234, start: '134388000000000501' }]);
+  await assert.rejects(exitZero(1234, '134388000000000501', { run: async () => Promise.reject(Object.assign(new Error('x'), { code: 'start' })) }), (e) => e.code === 'start');
 });
 
 test('endLegacy: cmd 탭 = claude taskkill → cmd 코드 0 · 실패하면 cmd taskkill · PowerShell 탭 = claude 만', async () => {

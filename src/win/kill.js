@@ -9,7 +9,8 @@
  * - 끄는 방법: taskkill /PID <pid> /T /F (하위 프로세스도 같이 · 의도된 동작)
  *   예외 하나: 기존 탭 교체에서 「cmd /k claude」 탭의 cmd 는 종료 코드 0 으로 (exitZero · 탭이 닫히게 · FINDINGS 10.16) */
 const { execFile } = require('node:child_process');
-const { queryProcesses, runPowerShell, startUs, startedBefore, SHELL_NAME_RE } = require('./proc.js');
+const { queryProcesses, startUs, startedBefore, SHELL_NAME_RE } = require('./proc.js');
+const { runOnce } = require('./once.js');
 const { readSessionFile, JOB_RE } = require('../claude/registry.js');
 const { normDir } = require('../lib/paths.js');
 const { SHELL_RE } = require('../claude/shell-cmd.js');
@@ -189,50 +190,11 @@ function killTree(pid, { log = (s) => console.log(s) } = {}) {
 /** 기존 탭 교체 전용: 「cmd /k claude」 탭의 cmd 를 종료 코드 0 으로 끝낸다.
  *  WT 는 종료 코드 0 이면 탭을 닫고, taskkill(/F · 코드 1)이면 「프로세스 종료됨」 탭을 남긴다.
  *  남은 탭에서 Enter 를 누르면 claude --continue 가 다시 떠 같은 대화를 두 곳에서 열게 된다 (FINDINGS 10.16)
- *  확인 (같은 핸들로 · pid 재사용 틈 없음): 실행 파일 이름 cmd.exe · 실제 시작 시각 = 확인할 때 본 값 */
-function exitZeroScript(pid, start) {
+ *  확인 (같은 핸들로 · pid 재사용 틈 없음 · win/native/exit-zero.js): 실행 파일 이름 cmd.exe · 실제 시작 시각 = 확인할 때 본 값 */
+async function exitZero(pid, start, { run = runOnce } = {}) {
   if (!Number.isInteger(pid) || pid <= 4) throw new Error(`잘못된 pid ${pid}`);
   if (!/^\d{10,20}$/.test(String(start))) throw new Error('시작 시각 없음');
-  return [
-    '$ErrorActionPreference = "Stop"',
-    "Add-Type -TypeDefinition @'",
-    'using System; using System.Text; using System.Runtime.InteropServices;',
-    'public static class CsmExitZero {',
-    '  [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);',
-    '  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, uint flags, StringBuilder name, ref uint size);',
-    '  [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetProcessTimes(IntPtr h, out long c, out long e, out long k, out long u);',
-    '  [DllImport("kernel32.dll", SetLastError = true)] static extern bool TerminateProcess(IntPtr h, uint code);',
-    '  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);',
-    '  public static string Run(uint pid, long start) {',
-    '    IntPtr h = OpenProcess(0x0001 | 0x1000, false, pid);',
-    '    if (h == IntPtr.Zero) return "open";',
-    '    try {',
-    '      var sb = new StringBuilder(1024); uint n = 1024;',
-    '      if (!QueryFullProcessImageName(h, 0, sb, ref n)) return "name";',
-    '      if (!sb.ToString().EndsWith("\\\\cmd.exe", StringComparison.OrdinalIgnoreCase)) return "name";',
-    '      long c, e, k, u;',
-    '      if (!GetProcessTimes(h, out c, out e, out k, out u)) return "times";',
-    '      if (c != start) return "start";',
-    '      return TerminateProcess(h, 0) ? "ok" : "terminate";',
-    '    } finally { CloseHandle(h); }',
-    '  }',
-    '}',
-    "'@",
-    `[CsmExitZero]::Run(${pid}, ${start})`,
-  ].join('\n');
+  await run({ op: 'exitZero', pid, start: String(start) });
 }
 
-function exitZero(pid, start, { run = runPowerShell } = {}) {
-  let script;
-  try {
-    script = exitZeroScript(pid, start);
-  } catch (e) {
-    return Promise.reject(e);
-  }
-  return run(script, 30000).then((out) => {
-    const r = String(out).trim();
-    if (r !== 'ok') throw Object.assign(new Error(`exitZero ${r || 'none'}`), { code: r || 'none' });
-  });
-}
-
-module.exports = { verifyTarget, verifyBg, verifyEnd, verifyLegacyTarget, verifyShell, killTree, killedOf, exitZero, exitZeroScript };
+module.exports = { verifyTarget, verifyBg, verifyEnd, verifyLegacyTarget, verifyShell, killTree, killedOf, exitZero };

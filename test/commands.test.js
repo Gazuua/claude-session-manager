@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { verifyWrapper, verifyShellTab, verifyTab, inputScript, sendInput, resetScript, resetConsole } = require('../src/win/console-input.js');
+const { verifyWrapper, verifyShellTab, verifyTab, sendInput, resetConsole } = require('../src/win/console-input.js');
 const { RESET } = require('../src/lib/term.js');
 const { processTable } = require('../src/win/proc.js');
 const { sessionFile, tmp, uuid } = require('./helpers.js');
@@ -17,29 +17,26 @@ const WIN = process.platform === 'win32';
 const WSTART = '134389000000000200';
 const wrapperRow = (over = {}) => ({ start: WSTART, name: 'node', ppid: 1, cmdline: '"C:\\Program Files\\nodejs\\node.exe" C:\\x\\bin\\tab.js --slot a --config C:\\x\\config.json', ...over });
 
-test('터미널 모드 되돌리기 스크립트: 고정 글(bin/tab.js 와 같은 RESET)만 base64 로 · pid 검사 · 콘솔 붙기 실패는 오류 코드까지 (FINDINGS 10.75)', () => {
-  assert.throws(() => resetScript(4));
-  assert.throws(() => resetScript('1234'));
-  const s = resetScript(1234);
-  assert.ok(s.includes(Buffer.from(RESET, 'utf8').toString('base64')));
-  assert.ok(s.trimEnd().endsWith('[CsmReset]::Run(1234, $s)'));
-  assert.ok(s.includes('"attach " + Marshal.GetLastWin32Error()'));
+test('탭에 넣기 전 검사: pid · 한 줄 · 길이 · 정해 둔 키만 — 틀리면 부르지 않는다 · 터미널 되돌리기는 정해진 글(RESET)만 (FINDINGS 10.75)', async () => {
+  const asked = [];
+  const run = async (q) => void asked.push(q);
+  for (const [pid, o] of [[4, { text: 'x' }], ['1234', { text: 'x' }], [1234, { text: 'a\nb' }], [1234, { text: 'x'.repeat(1001) }], [1234, { text: 7 }], [1234, { key: 'enter' }], [1234, { key: 'constructor' }]]) await assert.rejects(sendInput(pid, o, { run }), JSON.stringify(o));
+  for (const pid of [4, '1234', null]) await assert.rejects(resetConsole(pid, { run }));
+  assert.deepEqual(asked, []);
+  await sendInput(1234, { text: "'); 글 #", enter: true }, { run });
+  await sendInput(1234, { key: 'f24' }, { run });
+  await resetConsole(1234, { run });
+  assert.deepEqual(asked, [
+    { op: 'input', pid: 1234, text: "'); 글 #", enter: true, esc: false, key: null },
+    { op: 'input', pid: 1234, text: '', enter: false, esc: false, key: 'f24' },
+    { op: 'reset', pid: 1234, seq: RESET },
+  ]);
   assert.ok(RESET.includes('\x1b[?1003l') && RESET.includes('\x1b[?1004l'), '마우스 추적 · 포커스 알림 해제');
-  assert.ok(inputScript(1234, { key: 'f24' }).includes('"attach " + Marshal.GetLastWin32Error()'), '입력도 붙기 실패의 오류 코드를 돌려준다');
 });
 
-test('입력 스크립트: pid · 한 줄 · 길이를 검사하고 글은 base64 로만 넣는다', () => {
-  assert.throws(() => inputScript(4, { text: 'x' }));
-  assert.throws(() => inputScript(1234, { text: 'a\nb' }));
-  assert.throws(() => inputScript(1234, { text: 'x'.repeat(1001) }));
-  const s = inputScript(1234, { text: "'); Remove-Item C:\\ #", enter: true });
-  assert.ok(!s.includes('Remove-Item'), '글이 스크립트에 그대로 들어가지 않는다');
-  assert.ok(s.trimEnd().endsWith('[CsmInput]::Send(1234, $t, $true, $false, 0)'));
-  assert.ok(inputScript(1234, { esc: true }).trimEnd().endsWith('[CsmInput]::Send(1234, $t, $false, $true, 0)'));
-  // 깨우는 키 (SPEC 10): 정해 둔 이름만 · 글자 없는 키 하나 (F24 = 0x87)
-  assert.ok(inputScript(1234, { key: 'f24' }).trimEnd().endsWith('[CsmInput]::Send(1234, $t, $false, $false, 135)'));
-  assert.throws(() => inputScript(1234, { key: 'enter' }), '모르는 키');
-  assert.throws(() => inputScript(1234, { key: 'constructor' }));
+test('실제: 없는 탭이면 붙기 실패의 오류 코드까지 (attach 87)', { skip: !WIN, timeout: 30000 }, async () => {
+  await assert.rejects(sendInput(4_000_000_004, { text: 'x' }), (e) => /^attach \d+$/.test(e.code));
+  await assert.rejects(resetConsole(4_000_000_004), (e) => /^attach \d+$/.test(e.code));
 });
 
 test('래퍼 확인: pid · 시작 시각 · 이름 node · 명령줄의 tab.js 와 그 슬롯', async () => {

@@ -19,7 +19,7 @@ const files = ['src', 'bin']
   .flatMap(walk);
 const rel = (f) => path.relative(ROOT, f).split(path.sep).join('/');
 // 위험한 일을 하는 곳 (여기 말고는 없어야 한다)
-const ONLY = { kill: 'src/win/kill.js', input: 'src/win/console-input.js' };
+const ONLY = { kill: 'src/win/kill.js', exitZero: 'src/win/native/exit-zero.js', input: 'src/win/native/console.js' };
 // 주석을 뺀 코드 (설명 글 속 낱말은 세지 않는다)
 const code = (f) =>
   fs
@@ -48,12 +48,21 @@ test('taskkill 은 끄기 모듈에만', () => {
   }
 });
 
-test('TerminateProcess(종료 코드 0 · 기존 탭 교체)도 끄기 모듈에만', () => {
+test('TerminateProcess(종료 코드 0 · 기존 탭 교체)는 한 모듈에만 — 그것을 시키는 곳은 끄기 모듈뿐', () => {
   for (const f of files) {
-    if (rel(f) === ONLY.kill) continue;
+    if (rel(f) === ONLY.exitZero) continue;
     assert.ok(!/TerminateProcess/.test(code(f)), `${rel(f)} 에 TerminateProcess`);
     // 명령줄 읽기는 프로세스를 연다 — 읽는 권한으로만 (test/helper.test.js 가 그 권한 하나인 것을 본다)
     if (rel(f) !== 'src/win/native/process.js') assert.ok(!/OpenProcess/.test(code(f)), `${rel(f)} 에 OpenProcess`);
+  }
+});
+
+test('끄기 · 탭에 쓰기를 시키는 곳: exitZero 는 끄기 모듈 · input · reset 은 콘솔 입력 모듈 (확인을 거치는 곳) — 다른 곳에서 바로 시키지 않는다', () => {
+  for (const f of files) {
+    const c = code(f);
+    assert.equal(/op: 'exitZero'/.test(c), rel(f) === 'src/win/kill.js', `${rel(f)}: exitZero`);
+    assert.equal(/op: '(input|reset)'/.test(c), rel(f) === 'src/win/console-input.js', `${rel(f)}: input · reset`);
+    if (/native\/(console|exit-zero)\.js/.test(c)) assert.equal(rel(f), 'bin/win-once.js', rel(f));
   }
 });
 
@@ -65,7 +74,7 @@ test('PowerShell 로 끄기(Stop-Process)는 워크스페이스 옮기기의 Tor
   assert.match(code(path.join(ROOT, 'bin', 'move-workspace.js')), /foreach \(\$p in @\(Get-Process -Name TGitCache, TSVNCache\)\) \{ \$p\.ProcessName\$\{stop \? '; \$p \| Stop-Process -Force' : ''\} \}/);
 });
 
-test('세션 탭에 입력 쓰기(WriteConsoleInput · AttachConsole)는 콘솔 입력 모듈에만', () => {
+test('세션 탭에 입력 쓰기(WriteConsoleInput · AttachConsole)는 한 모듈에만', () => {
   for (const f of files) {
     if (rel(f) === ONLY.input) continue;
     assert.ok(!/WriteConsoleInput|AttachConsole/.test(code(f)), `${rel(f)} 에 콘솔 입력`);
@@ -192,7 +201,8 @@ test('시험의 재시작기(Restarter)도 끄기를 가짜로 넘긴다', () =>
 
 test('진짜 끄기 함수(killTree · exitZero)를 쥐는 곳은 감시(monitor.js)의 기본값 하나 — 기능 모듈은 감시가 받은 것(killFn · endZeroFn)을 쓴다', () => {
   // 기능 모듈이 기본값으로 진짜 끄기를 쥐면 시험의 가짜 감시(test/kit.js)를 비켜 실제 프로세스를 끌 수 있다
-  const holders = files.filter((f) => rel(f) !== ONLY.kill && /\b(killTree|exitZero)\b/.test(code(f))).map(rel);
+  const once = ['bin/win-once.js', ONLY.exitZero]; // 시킨 것을 하는 쪽 (시키는 곳은 끄기 모듈뿐 — 위 시험)
+  const holders = files.filter((f) => rel(f) !== ONLY.kill && !once.includes(rel(f)) && /\b(killTree|exitZero)\b/.test(code(f))).map(rel);
   assert.deepEqual(holders, ['src/engine/monitor.js']);
   assert.match(code(path.join(ROOT, 'src', 'engine', 'monitor.js')), /kill = killTree, endZero = exitZero/, '감시의 기본값 (시험은 test/kit.js 가 가짜로 덮는다)');
 });
