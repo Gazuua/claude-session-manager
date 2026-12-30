@@ -1,7 +1,7 @@
 # src — 코드 지도
 
 데몬(`daemon.js`) 하나와 탭에서 claude 를 띄우는 프로그램(`../bin/tab.js`)이 이 코드를 쓴다. 시험은 `../test/`.
-탭의 첫 프로세스는 보통 PowerShell 7 이고(셸 탭 · `../bin/tab.ps1`), `tab.js`는 그 안에서 claude 가 도는 동안만 산다. PowerShell 7 이 없거나 `tabHost: wrapper`면 `tab.js`가 첫 프로세스다(래퍼 탭 · SPEC 10).
+탭의 첫 프로세스는 보통 PowerShell 7 이고(셸 탭 · `../bin/tab.ps1`), `tab.js`는 claude 를 띄우기 직전 · 끝난 직후에만 돈다 (`--step` · claude 는 셸이 바로 띄운다). PowerShell 7 이 없거나 `tabHost: wrapper`면 `tab.js`가 첫 프로세스다(래퍼 탭 · SPEC 10).
 화면은 `../web/`(정적 파일): 빌드 없이 ES 모듈(`../web/js/` · 모듈 지도는 `../web/js/main.js` 머리). 그리는 모듈(`screens/` · `dialogs` · `fmt` · `state`)은 서버 · 동작 · 이벤트에 기대지 않는다 (`test/structure.test.js`).
 기획은 `../docs/SPEC.md`(버전 이력 `../docs/SPEC-HISTORY.md`), 실제 데이터 형식은 `../docs/FINDINGS.md`, 리뷰 기록은 `../docs/REVIEW.md`.
 
@@ -114,7 +114,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/restarter.js` | 재시작 대기열 (쉴 때 · 지금 · 실행할 수 있는 것은 한꺼번에 · 횟수 제한은 자동 전환만) · 켜기(꺼진 세션 띄우기 — 새 탭 · 그 탭에서) · 재시작 전 압축 |
 | `engine/live.js` | 떠 있는 세션에 명령 넣기 (SPEC 8.3) — 압축 `/compact` · 적용 `/model` · `/effort` · 폴더 설정 파일 (다시 띄우지 않아 캐시가 식지 않는다) · 넣은 명령의 결과 줄 확인 (`watch` — 보이면 적용 · 기한까지 안 보이면 다시 띄움) · 사용자가 누른 적용이 기다리는 시간 (3초) |
 | `engine/live-ack.js` | 넣은 `/model` · `/effort` 의 확인 (값만): 결과 줄이 넣은 값과 같은가 · 기다릴 값 · 「탭에서 바꿈」과 가르기 |
-| `engine/wrappers.js` | `bin/tab.js` 와 주고받기 (plan · report · 래퍼 · 셸 등록 · 손으로 띄운 claude 받아들이기) — 물음에는 3초 안에 답한다 (탭은 5 ~ 8초에 포기한다) |
+| `engine/wrappers.js` | `bin/tab.js` 와 주고받기 (plan · report · 래퍼 · 셸 등록 · 손으로 띄운 claude 받아들이기 · 셸이 바로 띄운 claude 찾기와 거두기) — 물음에는 3초 안에 답한다 (탭은 5 ~ 8초에 포기한다) |
 | `engine/nudge.js` | 셸 탭 깨우기: 평소 프롬프트에 있는 탭에 재시작 · 종료 의도를 키(F24)로 전한다 · 여러 탭은 한꺼번에 (셸 확인 한 번 · 프로세스 표 한 번 · 키 함께 — 「명령 뒤 5초 안에」) |
 | `engine/slot-actions.js` | 슬롯 설정 · 재시작 · 압축 · 빼기 · 추가 · 새 폴더 · 묶음 · 순서 · 빠진 세션 띄우기 |
 | `engine/slot-power.js` | 켜기 · 끄기(꺼 둠) · 전체 켜기 · 끄기 · 끄기 전 압축이 끝난 뒤의 끄기(`offAfter`) · 쉬는 줄 알고 연 창 다시 보기(`ifStillIdle`) · 빼기의 세션 끄기(`stopAndClose`) |
@@ -161,5 +161,5 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | 세션 목록 새 필드 | `claude/registry.js` `FIELDS` · `pick` |
 | 설정 값 하나 더 | `config.js` 기본값 · 검사 → `docs/SPEC.md` 16 |
 | 프로세스를 끄는 새 경우 | `win/kill.js` 에 확인 함수 하나 더 (다른 곳에 두면 시험이 막는다) |
-| 셸 탭에 얹는 것 (claude · 깨우는 키) | `../bin/tab.ps1` (그 탭의 PowerShell 안에서 돈다 · 프로세스를 끄거나 입력을 넣지 않는다) → `../bin/tab.js` `--shell` |
+| 셸 탭에 얹는 것 (claude · 깨우는 키) | `../bin/tab.ps1` (그 탭의 PowerShell 안에서 돈다 · 프로세스를 끄거나 입력을 넣지 않는다) → `../bin/tab.js` `--step` |
 | PC 트레이 (메뉴 · 알림 창) | `../bin/tray.ps1` (흐름 · 트레이) · `../bin/tray/` 의 `state.ps1` (메뉴 모양 · 상태) · `act.ps1` (동작) · `draw.ps1` (아이콘 · 메뉴) · `*.cs` (C# · 메뉴 색 · Win32 · 알림 창 — 뜰 때 한 번에 컴파일) → `tray.ps1 -Render` 그림 · `test/tray.test.js` |

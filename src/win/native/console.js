@@ -88,7 +88,7 @@ function reset({ pid, seq }) {
       if (!k32.WriteConsoleW(h, ptr(s), seq.length, ptr(done), null)) throw fail('write');
     });
     opened('CONIN$', (h) => {
-      if (k32.GetConsoleMode(h, ptr(mode))) k32.SetConsoleMode(h, ((mode.readUInt32LE(0) & ~0x218) | 0x7) >>> 0); // VT 입력(0x200) · 마우스(0x10) · 창(0x8) 끔 · 처리 · 줄 · 되울림 켬
+      if (k32.GetConsoleMode(h, ptr(mode))) k32.SetConsoleMode(h, ((mode.readUInt32LE(0) & ~0x218) | 0x1e7) >>> 0); // VT 입력(0x200) · 마우스(0x10) · 창(0x8) 끔 · 처리 · 줄 · 되울림(0x7)과 콘솔의 기본값(0x1e0 삽입 · 빠른 편집 …) 켬 — claude 가 스스로 끝난 뒤와 같다
     });
   });
 }

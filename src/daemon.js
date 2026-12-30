@@ -40,7 +40,7 @@ function summary(cfg, slots = null) {
     `claude: ${cfg.claudePath} · 홈: ${cfg.claudeHome}`,
     `작업 창: ${cfg.windowName} · 슬롯 ${list.length}개${slots ? '' : ' (처음 뜰 때 만듦)'}: ${list.map(name).join(' ')}`,
     `탭: ${tabHostText(cfg)}`,
-    isBuiltin('node:ffi') ? null : `Windows 도우미: 안 됨 — Node 26.1 이상 (지금 ${process.version}) · 탭으로 가기 · 탭 정렬 · 자원 화면이 안 된다`,
+    isBuiltin('node:ffi') ? null : `Windows 도우미: 안 됨 — Node 26.1 이상 (지금 ${process.version}) · 재개 · 중단 · 탭 깨우기 · 탭으로 가기 · 탭 정렬 · 자원 화면이 안 된다`,
     cfg.extraClaudeArgs.length ? `추가 실행 옵션: ${cfg.extraClaudeArgs.join(' ')}` : null,
   ]
     .filter(Boolean)
