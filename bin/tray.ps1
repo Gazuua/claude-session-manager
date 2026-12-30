@@ -36,6 +36,7 @@ param(
   [int]$TestDpi = 0
 )
 $ErrorActionPreference = 'Stop'
+Remove-Item Env:COMPlus_GCgen0size, Env:COMPlus_GCgen0MaxBudget -ErrorAction SilentlyContinue # tray.wsf 가 이 프로세스에만 준 것 (메모리 · FINDINGS 10.84) — 트레이가 띄우는 것에 물려주지 않는다
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { } # 글자로 내보내는 것(-Dump · -Render · -Do)이 한글 그대로 · 창 없이 뜨면 콘솔이 없다
 $repo = Split-Path -Parent $PSScriptRoot
 $prodConfig = Join-Path $repo 'config.json'

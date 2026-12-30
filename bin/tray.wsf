@@ -8,6 +8,10 @@ var sh = new ActiveXObject("WScript.Shell");
 var fso = new ActiveXObject("Scripting.FileSystemObject");
 var root = fso.GetParentFolderName(fso.GetParentFolderName(WScript.ScriptFullName));
 sh.CurrentDirectory = root;
+// .NET sizes its garbage buffer by the CPU cache (64 MB of L3 -> the tray kept 163 MB, 100 MB of it garbage). 4 MB (hex) is plenty here: about 80 MB, same CPU time (FINDINGS 10.84).
+// Read once when powershell.exe starts; tray.ps1 removes them so that programs it starts do not inherit them.
+sh.Environment("Process")("COMPlus_GCgen0size") = "400000";
+sh.Environment("Process")("COMPlus_GCgen0MaxBudget") = "400000";
 sh.Run('powershell.exe -NoProfile -NonInteractive -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + root + '\\bin\\tray.ps1"', 0, false);
 </script>
 </job>

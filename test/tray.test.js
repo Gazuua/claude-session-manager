@@ -102,6 +102,9 @@ test('bin/tray.ps1: 프로세스를 끄지 않는다 (데몬 끄기는 /internal
   const wsf = fs.readFileSync(path.join(ROOT, 'bin', 'tray.wsf'), 'utf8');
   assert.ok(/^[\x00-\x7f]*$/.test(wsf), 'tray.wsf 는 ASCII 만 (wscript)');
   assert.match(wsf, /bin\\\\tray\.ps1/);
+  // .NET 이 CPU 캐시만큼 쓰레기를 쌓아 두지 않게 (163MB → 80MB 쯤 · FINDINGS 10.84) — 트레이가 띄우는 것에는 물려주지 않는다
+  assert.match(wsf, /sh\.Environment\("Process"\)\("COMPlus_GCgen0size"\) = "400000";\s+sh\.Environment\("Process"\)\("COMPlus_GCgen0MaxBudget"\) = "400000";\s+sh\.Run\(/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'bin', 'tray.ps1'), 'utf8'), /^Remove-Item Env:COMPlus_GCgen0size, Env:COMPlus_GCgen0MaxBudget -ErrorAction SilentlyContinue/m);
 });
 
 test('bin/tray.ps1: 나눠 둔 것을 모두 읽는다 — bin/tray/*.ps1 은 점 소싱 (함수 · 변수만) · C# 은 bin/tray/*.cs 를 한 번에 컴파일 (리뷰 2026-12-02)', () => {
