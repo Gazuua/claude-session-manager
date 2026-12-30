@@ -9,7 +9,7 @@
  * - 끄는 방법: taskkill /PID <pid> /T /F (하위 프로세스도 같이 · 의도된 동작)
  *   예외 하나: 기존 탭 교체에서 「cmd /k claude」 탭의 cmd 는 종료 코드 0 으로 (exitZero · 탭이 닫히게 · FINDINGS 10.16) */
 const { execFile } = require('node:child_process');
-const { queryProcesses, startUs, startedBefore, SHELL_NAME_RE } = require('./proc.js');
+const { queryProcesses, pidExists, startUs, startedBefore, SHELL_NAME_RE } = require('./proc.js');
 const { runOnce } = require('./once.js');
 const { readSessionFile, JOB_RE } = require('../claude/registry.js');
 const { normDir } = require('../lib/paths.js');
@@ -170,15 +170,19 @@ function killedOf(stdout) {
   return out;
 }
 
-/** 그 프로세스와 그 아래 (taskkill /T /F) — 무엇을 껐는지 데몬 로그에 한 줄 (회사 PC 에서 끈 세션 말고 다른 탭이 같이 죽었는데 무엇이 꺼졌는지 남은 것이 없었다 · FINDINGS 10.75) */
-function killTree(pid, { log = (s) => console.log(s) } = {}) {
+/** 그 프로세스와 그 아래 (taskkill /T /F) — 무엇을 껐는지 데몬 로그에 한 줄 (회사 PC 에서 끈 세션 말고 다른 탭이 같이 죽었는데 무엇이 꺼졌는지 남은 것이 없었다 · FINDINGS 10.75)
+ *  껐는지는 종료 코드가 아니라 그 프로세스가 없어졌는지로 본다: 끄는 사이 짧은 자식(상태 줄 스크립트 등)이 스스로 끝나면 다 꺼 놓고도 128 · 255 를 준다 (FINDINGS 10.86) */
+function killTree(pid, { log = (s) => console.log(s), run = execFile, exists = pidExists, wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   return new Promise((resolve, reject) => {
     if (!Number.isInteger(pid) || pid <= 4) return reject(new Error(`잘못된 pid ${pid}`));
-    execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 20000 }, (err, stdout, stderr) => {
-      if (err) return reject(Object.assign(err, { stderr: String(stderr || '').slice(0, 200) }));
+    run('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 20000 }, async (err, stdout, stderr) => {
+      if (err) {
+        for (let i = 0; i < 10 && exists(pid); i++) await wait(100);
+        if (exists(pid)) return reject(Object.assign(err, { stderr: String(stderr || '').slice(0, 200) }));
+      }
       const k = killedOf(stdout);
       try {
-        log(`taskkill ${pid} · ${k.length}개 · ${k.map((x) => `${x.pid}←${x.ppid}`).join(' ')}`);
+        log(`taskkill ${pid} · ${k.length}개 · ${k.map((x) => `${x.pid}←${x.ppid}`).join(' ')}${err ? ` · 코드 ${err.code}` : ''}`);
       } catch {
         // 로그를 못 남겨도 끈 것은 끈 것이다
       }

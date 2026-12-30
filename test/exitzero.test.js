@@ -6,8 +6,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { endLegacy } = require('../src/engine/cutover.js');
-const { exitZero, killedOf } = require('../src/win/kill.js');
-const { queryProcesses } = require('../src/win/proc.js');
+const { exitZero, killTree, killedOf } = require('../src/win/kill.js');
+const { queryProcesses, pidExists } = require('../src/win/proc.js');
 
 const WIN = process.platform === 'win32';
 
@@ -91,4 +91,34 @@ test('taskkill 이 끈 것 읽기: 줄마다 PID · 부모 PID (Windows 언어�
   assert.deepEqual(killedOf('SUCCESS: The process with PID 5 (child process of PID 4) has been terminated.'), [{ pid: 5, ppid: 4 }]);
   assert.deepEqual(killedOf(''), []);
   assert.deepEqual(killedOf(undefined), []);
+});
+
+test('끄기: 껐는지는 종료 코드가 아니라 그 프로세스가 없어졌는지로 — 짧은 자식이 먼저 끝나면 다 끄고도 128 · 255 를 준다', async () => {
+  const kill = async (code, alive) => {
+    const logs = [];
+    const run = (exe, args, o, cb) => {
+      assert.deepEqual([exe, ...args], ['taskkill', '/PID', '4321', '/T', '/F']);
+      cb(code ? Object.assign(new Error('x'), { code }) : null, 'PID 4321(PID 99)', '');
+    };
+    await killTree(4321, { run, exists: () => alive-- > 0, wait: async () => {}, log: (s) => logs.push(s) });
+    return logs;
+  };
+  assert.deepEqual(await kill(0, 0), ['taskkill 4321 · 1개 · 4321←99']);
+  for (const c of [128, 255]) assert.deepEqual(await kill(c, 0), [`taskkill 4321 · 1개 · 4321←99 · 코드 ${c}`]);
+  assert.equal((await kill(128, 3)).length, 1); // 없어지는 데 조금 걸린다
+  await assert.rejects(kill(128, 1000), (e) => e.code === 128); // 정말 못 껐다
+  await assert.rejects(killTree(4, { run: () => assert.fail('부르지 않는다') }));
+});
+
+test('끄기: 진짜 taskkill — 금방 끝나는 자식을 계속 띄우는 프로세스도 끈 것으로 (스물네 번)', { skip: !WIN }, async () => {
+  const src = "const {spawn}=require('child_process');const go=()=>spawn('ping',['-n','1','-w','1','127.0.0.1'],{stdio:'ignore',windowsHide:true}).on('exit',go);go();go();setTimeout(()=>console.log('go'),200);setInterval(()=>{},1e3)";
+  const logs = [];
+  const one = async () => {
+    const p = spawn(process.execPath, ['-e', src], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    await new Promise((r) => p.stdout.once('data', r));
+    await killTree(p.pid, { log: (s) => logs.push(s) });
+    assert.equal(pidExists(p.pid), false);
+  };
+  for (let i = 0; i < 4; i++) await Promise.all(Array.from({ length: 6 }, one));
+  assert.equal(logs.length, 24);
 });
