@@ -84,7 +84,7 @@ test('세션 탭에 입력 쓰기(WriteConsoleInput · AttachConsole)는 한 모
 test('셸 탭 스크립트(bin/tab.ps1 · 사용자의 PowerShell 안에서 돈다)는 프로세스를 끄지 않고 · 콘솔에 입력하지 않고 · 바깥과 주고받지 않는다', () => {
   const ps1 = fs.readFileSync(path.join(ROOT, 'bin', 'tab.ps1'), 'utf8').replace(/^\s*#.*$/gm, '');
   assert.ok(ps1.length > 500, '스크립트를 실제로 읽었다');
-  for (const bad of [/Stop-Process|taskkill|\.Kill\(|TerminateProcess/i, /WriteConsoleInput|AttachConsole|SendKeys|Add-Type/i, /Invoke-WebRequest|Invoke-RestMethod|Net\.WebClient|Start-Job|Start-Process/i, /Remove-Item\s+(?!function:)|Set-Content|Out-File|Set-ExecutionPolicy/i]) {
+  for (const bad of [/Stop-Process|taskkill|\.Kill\(|TerminateProcess/i, /WriteConsoleInput|AttachConsole|SendKeys|Add-Type/i, /Invoke-WebRequest|Invoke-RestMethod|Net\.WebClient|Start-Job|Start-Process/i, /Remove-Item\s+(?!function:|-LiteralPath "Env:)|Set-Content|Out-File|Set-ExecutionPolicy/i]) {
     assert.ok(!bad.test(ps1), `bin/tab.ps1 에 ${bad}`);
   }
   // 얹는 것은 정해진 셋뿐: claude 함수 · F24 키 처리 · 처음 한 번 띄우기

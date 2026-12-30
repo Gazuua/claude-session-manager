@@ -415,6 +415,69 @@ test('claudePath 가 .cmd 면 띄우지 않고 까닭을 남긴다 (전에는 �
   assert.ok(!seen.some(([, e]) => e === 'claude-start'), '띄우지 않았다');
 });
 
+/* ───── --step (2026-12-30): claude 는 셸이 바로 띄우고 · 이 프로그램은 직전 · 직후에만 돈다 ───── */
+
+/** 한 번 돌리고 → { code, line(받은 한 줄 · 없으면 null), err } */
+async function runStep(ctx, ...extra) {
+  const child = spawn(process.execPath, [TAB, '--slot', 's1', '--config', ctx.cfgFile, '--step', ...extra], { env: ctx.env, stdio: ['pipe', 'pipe', 'pipe'] });
+  let out = '';
+  let err = '';
+  child.stdout.on('data', (d) => (out += d));
+  child.stderr.on('data', (d) => (err += d));
+  const code = await new Promise((r) => child.on('close', r));
+  assert.ok(/^[\x00-\x7e]*$/.test(out), '표준 출력은 ASCII 만 (셸이 받는 글자표는 PC 마다 다르다)');
+  return { code, line: out.trim() ? JSON.parse(out) : null, err };
+}
+
+test('셸 탭 --step: 직전 = 무엇을 띄울지 한 줄 · 환경 변수는 다른 것만 · 직후 = 끝남을 알리고 다시 묻는다 · 끝나는 코드 87 · 88 · 89', { timeout: 60000 }, async (t) => {
+  const ctx = setup(t, { plan: 'exit:0' });
+  await ctx.ready;
+  ctx.env.KEEP_ME = '그대로';
+  const st = () => ctx.monitor.state.slots.s1;
+  const a = await runStep(ctx, '--phase', 'start');
+  assert.equal(a.code, 0);
+  assert.equal(a.line.exe, process.execPath);
+  assert.deepEqual(a.line.args.slice(0, 2), [FAKE, '--session-id']);
+  assert.equal(path.basename(a.line.cwd), 's1');
+  for (const k of ['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_EFFORT_LEVEL']) assert.ok(a.line.unset.includes(k), k);
+  assert.deepEqual(Object.keys(a.line.set).filter((k) => !/^path$/i.test(k)), [], '바뀐 것은 PATH 뿐');
+  assert.ok(!a.line.unset.includes('KEEP_ME'));
+  assert.equal(st().pendingLaunch.launchId, a.line.launch);
+  assert.deepEqual([st().wrapperPid, st().shellPid ?? null], [process.pid, null], '셸(이 프로그램의 부모)을 래퍼로 적는다 · PowerShell 이 아니면 셸로 보지 않는다');
+  // 직후: 재시작 의도가 있으면 바로 다음 것을 준다 · 없으면 아무것도 (평소 프롬프트)
+  const sid = a.line.args[2];
+  makeTranscript(ctx, sid);
+  ctx.monitor.report({ slot: 's1', event: 'claude-start', wrapperPid: process.pid, claudePid: 4242, launchId: a.line.launch });
+  st().restartIntent = { reason: '수동 재시작', firstInput: 'resume', sessionId: sid, requestedAt: Date.now() };
+  const b = await runStep(ctx, '--phase', 'exit', '--launch', a.line.launch, '--code', '1', '--ms', '61000');
+  assert.deepEqual([b.code, b.line.args.slice(1, 3)], [0, ['--resume', sid]]);
+  assert.match(b.line.args.at(-1), /수동 재시작/);
+  assert.deepEqual([st().lastExit.code, st().lastExit.ms, st().claudePid], [1, 61000, null]);
+  const c = await runStep(ctx, '--phase', 'exit', '--launch', b.line.launch, '--code', '0', '--ms', '5000');
+  assert.deepEqual([c.code, c.line, st().wrapperPid], [0, null, null], '사용자가 끝냈다 → 평소 프롬프트 · 래퍼를 지운다 (깨우는 키가 갈 수 있게)');
+  st().stopIntent = { requestedAt: Date.now() };
+  assert.deepEqual(await runStep(ctx, '--phase', 'manual').then((x) => [x.code, x.line]), [87, null]);
+  ctx.monitor.slots = [];
+  assert.equal((await runStep(ctx, '--phase', 'manual')).code, 89);
+  assert.equal((await runStep(ctx, '--phase', 'exit', '--code', '0')).code, 88);
+});
+
+test('셸 탭 --step · 데몬 없음: 혼자 정한다 — 그 claude 가 도는 동안 남겨진 의도만 본다 · 사람이 볼 글은 표준 오류로', { timeout: 60000 }, async (t) => {
+  const ctx = setup(t, { plan: 'exit:0', withDaemon: false });
+  loadSlots(ctx.cfg);
+  const sid = '11111111-2222-4333-8444-555555555555';
+  makeTranscript(ctx, sid);
+  const file = path.join(ctx.cfg.dataDir, 'state.json');
+  const put = (requestedAt) => fs.writeFileSync(file, JSON.stringify({ ...initialState(), slots: { s1: { sessionId: sid, restartIntent: { reason: '수동 재시작', firstInput: 'resume', sessionId: sid, requestedAt } } } }));
+  put(Date.now() - 3000);
+  const a = await runStep(ctx, '--phase', 'manual');
+  assert.match(a.err, /데몬 없음 · 혼자 띄움/);
+  assert.doesNotMatch(a.line.args.join(' '), /수동 재시작/, '뜨기 전의 의도는 보지 않는다');
+  assert.equal((await runStep(ctx, '--phase', 'exit', '--code', '1', '--ms', '1000')).line, null, '그 claude 가 뜨기 전의 의도');
+  put(Date.now() - 3000);
+  assert.match((await runStep(ctx, '--phase', 'exit', '--code', '1', '--ms', '60000')).line.args.at(-1), /수동 재시작/, '도는 동안 남겨진 의도');
+});
+
 /* ───── 실제 PowerShell 7: 창 없는 콘솔(conhost --headless)에 셸 탭을 그대로 띄운다 (WT · 세션은 건드리지 않음) ───── */
 const WIN = process.platform === 'win32';
 const PWSH = WIN ? resolveTabShell(loadDefaults()) : null;
@@ -444,6 +507,43 @@ test('실제 셸 탭: 열리면 claude 가 뜨고 → 끝내면 평소 프롬프
   const tab = openShellTab(t, ctx);
   try {
     await realShellTab(ctx, { closed: tab.closed, plain });
+  } finally {
+    await tab.end();
+  }
+});
+
+test('실제 셸 탭: 도는 동안 띄우는 프로그램이 남아 있지 않다 · 데몬이 claude 를 스스로 찾는다 · 강제로 끝나면 같은 탭에서 바로 다시 · 셸의 환경 변수와 폴더는 그대로', { skip: !PWSH && 'PowerShell 7 없음', timeout: 180000 }, async (t) => {
+  const ctx = setup(t, { plan: 'wait,wait', real: true });
+  await ctx.ready;
+  const tab = openShellTab(t, ctx);
+  const st = () => ctx.monitor.state.slots.s1 || {};
+  const kids = async () => [...(await processTable())].filter(([, p]) => p.ppid === st().shellPid).map(([pid]) => pid);
+  try {
+    const [first] = await waitRuns(ctx, 1, 60000);
+    await until(() => st().claudePid === first.pid, '데몬이 셸의 자식에서 claude 를 찾음', 15000);
+    assert.deepEqual([st().wrapperPid === st().shellPid, !!st().wrapperStart, st().byHand], [true, true, false]);
+    assert.ok(st().launchedSpec, '띄운 사양을 안다 (손으로 띄운 것이 아니다)');
+    assert.deepEqual(await kids(), [first.pid], '셸 아래에는 claude 하나뿐');
+    assert.deepEqual(first.env, { CLAUDECODE: null, CLAUDE_CODE_SESSION_ID: null, CLAUDE_CODE_CHILD_SESSION: null, CLAUDE_CODE_MESSAGING_TOKEN: null, CLAUDE_CODE_EFFORT_LEVEL: null });
+    // 재시작: 의도를 남기고 끈다 → 키 없이 같은 셸에서 바로 다시
+    makeTranscript(ctx, first.argv[1]);
+    st().restartIntent = { reason: '따옴표 " 와 한글', firstInput: 'resume', sessionId: first.argv[1], requestedAt: Date.now() };
+    const shell = st().shellPid;
+    fs.writeFileSync(path.join(ctx.go, '0'), '');
+    const second = (await waitRuns(ctx, 2, 30000))[1];
+    assert.deepEqual(second.argv.slice(0, 2), ['--resume', first.argv[1]]);
+    assert.match(second.argv.at(-1), /따옴표 " 와 한글/, '따옴표 · 한글이 든 인자가 그대로');
+    await until(() => st().claudePid === second.pid, '다시 뜬 것도 찾음', 15000);
+    assert.equal(st().shellPid, shell);
+    fs.writeFileSync(path.join(ctx.go, '1'), '');
+    await until(() => st().wrapperPid === null && st().claudePid === null, '프롬프트로 돌아옴');
+    // 셸은 보통 PowerShell 그대로: 그동안만 바꾼 환경 변수 · 폴더가 되돌아왔다
+    const out = path.join(ctx.root, 'env.txt');
+    const was = path.join(ctx.root, 'path.txt'); // pwsh 는 뜰 때 제 폴더를 앞에 붙인다 → 끝이 같은가로 본다
+    fs.writeFileSync(was, ctx.env[Object.keys(ctx.env).find((k) => k.toLowerCase() === 'path')]);
+    await sendInput(shell, { text: `"$env:CLAUDECODE|$env:CLAUDE_CODE_SESSION_ID|$($env:Path.EndsWith((Get-Content -Raw '${was}')))|$PSNativeCommandArgumentPassing|$(Split-Path -Leaf $PWD)" | Set-Content '${out}'`, enter: true });
+    await until(() => fs.existsSync(out) && fs.readFileSync(out, 'utf8').trim(), '셸이 답함');
+    assert.deepEqual(fs.readFileSync(out, 'utf8').trim().split('|'), ['1', 'parent-session', 'True', 'Windows', 's1']);
   } finally {
     await tab.end();
   }

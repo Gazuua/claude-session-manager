@@ -761,3 +761,60 @@ test('작업 명령: 셸 탭이면 그 탭의 셸 콘솔로 (같은 콘솔을 �
   assert.deepEqual(await x.mon.sendCommand('a', 'resume'), { ok: true });
   assert.deepEqual(x.sent, [[300, { text: x.cfg.commandPrompts.resume, enter: true }]]);
 });
+
+/* ───── 셸이 claude 를 바로 띄우는 탭 (bin/tab.js --step · 2026-12-30) ───── */
+
+test('셸이 바로 띄운 탭: 뜬 claude 를 그 셸의 자식에서 찾는다 — 계획을 준 뒤에 뜬 · 그 프로그램만 · 그새 바뀌었으면 그만둔다', async (t) => {
+  const { mon } = makeMonitor(t, {});
+  const st = (mon.state.slots.a = { wrapperPid: 50, wrapperStart: '1', shellPid: 50, shellStart: '1', pendingLaunch: { launchId: 'L1', at: mon.now(), spec: { modelKey: 'opus' }, sessionId: 'S1' } });
+  const plan = { launchId: 'L1', claudePath: 'C:\\x\\claude.exe' };
+  let rows = [];
+  let asked = 0;
+  mon.procTable = async () => (asked++, new Map(rows));
+  const now = Date.now();
+  rows = [[60, { ppid: 50, name: 'claude.exe', startMs: now - 60_000 }], [61, { ppid: 51, name: 'claude.exe', startMs: now + 1000 }], [62, { ppid: 50, name: 'node.exe', startMs: now + 1000 }]];
+  await mon.wrappers.watchStart('a', 50, plan, { every: 5, waitMs: 40 });
+  assert.equal(st.claudePid, undefined, '먼저 떠 있던 것 · 다른 셸의 것 · 다른 프로그램은 아니다');
+  rows.push([63, { ppid: 50, name: 'Claude.exe', startMs: now + 1000 }]);
+  await mon.wrappers.watchStart('a', 50, plan, { every: 5, waitMs: 1000 });
+  assert.deepEqual([st.claudePid, st.sessionId, st.launchedSpec, st.byHand, st.pendingLaunch], [63, 'S1', { modelKey: 'opus' }, false, undefined]);
+  asked = 0;
+  await mon.wrappers.watchStart('a', 50, plan, { every: 5, waitMs: 1000 });
+  assert.equal(asked, 0, '이미 찾았으면 더 묻지 않는다');
+});
+
+test('셸이 바로 띄운 탭: 세션 목록에 먼저 보이면 그때 뜬 것으로 적는다 (손으로 띄운 것이 아니다) · 끝났다는 알림이 안 오면 10초 뒤 거둔다', async (t) => {
+  const { mon, setNow, getNow } = makeMonitor(t, { ppid: () => 50 });
+  const slot = mon.slots[0];
+  const st = (mon.state.slots.a = { wrapperPid: 50, wrapperStart: '1', shellPid: 50, shellStart: '1', pendingLaunch: { launchId: 'L1', at: getNow(), spec: { modelKey: 'opus' }, sessionId: 'S1' } });
+  const ent = { pid: 63, procStart: '9', sessionId: 'S1' };
+  const live = new Map([[liveKey({ pid: 50, procStart: '1' }), { alive: true, verified: true, ppid: 1 }], [liveKey(ent), { alive: true, verified: true, ppid: 50 }]]);
+  let up = true;
+  mon.wrappers.exists = (pid) => pid === 63 && up;
+  assert.deepEqual(mon.wrappers.observe(slot, ent, live), { wrapperAlive: true, shellAlive: true });
+  assert.deepEqual([st.claudePid, st.byHand, st.launchedSpec], [63, false, { modelKey: 'opus' }]);
+  up = false; // 알림 없이 끝났다 (끝난 직후 Ctrl+C · 데몬이 꺼져 있던 사이)
+  assert.equal(mon.wrappers.observe(slot, null, live).wrapperAlive, true, '곧 알릴 수 있다');
+  setNow(getNow() + 9000);
+  assert.equal(mon.wrappers.observe(slot, null, live).wrapperAlive, true);
+  setNow(getNow() + 1500);
+  assert.deepEqual(mon.wrappers.observe(slot, null, live), { wrapperAlive: false, shellAlive: true }, '탭은 남아 있다');
+  assert.deepEqual([st.wrapperPid, st.claudePid, st.shellPid], [null, null, 50], '이제 깨우는 키가 갈 수 있다');
+});
+
+test('셸이 바로 띄운 탭: 묻는 셸을 래퍼로 적는다 — 셸의 시작 시각을 이미 알면 다시 묻지 않아도 된다 · 못 찾은 채 오래되면 거둔다', async (t) => {
+  let asked = 0;
+  const { mon, setNow, getNow } = makeMonitor(t, { procQuery: async (pids) => (asked++, new Map(pids.map((p) => [p, { name: 'pwsh', start: '7', ppid: 1 }]))) });
+  mon.wrappers.watchStart = async () => {};
+  const p = await mon.plan({ slot: 'a', phase: 'start', wrapperPid: 50, shellPid: 50, step: true });
+  assert.equal(p.action, 'run');
+  const st = mon.state.slots.a;
+  assert.deepEqual([st.wrapperPid, st.wrapperStart, st.shellPid, st.shellStart, asked], [50, '7', 50, '7', 1]);
+  const live = new Map([[liveKey({ pid: 50, procStart: '7' }), { alive: true, verified: true, ppid: 1 }]]);
+  assert.equal(mon.wrappers.observe(mon.slots[0], null, live).wrapperAlive, true, '띄우는 중');
+  setNow(getNow() + 31_000);
+  mon.wrappers.observe(mon.slots[0], null, live);
+  setNow(getNow() + 11_000);
+  assert.equal(mon.wrappers.observe(mon.slots[0], null, live).wrapperAlive, false);
+  assert.equal(st.pendingLaunch, undefined);
+});

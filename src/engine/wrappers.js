@@ -3,10 +3,13 @@
  * - 래퍼 탭: bin/tab.js 가 탭의 첫 프로세스 (래퍼) — claude 가 꺼져 있는 동안에도 살아서 3초마다 묻는다
  * - 셸 탭:   탭의 첫 프로세스는 보통 PowerShell — bin/tab.js 는 그 안에서 claude 가 도는 동안만 산다
  *            claude 가 끝나고 의도가 없으면 스스로 끝난다 (평소 프롬프트) → 그 뒤의 의도는 데몬이 키로 전한다 (nudge.js)
+ *            2026-12-30 부터 새로 연 셸 탭은 claude 를 셸이 바로 띄운다 (bin/tab.js --step 은 직전 · 직후에만 돈다) → 그 셸을 래퍼로 적는다 (wrapperPid = shellPid)
+ *            뜬 claude 의 pid 는 알려 줄 프로그램이 없어 데몬이 그 셸의 자식에서 찾는다 (watchStart) · 끝났다는 알림이 안 오면 스스로 거둔다 (heal)
  * - plan:   무엇을 실행할까 (기동 · claude 끝남 · 「세션 종료됨」에서 기다리는 동안) → claude/launchplan.js
  * - report: claude 뜸 · claude 끝남 · 래퍼 끝남
  * - 등록: 래퍼 pid · 셸 pid 와 실제 시작 시각 — 나중에 탭이 살아 있는지 · claude 의 부모인지 이것으로 알아본다
  * - 셸 탭에서 손으로 띄운 claude (부모 = 그 탭의 셸)는 그 슬롯의 세션으로 받아들인다 — 데몬이 다시 띄울 수 있다 */
+const path = require('node:path');
 const { pidExists, SHELL_NAME_RE } = require('../win/proc.js');
 const { isSlotShell } = require('../win/console-input.js');
 const { planFor } = require('../claude/launchplan.js');
@@ -21,19 +24,26 @@ const NAME_SETTLE_MS = 30_000; // 세션 이름을 누가 붙였는지는 뜬 �
 //   전에는 끝까지 기다렸다: 바쁜 PC 에서 8초를 넘으면 의도만 써 버리고 답은 아무도 못 받아 탭이 닫히지 않았다 (FINDINGS 10.80)
 const ADOPT_WAIT_MS = 3000;
 const QUICK_EXIT_MS = 10_000; // 이보다 빨리 오류로 끝나면 「바로 끝남」 (지원하지 않는 옵션 조합 등 · SPEC 18)
+const START_LOOK_MS = 200; // 셸이 띄운 claude 를 찾는 간격 · 이만큼까지 찾는다 (그 뒤에는 세션 목록에서 — observe)
+const START_WAIT_MS = 20_000;
+const HEAL_MS = 10_000; // 셸이 띄운 claude 가 없어졌는데 끝났다는 알림이 이만큼 안 오면 거둔다 (알리기 전에 Ctrl+C · 데몬이 꺼져 있던 사이에 끝남)
 const isPid = (v) => Number.isInteger(v) && v > 0;
+/** 셸이 claude 를 바로 띄운 탭인가 (래퍼 = 그 셸) */
+const byShell = (st) => !!st && isPid(st.wrapperPid) && st.wrapperPid === st.shellPid;
 
 class Wrappers {
-  /** m: 감시(monitor) — cfg · slots · state · events · now · save · kick · procQuery · launchedAt */
-  constructor(m) {
+  /** m: 감시(monitor) — cfg · slots · state · events · now · save · kick · procQuery · procTable · launchedAt */
+  constructor(m, { exists = pidExists } = {}) {
     this.m = m;
+    this.exists = exists; // 프로세스가 있는지 (시험은 가짜)
+    this.goneAt = new Map(); // 슬롯 → 셸이 띄운 claude 가 없어진 것을 처음 본 때 (heal)
     this.shellAsked = new Map(); // 슬롯 → 셸을 다시 찾아 본 래퍼 pid (retryAdopt)
     this.lastAsk = new Map(); // 슬롯 → 마지막으로 물은 탭 { wrapperPid, shellPid } (늦게 온 확인이 그 탭의 것인지)
     this.adoptWaitMs = ADOPT_WAIT_MS;
   }
 
   /** gone(): 묻는 쪽이 그새 끊었나 (server/api.js) — 그러면 의도를 쓰지 않고 둔다 (다음에 묻는 탭이 받는다) */
-  async plan({ slot: slotId, phase, wrapperPid, shellPid, gone = null }) {
+  async plan({ slot: slotId, phase, wrapperPid, shellPid, step = false, gone = null }) {
     const m = this.m;
     if (!['start', 'exit', 'manual', 'poll'].includes(phase)) return { action: 'prompt' };
     const slot = m.slots.find((s) => s.id === slotId);
@@ -56,7 +66,47 @@ class Wrappers {
       if (p.firstInput === 'compact') st.compactWatch = { since: m.now(), deadline: m.now() + COMPACT_WATCH_MS };
     }
     if (phase !== 'poll' || p.action !== 'prompt') m.save();
+    if (step && p.action === 'run' && isPid(shellPid)) this.watchStart(slotId, shellPid, p).catch(() => {}); // 기다리지 않는다
     return p;
+  }
+
+  /** 셸이 바로 띄운 claude 찾기: 그 셸의 자식 가운데 · 계획을 준 뒤에 뜬 · 그 프로그램 → 떴다고 적는다 (claude-start)
+   *  못 찾으면 세션 목록에 나타날 때 적는다 (observe) — 그새 다른 계획을 줬거나 끝났으면 그만둔다 */
+  async watchStart(slotId, shellPid, p, { every = START_LOOK_MS, waitMs = START_WAIT_MS } = {}) {
+    const m = this.m;
+    const from = Date.now() - 50;
+    const exe = path.basename(p.claudePath).replace(/\.exe$/i, '').toLowerCase();
+    for (const end = Date.now() + waitMs; Date.now() < end; ) {
+      await new Promise((r) => setTimeout(r, every).unref());
+      const st = m.state.slots[slotId];
+      if (!st || !st.pendingLaunch || st.pendingLaunch.launchId !== p.launchId || st.wrapperPid !== shellPid) return;
+      const table = await m.procTable().catch(() => null);
+      let hit = null;
+      for (const [pid, r] of table || []) if (r.ppid === shellPid && r.startMs >= from && r.name.replace(/\.exe$/i, '').toLowerCase() === exe && (!hit || r.startMs > hit.startMs)) hit = { pid, startMs: r.startMs };
+      if (hit) return void this.report({ slot: slotId, event: 'claude-start', wrapperPid: shellPid, claudePid: hit.pid, launchId: p.launchId });
+    }
+  }
+
+  /** 셸이 띄운 claude 가 없어졌는데 알림이 안 온 탭: 잠시 뒤 거둔다 → 아직 「띄우는 중 · 도는 중」인가
+   *  거두지 않으면 평소 프롬프트에 있는 탭이 도는 것으로 남아 깨우는 키가 안 간다 (nudge.js due) */
+  heal(slot, st, ent) {
+    const m = this.m;
+    const t = m.now();
+    const busy = ent && ent.pid === st.claudePid ? true : isPid(st.claudePid) ? this.exists(st.claudePid) : !!st.pendingLaunch && t - st.pendingLaunch.at < START_WAIT_MS + HEAL_MS;
+    if (busy) {
+      this.goneAt.delete(slot.id);
+      return true;
+    }
+    if (!this.goneAt.has(slot.id)) this.goneAt.set(slot.id, t);
+    if (t - this.goneAt.get(slot.id) < HEAL_MS) return true;
+    this.goneAt.delete(slot.id);
+    st.wrapperPid = null;
+    st.wrapperStart = null;
+    st.claudePid = null;
+    st.compactWatch = null;
+    delete st.pendingLaunch;
+    delete st.liveApply;
+    return false;
   }
 
   /** 물어 온 탭의 래퍼 · 셸을 받아 둔다 — 둘을 한 번에 묻는다 (PowerShell 한 번)
@@ -73,8 +123,8 @@ class Wrappers {
     const ask = m.procQuery([needW && wrapperPid, needS && shellPid].filter(Boolean)).catch(() => null);
     const job = ask.then((r) => {
       if (late && this.lastAsk.get(slotId) !== mine) return;
-      if (needW && (!late || st.wrapperPid === wrapperPid)) this.setWrapper(st, wrapperPid, r);
       if (needS) this.setShell(st, shellPid, r);
+      if (needW && (!late || st.wrapperPid === wrapperPid)) this.setWrapper(st, wrapperPid, r || (wrapperPid === shellPid && st.shellPid === shellPid && st.shellStart ? new Map([[shellPid, { name: 'pwsh', start: st.shellStart }]]) : null));
       if (!late) return;
       m.save();
       if (m.kick) m.kick();
@@ -91,7 +141,7 @@ class Wrappers {
   setWrapper(st, pid, r) {
     const p = r && r.get(pid);
     st.wrapperPid = pid;
-    st.wrapperStart = p && /^node/i.test(p.name) ? p.start : null;
+    st.wrapperStart = p && (/^node/i.test(p.name) || (pid === st.shellPid && SHELL_NAME_RE.test(p.name))) ? p.start : null; // 셸이 바로 띄우는 탭은 셸
   }
 
   setShell(st, pid, r) {
@@ -173,7 +223,7 @@ class Wrappers {
       const l = live.get(liveKey({ pid, procStart: start }));
       return !!(st && pid && start && (!l || l.alive));
     };
-    const wrapperAlive = aliveOf(st && st.wrapperPid, st && st.wrapperStart);
+    let wrapperAlive = aliveOf(st && st.wrapperPid, st && st.wrapperStart);
     if (st && st.wrapperPid && !wrapperAlive && st.wrapperStart) {
       st.wrapperPid = null; // 래퍼 탭이 닫혔다 · 셸 탭이면 띄우는 프로그램이 끝났다
       st.wrapperStart = null;
@@ -182,6 +232,12 @@ class Wrappers {
     if (st && st.shellPid && !shellAlive && st.shellStart) {
       st.shellPid = null; // 셸 탭이 닫혔다
       st.shellStart = null;
+    }
+    if (wrapperAlive && shellAlive && byShell(st)) {
+      // 셸이 띄운 claude 가 세션 목록에 먼저 보였다 (아직 못 찾은 것 · watchStart) → 떴다고 적는다
+      const l = ent && st.claudePid !== ent.pid && st.pendingLaunch ? live.get(liveKey(ent)) : null;
+      if (l && l.alive && l.verified && l.ppid === st.shellPid) this.report({ slot: slot.id, event: 'claude-start', wrapperPid: st.wrapperPid, claudePid: ent.pid, launchId: st.pendingLaunch.launchId });
+      wrapperAlive = this.heal(slot, st, ent);
     }
     if (st && st.byHand && (!ent || ent.pid !== st.claudePid)) {
       st.byHand = false; // 손으로 띄운 claude 가 끝났다 (알려 줄 래퍼가 없다)

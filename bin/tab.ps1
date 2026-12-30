@@ -1,6 +1,6 @@
 # 세션 매니저 셸 탭 (SPEC 10 · 사용자 요청 2026-11-18)
 # 이 탭은 보통 PowerShell 7 이다. 여기에 얹는 것은 셋뿐이다
-#   1. claude  인자 없이 치면 이 탭의 세션을 띄운다 (데몬이 정한 모델 · 같은 대화 · node bin\tab.js --shell)
+#   1. claude  인자 없이 치면 이 탭의 세션을 띄운다 (데몬이 정한 모델 · 같은 대화 — 무엇을 띄울지는 node bin\tab.js --step 이 직전 · 직후에 묻는다)
 #              인자가 있으면 보통 claude 그대로 넘긴다
 #   2. F24     데몬이 넣는 키 (키보드에 없는 키): 프롬프트가 비어 있을 때만 claude 를 실행한다
 #              — 폰에서 꺼진 세션을 띄울 때 · 손으로 띄운 claude 를 데몬이 다시 띄울 때 · 탭을 닫을 때
@@ -48,17 +48,45 @@ function global:claude {
   }
   $phase = if ($t.First) { 'start' } else { 'manual' }
   $t.First = $false
-  & $t.Node $t.TabJs --slot $t.Slot --config $t.Config --shell --phase $phase
-  # 띄우는 프로그램(bin\tab.js)이 알려 주는 것: 87 = 탭을 닫는다 · 88 = 목록에서 빠짐 · 89 = 목록에서 빠져 있음(아무것도 안 띄움)
-  $code = $LASTEXITCODE
-  if ($code -eq 87) {
-    $Host.SetShouldExit(0)
-    exit
-  }
-  if ($code -eq 88 -or $code -eq 89) {
-    $t.Managed = $false
-    if (Get-Module PSReadLine) { Remove-PSReadLineKeyHandler -Chord 'F24' -ErrorAction SilentlyContinue }
-    if ($code -eq 89) { claude }
+  $last = @() # 방금 끝난 claude (계획 번호 · 끝 코드 · 돈 시간)
+  while ($true) {
+    # 띄우기 직전 · 끝난 직후에만 도는 프로그램: 데몬에 묻고 띄울 것을 한 줄로 준다 (없으면 평소 프롬프트)
+    #   끝나는 코드: 87 = 탭을 닫는다 · 88 = 목록에서 빠짐 · 89 = 목록에서 빠져 있음(아무것도 안 띄움)
+    $line = & $t.Node $t.TabJs --slot $t.Slot --config $t.Config --step --phase $phase @last
+    $code = $LASTEXITCODE
+    if ($code -eq 87) {
+      $Host.SetShouldExit(0)
+      exit
+    }
+    if ($code -eq 88 -or $code -eq 89) {
+      $t.Managed = $false
+      if (Get-Module PSReadLine) { Remove-PSReadLineKeyHandler -Chord 'F24' -ErrorAction SilentlyContinue }
+      if ($code -eq 89) { claude }
+      return
+    }
+    if ($code -ne 0 -or -not $line) { return }
+    $p = $line | Select-Object -Last 1 | ConvertFrom-Json
+    # 그 claude 에만 줄 환경 변수 · 폴더 — 끝나면 되돌린다 (이 셸은 보통 PowerShell 이다)
+    $old = @{}
+    $names = @($p.set.PSObject.Properties | ForEach-Object Name) + @($p.unset)
+    foreach ($k in $names) { if (Test-Path -LiteralPath "Env:$k") { $old[$k] = (Get-Item -LiteralPath "Env:$k").Value } }
+    $argv = @($p.args | ForEach-Object { [string]$_ })
+    $PSNativeCommandArgumentPassing = 'Standard' # 이 함수 안에서만 — 따옴표가 든 인자(--settings 의 JSON)가 그대로 가게
+    $PSNativeCommandUseErrorActionPreference = $false
+    $code = -1
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    try {
+      foreach ($k in $p.set.PSObject.Properties) { Set-Item -LiteralPath "Env:$($k.Name)" -Value $k.Value }
+      foreach ($k in $p.unset) { Remove-Item -LiteralPath "Env:$k" -ErrorAction SilentlyContinue }
+      Push-Location -LiteralPath $p.cwd
+      try { & $p.exe @argv; $code = $LASTEXITCODE } finally { Pop-Location }
+    }
+    catch { Write-Host "Session Manager · claude 실행 실패: $($_.Exception.Message)" }
+    finally {
+      foreach ($k in $names) { if ($old.ContainsKey($k)) { Set-Item -LiteralPath "Env:$k" -Value $old[$k] } else { Remove-Item -LiteralPath "Env:$k" -ErrorAction SilentlyContinue } }
+    }
+    $last = @('--launch', [string]$p.launch, '--code', [string]$code, '--ms', [string]$clock.ElapsedMilliseconds)
+    $phase = 'exit'
   }
 }
 

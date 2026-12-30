@@ -380,7 +380,7 @@ function makeApi({ cfg, monitor, events, getSlots, token, quit = null, pc = null
       if (!isSlotId(b.slot)) return json(res, 400, { error: 'slot' });
       if (b.wrapperPid !== undefined && !isPid(b.wrapperPid)) return json(res, 400, { error: 'wrapperPid' });
       if (b.shellPid !== undefined && !isPid(b.shellPid)) return json(res, 400, { error: 'shellPid' });
-      if (url.pathname === '/internal/launch') return json(res, 200, await monitor.plan({ slot: b.slot, phase: b.phase, wrapperPid: b.wrapperPid, shellPid: b.shellPid, gone: () => res.destroyed || !res.socket || res.socket.destroyed }));
+      if (url.pathname === '/internal/launch') return json(res, 200, await monitor.plan({ slot: b.slot, phase: b.phase, wrapperPid: b.wrapperPid, shellPid: b.shellPid, step: b.step === true, gone: () => res.destroyed || !res.socket || res.socket.destroyed }));
       if (url.pathname === '/internal/report') {
         if (b.claudePid !== undefined && !isPid(b.claudePid)) return json(res, 400, { error: 'claudePid' });
         return json(res, 200, monitor.report(b));
