@@ -30,6 +30,9 @@ const HEAL_MS = 10_000; // 셸이 띄운 claude 가 없어졌는데 끝났다는
 const isPid = (v) => Number.isInteger(v) && v > 0;
 /** 셸이 claude 를 바로 띄운 탭인가 (래퍼 = 그 셸) */
 const byShell = (st) => !!st && isPid(st.wrapperPid) && st.wrapperPid === st.shellPid;
+/** 닿은 탭에서 뜨는 중인 claude 의 때 (떠 있지 않은 슬롯에 묻는다): 띄우라고 답함 (pendingLaunch) → 떴지만 세션 목록에 아직 없음 (claudePid) · 아니면 null
+ *  안 보면 그 사이의 켜기가 탭을 하나 더 열거나, 뜨는 탭에 의도를 남긴다 (FINDINGS 10.87) */
+const comingAt = (st) => (!st || !st.wrapperPid ? null : st.pendingLaunch ? st.pendingLaunch.at : st.claudePid ? st.claudeStartedAt : null);
 
 class Wrappers {
   /** m: 감시(monitor) — cfg · slots · state · events · now · save · kick · procQuery · procTable · launchedAt */
@@ -47,8 +50,8 @@ class Wrappers {
     const m = this.m;
     if (!['start', 'exit', 'manual', 'poll'].includes(phase)) return { action: 'prompt' };
     const slot = m.slots.find((s) => s.id === slotId);
-    m.launchedAt.delete(slotId); // 띄운 탭이 닿았다 — 더는 「오는 중」이 아니다 (켜기가 이 탭을 깨워 쓴다 · monitor.js)
     if (slot) await this.adoptTab(slot.id, isPid(wrapperPid) ? wrapperPid : null, isPid(shellPid) ? shellPid : null);
+    m.launchedAt.delete(slotId); // 띄운 탭이 닿았다 — 더는 「오는 중」이 아니다 (켜기가 이 탭을 깨워 쓴다 · monitor.js) · 띄우라고 답했으면 아래의 pendingLaunch 가 잇는다 (restarter.js launchingOf · 사이에 기다림을 두지 않는다)
     if (gone && gone()) return { action: 'prompt' };
     const p = planFor({ cfg: m.cfg, slots: m.slots, state: m.state, slotId, phase, consume: true });
     if (p.action === 'run' && slot && slot.parked) {
@@ -318,4 +321,4 @@ class Wrappers {
   }
 }
 
-module.exports = { Wrappers };
+module.exports = { comingAt, Wrappers };

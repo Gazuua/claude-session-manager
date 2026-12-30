@@ -499,6 +499,43 @@ test('④ 다른 길(재부팅 · 배치 · 빠진 세션 띄우기)로 띄운 �
   assert.deepEqual([x.view('c').starting, x.view('c').running, x.mon.launchedAt.size], [false, true, 0], '닿아서 뜨면 기록을 지운다');
 });
 
+test('④ 점검이 도는 사이에 탭이 닿아 뜨는 중이면 켜기가 탭을 또 열지 않는다 (그 점검의 목록에는 아직 탭이 없다 · FINDINGS 10.87)', async (t) => {
+  const x = world(t);
+  await x.mon.tick();
+  await x.mon.launchMissing('boot');
+  await x.next(1000);
+  const stale = x.mon.snap; // 탭이 닿기 전에 만든 목록
+  assert.equal((await x.newTab('c')).action, 'run');
+  assert.deepEqual(x.mon.slotOn('c'), { ok: true, already: true }, '닿아서 뜨는 중이다');
+  x.mon.restarter.start('c'); // 그 전에 눌러 대기열에 있던 켜기
+  await x.mon.restarter.tick(stale);
+  assert.deepEqual(x.calls.launches, [['c', 'p']], '탭은 한 번만');
+  await x.next();
+  assert.deepEqual([x.view('c').running, x.view('c').starting, x.mon.launchedAt.has('c')], [true, false, false], '점검에 보이면 켜는 중이 아니다');
+});
+
+test('④ 탭은 보이는데 claude 가 아직 세션 목록에 없을 때도 켜는 중이다 — 켜기가 뜨는 탭에 의도를 남기지 않는다 (남으면 2분 동안 재시작이 막히고 · 끝낸 claude 가 저절로 다시 뜬다 · FINDINGS 10.87)', async (t) => {
+  const x = world(t);
+  await x.mon.tick();
+  await x.mon.launchMissing('boot');
+  await x.next(1000);
+  await x.newTab('c');
+  const st = x.state.slots.c;
+  const tab = { ...x.mon.snap, slots: x.mon.snap.slots.map((v) => (v.id === 'c' ? { ...v, tab: true, wrapper: true, running: false } : v)) }; // 탭만 보이는 점검
+  for (const phase of ['띄우라고 답함', '뜸 · 목록에 아직 없음']) {
+    if (phase !== '띄우라고 답함') {
+      delete st.pendingLaunch;
+      Object.assign(st, { claudePid: st.claudePid || 4242, claudeStartedAt: x.mon.now() });
+    }
+    assert.equal(x.mon.restarter.launchingOf('c'), true, phase);
+    x.mon.restarter.start('c');
+    await x.mon.restarter.tick(tab);
+    assert.deepEqual([st.restartIntent, x.mon.restarter.inflight.size, x.calls.launches.length], [undefined, 0, 1], phase);
+  }
+  st.wrapperPid = null; // 그 탭이 닫혔다 → 켜기가 새로 띄울 수 있다
+  assert.equal(x.mon.restarter.launchingOf('c'), false);
+});
+
 test('⑧ 새 대화로 켜기는 이미 켜는 중이면 받지 않는다 (옛 대화로 뜨는데 성공이라고 하지 않게)', async (t) => {
   const x = world(t);
   await x.mon.tick();

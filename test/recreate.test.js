@@ -124,6 +124,28 @@ test('다시 만들기: 모두 쉴 때 claude 를 끄고 → 래퍼가 스스로
   assert.ok(!x.evs().some((e) => e[0] === '바로 끝남'), '데몬이 끈 것은 「바로 끝남」이 아니다');
 });
 
+test('다시 만들기: 새 탭을 연 뒤 닿기 전에 켜기를 눌러도 탭을 또 열지 않는다 — 그 점검의 목록은 탭을 닫기 전에 만든 것이다 (FINDINGS 10.87)', async (t) => {
+  const x = world(t);
+  await x.mon.tick();
+  x.mon.scheduleRecreate();
+  const close = x.mon.recreate.wait;
+  x.mon.recreate.wait = async (ms) => {
+    x.advance(ms); // 탭이 닫히는 데 시간이 걸린다
+    await close(ms);
+  };
+  await x.mon.tick();
+  assert.deepEqual(x.calls.launches, [['a', 'b', 'c']]);
+  assert.deepEqual(['a', 'b', 'c'].map((id) => x.mon.launchedAt.has(id)), [true, true, true], '오는 중으로 남아 있다');
+  x.advance(300);
+  await x.mon.tick(); // 아직 아무 탭도 안 닿았다
+  for (const id of ['a', 'b', 'c']) assert.deepEqual(x.mon.slotOn(id), { ok: true, already: true }, id);
+  assert.deepEqual(x.mon.slotsOn().done, [], '전체 켜기도');
+  await x.newTab('a', 210, 110);
+  x.advance(300);
+  await x.mon.tick();
+  assert.deepEqual([x.calls.launches.length, x.mon.launchedAt.has('a'), x.mon.launchedAt.has('b')], [1, false, true], '탭은 한 번만 · 닿은 것만 지운다');
+});
+
 test('다시 만들기: 누가 작업 중이면 기다린다 · 적용 대기가 있으면 기다린다 · 취소', async (t) => {
   const x = world(t);
   const f = path.join(x.home, 'sessions', '100.json');

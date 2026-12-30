@@ -17,7 +17,7 @@ const { resumeOnRestart, fableLimited, slotState } = require('./state.js');
 const { limitOver, acctOf } = require('../lib/limits.js');
 const { computeSpec } = require('../claude/launchspec.js');
 const { livePlan, runLive, LIVE_IDLE_MS } = require('./live.js');
-
+const { comingAt } = require('./wrappers.js');
 const RELAUNCH_WAIT_MS = 120_000; // 다시 뜨기를 기다리는 시간 (SPEC 8 절차 5)
 const START_WAIT_MS = 60_000; // 켜기를 누른 뒤 「켜는 중」으로 보는 시간 — 그동안 또 누른 것은 받지 않는다 (탭이 둘이 되지 않게)
 const HOLD_RETRIES = 3; // 사용자가 누른 일이 끌 대상 확인에서 보류되면 더 해 보는 횟수 (세션 파일을 쓰는 순간 · 프로세스 조회 실패 — 잠깐이다)
@@ -78,10 +78,9 @@ class Restarter {
     return this.enqueue({ slot: slotId, start: true, reason: null, firstInput: null, when: 'now', user: true });
   }
 
-  /** 탭을 띄웠는데 아직 안 떴는가 (어느 길로 띄웠든 · monitor.launchedAt) */
+  /** 띄웠는데 아직 안 보이는가 (떠 있지 않은 슬롯에 묻는다 · 어느 길로 띄웠든): 탭이 오는 중 (monitor.launchedAt) · 닿은 탭에서 뜨는 중 (wrappers.js comingAt) */
   launchingOf(slotId, t = this.now()) {
-    const at = this.m.launchedAt.get(slotId);
-    return at !== undefined && t - at < START_WAIT_MS;
+    return [this.m.launchedAt.get(slotId), comingAt(this.m.state.slots[slotId])].some((at) => Number.isFinite(at) && t - at < START_WAIT_MS);
   }
 
   /** 켜는 중인가: 켜기를 누른 지 얼마 안 됐거나 · 다른 길로 탭을 띄웠고 아직 안 떴다 (또 띄우면 같은 대화에 탭이 둘이 된다) */
@@ -100,7 +99,7 @@ class Restarter {
     }
     for (const [id, at] of this.m.launchedAt) {
       const v = snap.slots.find((x) => x.id === id);
-      if (!v || v.tab || v.running || t - at >= START_WAIT_MS) this.m.launchedAt.delete(id); // 닿았다(탭이 보인다) · 떴다 · 빠졌다 · 오래됐다
+      if (!v || (!(at > snap.now) && (v.tab || v.running)) || t - at >= START_WAIT_MS) this.m.launchedAt.delete(id); // 빠졌다 · 닿았다(탭이 보인다) · 떴다 · 오래됐다 — 띄우기 전에 만든 목록의 탭은 옛 탭이다 (같은 점검에서 탭을 다시 만든 뒤 · FINDINGS 10.87)
     }
     // 기다리는 전환 전 압축은 점검마다 다시 본다 — 넣은 뒤에 문맥이 줄었으면(그사이 손으로 압축) 거둔다 → 아래에서 바로 전환을 넣는다
     //   (넣을 때의 문맥으로 정한 것을 쉴 때까지 들고 있다가 또 압축했다 · FINDINGS 10.59) · 다시 시도는 그대로 둔다 (꺼져 있어 문맥을 볼 수 없다)
@@ -166,8 +165,9 @@ class Restarter {
         const slot = this.m.slots.find((s) => s.id === job.slot);
         const v = snap.slots.find((x) => x.id === job.slot);
         if (!slot || !v || v.running) continue; // 그 사이에 떴다 · 목록에서 빠졌다
+        if (this.launchingOf(slot.id)) continue; // 그 사이에 다른 길(빠진 세션 띄우기 등)로 띄웠으면 그 탭을 기다린다
         if (v.tab) wake.push(job);
-        else if (!this.launchingOf(slot.id)) open.push(slot); // 그 사이에 다른 길(빠진 세션 띄우기 등)로 띄웠으면 그 탭을 기다린다
+        else open.push(slot);
       }
       if (open.length) await this.openTabs(open);
       for (const job of wake) await this.runJob(job, snap);
