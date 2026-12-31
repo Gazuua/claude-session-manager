@@ -372,8 +372,9 @@ test('보기만 해도 무엇인지 안다 (DESIGN 7 · 사용자 지적 2026-11
   assert.match(d, /<label class="sw-l">전원\$\{power\}<\/label>/);
   assert.equal((d.match(/powerSwitch\(v\)/g) || []).length, 1, '머리 한 곳');
   assert.match(read('screens/sessions.js'), /<th class="c-op">전원<\/th>/);
-  // 문맥 막대 (폰 줄): 지금 크기가 같이 나온다
-  assert.match(read('screens/slot.js'), /export function ctxMeter[\s\S]*?ctxGauge\(v, 112\)\}<span class="num">\$\{tokens\(ctx\)\}<\/span>/);
+  // 문맥 막대 (폰 줄 · PC 표): 막대와 같은 %가 같이 나온다 (탭의 상태 줄과 같은 수 · 2026-12-31)
+  assert.match(read('screens/slot.js'), /export function ctxPct[\s\S]*?Math\.round\(c\.pct\)\}%[\s\S]*?export function ctxMeter[\s\S]*?ctxGauge\(v, 112\)\}\$\{pct\}/);
+  assert.match(read('screens/sessions.js'), /ctxGauge\(v, 56, 6\)\}\$\{pct\}/);
   // 계기판: 이름을 풀어 쓴다 · 사용량 눈금의 범례 — 모델 상세(폰)에도 · PC 계기판에도 늘 보인다 (올려야 보이는 글만으로는 모른다 · 사용자 질문 2026-11-29)
   const dash = read('screens/dash.js');
   assert.match(dash, /for \(const k of \['fiveHour', 'sevenDay'\]\) \{\s*const name = LIMIT\[k\];/, '게이지 이름 = 한도 이름 (세션 한도 · 주간 한도 — state.js LIMIT)');

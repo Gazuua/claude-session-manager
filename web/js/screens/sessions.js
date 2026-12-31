@@ -1,17 +1,17 @@
 /* 세션 화면 (SPEC 14.2 · DESIGN 7 · 2026-11-28 관제 화면) — 구역은 셋으로 고정: 계기판 · 이상(있을 때만) · 세션
  *   새 기능은 카드를 새로 만들지 않는다 — 이상의 한 줄(watch.js) · 세션 줄의 한 표시 · 상세의 한 줄 가운데 하나로
- *   폰: 화면 전체가 종이 한 장 · 세션 줄은 높이가 같은 한 줄 (등 · 이름 · 상태 시간 / 문맥 막대와 크기 · 태그) — 누르면 상세 (아래 시트 · 전원 · 동작 · 설정)
+ *   폰: 화면 전체가 종이 한 장 · 세션 줄은 높이가 같은 한 줄 (등 · 이름 · 상태 시간 / 문맥 막대와 % · 태그) — 누르면 상세 (아래 시트 · 전원 · 동작 · 설정)
  *   PC (디자인 v4 「두 칸」): 종이 한 장을 세로 선으로 나눈다 — 옆 칸(계기판) | 목록(이상 · 세션 표 · 최근 로그) | 상세(고른 세션 · 안 골랐으면 맨 앞)
  *        화면 이름 · 상태별 수 · 묶음 · 선택 · 전체 · 추가는 화면 머리 한 줄에 (같은 이름의 카드 머리를 또 두지 않는다)
  *        표의 모델 · 문맥 칸은 평소 글자 — 누르면 고르는 메뉴 (모델 · effort · 자동 압축)
  * 묶음 (SPEC 12.7): 걸러 보기(전체 · 묶음 이름들) — 고른 묶음의 세션만 보이고 「전체」 메뉴도 그 묶음만 (단추 이름 = 묶음 이름)
  * 여러 개 고르기 (SPEC 12.8 · 사용자 요청 2026-12-04): 머리의 「선택」 → 줄을 눌러 고른다 (줄 앞에 고름 칸) → 「전체」 메뉴가 「선택 n」이 되어 고른 세션만 다룬다 → 「취소」 */
 import { ui, data, ST, paneSlot, can, groupNames, scopeName, viewSlots } from '../state.js';
-import { I, esc, tokens, pageHead, pressed } from '../fmt.js';
+import { I, esc, pageHead, pressed } from '../fmt.js';
 import { evList } from './log.js';
 import { phoneDash, pcDash, alertsCard } from './dash.js';
 import { detailPane } from './detail.js';
-import { slotLamp, stateWord, ctxGauge, ctxMeter, powerSwitch, modelLine, pendingModel, fixedTag, bgTag, ucOn, todayWork, gitLine } from './slot.js';
+import { slotLamp, stateWord, ctxGauge, ctxPct, ctxMeter, powerSwitch, modelLine, pendingModel, fixedTag, bgTag, ucOn, todayWork, gitLine } from './slot.js';
 import { pcMenu, rowMenu, bulkButton, modelMenuBody, acMenuBody } from './menus.js';
 
 /** 상태별 수 (묶음을 보면 그 묶음만 · 서버 counts 와 같은 셈) */
@@ -81,7 +81,7 @@ function rowTags(v) {
   return tags ? `<span class="srow-g">${tags}</span>` : '';
 }
 
-/** 한 줄 (높이 46 · 두 단): 등 · 이름 · 상태 낱말과 시간 / 문맥 막대와 크기 · 속성 태그 */
+/** 한 줄 (높이 46 · 두 단): 등 · 이름 · 상태 낱말과 시간 / 문맥 막대와 % · 속성 태그 */
 function sessionRow(v) {
   // 고르는 중 (SPEC 12.8): 줄을 누르면 고르고 푼다 · 등 자리에 고름 칸
   if (ui.picking) return `<button type="button" class="srow srow-pk${v.status === 'off' ? ' srow-off' : ''}" data-act="pick-toggle" data-id="${esc(v.id)}"${pressed(ui.picks.includes(v.id))}>${pickBox(v)}<span class="srow-t">${esc(v.title)}</span><span class="srow-st">${stateWord(v)}</span>${ctxMeter(v, rowTags(v))}</button>`;
@@ -98,10 +98,10 @@ function modelCell(v, up) {
   return pcMenu(`m:${v.id}`, modelMenuBody(v), (open) => `<button type="button" class="cellb${pend ? ' pend' : ''}${open ? ' open' : ''}" data-act="menu" data-id="m:${esc(v.id)}" aria-label="${esc(v.title)} 모델" aria-haspopup="menu" aria-expanded="${open}">${text}</button>`, true, up);
 }
 
-/** 문맥 칸: 막대 + 지금 크기 (기준은 상세) — 누르면 자동 압축을 고른다 */
+/** 문맥 칸: 막대 + % (크기 · 기준은 상세) — 누르면 자동 압축을 고른다 */
 function ctxCell(v, up) {
-  const ctx = v.running && v.actual && v.actual.ctx;
-  const inner = ctx ? `${ctxGauge(v, 56, 6)}<span class="num">${tokens(ctx)}</span>` : '<span class="muted">—</span>';
+  const pct = ctxPct(v);
+  const inner = pct ? `${ctxGauge(v, 56, 6)}${pct}` : '<span class="muted">—</span>';
   if (!can()) return `<span class="cellt">${inner}</span>`;
   return pcMenu(`c:${v.id}`, acMenuBody(v), (open) => `<button type="button" class="cellb${open ? ' open' : ''}" data-act="menu" data-id="c:${esc(v.id)}" aria-label="${esc(v.title)} 자동 압축" aria-haspopup="menu" aria-expanded="${open}">${inner}</button>`, true, up);
 }

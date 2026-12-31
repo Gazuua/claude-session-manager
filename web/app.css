@@ -1323,7 +1323,7 @@ label.set-row {
   white-space: nowrap;
   text-align: right;
 }
-/* 둘째 단: 문맥 막대 + 지금 크기 (막대만 두지 않는다 — 무엇인지 모른다) · 끝에 태그 */
+/* 둘째 단: 문맥 막대 + % (막대만 두지 않는다 — 무엇인지 모른다) · 끝에 태그 */
 .srow-c {
   grid-column: 2 / 4;
   display: flex;
