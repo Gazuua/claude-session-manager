@@ -36,7 +36,7 @@ function slot(order, id, title, over = {}) {
     startedAt: NOW - 3 * 3600e3,
     verified: true,
     actual: { model: 'Opus 5.5', family: 'opus', effort: 'max', ctx: 433000 + order * 1000, lastAt: NOW - 2 * MIN },
-    ctxMax: 1_000_000, // 문맥 막대의 100% (자동 압축 기준 · auto 는 문맥 100만)
+    ctxMax: 1_000_000, // 문맥 막대의 100% (자동 압축 기준)
     stopped: null,
     target: OPUS,
     launched: OPUS,

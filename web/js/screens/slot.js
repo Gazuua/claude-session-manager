@@ -37,7 +37,7 @@ export function stateWord(v) {
   return `<span class="w-${kind}">${word}${at ? ` <span class="num">${ago(now - at)}</span>` : ''}</span>`;
 }
 
-/** 문맥 막대 (기준 = 자동 압축 기준 · 없으면 문맥 100만 · 곧 압축이면 강조색) — 꺼졌거나 값이 없으면 빈 자리 */
+/** 문맥 막대 (기준 = 자동 압축 기준 · 꺼져 있으면 문맥 100만 · 곧 압축이면 강조색) — 꺼졌거나 값이 없으면 빈 자리 */
 export function ctxGauge(v, w, h = 4) {
   const c = ctxOf(v, data.status.now);
   return c ? gauge(c.pct, { w, h, lv: c.lv }) : `<span class="gg-none"></span>`;

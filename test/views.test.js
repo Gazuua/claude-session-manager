@@ -136,23 +136,33 @@ test('꺼 둠 · 켜는 중 · 지난 대화 (SPEC 12.4): 슬롯의 parked 그�
   assert.deepEqual([up.running, up.starting, up.conv], [true, false, false], '떠 있으면 켜는 중이 아니다');
 });
 
-test('문맥 막대의 100%: 뜰 때 받은 자동 압축 기준 · auto · 꺼짐 · 손으로 띄운 탭은 문맥 100만 (SPEC 14.2)', () => {
-  assert.equal(ctxMaxOf({ enabled: true, window: '200k' }), 200_000);
-  assert.equal(ctxMaxOf({ enabled: true, window: '500k' }), 500_000);
-  assert.equal(ctxMaxOf({ enabled: true, window: '1m' }), 1_000_000);
-  assert.equal(ctxMaxOf({ enabled: true, window: 'auto' }), 1_000_000);
-  assert.equal(ctxMaxOf({ enabled: false, window: '200k' }), 1_000_000, '꺼져 있으면 기준이 없다');
-  assert.equal(ctxMaxOf(null), 1_000_000);
+test('문맥 막대의 100%: 뜰 때 받은 자동 압축 기준 · 꺼짐은 문맥 100만 · auto 는 그 세션의 실제 기준 (SPEC 14.2 · FINDINGS 10.88)', () => {
+  const AUTO = 400_000;
+  assert.equal(ctxMaxOf({ enabled: true, window: '200k' }, AUTO), 200_000);
+  assert.equal(ctxMaxOf({ enabled: true, window: '500k' }, AUTO), 500_000);
+  assert.equal(ctxMaxOf({ enabled: true, window: '1m' }, AUTO), 1_000_000);
+  assert.equal(ctxMaxOf({ enabled: true, window: 'auto' }, AUTO), AUTO);
+  assert.equal(ctxMaxOf({ enabled: false, window: '200k' }, AUTO), 1_000_000, '꺼져 있으면 기준이 없다');
+  assert.equal(ctxMaxOf(null, AUTO), AUTO);
   // 설정이 받는 다른 기준도 (config.js autocompactWindows · 100k ~ 999k · 1m · 대소문자 무시 — 리뷰 2026-12-02 arch#6: 전에는 넷만 알아 300k 가 100만으로 그려졌다)
-  assert.equal(ctxMaxOf({ enabled: true, window: '300k' }), 300_000);
-  assert.equal(ctxMaxOf({ enabled: true, window: '999K' }), 999_000);
-  assert.equal(ctxMaxOf({ enabled: true, window: '200K' }), 200_000);
-  assert.equal(ctxMaxOf({ enabled: true, window: '1M' }), 1_000_000);
-  assert.equal(ctxMaxOf({ enabled: true, window: '50k' }), 1_000_000, '설정이 받지 않는 글자는 문맥 창');
+  assert.equal(ctxMaxOf({ enabled: true, window: '300k' }, AUTO), 300_000);
+  assert.equal(ctxMaxOf({ enabled: true, window: '999K' }, AUTO), 999_000);
+  assert.equal(ctxMaxOf({ enabled: true, window: '200K' }, AUTO), 200_000);
+  assert.equal(ctxMaxOf({ enabled: true, window: '1M' }, AUTO), 1_000_000);
+  assert.equal(ctxMaxOf({ enabled: true, window: '50k' }, AUTO), AUTO, '설정이 받지 않는 글자는 넘기지 않는다 = auto');
   // 래퍼 탭: 뜰 때 받은 사양 (목표를 바꿔도 다시 뜨기 전까지는 그대로)
   const half = { modelKey: 'fable', effort: null, autocompact: { enabled: true, window: '500k', idle: 'on' } };
   assert.equal(wrapped({ st: { wrapperPid: 900, claudePid: 11, launchedSpec: half } }).ctxMax, 500_000);
-  assert.equal(wrapped().ctxMax, 1_000_000, '뜰 때 사양을 모르면 문맥 100만');
+  assert.equal(wrapped({ ent: ent({ version: '2.1.322' }) }).ctxMax, 1_000_000, '옛 Claude Code 의 auto 는 100만');
+  // auto 세션: 탭의 상태 줄이 77% 라는데 막대는 31% 였다 (2026-12-31)
+  const autoSt = { wrapperPid: 900, claudePid: 11, launchedSpec: { ...half, autocompact: { enabled: true, window: 'auto', idle: 'on' } } };
+  const cur = (ctx) => ({ model: { label: 'Opus 5.6', family: 'opus' }, effort: 'xhigh', ctx, lastAt: 5 });
+  const now = ent({ version: '2.1.358' });
+  assert.equal(wrapped({ ent: now, st: autoSt, cur: cur(309_000) }).ctxMax, 400_000);
+  assert.equal(wrapped({ ent: now, st: autoSt, cur: cur(620_000) }).ctxMax, 1_000_000, '40만을 넘긴 대화를 이어 띄운 것');
+  assert.equal(wrapped({ ent: now, st: autoSt, cur: cur(309_000), saved: { all: null, models: { 'Opus 5.6': 500_000 } } }).ctxMax, 500_000);
+  // 손으로 띄운 claude 도 데몬이 폴더 설정에 써 둔 기준을 읽는다
+  assert.equal(slotView({ slot, ent: now, live: { alive: true, verified: true, ppid: 1 }, st: { launchedSpec: half }, mode: 'fable', cfg }).ctxMax, 500_000);
   // 꺼진 세션: 다음에 뜰 목표
   const off = slotView({ slot: { ...slot, autocompact: { enabled: true, window: '200k' } }, mode: 'fable', cfg });
   assert.equal(off.ctxMax, 200_000);

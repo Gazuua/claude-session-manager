@@ -68,6 +68,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `claude/transcript-lines.js` | 기록 한 줄 → 작은 기록 → 요약 · 한도 판정 (값만 · **기록 형식이 바뀌면 고칠 곳**) · 모델에 요청을 보낸 줄인가(`isRequest` — 파싱하지 않는다) |
 | `claude/transcripts.js` | 기록(jsonl) 따라 읽기: 처음엔 끝에서 거꾸로 · 그다음엔 새 줄만 (대화 내용은 안 읽음) · 버전마다 형식 점검 수 (표지가 맞는 줄 없이 표지 없는 대화 줄이 2000줄 넘게 이어지면 못 읽은 응답 줄로 센다) · 오늘 한 일 처음 세기 |
 | `claude/models.js` | 모델 이름표 (`FAMILY_LABEL` · 화면 이름 · 계열) |
+| `claude/autowindow.js` | 자동 압축 기준 `auto`가 그 세션에서 실제로 몇 토큰인가 (40만 · 탭에서 `/autocompact`로 저장한 크기 · 옛 버전은 100만) |
 | `claude/launchspec.js` | 실행 사양(모델 · effort · 자동 압축 · Ultracode) → claude 인자 (`--settings` 하나로 · effort 는 `--effort` 로만) · 로그 글자 |
 | `claude/local-settings.js` | 세션 폴더의 `.claude/settings.local.json` — 자동 압축 · 쉴 때 압축 (Claude Code 가 바로 다시 읽어 떠 있는 동안 바뀐다 · 데몬이 다루는 키만) · 압축 훅 하나를 넣고 빼기 (`ensureHook` — 남의 훅은 그대로) |
 | `claude/trust.js` | 그 폴더에서 폴더 신뢰 창이 뜨는가 (`~/.claude.json` 의 신뢰 값 · `.git` — 멈춘 까닭을 적을 때만) |

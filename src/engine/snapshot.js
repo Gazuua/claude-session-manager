@@ -10,6 +10,7 @@ const { appFile } = require('./applink.js');
 const { resumeOnRestart } = require('./state.js');
 const { slotView, idleCompactAt, todayOf } = require('./views.js');
 const { modelNames } = require('./modelnames.js');
+const { savedWindows } = require('../claude/autowindow.js');
 
 const CONV_CACHE_MS = 60_000; // 꺼진 세션의 「새 대화로 켜기」: 기록 폴더를 다시 훑는 간격
 
@@ -45,6 +46,7 @@ function viewOf(m, { slot, ent, tabEnt = ent, bg = null, live, entLive = live, c
     starting: m.restarter.startingOf(slot.id) && !slot.parked, // 꺼 둔 슬롯은 탭이 와도 claude 가 안 뜬다
     conv: !ent && convOf(m, slot.dir), // 꺼져 있을 때만 본다 (「새 대화로 켜기」)
     names: modelNames(m.state),
+    saved: savedWindows(m.cfg.claudeHome),
   });
   const t = m.now();
   v.cmds = cmdsFor(v, t, acctOf(m.state)); // 지금 보낼 수 있는 작업 명령 (한도로 멈춘 세션은 그 한도가 풀린 뒤에만)

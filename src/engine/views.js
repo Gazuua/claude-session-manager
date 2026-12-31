@@ -7,6 +7,7 @@ const { dayKey } = require('../lib/schedule.js');
 const { FAMILY_LABEL } = require('../claude/models.js');
 const { limitKind } = require('../lib/limits.js');
 const { daemonLine } = require('./live-ack.js');
+const { autoWindow } = require('../claude/autowindow.js');
 
 /** 한도 오류로 멈춰 있는가: 기록의 마지막이 한도 오류다 (cur.stoppedByLimit)
  *  다만 Fable 한도는, 그 뒤에 래퍼가 다른 모델로 다시 띄웠으면 더는 멈춘 것이 아니다 —
@@ -32,8 +33,8 @@ function statusOf({ st, ent, cur, pending, stopped = (cur && cur.stoppedByLimit)
   return ent.statusRaw === 'shell' ? 'shell' : 'busy';
 }
 
-/** 문맥 막대의 100% (SPEC 14.2): 그 세션이 뜰 때 받은 자동 압축 기준(20만 · 50만 · 100만 …) — auto · 꺼짐 · 손으로 띄운 탭은 문맥 창 100만
- *  (auto 는 Claude Code 가 문맥이 거의 찼을 때 압축한다 — 실제 96만 ~ 97만 · FINDINGS 10.9) */
+/** 문맥 막대의 100% (SPEC 14.2): 그 세션이 뜰 때 받은 자동 압축 기준(20만 · 50만 · 100만 …) · 꺼짐은 문맥 창 100만
+ *  auto · 모르는 것은 auto = 그 세션에서 auto 가 뜻하는 크기 (claude/autowindow.js · 지금은 40만 — 전에는 100만으로 봐서 77% 찬 세션이 31% 로 보였다 · FINDINGS 10.88) */
 const CTX_WINDOW = 1_000_000;
 /** 기준 글자 → 토큰 수: 설정이 받는 값 모두 (config.js autocompactWindows — 100k ~ 999k · 1m · 대소문자 무시) · auto · 모르는 글자는 null */
 function windowTokens(w) {
@@ -41,8 +42,9 @@ function windowTokens(w) {
   if (k) return Number(k[1]) * 1000;
   return /^1m$/i.test(w || '') ? 1_000_000 : null;
 }
-function ctxMaxOf(ac) {
-  return (ac && ac.enabled !== false && windowTokens(ac.window)) || CTX_WINDOW;
+function ctxMaxOf(ac, auto) {
+  if (ac && ac.enabled === false) return CTX_WINDOW;
+  return (ac && windowTokens(ac.window)) || auto;
 }
 
 /** 화면의 실제 모델 · effort · 문맥: 기록이 기준. 다만 이번에 띄운 뒤 아직 응답이 없으면 띄울 때 쓴 모델
@@ -77,8 +79,9 @@ function actualOf(cur, st, wrapper, manual, names) {
  * @param o.starting     켜기를 눌러 띄우는 중 (재시작기 · SPEC 12.4)
  * @param o.conv         그 폴더에 지난 대화가 있음 (꺼져 있을 때만 본다 — 「새 대화로 켜기」를 보일지)
  * @param o.names        계열 → 최근에 본 모델 이름 (engine/modelnames.js)
+ * @param o.saved        탭에서 /autocompact 로 저장해 둔 크기 (claude/autowindow.js savedWindows)
  */
-function slotView({ slot, ent = null, tabEnt = ent, bg = null, live = null, entLive = live, cur = null, summary = null, wrapperAlive = false, shellAlive = false, st = {}, mode, cfg, shell = { shell: null, shells: null }, ask = null, queued = false, starting = false, conv = false, names = null }) {
+function slotView({ slot, ent = null, tabEnt = ent, bg = null, live = null, entLive = live, cur = null, summary = null, wrapperAlive = false, shellAlive = false, st = {}, mode, cfg, shell = { shell: null, shells: null }, ask = null, queued = false, starting = false, conv = false, names = null, saved }) {
   const spec = computeSpec(slot, mode, cfg);
   const running = !!ent;
   const how = running ? bg : null;
@@ -103,6 +106,10 @@ function slotView({ slot, ent = null, tabEnt = ent, bg = null, live = null, entL
   // Ultracode 가 지금 켜져 있나 (SPEC 6.7): 이번에 띄운 뒤 그 탭에서 켜고 끈 것이 있으면 그것 (/effort ultracode — 그 세션에만 · 기록) · 없으면 띄울 때 넘긴 것
   const uc = summary && summary.lastUltraCmd && summary.lastUltraCmd.t > since ? !!summary.lastUltraCmd.on : null;
   const stopped = stoppedOf(cur, st, wrapper);
+  const actual = actualOf(cur, st, wrapper, manual, names);
+  // 떠 있으면 데몬이 그 폴더 설정에 마지막으로 써 둔 것 (손으로 띄운 claude 도 그 파일을 읽는다) · 꺼져 있으면 다음에 뜰 목표
+  const ac = running ? st.launchedSpec && st.launchedSpec.autocompact : spec.autocompact;
+  const auto = autoWindow({ version: ent && ent.version, model: actual && actual.model, ctx: actual && actual.ctx, saved });
   return {
     id: slot.id,
     title: slot.title,
@@ -138,8 +145,8 @@ function slotView({ slot, ent = null, tabEnt = ent, bg = null, live = null, entL
     since: ent ? ent.statusUpdatedAt || ent.updatedAt || ent.startedAt || null : null,
     startedAt: ent ? ent.startedAt || null : null,
     verified: entLive ? !!entLive.verified : false,
-    actual: actualOf(cur, st, wrapper, manual, names),
-    ctxMax: ctxMaxOf(wrapper && st.launchedSpec ? st.launchedSpec.autocompact : running ? null : spec.autocompact), // 문맥 막대의 100%
+    actual,
+    ctxMax: ctxMaxOf(ac, auto), // 문맥 막대의 100%
     stopped: stopped ? { fable: stopped.fable, t: stopped.t, kind: limitKind(stopped), resetsAt: stopped.resetsAt || null } : null, // 한도로 멈춤 — 어느 한도 · 언제 풀리나 (lib/limits.js)
     target: { model: spec.modelKey, effort: spec.effort, autocompact: spec.autocompact, ultracode: spec.ultracode },
     launched: st.launchedSpec ? { model: st.launchedSpec.modelKey, effort: st.launchedSpec.effort, autocompact: st.launchedSpec.autocompact, ultracode: !!st.launchedSpec.ultracode } : null,
