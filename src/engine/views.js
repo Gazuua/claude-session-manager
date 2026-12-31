@@ -56,6 +56,9 @@ function actualOf(cur, st, wrapper, manual, names) {
   if (wrapper && ls && st.claudeStartedAt && !manual && (!cur || !cur.lastAt || cur.lastAt < since)) {
     return { model: (names && names[ls.modelKey]) || FAMILY_LABEL[ls.modelKey] || ls.model, family: ls.modelKey, effort: ls.effort || (fromCur && fromCur.effort) || null, ctx: fromCur ? fromCur.ctx : null, lastAt: fromCur ? fromCur.lastAt : null };
   }
+  // 작업 중에 넣은 effort 는 다음 메시지부터 먹고 · 결과 줄도 그 차례가 끝나야 적힌다 (FINDINGS 10.89) → 그 차례가 끝날 때까지 넣은 값으로 보여 준다
+  const le = st.liveTyped && st.liveTyped.effort;
+  if (fromCur && wrapper && ls && ls.effort && !manual && le && le.level === ls.effort && le.at > (cur.turnAt || 0)) fromCur.effort = ls.effort;
   return fromCur;
 }
 

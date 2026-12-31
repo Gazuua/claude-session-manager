@@ -8,6 +8,7 @@
  * - 보내는 글은 설정의 정해진 문장만 (대시보드에서 아무 글이나 보낼 수 없다) · 한 줄
  * - 쓰는 것은 한 번 하고 끝나는 프로세스가 한다 (win/once.js → win/native/console.js) — 탭마다 따로라 여럿을 함께 넣을 수 있다
  * - 글 → 0.3초 쉼 → Enter (한 덩어리로 들어가 붙여넣기로 보이지 않게) · Esc 는 Claude Code 의 「중단」
+ * - 슬래시 명령은 화면을 보고 친다 (sendCommand · 2026-12-31): 입력칸이 비어 있을 때만 · 친 글이 그대로 들어간 것을 보고 Enter — 일하는 중에도 끊지 않고 넣을 수 있다
  * - 깨우는 키(F24)는 키보드에 없는 키다: 탭의 PowerShell 이 프롬프트가 비어 있을 때만 claude 를 실행한다 (bin/tab.ps1)
  *   다른 프로그램이 앞에서 돌고 있으면 그 프로그램에는 아무것도 들어가지 않는다 (FINDINGS 10.33) */
 const { queryProcesses, SHELL_NAME_RE } = require('./proc.js');
@@ -74,6 +75,14 @@ async function sendInput(pid, { text = '', enter = false, esc = false, key = nul
   await run({ op: 'input', pid, text, enter: !!enter, esc: !!esc, key });
 }
 
+/** 슬래시 명령 하나를 화면을 보고 친다 (SPEC 8.3 · 확인은 부르는 쪽이 먼저 · verifyTab) → done · sent · draft · covered (win/native/console.js command)
+ *  화면은 그 프로세스 안에서 입력칸 · 확인 창 · 결과 글을 찾는 데만 쓰고 버린다 (데몬에는 네 낱말만 온다) */
+async function sendCommand(pid, { text, seen = null, waitMs = 0, blind = false }, { run = runOnce } = {}) {
+  pidOk(pid);
+  if (typeof text !== 'string' || !/^\/[\x20-\x7e]{1,200}$/.test(text)) throw new Error('text');
+  return run({ op: 'command', pid, text, seen, waitMs, blind: !!blind });
+}
+
 /** 그 탭의 터미널 모드를 되돌린다 (SPEC 10.3 · 확인은 부르는 쪽이 먼저 · verifyShellTab): 손으로 띄운 claude 를 데몬이 끈 뒤 그 탭 콘솔에 붙어
  *  - 화면 쪽: 정해진 글(lib/term.js RESET — bin/tab.js 와 같은 것)을 쓴다 → 마우스 추적 · 포커스 알림 · 키보드 확장이 풀린다
  *  - 입력 쪽: claude 가 켜 둔 VT 입력 · 마우스 · 창 입력을 끄고 보통 입력(처리 · 줄 · 되울림)으로 (bin/tab.js 의 raw 켰다 끄기와 같다)
@@ -83,4 +92,4 @@ async function resetConsole(pid, { run = runOnce } = {}) {
   await run({ op: 'reset', pid, seq: RESET });
 }
 
-module.exports = { verifyWrapper, verifyShellTab, verifyTab, isSlotShell, sendInput, resetConsole };
+module.exports = { verifyWrapper, verifyShellTab, verifyTab, isSlotShell, sendInput, sendCommand, resetConsole };

@@ -15,7 +15,7 @@ const { fakeHome, tmp } = require('./helpers.js');
 
 const T_DEFAULT = Date.parse('2026-11-12T00:00:00Z');
 // 바깥과 닿는 Monitor 인자 — 여기서 모두 가짜로 채운다 (safety.test.js 가 이 목록을 확인한다)
-const OUTWARD = ['kill', 'endZero', 'input', 'reset', 'launch', 'procQuery', 'procTable', 'probe', 'updater', 'auth', 'pushSend', 'focus', 'arrange', 'bgStop'];
+const OUTWARD = ['kill', 'endZero', 'input', 'command', 'reset', 'launch', 'procQuery', 'procTable', 'probe', 'updater', 'auth', 'pushSend', 'focus', 'arrange', 'bgStop'];
 
 /**
  * @param t          node:test 의 t (임시 폴더 정리)
@@ -61,6 +61,10 @@ function makeMonitor(
     },
     input: async (pid, opts) => {
       calls.inputs.push([pid, opts]);
+    },
+    command: async (pid, opts) => {
+      calls.inputs.push([pid, opts]);
+      return 'sent'; // 결과를 화면에서 못 봤다 → 기록의 결과 줄을 기다린다 (done 은 그 시험이 바꿔 넣는다)
     },
     reset: async (pid) => {
       calls.resets.push(pid);

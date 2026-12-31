@@ -5,8 +5,9 @@
  *   - /model <별칭> → 「Set model to `Opus 5.5` …」 (계열로 견준다) · /effort <단계> → 「Set effort level to max …」 (FINDINGS 10.69)
  *   - 결과 줄을 기다리지 않는 것: Ultracode · /effort auto (결과 형식을 본 적이 없다) · 폴더 설정 파일 (데몬이 쓴 것)
  * 같은 줄로 「탭에서 바꿈」(SPEC 6.5)도 가른다: 넣은 값과 같고 넣은 때부터 기한 안에 적힌 줄만 데몬의 것 — 그 밖은 사람이 탭에서 친 것
+ * 작업 중에 친 것은 그 차례가 끝나야 기록에 적힌다 (2.1.358 · FINDINGS 10.89) → 넣을 때 화면에서 결과 글을 보면(seenOf) 그것으로 확인하고 · 못 봤으면 차례가 끝날 때까지 기다린다
  * 값만 받아 값만 돌려준다 */
-const { modelFamily } = require('../claude/models.js');
+const { modelFamily, FAMILY_LABEL } = require('../claude/models.js');
 
 const ACK_MS = 20_000; // 넣은 /model · /effort 가 기록에 적히기를 기다리는 시간 (넣기를 마친 때부터 · 실제로는 1초 안)
 
@@ -42,6 +43,13 @@ function ackNeed(typed) {
   return need.model || need.effort ? need : null;
 }
 
+/** 그 명령을 넣은 뒤 화면에 뜨는 결과 글의 앞부분 (win/prompt.js said) · 모르는 것은 null */
+const seenOf = {
+  model: (key) => (FAMILY_LABEL[key] ? `Set model to ${FAMILY_LABEL[key]}` : null),
+  effort: (level) => (level === 'auto' ? 'Effort level set to auto' : `Set effort level to ${level}`),
+  ultra: (on) => `Ultracode ${on ? 'on' : 'off'}`,
+};
+
 /** 확인 (점검마다): 기다리는 결과 줄이 모두 보였나 → null(기다리는 것 없음) · 'ok' · 'wait' · { missing: ['모델' · 'effort'] } (기한이 지났다)
  *  summary: 그 세션 기록의 요약 (처음 훑은 줄도 들어 있다 — 데몬이 그사이 다시 떠도 본다) */
 function ackState(st, summary, t) {
@@ -55,4 +63,4 @@ function ackState(st, summary, t) {
   return t > la.deadline ? { missing } : 'wait';
 }
 
-module.exports = { ACK_MS, typedState, sameAsTyped, daemonLine, ackNeed, ackState };
+module.exports = { ACK_MS, seenOf, typedState, sameAsTyped, daemonLine, ackNeed, ackState };

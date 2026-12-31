@@ -85,8 +85,8 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | 파일 | 하는 일 |
 |---|---|
 | `win/helper.js` | Windows 도우미의 창구: `bin/win-helper.js` 하나를 띄워 두고 한 줄 묻고 한 줄 받는다 (JSON) — 못 물으면 null · 죽으면 늦춰서 다시 · 세 번이면 알린다 (SPEC 14.17) |
-| `win/once.js` | Windows 일 하나: `bin/win-once.js` 를 띄워 묻고 받는다 (50ms) — 탭에 글 · 키 · 터미널 모드 되돌리기 · 종료 코드 0 · PATH 읽기 |
-| `win/native/console.js` | (한 번 하고 끝나는 프로세스 안에서만) 다른 탭의 콘솔에 붙어 글 · 키 · 터미널 모드 되돌리기 |
+| `win/once.js` | Windows 일 하나: `bin/win-once.js` 를 띄워 묻고 받는다 (50ms) — 탭에 글 · 키 · 슬래시 명령 · 터미널 모드 되돌리기 · 종료 코드 0 · PATH 읽기 |
+| `win/native/console.js` | (한 번 하고 끝나는 프로세스 안에서만) 다른 탭의 콘솔에 붙어 글 · 키 · 슬래시 명령 (화면의 입력칸을 보고) · 터미널 모드 되돌리기 |
 | `win/native/exit-zero.js` | (한 번 하고 끝나는 프로세스 안에서만) 기존 탭의 cmd 를 종료 코드 0 으로 |
 | `win/native/registry.js` | (한 번 하고 끝나는 프로세스 안에서만) 레지스트리의 PATH 읽기 |
 | `win/native/ffi.js` | (도우미 안에서만) Windows 함수 바로 부르기 — `node:ffi` 를 부르는 단 한 곳 |
@@ -96,7 +96,8 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `win/native/tabs.js` | (도우미 안에서만) 탭으로 가기 · 탭을 슬롯 순서대로 옮기기 (탭 메뉴의 정해진 두 항목 · 입력 없음 · 손이 멎었을 때만) |
 | `win/proc.js` | 프로세스 조회의 모양 · 앞문 `reader` (도우미에 묻고 못 물으면 PowerShell — 끌 대상 확인이 쓴다) |
 | `win/kill.js` | 끌 대상 확인 · 끄기 (위 표) |
-| `win/console-input.js` | 탭 확인(셸 · 래퍼) · 탭 콘솔에 글 · Enter · Esc · 깨우는 키(F24) |
+| `win/console-input.js` | 탭 확인(셸 · 래퍼) · 탭 콘솔에 글 · Enter · Esc · 슬래시 명령 · 깨우는 키(F24) |
+| `win/prompt.js` | 화면에서 Claude Code 의 입력칸 읽기: 비었나 · 쓰던 글이 있나 · 다른 창이 떠 있나 · 명령의 결과 글 (값만) |
 | `win/launcher.js` | `wt.exe` 로 창 · 탭 띄우기 (셸 탭 · 래퍼 탭 · 셸 찾기) |
 | `win/focus.js` | 터미널 탭: 탭으로 가기 `focusTab` · 순서대로 옮기기 `arrangeTabs` — 이름을 골라 도우미에 묻는다 |
 | `win/usage.js` | 자원 값: 프로세스 표 · GPU · 네트워크를 도우미에 묻는다 (읽기만 · 이름 · 숫자만) |
@@ -137,6 +138,7 @@ daemon.js · bin/tab.js      묶는 곳 (무엇이든 쓴다)
 | `engine/stall.js` | 멈춘 세션: 작업 중인데 기록(부속 에이전트 기록까지)이 오래 안 늘어남 · 응답 없음 15분 · 도구 실행 60분 · 카드 표시 + 경고 한 번 |
 | `engine/hooks.js` | 압축 중 알기 (SPEC 8.4): 관리 폴더의 설정에 PreCompact 훅을 넣어 두고 (1분마다 맞춤 · git 이 무시하지 않는 폴더는 뺌) · `../bin/hook.js` 의 알림을 받아 그 슬롯을 「압축 중」으로 · 끝은 기록의 압축 줄 · 세션이 쉼 · 기한 |
 | `engine/resources.js` | 자원: 누가 볼 때만 프로세스 표를 읽고 (자원 화면은 화면이 고른 주기 1 · 2 · 5초 · 그 밖 5초) 세션 · 이름마다 묶어 준다 — 데몬이 만들어 API 에 넘긴다 (점검 루프와 따로) |
+| `engine/when.js` | 언제 해도 되나: 다시 띄우는 일은 쉴 때(지금 = 끊고) · 명령을 넣는 일은 작업 중에도 (기다리는 것은 답 대기 · 압축 · 「쉴 때」 고른 모델) (값만 받아 값만 돌려줌 · `restarter.js`에서 나눔) |
 | `engine/views.js` | 화면용 슬롯 상태 · 상태 이름 우선순위 · 백그라운드로 넘어갔는가(`bg`) · 명령을 넣을 수 있는가(`live`) · 지금 Ultracode(`ucNow`) · 쉴 때 압축 예정 · 오늘 한 일 (값만 받아 값만 돌려줌) |
 | `engine/state.js` | 데몬 상태 파일 `data/state.json` · 언제 쓰는가 (바뀌었을 때만 · 점검마다 바뀌는 값은 15초에 한 번) |
 

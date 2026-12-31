@@ -24,8 +24,8 @@ function applyText(list) {
   return live ? `세션 ${num(live)}개 적용 · ${num(re)}개 다시 시작` : `세션 ${num(re)}개 다시 시작`;
 }
 
-/** 「지금」 적용이 끊을 일이 있나 (서버 slot-actions.js cutsNow 와 같다): 작업 중 — 백그라운드 셸만 도는 세션에 명령만 넣는 것은 아니다 */
-export const cutsNow = (v) => !!v.busy && !(v.live && v.shell != null);
+/** 「지금」 적용이 하던 일을 끊나 (서버 slot-actions.js cutsNow 와 같다): 다시 띄워야 하는 세션이 작업 중일 때만 — 명령을 넣는 세션은 끊지 않고 넣는다 (SPEC 8.3) */
+export const cutsNow = (v) => !!v.busy && !v.live;
 /** 걸려 있는 한도로 멈췄나 (v.held · 풀린 한도의 「멈춤」은 압축할 수 있다) */
 const stuck = (v) => !!v.stopped && v.held !== false;
 
@@ -96,10 +96,17 @@ export function allSummary(f) {
   const re = ch.filter((v) => touches(v, afterOf(v, f)));
   const pre = re.filter((v) => preCompactFor(v, afterOf(v, f).fam)).length;
   const busy = f.apply === 'now' ? re.filter(cutsNow).length : 0;
-  const when = f.apply === 'now' ? '지금' : '쉴 때부터';
+  const waits = re.some((v) => !v.live || v.launched.model !== afterOf(v, f).fam); // 모델이 그대로인 명령 넣기 세션은 작업 중에도 바로다 (서버 when.js)
+  const when = f.apply === 'now' ? '지금' : waits ? '쉴 때부터' : '바로';
   return `${ch.map((v) => esc(v.title)).join(' · ')}<br>${re.length ? `${applyText(re)} · ${when}` : '켤 때부터'}${preText(pre)}${busy ? `<br><span class="st-bad">작업 중 ${num(busy)}개 · 지금 끊김</span>` : ''}`;
 }
 
-/** 「쉴 때 · 지금」을 물을 까닭이 있는가 (SPEC 8.3 · 14.4): 꺼진 세션은 켤 때 · 명령을 넣는 세션이 쉬고 있으면 바로 들어간다 — 그때는 묻지 않는다
- *  묻는 때 = 작업 중이라 끊을지 정해야 하거나 · 다시 띄워야 하는 세션 */
-export const asksWhen = (v) => !!v.running && !(v.live && !cutsNow(v));
+/** 「쉴 때 · 지금」을 물을 까닭이 있는가 (SPEC 8.3 · 14.4 · model = 고른 모델): 꺼진 세션은 켤 때 · 명령을 넣는 세션은 바로 들어간다 — 그때는 묻지 않는다
+ *  묻는 때 = 다시 띄워야 하는 세션 · 작업 중인 세션의 모델을 바꿀 때 (지금 = 하던 일부터 새 모델 · 쉴 때 = 하던 일은 지금 모델로 마치고)
+ *  — 먼저 압축할 만큼 문맥이 크면 어느 쪽이든 차례가 끝난 뒤라 묻지 않는다 */
+export function asksWhen(v, model = v.model) {
+  if (!v.running) return false;
+  if (!v.live) return true;
+  const fam = familyOf(model);
+  return !!v.busy && v.shell == null && !!v.launched && v.launched.model !== fam && !preCompactFor(v, fam);
+}

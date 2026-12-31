@@ -7,6 +7,7 @@ const { newSessionId } = require('../claude/launchspec.js');
 const { verifyEnd } = require('../win/kill.js');
 const { slotState } = require('./state.js');
 const { COMPACT_WATCH_MS } = require('./live.js');
+const { settled } = require('./when.js');
 const { saveSlots, withParked, scopeSlots, scopeLabel, scopeError } = require('../slots.js');
 
 const OFF_TRIES = 3; // 끄기 전 압축 뒤의 끄기가 안 될 때 더 해 보는 횟수 (프로세스 조회 실패는 잠깐이다) · 간격
@@ -74,7 +75,7 @@ class SlotPower {
     const st = m.state.slots[v.id];
     const o = st && st.offAfterCompact;
     if (!o || st.compactWatch) return;
-    if (!m.restarter.settled(v, t)) {
+    if (!settled(v, t)) {
       if (!v.busy) m.wake(OFF_RETRY_MS);
       return;
     }

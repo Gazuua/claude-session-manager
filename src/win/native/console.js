@@ -2,8 +2,10 @@
 /* 다른 탭의 콘솔에 잠깐 붙어서 하는 일 (한 번 하고 끝나는 프로세스 안에서만 — bin/win-once.js · SPEC 14.17)
  * 붙어 있는 동안 그 탭이 닫히면 이 프로세스도 같이 끝난다 → 늘 떠 있는 도우미에서는 하지 않는다
  * - send   글 · Enter · Esc · 깨우는 키를 그 콘솔의 입력에 쓴다 (그 탭에서 친 것과 같다)
+ * - command  슬래시 명령: 입력칸이 비어 있는지 화면으로 보고 · 친 글이 그대로 들어갔는지 보고 나서야 Enter (win/prompt.js)
  * - reset  터미널 모드 되돌리기: 화면 쪽은 받은 글(lib/term.js RESET) · 입력 쪽은 VT 입력 · 마우스 · 창 입력을 끄고 보통 입력으로 */
 const { dll, mem, ptr, wide } = require('./ffi.js');
+const { boxOf, said, asksConfirm } = require('../prompt.js');
 
 const k32 = dll('kernel32.dll', {
   FreeConsole: ['i32'],
@@ -15,6 +17,9 @@ const k32 = dll('kernel32.dll', {
   WriteConsoleW: ['i32', 'i64', 'pointer', 'u32', 'pointer', 'pointer'],
   GetConsoleMode: ['i32', 'i64', 'pointer'],
   SetConsoleMode: ['i32', 'i64', 'u32'],
+  GetConsoleScreenBufferInfo: ['i32', 'i64', 'pointer'],
+  GetConsoleCursorInfo: ['i32', 'i64', 'pointer'],
+  ReadConsoleOutputCharacterW: ['i32', 'i64', 'pointer', 'u32', 'u32', 'pointer'],
   GetLastError: ['u32'],
 });
 const user = dll('user32.dll', { MapVirtualKeyW: ['u32', 'u32', 'u32'] });
@@ -78,6 +83,63 @@ function send({ pid, text = '', enter = false, esc = false, key = null }) {
   );
 }
 
+/** 그 콘솔에 보이는 화면 { lines, cx, cy, cursor } — 입력칸을 찾는 데만 쓴다 (이 프로세스 밖으로 내보내지 않는다) */
+function view(h) {
+  const info = mem(22); // CONSOLE_SCREEN_BUFFER_INFO: 크기 · 커서 자리 · 색 · 보이는 칸 · 최대 크기
+  const cur = mem(8);
+  if (!k32.GetConsoleScreenBufferInfo(h, ptr(info)) || !k32.GetConsoleCursorInfo(h, ptr(cur))) throw fail('view');
+  const [w, , cx, cy, , , top, , bottom] = Array.from({ length: 11 }, (_, i) => info.readInt16LE(i * 2));
+  const lines = [];
+  const buf = mem(w * 2);
+  const n = mem(4);
+  for (let y = top; y <= bottom; y++) {
+    if (!k32.ReadConsoleOutputCharacterW(h, ptr(buf), w, y * 65536, ptr(n))) throw fail('view');
+    lines.push(buf.toString('utf16le', 0, n.readUInt32LE(0) * 2).trimEnd());
+  }
+  return { lines, cx, cy: cy - top, cursor: !!cur.readInt32LE(4) };
+}
+
+const TYPE_MS = 1500; // 친 글이 입력칸에 보이기를 (보통 0.1초)
+/** 슬래시 명령 하나 → done 결과를 화면에서 봤다 · sent 넣었다 (결과는 못 봤다) · draft 쓰던 글이 있다 · covered 다른 창이 떠 있다 (둘은 넣지 않은 것 · 친 글은 지웠다)
+ *  seen: 결과 글의 앞부분 · waitMs: 확인 창 · 결과를 기다리는 시간 (확인 창이 뜨면 Enter — 뜬 것을 보고서만 누른다: 그냥 누르면 그사이 뜬 질문의 첫 답을 고른다)
+ *  blind: 입력칸을 못 찾아도 넣는다 (쉬는 세션 — 화면 모양이 바뀐 새 버전에서도 전처럼) */
+function command({ pid, text, seen = null, waitMs = 0, blind = false }) {
+  return attached(pid, () =>
+    opened('CONOUT$', (out) =>
+      opened('CONIN$', (h) => {
+        const first = view(out);
+        const box = boxOf(first);
+        if (!box && !blind) return 'covered';
+        if (box && !box.empty) return 'draft';
+        const before = seen ? said(first, seen) : 0; // 앞서 친 같은 명령의 결과가 아직 떠 있을 수 있다 — 늘어난 것만 이번 것이다
+        write(h, text);
+        sleep(300); // 한 덩어리로 들어가 붙여넣기로 보이지 않게
+        if (box) {
+          let now = boxOf(view(out));
+          for (let ms = 300; (!now || now.text !== text) && ms < TYPE_MS; ms += 100) {
+            sleep(100);
+            now = boxOf(view(out));
+          }
+          if (!now || now.text !== text) {
+            write(h, '\b'.repeat(text.length)); // 그사이 창이 떴거나 사람이 치기 시작했다 — 친 만큼만 지운다
+            return now ? 'draft' : 'covered';
+          }
+        }
+        write(h, '\r', 0x0d);
+        for (let ms = 0; ms < waitMs; ms += 100) {
+          sleep(100);
+          const v = view(out);
+          if (asksConfirm(v)) {
+            write(h, '\r', 0x0d);
+            sleep(300);
+          } else if (seen && said(v, seen) > before) return 'done';
+        }
+        return 'sent';
+      }),
+    ),
+  );
+}
+
 function reset({ pid, seq }) {
   const mode = mem(4);
   attached(pid, () => {
@@ -93,4 +155,4 @@ function reset({ pid, seq }) {
   });
 }
 
-module.exports = { send, reset, KEYS };
+module.exports = { send, command, reset, KEYS };

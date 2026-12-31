@@ -2,7 +2,7 @@
 /* 실시간 입력에 맞춘 화면 (SPEC 8.3 · 14.4 · 사용자 요청 2026-12-04 「실시간 입력 가능해졌으니 ui&ux도 그에 맞게」)
  *   - 서버가 세션마다 알려 준다: 명령을 넣어 바꿀 수 있는가 (v.live) — 화면이 「적용」과 「다시 시작」을 가른다
  *   - 사용자가 누른 일을 명령으로 넣을 때는 잠깐(3초)만 쉬면 된다 (끊을 일이 없다) — 다시 띄우는 일 · 자동 전환은 idleDebounceSec
- *   - 「쉴 때 · 지금」은 물을 까닭이 있을 때만 (작업 중 · 다시 띄워야 하는 세션) · 다시 띄우기 · 끄기 전의 압축을 확인 창에
+ *   - 「쉴 때 · 지금」은 물을 까닭이 있을 때만 (다시 띄워야 하는 세션 · 작업 중인 세션의 모델) · 다시 띄우기 · 끄기 전의 압축을 확인 창에
  * 화면은 가짜 문서 위에서 눌러 본다 (test/web-actions.test.js 와 같은 방식) */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -12,7 +12,7 @@ const { sessionFile, writeJsonl, transcriptPath, uuid, L } = require('./helpers.
 const { makeMonitor } = require('./kit.js');
 const { slotView } = require('../src/engine/views.js');
 const { buildConfig } = require('../src/config.js');
-const { LIVE_IDLE_MS } = require('../src/engine/live.js');
+const { LIVE_IDLE_MS } = require('../src/engine/when.js');
 const fx = require('../tools/ui-compare/fixture.js');
 
 /* ───── 서버 ───── */
@@ -60,18 +60,18 @@ test('명령을 넣을 수 있는 세션인가 (v.live): 이 방식으로 띄운
   assert.equal(slotView({ slot, mode: 'fable', cfg: on }).live, false, '꺼진 세션');
 });
 
-test('사용자가 누른 적용은 잠깐만 쉬면 넣는다: 방금 쉰 세션도 3초 뒤에 /effort — 45초(idleDebounceSec)를 기다리지 않는다', async (t) => {
+test('사용자가 「쉴 때」로 바꾼 모델은 잠깐만 쉬면 넣는다: 방금 쉰 세션도 3초 뒤에 /model — 45초(idleDebounceSec)를 기다리지 않는다', async (t) => {
   const x = world(t, { idleFor: 1000 }); // 1초 전에 응답이 끝났다
   await x.mon.tick();
   assert.deepEqual([x.view().live, x.mon.snap.caps.live], [true, true]);
-  assert.equal(x.mon.updateSlotSettings('a', { effort: 'high', apply: 'idle' }).ok, true);
+  assert.equal(x.mon.updateSlotSettings('a', { model: 'opus', apply: 'idle' }).ok, true);
   await x.mon.tick();
   await x.mon.tick();
   assert.deepEqual(typed(x.calls), [], '막 끝난 순간에는 넣지 않는다');
   x.advance(LIVE_IDLE_MS);
   await x.mon.tick();
   await x.mon.tick();
-  assert.deepEqual(typed(x.calls), ['/effort high'], '3초 쉬었다 → 넣는다');
+  assert.equal(typed(x.calls)[0], '/model opus', '3초 쉬었다 → 넣는다');
   assert.deepEqual(x.calls.kills, []);
 });
 
@@ -180,7 +180,7 @@ test('전체 설정의 요약: 「세션 n개 적용 · m개 다시 시작」 ·
   assert.equal(P.allSummary(form({})), '바뀌는 세션 없음');
 });
 
-test('「쉴 때 · 지금」은 물을 까닭이 있을 때만: 쉬고 있는 명령 넣기 세션 · 꺼진 세션은 고르면 바로 보낸다 — 작업 중이거나 다시 띄울 세션은 묻는다', async () => {
+test('「쉴 때 · 지금」은 물을 까닭이 있을 때만: 명령을 넣는 세션 · 꺼진 세션은 고르면 바로 보낸다 — 작업 중인 세션의 모델 · 다시 띄울 세션만 묻는다', async () => {
   const { s, live, rest } = setup();
   const [idle] = live;
   Object.assign(idle, { busy: false, status: 'idle', effort: 'auto' });
@@ -189,13 +189,28 @@ test('「쉴 때 · 지금」은 물을 까닭이 있을 때만: 쉬고 있는 �
   await tick();
   assert.equal(S.ui.layer, null, '팝업 없이');
   assert.deepEqual([posts[0].url, posts[0].body.effort, posts[0].body.apply], [`api/slots/${idle.id}/settings`, 'high', 'idle']);
-  // 작업 중인 세션: 끊을지 정해야 한다 → 팝업
+  // 작업 중인 세션: effort 는 끊지 않고 바로 들어간다 → 묻지 않는다 (사용자 지적 2026-12-31 — 「굳이 중지하고 명령어 칠 필요 없는데」)
   const busy = live[1];
-  Object.assign(busy, { busy: true, status: 'busy', effort: 'auto' });
-  assert.equal(P.asksWhen(busy), true);
+  Object.assign(busy, { busy: true, status: 'busy', effort: 'auto', shell: null, model: 'auto' });
+  busy.actual.ctx = 50_000;
+  assert.equal(P.asksWhen(busy), false);
+  posts.length = 0;
   A.pickSetting(busy.id, 'effort', 'high');
+  await tick();
+  assert.deepEqual([S.ui.layer, posts.length], [null, 1]);
+  // 모델은 묻는다: 지금 = 하던 일부터 새 모델 · 쉴 때 = 하던 일은 지금 모델로 — 「지금」이어도 끊기지 않으니 경고 창은 없다
+  const other = busy.launched.model === 'sonnet' ? 'opus' : 'sonnet';
+  A.pickSetting(busy.id, 'model', other);
   assert.equal(S.ui.layer.kind, 'pop');
-  S.ui.layer = null;
+  S.ui.layer.apply = 'now';
+  posts.length = 0;
+  S.ui.layer.run();
+  await tick();
+  assert.deepEqual([S.ui.layer, posts.length, posts[0].body.apply], [null, 1, 'now']);
+  // 먼저 압축할 만큼 문맥이 크면 어느 쪽이든 차례가 끝난 뒤다 → 묻지 않는다
+  busy.actual.ctx = 500_000;
+  assert.equal(P.asksWhen(busy, other), false);
+  busy.actual.ctx = 50_000;
   // 다시 띄워야 하는 세션 (이 방식 전에 띄움): 쉬고 있어도 묻는다
   const old = rest[0];
   Object.assign(old, { busy: false, status: 'idle', effort: 'auto' });
@@ -210,10 +225,15 @@ test('「쉴 때 · 지금」은 물을 까닭이 있을 때만: 쉬고 있는 �
   await tick();
   assert.deepEqual([S.ui.layer, posts.length], [null, 1]);
   // 세션 하나의 설정 창도 같다: 「적용」 줄은 물을 때만
-  const html = (v) => D.layerHtml({ kind: 'slot', id: v.id, form: { model: v.model, effort: v.effort, ac: 'auto', idle: 'on', uc: 'off', apply: 'idle' } });
+  const html = (v, model = v.model) => {
+    A.openSlotDialog(v.id);
+    S.ui.layer.form.model = model;
+    return D.layerHtml(S.ui.layer);
+  };
   assert.ok(!/<span>적용<\/span>/.test(html(idle)), '쉬고 있는 명령 넣기 세션');
   assert.ok(!/<span>적용<\/span>/.test(html(off)), '꺼진 세션');
-  assert.ok(/<span>적용<\/span>/.test(html(busy)) && /<span>적용<\/span>/.test(html(old)));
+  assert.ok(!/<span>적용<\/span>/.test(html(busy)), '작업 중이어도 모델이 그대로면');
+  assert.ok(/<span>적용<\/span>/.test(html(busy, other)) && /<span>적용<\/span>/.test(html(old)));
 });
 
 test('다시 띄우기 · 끄기 확인 창: 문맥이 큰 쉬는 세션은 「먼저 압축 434k」 (SPEC 8.3) — 작은 문맥 · 작업 중 · 명령을 못 넣는 세션은 없다', () => {

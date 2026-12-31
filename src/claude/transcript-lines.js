@@ -108,7 +108,9 @@ function classify(j) {
       }
       if (j.commandRun.command === 'effort') {
         const m = /Set effort level to ([a-z]{2,8})\b/.exec(out);
-        return m ? { k: 'effort', t, level: m[1] } : null;
+        if (m) return { k: 'effort', t, level: m[1] };
+        const u = /^(?:<local-command-stdout>)?Ultracode (on|off)\b/.exec(out); // 2.1.358: Ultracode 의 결과도 이 줄로 (FINDINGS 10.89)
+        return u ? { k: 'ultra', t, on: u[1] === 'on' } : null;
       }
       // /compact 실패 (2.1.332: commandOutcome.kind = failed · stderr "Error during compaction: <이유>" · FINDINGS 10.35) — 이유가 Fable 한도인지만 본다
       if (j.commandRun.command === 'compact') {
@@ -142,7 +144,8 @@ function emptySummary() {
     lastEffortCmd: null, // { t, level }
     lastUltraCmd: null, // { t, on } — /effort ultracode [off] (그 세션에만)
     lastCompact: null, // { t, trigger, pre, post }
-    lastTurn: null, // t
+    lastTurn: null, // t — 마지막 차례가 끝난 때 · prevTurn = 그 앞 차례가 끝난 때
+    prevTurn: null,
     lastTtl: null, // 마지막으로 안 프롬프트 캐시 길이 '1h' · '5m'
     lastErr: null, // { t, apiError, error }
     asked: null, // 마지막 응답 뒤에 다음 요청을 보냈나 (true · false) · 그 줄을 본 적이 없으면 null (transcripts.js)
@@ -197,7 +200,10 @@ function reduce(sum, r) {
       if (later(sum.lastCompact, r.t)) sum.lastCompact = { t: r.t, trigger: r.trigger, pre: r.pre, post: r.post };
       break;
     case 'turn':
-      if (later(sum.lastTurn, r.t)) sum.lastTurn = r.t;
+      if (later(sum.lastTurn, r.t)) {
+        if (sum.lastTurn !== r.t) sum.prevTurn = sum.lastTurn;
+        sum.lastTurn = r.t;
+      }
       break;
     case 'idleNote': {
       // 바로 앞 auto 압축이 쉴 때 압축이었다 → 그 압축을 idle 로 (감시가 로그 · 이미 idle 로 적힌 압축이면 그대로)
@@ -219,7 +225,9 @@ function currentOf(sum) {
   let model = null;
   if (mc && (!a || mc.t > a.t)) model = { label: mc.label, family: modelFamily(mc.label), id: null, fromCmd: true };
   else if (a) model = { label: modelLabel(a.model), family: modelFamily(a.model), id: a.model, fromCmd: false };
-  const effort = ec && (!a || ec.t > a.t) ? ec.level : a ? a.effort : null;
+  // 작업 중에 친 /effort 는 다음 메시지부터다 (FINDINGS 10.89) → 그 차례가 끝났으면 (마지막 응답이 그 차례의 것이면) 친 값
+  const typedInTurn = ec && a && sum.lastTurn >= a.t && ec.t <= a.t && ec.t > (sum.prevTurn || Infinity);
+  const effort = ec && (!a || ec.t > a.t || typedInTurn) ? ec.level : a ? a.effort : null;
   let ctx = a ? a.ctx : null;
   const c = sum.lastCompact;
   if (c && (!a || c.t > a.t) && c.post) ctx = c.post; // 압축 뒤 아직 응답 전
@@ -227,7 +235,7 @@ function currentOf(sum) {
   const lim = sum.lastLimit;
   const after = Math.max(a ? a.t : 0, mc ? mc.t : 0);
   const stoppedByLimit = lim && lim.t > after ? lim : null;
-  return { model, effort, ctx, stoppedByLimit, lastAt: a ? a.t : null, tool: !!(a && a.tool), asked: typeof sum.asked === 'boolean' ? sum.asked : null, ttl: sum.lastTtl || null, compactAt: c ? c.t : null };
+  return { model, effort, ctx, stoppedByLimit, lastAt: a ? a.t : null, tool: !!(a && a.tool), asked: typeof sum.asked === 'boolean' ? sum.asked : null, ttl: sum.lastTtl || null, compactAt: c ? c.t : null, turnAt: sum.lastTurn || null };
 }
 
 /** 형식 점검 (SPEC 14.12): JSON 한 줄 → { ver, what, ok, odd? } | null — 내용은 보지 않고 필드가 있는지 · 아는 값인지만

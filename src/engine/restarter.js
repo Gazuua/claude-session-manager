@@ -16,7 +16,8 @@ const { kTok } = require('../lib/format.js');
 const { resumeOnRestart, fableLimited, slotState } = require('./state.js');
 const { limitOver, acctOf } = require('../lib/limits.js');
 const { computeSpec } = require('../claude/launchspec.js');
-const { livePlan, runLive, LIVE_IDLE_MS } = require('./live.js');
+const { livePlan, runLive } = require('./live.js');
+const { settled, mayRun, dueAt } = require('./when.js');
 const { comingAt } = require('./wrappers.js');
 const RELAUNCH_WAIT_MS = 120_000; // 다시 뜨기를 기다리는 시간 (SPEC 8 절차 5)
 const START_WAIT_MS = 60_000; // 켜기를 누른 뒤 「켜는 중」으로 보는 시간 — 그동안 또 누른 것은 받지 않는다 (탭이 둘이 되지 않게)
@@ -228,24 +229,6 @@ class Restarter {
     return { phase: 'running', at: t, deadline: t + this.cfg.preSwitchCompact.timeoutSec * 1000, reason: st.pendingReason || '설정 변경', when: st.applyWhen === 'now' ? 'now' : 'idle', ...(typeof st.pendingResume === 'boolean' ? { resume: st.pendingResume } : {}), ...(st.applyBy === 'user' ? { user: true } : {}), ...extra };
   }
 
-  /** 데몬이 친 압축이 끝난 세션을 이제 끊어도 되나 (재시작 · 끄기 전 압축 뒤): 그새 새 일을 시작했으면 기다린다 · 쉬면 잠깐만 (45초를 또 기다리지 않는다) */
-  settled(v, t = this.now()) {
-    return !v.running || !!v.stopped || (!v.busy && v.status !== 'ask' && (!v.since || t - v.since >= LIVE_IDLE_MS));
-  }
-
-  /** shell = 백그라운드 셸만 도는 세션도 쉬는 것으로 (명령을 넣는 일 — 끊을 것이 없다 · 다시 띄우면 셸이 꺼지니 그때는 아니다) */
-  idleEnough(v, t, need = this.cfg.idleDebounceSec * 1000, shell = false) {
-    if (v.stopped) return true; // 한도로 멈춘 세션은 기다리지 않는다
-    if (shell && v.shell != null) return !!v.since && t - v.since >= need;
-    if (v.status !== 'idle' && v.status !== 'pending') return false;
-    if (v.busy) return false;
-    return !!v.since && t - v.since >= need;
-  }
-  /** 쉰 지 얼마면 되나: 사용자가 누른 일을 명령으로 넣을 때(v.live · SPEC 8.3)는 잠깐 — 끊을 일이 없다 · 다시 띄우는 일 · 자동 전환은 idleDebounceSec */
-  idleNeed(j, v) {
-    return j.user && !j.restart && v.live ? LIVE_IDLE_MS : this.cfg.idleDebounceSec * 1000;
-  }
-
   /** 횟수 제한: 같은 슬롯 minIntervalMin 안에 다시 안 함 · 한 시간 maxPerHour 넘으면 멈추고 경고 */
   withinLimits(st, t) {
     const lim = this.cfg.restartLimits;
@@ -255,19 +238,18 @@ class Restarter {
     return { ok: true };
   }
 
-  /** 지금 실행할 수 있는 일인가: 다시 뜨기를 기다리는 슬롯이 아니고 · 「지금」이거나 충분히 쉬었거나 꺼져 있다
+  /** 지금 실행할 수 있는 일인가: 다시 뜨기를 기다리는 슬롯이 아니고 · 할 때가 됐다 (when.js — 끊는 일은 「지금」이거나 충분히 쉬었을 때 · 명령을 넣는 일은 작업 중에도)
    *  켜기(start)는 pumpStarts 만 한다 — 여기서 집으면 탭이 없는 슬롯은 「재시작 보류 · 탭 없음」으로 사라진다 (코드 리뷰 2026-11-26) */
   runnable(j, snap, t) {
     if (j.start || this.inflight.has(j.slot)) return false;
     const st = this.m.state.slots[j.slot] || {};
     if (st.liveApply) return false; // 넣은 /model · /effort 의 결과 줄을 기다린다 (SPEC 8.3 · live.js watch — 기한 20초)
     const v = snap.slots.find((x) => x.id === j.slot);
-    if (j.afterCompact) return !!v && !st.compactWatch && this.settled(v, t); // 재시작 전 압축이 끝나기를 (SPEC 8.3) · 그새 시작한 일은 끊지 않는다 (「지금」도 — 누를 때는 쉬던 세션이다)
-    return !!v && (j.when === 'now' || this.idleEnough(v, t, this.idleNeed(j, v), this.typesOnly(j, v)) || !v.running);
+    if (!v) return false;
+    if (j.afterCompact) return !st.compactWatch && settled(v, t); // 재시작 전 압축이 끝나기를 (SPEC 8.3) · 그새 시작한 일은 끊지 않는다 (「지금」도 — 누를 때는 쉬던 세션이다)
+    const slot = this.m.slots.find((s) => s.id === j.slot);
+    return mayRun(j, v, t, this.cfg, slot && v.running ? this.liveOf(j, v, st, slot) : null);
   }
-
-  /** 적용 대기에서 나온, 명령만 넣는 일인가 (다시 띄우지 않는다 · 압축은 아니다) */
-  typesOnly = (j, v) => !!v.live && !j.restart && !j.retry && j.firstInput !== 'compact';
 
   /** 실행할 수 있는 일을 모두 한꺼번에 한다 (쉴 때를 기다리는 것은 남긴다 · 2026-11-29 — 전에는 점검 한 번에 하나라 8개에 2분 · FINDINGS 10.53)
    *  restartGapSec 이 0 보다 크면 그 간격으로 하나씩 — 간격도 · 쉴 때를 기다리는 것도 점검 주기를 기다리지 않고 그때에 깨운다 (monitor.wake) */
@@ -303,12 +285,9 @@ class Restarter {
     const t = this.now();
     let due = Infinity;
     for (const j of this.queue) {
-      if (j.start || (j.when === 'now' && !j.afterCompact) || this.inflight.has(j.slot)) continue;
-      const v = snap.slots.find((x) => x.id === j.slot);
-      if (!v || !v.running || !v.since) continue;
-      if (!(this.typesOnly(j, v) && v.shell != null) && (v.busy || (v.status !== 'idle' && v.status !== 'pending'))) continue;
-      const at = v.since + (j.afterCompact ? LIVE_IDLE_MS : this.idleNeed(j, v));
-      if (at > t) due = Math.min(due, at);
+      if (j.start || this.inflight.has(j.slot)) continue;
+      const at = dueAt(j, snap.slots.find((x) => x.id === j.slot), this.cfg);
+      if (at !== null && at > t) due = Math.min(due, at);
     }
     if (due !== Infinity) this.wake(due - t);
   }

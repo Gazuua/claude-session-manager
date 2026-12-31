@@ -1,8 +1,12 @@
 'use strict';
 /* 떠 있는 세션에 명령 넣기 (사용자 요청 2026-12-03 · SPEC 8.3): 다시 띄우지 않고 그 탭에 /compact · /model · /effort 를 친다
  * 다시 띄우면 프롬프트 캐시가 식어 문맥 전체를 비싸게 다시 읽는다 — 떠 있는 세션에 치면 캐시가 그대로다 (압축도 따뜻한 캐시로 한다)
+ * **하던 일을 끊지 않는다** (2026-12-31 · 사용자: 「대부분은 굳이 중지하고 명령어 칠 필요 없는데 중지하고 바꾸더라」 · FINDINGS 10.89):
+ *   - /model · /effort 는 작업 중에 쳐도 바로 먹는다 — 모델은 하던 일의 다음 응답부터 · effort 는 다음 메시지부터
+ *   - /compact 만 차례가 끝나야 돈다 → 「지금 압축」만 끊는다 (Esc)
+ *   - 치는 것은 화면을 보고 (win/console-input.js sendCommand): 질문 창이 떠 있거나 쓰던 글이 있으면 치지 않고 기다린다
  * Claude Code 2.1.335 에서 확인 (FINDINGS 10.69):
- *   - /model <별칭>: 바로 바뀐다 · 캐시가 따뜻하고 계열이 바뀌면 확인 창이 한 번 뜬다 → Enter 한 번 더 (바꾸기)
+ *   - /model <별칭>: 바로 바뀐다 · 캐시가 따뜻하고 모델이 바뀌면 확인 창이 한 번 뜬다 → 뜬 것을 보고 Enter (바꾸기)
  *   - /effort <단계> · /effort auto · /effort ultracode · /effort ultracode off: 바로 바뀐다 (Ultracode 는 그 세션에만)
  *   - /model · /effort 는 고른 값을 Claude Code 의 기본값(~/.claude/settings.json)에도 저장한다 — 데몬이 띄우는 세션은 늘 --model · --effort 를 넘겨 영향이 없다
  *   - 자동 압축 설정은 폴더 설정 파일로 (claude/local-settings.js — 파일이 바뀌면 바로 다시 읽는다)
@@ -13,15 +17,17 @@ const { LIVE, effortOf, launchText, resumePrompt } = require('../claude/launchsp
 const { localOf, writeLocal } = require('../claude/local-settings.js');
 const { slotPath } = require('../slots.js');
 const { resumeOnRestart } = require('./state.js');
-const { ACK_MS, typedState, ackNeed, ackState } = require('./live-ack.js');
+const { ACK_MS, seenOf, typedState, ackNeed, ackState } = require('./live-ack.js');
 
-const GAP_MS = 1500; // 명령 사이 (앞 명령이 끝나기를)
-const CONFIRM_MS = 2500; // /model 뒤 확인 창이 뜨기를 기다렸다가 Enter (안 뜨면 빈 입력의 Enter — 아무 일도 없다 · 늦게 뜨면 결과 줄이 안 생겨 확인에서 걸린다)
+const GAP_MS = 1500; // 글 · Esc 다음 (앞의 것이 끝나기를) — 명령은 결과를 보면 바로 다음
+const MODEL_MS = 3500; // /model 뒤 확인 창 · 결과를 화면에서 기다리는 시간 (보이면 바로 다음 — 보통 1초 안)
+const EFFORT_MS = 1500; // /effort 뒤 결과를
 const COMPACT_WATCH_MS = 5 * 60_000; // 시킨 압축의 기한 (wrappers.js · slot-power.js 와 같다 · records.js 가 본다)
 const HOLD_RETRIES = 3; // 사용자가 누른 일이 탭 확인에서 보류되면 더 해 보는 횟수 (restarter.js 와 같다)
 const HOLD_RETRY_MS = 3000;
+const DRAFT_MS = 60_000; // 자동 전환이 쓰던 글 때문에 이만큼 못 들어가면 다시 띄워 바꾼다 (글을 쓰다 만 탭이 한도에 걸린 채 밤새 서 있지 않게) — 사용자가 누른 일은 계속 기다린다
+const HELD = { draft: '입력칸에 쓰던 글', covered: '다른 창이 떠 있음' };
 const FAIL_MAX = 3; // 콘솔에 넣기가 이만큼 이어서 실패하면 그 탭에는 넣을 수 없는 것 — 적용은 다시 띄워 맞춘다 (점검마다 끝없이 치지 않는다 · 리뷰 2026-12-22)
-const LIVE_IDLE_MS = 3000; // 사용자가 누른 일을 명령으로 넣을 때 「쉴 때」로 보는 시간 — 끊을 일이 없어 idleDebounceSec(45초)를 기다리지 않는다 (응답이 막 끝난 순간만 피한다)
 
 /** 띄운 사양 → 바꿀 사양: 칠 명령 · 폴더 설정 파일에 쓸 값 · 넣는 값(typed — 결과 줄로 확인 · live-ack.js) — 이 방식으로 띄운 세션이 아니면 null (다시 띄운다)
  *  순서: 모델 → effort → Ultracode (모델을 바꾸면 effort 를 다시 친다 — 모델마다 저장된 effort 로 바뀌지 않게 · effort 를 치면 켜 둔 Ultracode 도 다시) */
@@ -31,18 +37,18 @@ function livePlan(from, to, env = process.env) {
   const typed = { model: null, effort: null, ultra: null }; // ultra = 넣은 Ultracode (결과 줄을 기다리지는 않는다 — 「탭에서 바꿈」을 가를 때만 · live-ack.js)
   const model = from.model !== to.model;
   if (model) {
-    cmds.push({ text: `/model ${to.model}`, confirm: true });
+    cmds.push({ text: `/model ${to.model}`, seen: seenOf.model(to.modelKey), waitMs: MODEL_MS });
     typed.model = to.modelKey;
   }
   const fe = effortOf(from, env);
   const te = effortOf(to, env);
   const effort = model || fe !== te;
   if (effort) {
-    cmds.push({ text: `/effort ${te || 'auto'}` });
+    cmds.push({ text: `/effort ${te || 'auto'}`, seen: seenOf.effort(te || 'auto'), waitMs: EFFORT_MS });
     typed.effort = te || 'auto';
   }
   if (!!from.ultracode !== !!to.ultracode || (effort && to.ultracode)) {
-    cmds.push({ text: to.ultracode ? '/effort ultracode' : '/effort ultracode off' });
+    cmds.push({ text: to.ultracode ? '/effort ultracode' : '/effort ultracode off', seen: seenOf.ultra(!!to.ultracode), waitMs: EFFORT_MS });
     typed.ultra = !!to.ultracode;
   }
   const a = localOf(from.autocompact);
@@ -66,10 +72,11 @@ function giveUp(st, spec, reason) {
 }
 
 class Live {
-  /** m: 감시(monitor) — procQuery · sendInputFn · sleepFn(시험은 바로) · state · events · save */
+  /** m: 감시(monitor) — procQuery · sendInputFn · sendCommandFn(슬래시 명령 — 화면을 보고) · sleepFn(시험은 바로) · state · events · save */
   constructor(m) {
     this.m = m;
     this.fails = new Map(); // 슬롯 → 넣기가 이어서 실패한 횟수
+    this.drafts = new Map(); // 슬롯 → 쓰던 글 때문에 못 넣기 시작한 때
   }
 
   /** 넣은 /model · /effort 확인 (점검마다 · 기록을 읽은 뒤 · SPEC 8.3) — rows: 그 점검의 슬롯 줄 (summary)
@@ -82,6 +89,10 @@ class Live {
       const a = ackState(st, row.summary, t);
       if (!a || a === 'wait') continue;
       const la = st.liveApply;
+      if (a !== 'ok' && row.ent && row.ent.status === 'busy' && row.ent.statusRaw !== 'shell') {
+        la.deadline = t + ACK_MS; // 작업 중에 친 것의 결과 줄은 그 차례가 끝나야 적힌다 — 끝난 뒤부터 센다
+        continue;
+      }
       if (a === 'ok') commitLive(m, row.slot.id, st, la.to, la.text);
       else if (!row.ent) delete st.liveApply; // 넣은 직후 세션이 끝났다 — 확인할 것이 없다 (다음에 뜰 때 그때의 목표로)
       else {
@@ -96,26 +107,30 @@ class Live {
     return typeof this.m.sleepFn === 'function' ? this.m.sleepFn(ms) : new Promise((r) => setTimeout(r, ms));
   }
 
-  /** 그 탭에 차례로 넣는다 — steps: { esc } · { text, confirm? } (글 + Enter) → { ok } | { ok: false, why }
-   *  넣기 전에 대상 탭을 확인한다 (verifyTab) · 넣다가 실패하면 throw (code) */
-  async type(slot, st, steps) {
+  /** 그 탭에 차례로 넣는다 — steps: { esc } · { text: '/…', seen?, waitMs? } (슬래시 명령 — 화면을 보고) · { text } (글 + Enter)
+   *  → { ok, done: 명령마다 결과를 화면에서 봤다 } | { ok: false, why, draft? }
+   *  blind = 쉬는 세션 (입력칸을 화면에서 못 찾아도 넣는다) · 넣기 전에 대상 탭을 확인한다 (verifyTab) · 넣다가 실패하면 throw (code) */
+  async type(slot, st, steps, { blind = false } = {}) {
     const r = await verifyTab({ slot, st, query: this.m.procQuery });
     if (!r.ok) return r;
+    let done = true;
     for (const s of steps) {
+      if (s.text && s.text.startsWith('/')) {
+        const got = await this.m.sendCommandFn(r.pid, { ...s, blind });
+        if (HELD[got]) return { ok: false, why: HELD[got], draft: got === 'draft' };
+        if (got !== 'done') done = false;
+        continue;
+      }
       if (s.esc) await this.m.sendInputFn(r.pid, { esc: true });
       else await this.m.sendInputFn(r.pid, { text: s.text.replace(/[\r\n]+/g, ' '), enter: true });
-      await this.sleep(s.confirm ? CONFIRM_MS : GAP_MS);
-      if (s.confirm) {
-        await this.m.sendInputFn(r.pid, { text: '', enter: true });
-        await this.sleep(GAP_MS);
-      }
+      await this.sleep(GAP_MS);
     }
-    return { ok: true };
+    return { ok: true, done };
   }
 }
 
 /** 떠 있는 세션에 넣는다 (SPEC 8.3): 압축이면 /compact (전환 전 압축 · 재시작 전 압축 · 끄기 전 압축의 상태도) · 적용이면 /model · /effort · 폴더 설정 파일
- *  일하는 중에 「지금」이면 먼저 Esc (작업 즉시 중단과 같다) → 끊긴 일이 있으면 이어서 진행 메시지 */
+ *  일하는 중에 「지금 압축」이면 먼저 Esc (작업 즉시 중단과 같다 — /compact 는 차례가 끝나야 돈다) · 적용은 끊지 않는다 (언제 넣나 = when.js) */
 /** r: 재시작기 (restarter.js — cfg · m · hold · holds · queue · wake · preState · now) */
 async function runLive(r, job, v, slot, st, t, plan, { counted, label, ctxText }) {
   const { cfg } = r;
@@ -124,15 +139,16 @@ async function runLive(r, job, v, slot, st, t, plan, { counted, label, ctxText }
     ev.append({ kind: 'restart', action: `${label} (dry-run)`, slot: slot.id, text: '입력' });
     return;
   }
-  const cut = job.when === 'now' && ((v.busy && v.shell == null) || v.status === 'ask'); // 백그라운드 셸만 도는 세션은 쉬는 중이다 — 끊을 일이 없다 (Esc · 이어서 진행 없이)
+  const working = (v.busy && v.shell == null) || v.status === 'ask'; // 백그라운드 셸만 도는 세션은 쉬는 중이다
+  const cut = !!plan.compact && job.when === 'now' && working;
   const steps = cut ? [{ esc: true }] : [];
   let resume = false;
   if (plan.compact) steps.push({ text: '/compact' });
   else {
     // 넣는 값을 먼저 적어 둔다 — 넣다가 실패해도 이미 들어간 명령의 결과 줄을 「탭에서 바꿈」으로 보지 않게 (기한은 넣은 뒤에 다시 잡는다)
     st.liveTyped = typedState(st.liveTyped, plan.typed || {}, t, t + ACK_MS);
-    // 이어서 진행 메시지: 정해 둔 것(Fable 한도 풀림 · Fable 복귀)이면 그대로 · 아니면 설정을 따르되 끊긴 일이 있을 때만 (한도로 멈춤 · 지금 끊음 — 세션을 끄지 않으니 끊긴 일이 없으면 보낼 까닭이 없다 · 보내면 새 모델이 문맥 전체를 바로 읽는다)
-    resume = job.bySetting ? resumeOnRestart(r.m.state) !== 'none' && (cut || !!v.stopped) : job.firstInput === 'resume';
+    // 이어서 진행 메시지: 정해 둔 것(Fable 한도 풀림 · Fable 복귀)이면 그대로 · 아니면 설정을 따르되 끊긴 일이 있을 때만 (한도로 멈춤 — 끄지도 끊지도 않으니 그 밖에는 보낼 까닭이 없다 · 보내면 새 모델이 문맥 전체를 바로 읽는다)
+    resume = job.bySetting ? resumeOnRestart(r.m.state) !== 'none' && !!v.stopped : job.firstInput === 'resume';
     if (plan.local) {
       try {
         writeLocal(slotPath(cfg, slot), plan.local);
@@ -146,17 +162,21 @@ async function runLive(r, job, v, slot, st, t, plan, { counted, label, ctxText }
   }
   let res;
   try {
-    res = steps.length ? await r.m.live.type(slot, st, steps) : { ok: true };
+    res = steps.length ? await r.m.live.type(slot, st, steps, { blind: !working || cut }) : { ok: true };
   } catch (e) {
     res = { ok: false, failed: true, why: String(e.code || 'error').slice(0, 40) };
   }
-  const { fails } = r.m.live;
+  const { fails, drafts } = r.m.live;
+  if (!res.draft) drafts.delete(slot.id);
+  else if (!drafts.has(slot.id)) drafts.set(slot.id, t);
   if (!res.ok) {
     r.hold(slot.id, `${label} ${res.failed ? '실패' : '보류'}`, res.why, t);
     fails.set(slot.id, res.failed ? (fails.get(slot.id) || 0) + 1 : 0);
-    if (fails.get(slot.id) >= FAIL_MAX) {
+    const stuck = res.draft && !job.user && !working && t - drafts.get(slot.id) >= DRAFT_MS;
+    if (fails.get(slot.id) >= FAIL_MAX || stuck) {
       fails.delete(slot.id);
-      if (!plan.compact) giveUp(st, st.launchedSpec, '적용 실패');
+      drafts.delete(slot.id);
+      if (!plan.compact) giveUp(st, st.launchedSpec, stuck ? '쓰던 글 · 다시 띄움' : '적용 실패');
       else if (job.pre || job.asPre) st.preCompact = { ...r.preState(st, t), phase: 'failed' }; // 압축 없이 그대로 전환
       else if (plan.then === 'restart') r.queue.push({ ...job, afterCompact: true }); // 압축 없이 다시 띄운다
       r.m.save();
@@ -193,14 +213,14 @@ async function runLive(r, job, v, slot, st, t, plan, { counted, label, ctxText }
     st.liveTyped = typedState(st.liveTyped, plan.typed || {}, t, until);
     const text = [launchText(plan.to, resume ? 'resume' : null) || '그대로', job.reason].filter(Boolean).join(' · ');
     const need = ackNeed(plan.typed || {});
-    if (need) {
+    if (need && !res.done) {
       // 결과 줄을 기다린다 (Live.watch) — 그동안 띄운 사양은 그대로 · 적용 대기로도 보지 않는다 (views.js) · 이 슬롯의 다른 일은 기다린다 (restarter.js runnable)
       st.liveApply = { at: t, deadline: until, to: { ...plan.to, live: LIVE }, need, text };
       r.wake(ACK_MS + 1000);
-    } else commitLive(r.m, slot.id, st, plan.to, text); // 확인할 결과 줄이 없다 (Ultracode · effort auto · 폴더 설정 파일)
+    } else commitLive(r.m, slot.id, st, plan.to, text); // 화면에서 결과를 봤다 · 또는 확인할 결과 줄이 없다 (Ultracode · effort auto · 폴더 설정 파일)
   }
   r.m.save();
 }
 
-module.exports = { Live, livePlan, runLive, COMPACT_WATCH_MS, LIVE_IDLE_MS };
+module.exports = { Live, livePlan, runLive, COMPACT_WATCH_MS };
 

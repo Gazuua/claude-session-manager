@@ -182,9 +182,9 @@ test('탭 메뉴에서 누르는 것: 이름이 꼭 같은 「탭 이동 › 왼
   assert.match(T, /const other = U\.isSelected\(s, picked\.el\) && /, '이미 고른 탭이면 옆 탭을 거쳐서 (키보드가 탭 머리에 남았다 · FINDINGS 10.83)');
 });
 
-test('한 번 하고 끝나는 프로세스(bin/win-once.js): 하는 일 넷 · 틀린 물음은 오류 · 콘솔 · 끄기 함수는 저마다 한 모듈에', real, async () => {
+test('한 번 하고 끝나는 프로세스(bin/win-once.js): 하는 일 다섯 · 틀린 물음은 오류 · 콘솔 · 끄기 함수는 저마다 한 모듈에', real, async () => {
   const { runOnce } = require('../src/win/once.js');
-  assert.deepEqual([...code('bin/win-once.js').matchAll(/^ {2}(\w+): \(/gm)].map((m) => m[1]), ['input', 'reset', 'exitZero', 'path']);
+  assert.deepEqual([...code('bin/win-once.js').matchAll(/^ {2}(\w+): \(/gm)].map((m) => m[1]), ['input', 'command', 'reset', 'exitZero', 'path']);
   await assert.rejects(runOnce({ op: 'zz', pid: 10 }), (e) => e.code === 'op');
   for (const pid of [undefined, 4, '10', 1.5]) await assert.rejects(runOnce({ op: 'input', pid, text: 'x' }), (e) => e.code === 'pid');
   await assert.rejects(runOnce({ op: 'exitZero', pid: process.pid, start: '1' }), (e) => e.code === 'name', 'cmd.exe 가 아니면 끄지 않는다');

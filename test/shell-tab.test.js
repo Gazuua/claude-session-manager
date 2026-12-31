@@ -586,7 +586,7 @@ test('손으로 띄운 claude 의 압축은 그 탭에 /compact — 끄지 않�
   assert.equal(x.mon.requestRestart('b', { compact: true }).ok, true);
   await x.mon.tick();
   assert.deepEqual(x.calls.kills, [], '끄지 않는다');
-  assert.deepEqual(x.sent, [[301, { text: '/compact', enter: true }]], '그 탭의 셸 콘솔에 (claude 가 같은 콘솔을 읽는다)');
+  assert.deepEqual(x.sent, [[301, { text: '/compact', blind: true }]], '그 탭의 셸 콘솔에 (claude 가 같은 콘솔을 읽는다)');
   assert.equal(x.state.slots.b.restartIntent, undefined, '다시 띄울 의도를 남기지 않는다');
   assert.ok(x.state.slots.b.compactWatch, '압축 흔적을 기다린다');
 });

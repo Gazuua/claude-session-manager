@@ -76,7 +76,7 @@ test('지금 압축: 다시 띄우지 않고 그 탭에 /compact — 압축 중 
   ]);
 });
 
-test('Fable 복귀: 큰 문맥은 지금 모델로 /compact → 흔적 → /model fable (+ 확인 Enter) · /effort — 끄지 않는다 · 이어서 진행 없음', async (t) => {
+test('Fable 복귀: 큰 문맥은 지금 모델로 /compact → 흔적 → /model fable · /effort — 끄지 않는다 · 이어서 진행 없음', async (t) => {
   const x = world(t);
   x.up(100);
   await x.mon.tick();
@@ -86,9 +86,9 @@ test('Fable 복귀: 큰 문맥은 지금 모델로 /compact → 흔적 → /mode
   x.compacted();
   await x.mon.tick();
   await x.mon.tick();
-  assert.deepEqual(typed(x.calls), ['/compact', '/model fable', '', '/effort auto'], '② 모델 · 확인 창 Enter · effort (정하지 않음 = auto)');
+  assert.deepEqual(typed(x.calls), ['/compact', '/model fable', '/effort auto'], '② 모델 · effort (정하지 않음 = auto) — 확인 창의 Enter 는 창이 뜬 것을 보고서 (win/native/console.js)');
   await x.mon.tick();
-  assert.deepEqual([x.st().launchedSpec.modelKey, x.view().pending, typed(x.calls).length], ['opus', false, 4], '③ 결과 줄 전 — 띄운 사양은 그대로 · 적용 대기도 아니다 (또 넣지 않는다)');
+  assert.deepEqual([x.st().launchedSpec.modelKey, x.view().pending, typed(x.calls).length], ['opus', false, 3], '③ 결과 줄 전 — 띄운 사양은 그대로 · 적용 대기도 아니다 (또 넣지 않는다)');
   appendJsonl(x.file, [setModel(x.getNow(), 'Fable 5.2')]); // /effort auto 는 결과 형식을 몰라 기다리지 않는다
   await x.mon.tick();
   assert.deepEqual([x.calls.kills, x.st().launchedSpec.modelKey, x.st().launchedSpec.live, x.view().pending], [[], 'fable', 1, false], '④ 결과 줄을 보고 적용');
@@ -107,8 +107,8 @@ test('Fable 한도로 멈춘 세션: 먼저 압축하지 않고 /model opus · /
   await x.mon.tick();
   await x.mon.tick();
   const got = typed(x.calls);
-  assert.deepEqual(got.slice(0, 3), ['/model opus', '', '/effort max']);
-  assert.match(got[3] || '', /^세션 매니저가/, '설정(모두) · 멈춘 세션 → 이어서 진행');
+  assert.deepEqual(got.slice(0, 2), ['/model opus', '/effort max']);
+  assert.match(got[2] || '', /^세션 매니저가/, '설정(모두) · 멈춘 세션 → 이어서 진행');
   appendJsonl(x.file, [setModel(x.getNow(), 'Opus 5.5'), setEffort(x.getNow(), 'max')]);
   await x.mon.tick();
   assert.deepEqual([x.calls.kills, x.st().launchedSpec.modelKey], [[], 'opus']);
@@ -295,7 +295,7 @@ test('livePlan: 모델 → effort → Ultracode 순 · 모델을 바꾸면 effor
   assert.deepEqual(livePlan(OPUS, FABLE, env).typed, { model: 'fable', effort: 'auto', ultra: null }, '넣는 값 (결과 줄로 확인 · live-ack.js)');
   assert.equal(livePlan(OPUS, { ...OPUS, ultracode: true }, env).typed.ultra, true, '넣은 Ultracode (탭에서 켠 것과 가른다)');
   assert.deepEqual(livePlan(OPUS, { ...FABLE, ultracode: true }, env).cmds.map((c) => c.text), ['/model fable', '/effort auto', '/effort ultracode']);
-  assert.equal(livePlan(OPUS, FABLE, env).cmds[0].confirm, true, '모델은 확인 창 Enter');
+  assert.equal(livePlan(OPUS, FABLE, env).cmds[0].seen, 'Set model to Fable', '화면에서 볼 결과 글');
   assert.deepEqual(livePlan(OPUS, { ...OPUS, ultracode: true }, env).cmds.map((c) => c.text), ['/effort ultracode']);
   assert.deepEqual(livePlan({ ...OPUS, ultracode: true }, OPUS, env).cmds.map((c) => c.text), ['/effort ultracode off']);
   assert.deepEqual(livePlan(FABLE, FABLE, { CLAUDE_CODE_EFFORT_LEVEL: 'max' }).cmds, [], '정하지 않은 effort 는 환경 변수 값끼리 견준다');
@@ -449,7 +449,7 @@ test('적용을 넣다가 계속 실패하면 — 같은 경고를 점검마다 
   const x = world(t);
   x.up(100);
   await x.mon.tick();
-  x.mon.sendInputFn = async () => {
+  x.mon.sendCommandFn = async () => {
     throw Object.assign(new Error('input'), { code: 'attach 5' });
   };
   x.mon.updateSlotSettings('a', { effort: 'high' });

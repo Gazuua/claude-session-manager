@@ -30,8 +30,8 @@ const acText = (ac) => (ac.enabled ? `켜짐 · ${ac.window}` : '꺼짐');
 const IDLE_TEXT = { on: '20만부터', '100k': '10만부터', off: '끔' }; // 쉴 때 압축 (SPEC 6.6)
 const idleOf = (ac) => normAc(ac).idle;
 
-/** 「지금」 적용이 끊을 일이 있나: 작업 중 — 백그라운드 셸만 도는 세션에 명령만 넣는 것은 아니다 (SPEC 8.3) */
-const cutsNow = (v) => !!v && v.busy && !(v.live && v.shell != null);
+/** 「지금」 적용이 하던 일을 끊나: 다시 띄워야 하는 세션이 작업 중일 때만 — 명령을 넣는 세션(v.live)은 작업 중에도 끊지 않고 넣는다 (SPEC 8.3 · 2026-12-31) */
+const cutsNow = (v) => !!v && v.busy && !v.live;
 
 class SlotActions {
   /** m: 감시(monitor) — cfg · slots(바꾸면 다시 넣는다) · state · tabOrder(탭 자리) · events · now · save · kick · tick · look · snap · viewById · launch · restarter · mode(전체 모델) · nudger(빼기) · hooks(빼기 — 넣어 둔 압축 훅)
@@ -64,7 +64,10 @@ class SlotActions {
     st.applyWhen = apply === 'now' ? 'now' : 'idle';
     st.applyBy = 'user'; // 사용자가 바꾼 것 — 재시작 횟수 제한에서 뺀다 (쉴 때 적용도 · restarter.js)
     m.restarter.cancel(id, { now: apply === 'now' });
-    if (log) m.events.append({ kind: 'settings', action: '설정', slot: id, text: `${parts.join(' · ')} · ${apply === 'now' ? '지금' : '쉴 때'}` });
+    // 모델이 그대로면 명령을 넣는 세션에는 언제든 바로 들어간다 (when.js) — 「쉴 때」라고 적지 않는다
+    const v = m.viewById(id);
+    const when = apply === 'now' ? '지금' : v && v.live && next.model === old.model ? '' : '쉴 때';
+    if (log) m.events.append({ kind: 'settings', action: '설정', slot: id, text: [...parts, when].filter(Boolean).join(' · ') });
     m.save();
     m.kick(); // 쉴 때 적용도 바로 본다 — 이미 충분히 쉰 세션은 다음 점검을 기다리지 않고 다시 뜬다
     return { ok: true, changed: true };

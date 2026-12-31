@@ -369,7 +369,7 @@ const slotForm = (v) => ({ model: v.model, effort: v.effort, ac: acKey(v.autocom
 
 export function openSlotDialog(id) {
   const v = slotOf(id);
-  if (v) openLayer({ kind: 'slot', id, form: slotForm(v) });
+  if (v) openLayer({ kind: 'slot', id, form: slotForm(v), asks: (L) => asksWhen(slotOf(id) || v, L.form.model) });
 }
 
 /** 저장 (지금 + 작업 중이면 확인 창 · SPEC 14.4) — cancelTo = 확인 창에서 취소하면 돌아갈 창 (설정 창 · 팝업 · 적용하면 닫는다) */
@@ -392,7 +392,7 @@ export function onTableSelect(sel) {
 }
 
 /** PC 에서 바로 고르기 (표의 모델 · 문맥 칸 메뉴 · 상세의 고르기 칸): 값 하나를 바꾼다 → 작은 팝업으로 쉴 때 / 지금 · 지금 값과 같으면 아무 일도 없다
- *  쉴 때 압축은 자동 압축이 켜졌을 때만 (SPEC 6.6 · uiux#5) · 팝업은 물을 까닭이 있을 때만 (작업 중 · 다시 띄워야 하는 세션) */
+ *  쉴 때 압축은 자동 압축이 켜졌을 때만 (SPEC 6.6 · uiux#5) · 팝업은 물을 까닭이 있을 때만 (다시 띄워야 하는 세션 · 작업 중인 세션의 모델) */
 export function pickSetting(id, field, value) {
   const v = slotOf(id);
   if (!v) return;
@@ -419,8 +419,8 @@ export function pickSetting(id, field, value) {
     form.uc = value;
     what = `Ultracode ${value === 'on' ? '켬' : '끔'}`;
   } else return;
-  // 꺼진 세션 · 쉬고 있는 명령 넣기 세션은 묻지 않고 바로 (SPEC 8.3 · 14.4 — 끊을 일도 다시 띄울 일도 없다 · plan.js asksWhen)
-  if (!asksWhen(v)) return saveSlot(v.id, { ...form, apply: 'idle' });
+  // 꺼진 세션 · 명령을 넣는 세션은 묻지 않고 바로 (SPEC 8.3 · 14.4 — 끊을 일도 다시 띄울 일도 없다 · plan.js asksWhen)
+  if (!asksWhen(v, form.model)) return saveSlot(v.id, { ...form, apply: 'idle' });
   const L = {
     kind: 'pop',
     id: v.id,
