@@ -12,29 +12,34 @@ const { modelFamily, FAMILY_LABEL } = require('../claude/models.js');
 const ACK_MS = 20_000; // 넣은 /model · /effort 가 기록에 적히기를 기다리는 시간 (넣기를 마친 때부터 · 실제로는 1초 안)
 
 /** 넣을 명령의 값 → 슬롯 상태 liveTyped (넣은 것만 바꾼다 — 모델과 effort 는 따로 넣을 수 있다)
- *  typed: { model: 계열 키 | null, effort: 단계 · 'auto' | null } · at: 넣기 시작한 때 · until: 확인 기한 */
+ *  typed: { model: 계열 키 | null, effort: 단계 · 'auto' | null } · at: 넣기 시작한 때 · until: 확인 기한
+ *  past = 그 앞에 넣은 것들 (다섯까지): 한 차례 안에서 두 번 바꾸면 결과 줄 둘이 차례가 끝날 때 한꺼번에 적힌다 — 앞의 것도 데몬의 것이다 (2026-12-31) */
 function typedState(prev, typed, at, until) {
   const out = prev && typeof prev === 'object' ? { ...prev } : {};
-  if (typed.model) out.model = { key: typed.model, at, until };
-  if (typed.effort) out.effort = { level: typed.effort, at, until };
-  if (typeof typed.ultra === 'boolean') out.ultra = { on: typed.ultra, at, until }; // /effort ultracode [off] (2026-12-05 — 탭에서 켜고 끈 것과 가른다)
+  const put = (k, v) => {
+    const { past = [], ...last } = out[k] || {};
+    const old = out[k] && last.at !== at ? [...past, last].slice(-5) : past; // 같은 때 = 같은 넣기의 기한만 다시 잡는 것
+    out[k] = { ...v, at, until, ...(old.length ? { past: old } : {}) };
+  };
+  if (typed.model) put('model', { key: typed.model });
+  if (typed.effort) put('effort', { level: typed.effort });
+  if (typeof typed.ultra === 'boolean') put('ultra', { on: typed.ultra }); // /effort ultracode [off] (2026-12-05 — 탭에서 켜고 끈 것과 가른다)
   return out;
 }
 
-/** 그 줄(r: { k: 'model', t, label } · { k: 'effort', t, level } · { k: 'ultra', t, on })이 넣은 값과 같고 넣은 뒤에 적혔나 — 기한은 보지 않는다 */
+const KEY = { model: 'model', effort: 'effort', ultra: 'ultra' };
+const same = (w, r) => !!w && Number.isFinite(r.t) && r.t >= w.at && (r.k === 'ultra' ? !!r.on === w.on : r.k === 'model' ? modelFamily(r.label) === w.key : r.level === w.level);
+
+/** 그 줄(r: { k: 'model', t, label } · { k: 'effort', t, level } · { k: 'ultra', t, on })이 마지막으로 넣은 값과 같고 넣은 뒤에 적혔나 — 기한은 보지 않는다 */
 function sameAsTyped(st, r) {
   const typed = st && st.liveTyped;
-  const w = typed && (r.k === 'model' ? typed.model : r.k === 'effort' ? typed.effort : r.k === 'ultra' ? typed.ultra : null);
-  if (!w || !Number.isFinite(r.t) || r.t < w.at) return false;
-  if (r.k === 'ultra') return !!r.on === w.on;
-  return r.k === 'model' ? modelFamily(r.label) === w.key : r.level === w.level;
+  return !!typed && !!KEY[r.k] && same(typed[KEY[r.k]], r);
 }
 
 /** 데몬이 넣은 명령의 결과 줄인가 (「탭에서 바꿈」이 아니다): 넣은 값과 같고 · 넣은 때부터 기한 안에 적혔다 */
 function daemonLine(st, r) {
-  if (!sameAsTyped(st, r)) return false;
-  const w = r.k === 'model' ? st.liveTyped.model : r.k === 'effort' ? st.liveTyped.effort : st.liveTyped.ultra;
-  return r.t <= w.until;
+  const w = st && st.liveTyped && KEY[r.k] ? st.liveTyped[KEY[r.k]] : null;
+  return !!w && [w, ...(w.past || [])].some((x) => same(x, r) && r.t <= x.until);
 }
 
 /** 결과 줄을 기다릴 값 (넣은 것 가운데 결과 형식을 아는 것) → { model, effort } | null */

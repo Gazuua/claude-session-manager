@@ -226,7 +226,9 @@ test('live-ack: 넣은 값과 같고 · 넣은 뒤 · 기한 안이어야 데몬
   // effort 만 다시 넣어도 모델의 기록은 남는다 (모델 결과 줄을 「탭에서」로 다시 보지 않게)
   const st2 = { liveTyped: typedState(st.liveTyped, { model: null, effort: 'high' }, at + 60_000, at + 80_000) };
   assert.equal(daemonLine(st2, { k: 'model', t: at + 1000, label: 'Opus 5.5' }), true);
-  assert.equal(daemonLine(st2, { k: 'effort', t: at + 1000, level: 'max' }), false, '앞 effort 는 지금 넣은 값이 아니다');
+  assert.equal(daemonLine(st2, { k: 'effort', t: at + 1000, level: 'max' }), true, '앞에 넣은 effort 의 줄도 데몬의 것이다 (작업 중에 친 것은 늦게 한꺼번에 적힌다 · 2026-12-31)');
+  assert.equal(daemonLine(st2, { k: 'effort', t: at + 61_000, level: 'max' }), false, '다시 넣은 뒤의 옛 값은 사람이 친 것');
+  assert.equal(ackState({ ...st2, liveApply: { at: at + 60_000, deadline: at + 80_000, need: { model: null, effort: 'high' } } }, { lastEffortCmd: { t: at + 1000, level: 'max' } }, at + 61_000), 'wait', '확인은 마지막에 넣은 값으로만');
   const la = { at, deadline: at + 20_000, need: { model: 'opus', effort: 'max' } };
   const sum = (mc, ec) => ({ lastModelCmd: mc, lastEffortCmd: ec });
   assert.equal(ackState({ ...st, liveApply: la }, sum(null, null), at + 5000), 'wait');

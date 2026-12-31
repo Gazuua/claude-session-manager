@@ -90,6 +90,25 @@ test('작업 중에 넣은 effort 는 다음 메시지부터다: 하던 차례�
   assert.deepEqual([x.view().manual, x.evs().some(([a]) => a === '탭에서 effort')], [false, false]);
 });
 
+test('한 차례 안에서 두 번 바꾸면: 끝날 때 한꺼번에 적히는 결과 줄 둘 다 데몬의 것이다 — 「탭에서 effort」로 적지 않는다', async (t) => {
+  const x = world(t);
+  await x.go();
+  const at = [];
+  for (const effort of ['high', 'low']) {
+    x.mon.updateSlotSettings('a', { effort });
+    await x.go(1000);
+    at.push(x.getNow());
+  }
+  assert.deepEqual(typed(x), ['/effort high', '/effort low']);
+  ['high', 'low'].forEach((e, i) => x.line(out(at[i] + 100, 'effort', e, `Set effort level to ${e} (saved as your default for new sessions): x`)));
+  x.put('idle');
+  await x.go(5000);
+  assert.deepEqual([x.evs().filter(([a]) => a === '탭에서 effort'), x.view().manual], [[], false]);
+  x.line(out(x.getNow() + 60_000, 'effort', 'high', 'Set effort level to high (saved as your default for new sessions): x'));
+  await x.go(61_000);
+  assert.deepEqual([x.evs().at(-1), x.view().manual], [['탭에서 effort', 'high'], true], '나중에 사람이 친 같은 값은 사람의 것');
+});
+
 test('작업 중 모델: 「쉴 때」는 하던 일을 지금 모델로 마친 뒤 · 「지금」은 끊지 않고 바로 (다음 응답부터 새 모델)', async (t) => {
   const x = world(t);
   await x.go();

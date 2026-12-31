@@ -1188,3 +1188,4 @@ hyper_hq 메인 에이전트(`hyper-hq-0e`)에게 "작업 끝, 진행해도 됨"
   - 쓰던 글에 붙었을 때 친 글자 수만큼 지우기(Backspace)를 넣으면 쓰던 글은 그대로 남는다
 - 고친 뒤 (진짜 claude · 작업 중): `/effort` 0.46초 · `/model` + 확인 창 0.89초 · 질문 창이 떠 있으면 `covered` · 쓰던 글이 있으면 `draft`(0.04초 · 글 그대로) · 하던 일 5번 모두 끝까지
 - 하나 더: 2.1.358 은 `/effort ultracode`의 결과도 `system` · `local_command` 줄(`commandRun.command: effort`)로 적는다 — 탭에서 켜고 끈 Ultracode 를 데몬이 못 읽고 있었다 → 읽는다
+- 반영한 뒤 운영에서 하나 (같은 날): 한 차례 안에서 effort 를 두 번 바꾸면 결과 줄 둘이 차례가 끝날 때 한꺼번에 적힌다 — 데몬은 마지막에 넣은 값만 기억해서 앞의 것을 `탭에서 effort`로 잘못 적었다 → 앞에 넣은 것도 다섯까지 기억한다 (`live-ack.js past`)
